@@ -744,6 +744,7 @@ model ConstructionPlan {
   site        Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
   planType    String   @default("daily")
   startDate   DateTime? @db.Date
+  actualStartDate DateTime? @db.Date
   date        DateTime @db.Date
   work        String
   location    String

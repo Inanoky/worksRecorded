@@ -590,15 +590,11 @@ export class VisualClientCache {
 		planId: string,
 		today: string,
 		entries: VisualPlanProgressEntry[],
+		actualStartDate: string | null,
 	) {
 		const planning = this.planning.get(drawingId)?.value;
 		const manual = summarizeVisualPlanProgress(entries);
-		if (
-			!planning ||
-			!manual ||
-			!planning.plans.some((plan) => plan.id === planId)
-		)
-			return;
+		if (!planning || !planning.plans.some((plan) => plan.id === planId)) return;
 		this.rememberPlanning(drawingId, {
 			...planning,
 			today,
@@ -608,7 +604,7 @@ export class VisualClientCache {
 							...plan,
 							progress: applyVisualPlanProgressUpdate(
 								plan,
-								plan.progress,
+								{ ...plan.progress, actualStartDate },
 								today,
 								manual,
 							),

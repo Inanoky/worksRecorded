@@ -155,6 +155,7 @@ export type VisualPlanProgress = {
 	variance: number | null;
 	dataIncomplete: boolean;
 	status: "scheduled" | "active" | "completed" | "overdue";
+	actualStartDate?: string | null;
 	journalStartedOn?: string;
 	manualUpdate?: VisualPlanProgressEntry;
 	manualStartedOn?: string;
@@ -168,11 +169,19 @@ export type VisualPlanProgressEntry = {
 	version: number;
 };
 
-export type VisualPlanProgressChange = {
-	date: string;
-	percent: number;
-	entry?: Pick<VisualPlanProgressEntry, "id" | "version">;
-};
+export type VisualPlanProgressChange =
+	| {
+			date: string;
+			percent: number;
+			entry?: Pick<VisualPlanProgressEntry, "id" | "version">;
+			actualStartDate?: string | null;
+	  }
+	| {
+			date?: never;
+			percent?: never;
+			entry?: never;
+			actualStartDate: string | null;
+	  };
 
 export function previewVisualPlanProgress(
 	plan: Pick<VisualPlan, "startDate" | "endDate"> & {
@@ -182,8 +191,13 @@ export function previewVisualPlanProgress(
 	change: VisualPlanProgressChange,
 	history?: readonly VisualPlanProgressEntry[],
 ) {
-	const latest = plan.progress.manualUpdate;
-	const previousStart = plan.progress.manualStartedOn;
+	const progress =
+		change.actualStartDate === undefined
+			? plan.progress
+			: { ...plan.progress, actualStartDate: change.actualStartDate };
+	if (change.date === undefined) return progress;
+	const latest = progress.manualUpdate;
+	const previousStart = progress.manualStartedOn;
 	const startedOn =
 		change.percent > 0 && (!previousStart || change.date < previousStart)
 			? change.date
@@ -191,7 +205,7 @@ export function previewVisualPlanProgress(
 				? undefined
 				: previousStart;
 	if (!history && latest && change.date < latest.date)
-		return { ...plan.progress, manualStartedOn: startedOn };
+		return { ...progress, manualStartedOn: startedOn };
 	const entry = {
 		date: change.date,
 		percent: change.percent,
@@ -209,12 +223,11 @@ export function previewVisualPlanProgress(
 				startedOn,
 				completedOn:
 					entry.percent === 100
-						? ((latest?.percent === 100
-								? plan.progress.completedOn
-								: undefined) ?? entry.date)
+						? ((latest?.percent === 100 ? progress.completedOn : undefined) ??
+							entry.date)
 						: undefined,
 			};
-	return applyVisualPlanProgressUpdate(plan, plan.progress, today, manual);
+	return applyVisualPlanProgressUpdate(plan, progress, today, manual);
 }
 export function summarizeVisualPlanProgress(
 	newestFirst: readonly VisualPlanProgressEntry[],
@@ -240,6 +253,8 @@ export function summarizeVisualPlanProgress(
 export function visualPlanDeadlineStatus(
 	plan: Pick<VisualPlan, "endDate"> & { progress: VisualPlanProgress },
 ) {
+	if (plan.progress.status === "scheduled" && plan.progress.actualStartDate)
+		return "active";
 	if (plan.progress.status !== "completed" || !plan.progress.completedOn)
 		return plan.progress.status;
 	return plan.progress.completedOn <= plan.endDate ? "onTime" : "late";

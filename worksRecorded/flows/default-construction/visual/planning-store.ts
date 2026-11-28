@@ -17,8 +17,8 @@ import { visualWorkGeometry } from "./planning-copy";
 import {
 	applyVisualPlanProgressUpdate,
 	compareVisualPlanProgress,
-	summarizeVisualPlanProgress,
 	findVisualPlanConflict,
+	summarizeVisualPlanProgress,
 	VISUAL_PLAN_TYPE,
 	type VisualPlan,
 	type VisualPlanInput,
@@ -275,6 +275,9 @@ export async function loadVisualPlanningProjectData(
 		whatsAppSends,
 		plans: rows.map((row) => ({
 			...serializeVisualPlan(row),
+			actualStartDate: row.actualStartDate
+				? dateOnly(row.actualStartDate)
+				: null,
 			manualProgress: summarizeVisualPlanProgress(
 				(row.progressUpdates ?? []).map(serializePlanProgressEntry),
 			),
@@ -333,11 +336,11 @@ export function visualPlansForLocation(
 				)
 				.map(serializeVisualPlanningContact),
 		],
-		plans: plans.map(({ manualProgress, ...plan }) => ({
+		plans: plans.map(({ actualStartDate, manualProgress, ...plan }) => ({
 			...plan,
 			progress: applyVisualPlanProgressUpdate(
 				plan,
-				compareVisualPlanProgress(plan, actuals, today),
+				{ ...compareVisualPlanProgress(plan, actuals, today), actualStartDate },
 				today,
 				manualProgress,
 			),

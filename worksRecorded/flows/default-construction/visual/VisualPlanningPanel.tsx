@@ -259,11 +259,14 @@ function formatPlanDateRange(start: string, end: string) {
 }
 
 function formatActualPlanDates(progress: VisualPlanProgress) {
-	const { journalStartedOn, manualStartedOn, completedOn } = progress;
+	const { actualStartDate, journalStartedOn, manualStartedOn, completedOn } =
+		progress;
 	const startedOn =
-		manualStartedOn && (!journalStartedOn || manualStartedOn < journalStartedOn)
+		actualStartDate ??
+		(manualStartedOn &&
+		(!journalStartedOn || manualStartedOn < journalStartedOn)
 			? manualStartedOn
-			: journalStartedOn;
+			: journalStartedOn);
 	if (completedOn) {
 		return startedOn && startedOn <= completedOn
 			? formatPlanDateRange(startedOn, completedOn)
@@ -979,9 +982,9 @@ export function VisualPlanningPanel({
 		if (progressSaves.current.has(plan.id)) return;
 		const latest = plan.progress.manualUpdate;
 		const update =
-			change.entry || latest?.date !== change.date
-				? change
-				: { ...change, entry: { id: latest.id, version: latest.version } };
+			change.date !== undefined && !change.entry && latest?.date === change.date
+				? { ...change, entry: { id: latest.id, version: latest.version } }
+				: change;
 		progressSaves.current.add(plan.id);
 		const preview = previewVisualPlanProgress(
 			plan,
@@ -1006,6 +1009,7 @@ export function VisualPlanningPanel({
 				plan.id,
 				result.today,
 				result.entries,
+				result.actualStartDate,
 			);
 			const view = progressView.current;
 			if (view.cache === cache && view.drawingId === drawing.id)
@@ -1289,6 +1293,12 @@ export function VisualPlanningPanel({
 											const percent = visualPlanDisplayPercent(
 												progress.progressPercent,
 											);
+											const progressColor =
+												percent === null || percent <= 25
+													? "bg-red-600 dark:bg-red-500"
+													: percent <= 50
+														? "bg-yellow-500 dark:bg-yellow-400"
+														: "bg-emerald-600 dark:bg-emerald-500";
 											const color = workColor(plan.work);
 											const contact = index?.contacts?.find(
 												(item) => item.id === plan.contactId,
@@ -1372,7 +1382,7 @@ export function VisualPlanningPanel({
 															>
 																<span
 																	data-plan-progress={plan.id}
-																	className="absolute inset-y-0 left-0 rounded-full bg-emerald-600 transition-[width] motion-reduce:transition-none dark:bg-emerald-500"
+																	className={`absolute inset-y-0 left-0 rounded-full transition-[width] motion-reduce:transition-none ${progressColor}`}
 																	style={{ width: `${percent ?? 0}%` }}
 																/>
 															</span>
@@ -2089,6 +2099,8 @@ export function VisualPlanningPanel({
 						work={progressPlan.work}
 						today={index.today}
 						progressPercent={progressPlan.progress.progressPercent}
+						actualStartDate={progressPlan.progress.actualStartDate}
+						completedOn={progressPlan.progress.completedOn}
 						entry={progressEditor?.entry}
 						onClose={() => setProgressEditor(null)}
 						onCloseAutoFocus={(event) => {

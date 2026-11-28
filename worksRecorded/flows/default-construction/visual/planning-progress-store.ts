@@ -6,6 +6,7 @@ import {
 } from "@/flows/default-construction/planner/model";
 import { prisma } from "@/lib/utils/db";
 import {
+	summarizeVisualPlanProgress,
 	VISUAL_PLAN_TYPE,
 	type VisualPlanProgressEntry,
 } from "./planning-model";
@@ -16,13 +17,22 @@ const scopeSchema = z.object({
 	planId: z.string().uuid(),
 });
 
-const updateSchema = scopeSchema.extend({
-	date: dateSchema,
-	percent: z.number().int().min(0).max(100),
-	entry: z
-		.object({ id: z.string().uuid(), version: z.number().int().positive() })
-		.optional(),
-});
+const updateSchema = z.union([
+	scopeSchema.extend({
+		date: dateSchema,
+		percent: z.number().int().min(0).max(100),
+		entry: z
+			.object({ id: z.string().uuid(), version: z.number().int().positive() })
+			.optional(),
+		actualStartDate: dateSchema.nullable().optional(),
+	}),
+	scopeSchema.extend({
+		date: z.undefined(),
+		percent: z.undefined(),
+		entry: z.undefined(),
+		actualStartDate: dateSchema.nullable(),
+	}),
+]);
 
 export const progressEntrySelect = {
 	id: true,
@@ -64,9 +74,10 @@ export async function listPlanProgress(userId: string, rawInput: unknown) {
 }
 
 export async function persistPlanProgress(userId: string, rawInput: unknown) {
-	const { siteId, planId, date, percent, entry } = updateSchema.parse(rawInput);
+	const { siteId, planId, date, percent, entry, actualStartDate } =
+		updateSchema.parse(rawInput);
 	const today = plannerToday();
-	if (date > today)
+	if ((date && date > today) || (actualStartDate && actualStartDate > today))
 		throw new PlanProgressChangedError(
 			"Izvēlieties šodienu vai agrāku datumu.",
 		);
@@ -80,29 +91,54 @@ export async function persistPlanProgress(userId: string, rawInput: unknown) {
 					planType: VISUAL_PLAN_TYPE,
 					archivedAt: null,
 				},
-				select: { id: true },
+				select: { id: true, actualStartDate: true },
 			});
 			if (!plan)
 				throw new PlanProgressChangedError("Uzdevums vairs nav pieejams.");
-			const data = { date: new Date(date), percent, updatedBy: userId };
-			if (entry) {
-				const result = await tx.constructionPlanProgress.updateMany({
-					where: { id: entry.id, planId, version: entry.version },
-					data: { ...data, version: { increment: 1 } },
-				});
-				if (result.count !== 1)
+			const startedOn =
+				actualStartDate === undefined
+					? (plan.actualStartDate?.toISOString().slice(0, 10) ?? null)
+					: actualStartDate;
+			if (date !== undefined && percent !== undefined) {
+				if (startedOn && percent > 0 && date < startedOn)
 					throw new PlanProgressChangedError(
-						"Ieraksts ir mainīts. Atjaunojiet vēsturi.",
+						"Izpildes datums ir pirms faktiskā sākuma.",
 					);
-			} else {
-				await tx.constructionPlanProgress.create({ data: { ...data, planId } });
+				const data = { date: new Date(date), percent, updatedBy: userId };
+				if (entry) {
+					const result = await tx.constructionPlanProgress.updateMany({
+						where: { id: entry.id, planId, version: entry.version },
+						data: { ...data, version: { increment: 1 } },
+					});
+					if (result.count !== 1)
+						throw new PlanProgressChangedError(
+							"Ieraksts ir mainīts. Atjaunojiet vēsturi.",
+						);
+				} else {
+					await tx.constructionPlanProgress.create({
+						data: { ...data, planId },
+					});
+				}
 			}
-			return {
-				entries: (await readProgress(tx, planId)).map(
-					serializePlanProgressEntry,
-				),
-				today,
-			};
+			const entries = (await readProgress(tx, planId)).map(
+				serializePlanProgressEntry,
+			);
+			const completedOn = summarizeVisualPlanProgress(entries)?.completedOn;
+			if (startedOn && completedOn && startedOn > completedOn)
+				throw new PlanProgressChangedError(
+					"Faktiskais sākums ir pēc pabeigšanas datuma.",
+				);
+			await tx.constructionPlan.update({
+				where: { id: plan.id },
+				data: {
+					updatedAt: new Date(),
+					...(actualStartDate === undefined
+						? {}
+						: { actualStartDate: startedOn ? new Date(startedOn) : null }),
+				},
+				select: { id: true },
+			});
+			return { entries, today, actualStartDate: startedOn };
 		},
 		{ isolationLevel: "Serializable" },
 	);

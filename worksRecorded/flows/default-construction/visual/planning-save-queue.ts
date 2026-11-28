@@ -42,7 +42,10 @@ export function planningItem(
 			...plan,
 			progress: applyVisualPlanProgressUpdate(
 				plan,
-				plan.progress,
+				{
+					actualStartDate: previous?.progress.actualStartDate,
+					...plan.progress,
+				},
 				today,
 				manual,
 			),
@@ -86,6 +89,7 @@ export function planningItem(
 			plan,
 			{
 				...progress,
+				actualStartDate: previous?.progress.actualStartDate,
 				actualQuantity: null,
 				progressPercent: null,
 				variance: null,

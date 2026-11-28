@@ -2,6 +2,7 @@ import { getDefaultConstructionQuantityComparison } from "@/flows/default-constr
 import { prisma } from "@/lib/utils/db";
 import { organizationPlanningContacts } from "./organization-contacts";
 import { copyVisualPlanGeometry } from "./planning-copy";
+import { persistPlanProgress } from "./planning-progress-store";
 import {
 	archiveVisualPlan,
 	listVisualPlans,
@@ -29,10 +30,12 @@ jest.mock("@/lib/utils/db", () => ({
 			findMany: jest.fn(),
 			findFirst: jest.fn(),
 			create: jest.fn(),
+			update: jest.fn(),
 			updateMany: jest.fn(),
 			findUniqueOrThrow: jest.fn(),
 		},
 		constructionPlanRevision: { create: jest.fn() },
+		constructionPlanProgress: { findMany: jest.fn(), create: jest.fn() },
 		visualPlanningContact: {
 			findMany: jest.fn(),
 			findFirst: jest.fn(),
@@ -810,7 +813,7 @@ it("reads project planning once and derives every floor without more queries", a
 	jest
 		.mocked(prisma.constructionPlan.findMany)
 		.mockResolvedValue([
-			stored(),
+			stored({ actualStartDate: new Date("2026-10-10") }),
 			stored({ id: "floor-two", location: "2. stāvs" }),
 		] as never);
 	const project = await loadVisualPlanningProjectData(siteId, organizationId);
@@ -820,6 +823,8 @@ it("reads project planning once and derives every floor without more queries", a
 	expect(second.location).toBe("2. stāvs");
 	expect(first.plans.map((plan) => plan.id)).toEqual([planId]);
 	expect(second.plans.map((plan) => plan.id)).toEqual(["floor-two"]);
+	expect(first.plans[0].progress.actualStartDate).toBe("2026-10-10");
+	expect(second.plans[0].progress.actualStartDate).toBeNull();
 	for (const query of [
 		prisma.site.findFirst,
 		prisma.constructionPlan.findMany,
@@ -829,4 +834,58 @@ it("reads project planning once and derives every floor without more queries", a
 		prisma.whatsAppTaskSend.findMany,
 	])
 		expect(query).toHaveBeenCalledTimes(1);
+});
+
+it("persists a reported start separately and validates dates against progress", async () => {
+	const actualStartDate = "2026-10-11";
+	jest
+		.mocked(prisma.constructionPlan.findFirst)
+		.mockResolvedValue(stored() as never);
+	jest.mocked(prisma.constructionPlanProgress.findMany).mockResolvedValue([]);
+	const request = { siteId, planId, actualStartDate };
+	await expect(persistPlanProgress("user", request)).resolves.toMatchObject({
+		actualStartDate,
+		entries: [],
+	});
+	expect(prisma.constructionPlanProgress.create).not.toHaveBeenCalled();
+	expect(prisma.constructionPlan.update).toHaveBeenCalledWith({
+		where: { id: planId },
+		data: {
+			actualStartDate: new Date(actualStartDate),
+			updatedAt: expect.any(Date),
+		},
+		select: { id: true },
+	});
+	await expect(
+		persistPlanProgress("user", {
+			...request,
+			date: "2026-10-10",
+			percent: 25,
+		}),
+	).rejects.toThrow("Izpildes datums ir pirms faktiskā sākuma.");
+	expect(prisma.constructionPlanProgress.create).not.toHaveBeenCalled();
+
+	const date = "2026-10-14";
+	const progress = {
+		id: "report",
+		date: new Date(date),
+		percent: 100,
+		version: 1,
+	};
+	jest
+		.mocked(prisma.constructionPlanProgress.findMany)
+		.mockResolvedValue([progress] as never);
+	await expect(
+		persistPlanProgress("user", { ...request, date, percent: 100 }),
+	).resolves.toMatchObject({
+		actualStartDate,
+		entries: [{ ...progress, date }],
+	});
+	expect(prisma.constructionPlanProgress.create).toHaveBeenCalledWith({
+		data: { planId, date: new Date(date), percent: 100, updatedBy: "user" },
+	});
+	await expect(
+		persistPlanProgress("user", { ...request, actualStartDate: "2026-10-15" }),
+	).rejects.toThrow("Faktiskais sākums ir pēc pabeigšanas datuma.");
+	expect(prisma.constructionPlan.update).toHaveBeenCalledTimes(2);
 });

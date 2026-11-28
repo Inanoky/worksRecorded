@@ -667,6 +667,7 @@ it("updates the bar before saving and keeps deadline corrections in the plan det
 		version: 1,
 	};
 	const corrected = { ...completed, date: plan.endDate, version: 2 };
+	const saved = { ok: true as const, today, actualStartDate: null };
 	const firstSave = pendingProgressSave();
 	const cache = new VisualClientCache("site");
 	jest
@@ -675,8 +676,8 @@ it("updates the bar before saving and keeps deadline corrections in the plan det
 	jest
 		.mocked(saveVisualPlanProgress)
 		.mockReturnValueOnce(firstSave.promise)
-		.mockResolvedValueOnce({ ok: true, entries: [completed, earlier], today })
-		.mockResolvedValueOnce({ ok: true, entries: [corrected, earlier], today });
+		.mockResolvedValueOnce({ ...saved, entries: [completed, earlier] })
+		.mockResolvedValueOnce({ ...saved, entries: [corrected, earlier] });
 	jest
 		.mocked(getVisualPlanProgress)
 		.mockResolvedValue({ ok: true, entries: [completed, earlier] });
@@ -721,6 +722,9 @@ it("updates the bar before saving and keeps deadline corrections in the plan det
 		container.querySelector(`[data-plan-progress="${plan.id}"]`),
 	).toHaveStyle({ width: "55%" });
 	expect(
+		container.querySelector(`[data-plan-progress="${plan.id}"]`),
+	).toHaveClass("bg-emerald-600");
+	expect(
 		cache.peekPlanning(drawing.id)?.plans[0].progress.progressPercent,
 	).toBe(40);
 	expect(toast.success).not.toHaveBeenCalled();
@@ -730,9 +734,7 @@ it("updates the bar before saving and keeps deadline corrections in the plan det
 		date: earlier.date,
 		percent: 55,
 	});
-	await act(async () =>
-		firstSave.resolve({ ok: true, entries: [earlier], today }),
-	);
+	await act(async () => firstSave.resolve({ ...saved, entries: [earlier] }));
 	expect(
 		cache.peekPlanning(drawing.id)?.plans[0].progress.progressPercent,
 	).toBe(55);
@@ -769,6 +771,84 @@ it("updates the bar before saving and keeps deadline corrections in the plan det
 		entry: { id: completed.id, version: completed.version },
 	});
 	expect(saveVisualPlanningItem).not.toHaveBeenCalled();
+});
+
+it("saves and clears an actual start by itself without changing completion or percentage", async () => {
+	const today = "2026-10-19";
+	const reportedStart = "2026-10-11";
+	const save = pendingProgressSave();
+	const cache = new VisualClientCache("site");
+	const completedPlan = {
+		...indexedPlan,
+		progress: {
+			...indexedPlan.progress,
+			journalStartedOn: "2026-10-14",
+			completedOn: plan.endDate,
+			progressPercent: 100,
+			status: "completed" as const,
+		},
+	};
+	jest
+		.mocked(getVisualPlanning)
+		.mockResolvedValue({ ...emptyIndex, today, plans: [completedPlan] });
+	jest
+		.mocked(saveVisualPlanProgress)
+		.mockReturnValueOnce(save.promise)
+		.mockResolvedValueOnce({
+			ok: true,
+			today,
+			entries: [],
+			actualStartDate: null,
+		});
+	render(
+		<VisualPlanningPanel
+			siteId="site"
+			drawing={drawing}
+			sidebarOpen
+			resourceCache={cache}
+			onDirtyChange={jest.fn()}
+		/>,
+	);
+	const row = await screen.findByRole("button", {
+		name: /Smilts.*Laikā.*Fakts 14\.10\.2026.*100%/,
+	});
+	fireEvent.click(row);
+	const field = screen.getByLabelText("Faktiskais sākums");
+	const saveButton = screen.getByRole("button", { name: "Saglabāt" });
+	fireEvent.change(field, { target: { value: "2026-10-17" } });
+	expect(saveButton).toBeDisabled();
+	fireEvent.change(field, { target: { value: reportedStart } });
+	fireEvent.click(saveButton);
+	expect(
+		screen.queryByRole("dialog", { name: "Izpildes progress" }),
+	).not.toBeInTheDocument();
+	expect(row).toHaveAccessibleName(
+		/Plāns 12\.10\.2026 – 16\.10\.2026 Fakts 11\.10\.2026 – 16\.10\.2026 100%/,
+	);
+	expect(saveVisualPlanProgress).toHaveBeenLastCalledWith({
+		siteId: "site",
+		planId: plan.id,
+		actualStartDate: reportedStart,
+	});
+	await act(async () =>
+		save.resolve({
+			ok: true,
+			today,
+			entries: [],
+			actualStartDate: reportedStart,
+		}),
+	);
+	expect(cache.peekPlanning(drawing.id)?.plans[0].progress).toMatchObject({
+		actualStartDate: reportedStart,
+		completedOn: plan.endDate,
+		progressPercent: 100,
+	});
+	fireEvent.click(row);
+	expect(screen.getByLabelText("Faktiskais sākums")).toHaveValue(reportedStart);
+	fireEvent.click(screen.getByRole("button", { name: "Notīrīt" }));
+	fireEvent.click(screen.getByRole("button", { name: "Saglabāt" }));
+	await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(2));
+	expect(row).toHaveAccessibleName(/Fakts 14\.10\.2026 – 16\.10\.2026 100%/);
 });
 
 it("restores the saved percentage and reports a failed background save", async () => {
@@ -2035,10 +2115,17 @@ it("shows plans chronologically with progress bars", async () => {
 		work: "XPS",
 		startDate: "2026-10-15",
 		endDate: "2026-10-17",
+		progress: { ...indexedPlan.progress, progressPercent: 50 },
 	};
 	jest.mocked(getVisualPlanning).mockResolvedValue({
 		...emptyIndex,
-		plans: [laterPlan, indexedPlan],
+		plans: [
+			laterPlan,
+			{
+				...indexedPlan,
+				progress: { ...indexedPlan.progress, progressPercent: 25 },
+			},
+		],
 	});
 	const { container } = render(
 		<VisualPlanningPanel
@@ -2059,10 +2146,13 @@ it("shows plans chronologically with progress bars", async () => {
 	expect(rows[1]).toHaveTextContent("XPS");
 	expect(
 		container.querySelector(`[data-plan-progress="${laterPlan.id}"]`),
-	).toHaveStyle({ width: "40%" });
+	).toHaveStyle({ width: "50%" });
 	expect(
 		container.querySelector(`[data-plan-progress="${laterPlan.id}"]`),
-	).toHaveClass("bg-emerald-600");
+	).toHaveClass("bg-yellow-500");
+	expect(
+		container.querySelector(`[data-plan-progress="${plan.id}"]`),
+	).toHaveClass("bg-red-600");
 	expect(screen.getByTestId("planning-pdf")).toHaveTextContent(
 		"Fona krāsas: #16a34a,#eab308",
 	);
