@@ -346,7 +346,7 @@ export async function saveVisualPlanProgress(input: unknown) {
 				error instanceof PlanProgressChangedError
 					? error.message
 					: code === "P2002"
-						? "Šim datumam jau ir ieraksts. Atveriet vēsturi, lai to labotu."
+						? "Šim datumam jau ir ieraksts. Lai to labotu, atveriet izpildes vēsturi plāna detaļās."
 						: code === "P2034"
 							? "Izpilde tikko mainīta. Atjaunojiet vēsturi un mēģiniet vēlreiz."
 							: "Neizdevās saglabāt izpildi.",

@@ -6,6 +6,7 @@ import {
 	ContactRound,
 	Loader2,
 	MessageCircle,
+	Pencil,
 	Plus,
 	RotateCcw,
 	TriangleAlert,
@@ -20,6 +21,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { toast } from "sonner";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -47,6 +49,7 @@ import {
 	getVisualPlanning,
 	restoreVisualPlanningItem,
 	saveVisualDrawingScale,
+	saveVisualPlanProgress,
 } from "./actions";
 import { isAreaUnit, roundedArea } from "./drawing-scale";
 import {
@@ -58,12 +61,14 @@ import {
 import { type VisualDrawing, visualLayers } from "./model";
 import { copyVisualPlanGeometry } from "./planning-copy";
 import {
-	applyVisualPlanProgressUpdate,
-	summarizeVisualPlanProgress,
+	previewVisualPlanProgress,
 	VISUAL_PLAN_MAX_AREAS,
 	type VisualPlan,
 	type VisualPlanArea,
 	type VisualPlanInput,
+	type VisualPlanProgress,
+	type VisualPlanProgressChange,
+	type VisualPlanProgressEntry,
 	visualPlanDeadlineStatus,
 	visualPlanDisplayPercent,
 	visualPlanStatusLabels,
@@ -72,7 +77,10 @@ import { sameVisualPlanningContent } from "./planning-save-queue";
 import { sectionKey } from "./sections";
 import { usePlanningSaveQueue } from "./usePlanningSaveQueue";
 import { VisualPdf, type VisualPlanAreaSelection } from "./VisualPdf";
-import { VisualPlanningProgress } from "./VisualPlanningProgress";
+import {
+	VisualPlanningProgress,
+	VisualPlanningProgressHistory,
+} from "./VisualPlanningProgress";
 import { VisualPlanningSaveStatus } from "./VisualPlanningSaveStatus";
 import { VisualPlanningWhatsApp } from "./VisualPlanningWhatsApp";
 import { VisualPlanningWorkSelect } from "./VisualPlanningWorkSelect";
@@ -391,7 +399,17 @@ export function VisualPlanningPanel({
 	const [loading, setLoading] = useState(true);
 	const [saving, setSaving] = useState(false);
 	const [showArchived, setShowArchived] = useState(false);
-	const [progressPlanId, setProgressPlanId] = useState<string | null>(null);
+	const [progressEditor, setProgressEditor] = useState<{
+		planId: string;
+		entry?: VisualPlanProgressEntry;
+		history?: VisualPlanProgressEntry[];
+	} | null>(null);
+	const [pendingProgress, setPendingProgress] = useState(
+		() => new Map<string, VisualPlanProgress>(),
+	);
+	const progressSaves = useRef(new Set<string>());
+	const progressView = useRef({ cache, drawingId: drawing.id });
+	progressView.current = { cache, drawingId: drawing.id };
 	const progressTrigger = useRef<HTMLButtonElement | null>(null);
 	const [planningDay, setPlanningDay] = useState<number | null>(null);
 	const [whatsAppHistoryPlanId, setWhatsAppHistoryPlanId] = useState<
@@ -476,7 +494,7 @@ export function VisualPlanningPanel({
 	);
 	useEffect(() => {
 		const run = ++request.current;
-		setProgressPlanId(null);
+		setProgressEditor(null);
 		const cached = cache.peekPlanning(drawing.id);
 		setLoading(!cached);
 		setError(null);
@@ -927,8 +945,61 @@ export function VisualPlanningPanel({
 	const selectedPlan = draft?.id
 		? index?.plans.find((plan) => plan.id === draft.id)
 		: null;
-	const progressPlan = index?.plans.find((plan) => plan.id === progressPlanId);
-	const progressScope = request.current;
+	const progressPlan = index?.plans.find(
+		(plan) => plan.id === progressEditor?.planId,
+	);
+
+	async function saveProgress(
+		plan: PlanningItem,
+		today: string,
+		change: VisualPlanProgressChange,
+	) {
+		if (progressSaves.current.has(plan.id)) return;
+		const latest = plan.progress.manualUpdate;
+		const update =
+			change.entry || latest?.date !== change.date
+				? change
+				: { ...change, entry: { id: latest.id, version: latest.version } };
+		progressSaves.current.add(plan.id);
+		const preview = previewVisualPlanProgress(
+			plan,
+			today,
+			update,
+			progressEditor?.history,
+		);
+		setPendingProgress((current) => new Map(current).set(plan.id, preview));
+		setProgressEditor(null);
+		try {
+			const result = await saveVisualPlanProgress({
+				siteId,
+				planId: plan.id,
+				...update,
+			});
+			if (!result.ok) {
+				toast.error(result.error, { description: plan.work });
+				return;
+			}
+			cache.mergePlanningProgress(
+				drawing.id,
+				plan.id,
+				result.today,
+				result.entries,
+			);
+			const view = progressView.current;
+			if (view.cache === cache && view.drawingId === drawing.id)
+				setIndex(cache.peekPlanning(drawing.id) ?? null);
+			toast.success("Izpilde saglabāta.", { description: plan.work });
+		} catch {
+			toast.error("Neizdevās saglabāt izpildi.", { description: plan.work });
+		} finally {
+			progressSaves.current.delete(plan.id);
+			setPendingProgress((current) => {
+				const remaining = new Map(current);
+				remaining.delete(plan.id);
+				return remaining;
+			});
+		}
+	}
 	const timelinePlans = useMemo(
 		() =>
 			[
@@ -1187,28 +1258,41 @@ export function VisualPlanningPanel({
 								{timelinePlans.length ? (
 									<ul className="space-y-2">
 										{timelinePlans.map((plan, position) => {
-											const status = visualPlanDeadlineStatus(plan);
+											const pending = pendingProgress.get(plan.id);
+											const progress = pending ?? plan.progress;
+											const status = visualPlanDeadlineStatus({
+												...plan,
+												progress,
+											});
 											const percent = visualPlanDisplayPercent(
-												plan.progress.progressPercent,
+												progress.progressPercent,
 											);
 											const color = workColor(plan.work);
 											const contact = index?.contacts?.find(
 												(item) => item.id === plan.contactId,
 											);
 											return (
-												<li key={plan.id}>
+												<li key={plan.id} className="relative">
 													<button
 														type="button"
-														aria-haspopup="dialog"
-														aria-expanded={progressPlanId === plan.id}
+														aria-haspopup={
+															plan.archivedAt ? undefined : "dialog"
+														}
+														aria-expanded={progressEditor?.planId === plan.id}
+														aria-disabled={!!pending || undefined}
 														disabled={saving}
 														className={`w-full rounded-lg border-l-4 bg-muted/20 px-3 py-2 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 ${statusClasses[status]} ${draft?.id === plan.id ? "ring-2 ring-teal-700/30" : ""}`}
 														onClick={(event) => {
+															if (pending) return;
+															if (plan.archivedAt) {
+																selectPlan(plan);
+																return;
+															}
 															progressTrigger.current = event.currentTarget;
-															setProgressPlanId(plan.id);
+															setProgressEditor({ planId: plan.id });
 														}}
 													>
-														<span className="flex items-start gap-2.5">
+														<span className="flex items-start gap-2.5 pr-8">
 															<span className="mt-0.5 font-mono text-[11px] text-muted-foreground">
 																{String(position + 1).padStart(2, "0")}
 															</span>
@@ -1229,7 +1313,6 @@ export function VisualPlanningPanel({
 																<span className="block text-xs text-muted-foreground">
 																	{formatPlanDate(plan.startDate)}–
 																	{formatPlanDate(plan.endDate)}
-																	{percent !== null ? ` · ${percent}%` : ""}
 																</span>
 																{contact ? (
 																	<span className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
@@ -1244,18 +1327,34 @@ export function VisualPlanningPanel({
 																	: visualPlanStatusLabels[status]}
 															</span>
 														</span>
-														<span className="relative mt-2 block h-1.5 overflow-hidden rounded-full bg-muted">
+														<span className="mt-2 flex items-center gap-2">
 															<span
+																className="relative h-2.5 flex-1 overflow-hidden rounded-full bg-muted"
 																aria-hidden="true"
-																data-plan-progress={plan.id}
-																className="absolute inset-y-0 left-0 rounded-full transition-[width] motion-reduce:transition-none"
-																style={{
-																	width: `${percent ?? 0}%`,
-																	backgroundColor: color,
-																}}
-															/>
+															>
+																<span
+																	data-plan-progress={plan.id}
+																	className="absolute inset-y-0 left-0 rounded-full bg-emerald-600 transition-[width] motion-reduce:transition-none dark:bg-emerald-500"
+																	style={{ width: `${percent ?? 0}%` }}
+																/>
+															</span>
+															<span className="w-9 text-right text-xs font-medium tabular-nums">
+																{percent === null ? "—" : `${percent}%`}
+															</span>
 														</span>
 													</button>
+													<Button
+														type="button"
+														size="icon"
+														variant="ghost"
+														className="absolute right-2 top-1.5 size-7 text-muted-foreground"
+														aria-label="Plāna detaļas"
+														title="Plāna detaļas"
+														disabled={saving}
+														onClick={() => selectPlan(plan)}
+													>
+														<Pencil aria-hidden="true" />
+													</Button>
 												</li>
 											);
 										})}
@@ -1926,50 +2025,41 @@ export function VisualPlanningPanel({
 									Pirms nosūtīšanas saglabājiet plānu.
 								</p>
 							) : null}
+							{selectedPlan && (
+								<VisualPlanningProgressHistory
+									key={selectedPlan.id}
+									siteId={siteId}
+									planId={selectedPlan.id}
+									readOnly={!!selectedPlan.archivedAt}
+									pending={pendingProgress.has(selectedPlan.id)}
+									onEdit={(entry, history, trigger) => {
+										progressTrigger.current = trigger;
+										setProgressEditor({
+											planId: selectedPlan.id,
+											entry,
+											history,
+										});
+									}}
+								/>
+							)}
 						</form>
 					) : null}
 				</aside>
 				{progressPlan && index && (
 					<VisualPlanningProgress
 						key={progressPlan.id}
-						siteId={siteId}
-						planId={progressPlan.id}
 						work={progressPlan.work}
 						today={index.today}
-						progress={progressPlan.progress}
-						readOnly={!!progressPlan.archivedAt}
-						onClose={() => setProgressPlanId(null)}
+						progressPercent={progressPlan.progress.progressPercent}
+						entry={progressEditor?.entry}
+						onClose={() => setProgressEditor(null)}
 						onCloseAutoFocus={(event) => {
 							event.preventDefault();
 							progressTrigger.current?.focus();
 						}}
-						onPlanDetails={() => {
-							progressTrigger.current = null;
-							setProgressPlanId(null);
-							selectPlan(progressPlan);
-						}}
-						onSaved={(entries, today) => {
-							const saved = cache
-								.peekPlanning(drawing.id)
-								?.plans.find((plan) => plan.id === progressPlan.id);
-							if (saved) {
-								cache.mergePlanningPlan(drawing.id, {
-									...saved,
-									progress: applyVisualPlanProgressUpdate(
-										saved,
-										saved.progress,
-										today,
-										summarizeVisualPlanProgress(entries),
-									),
-								});
-								if (request.current === progressScope)
-									setIndex(cache.peekPlanning(drawing.id) ?? null);
-							}
-							if (request.current === progressScope)
-								setProgressPlanId((current) =>
-									current === progressPlan.id ? null : current,
-								);
-						}}
+						onSave={(change) =>
+							void saveProgress(progressPlan, index.today, change)
+						}
 					/>
 				)}
 				<AlertDialog

@@ -166,6 +166,45 @@ export type VisualPlanProgressEntry = {
 	version: number;
 };
 
+export type VisualPlanProgressChange = {
+	date: string;
+	percent: number;
+	entry?: Pick<VisualPlanProgressEntry, "id" | "version">;
+};
+
+export function previewVisualPlanProgress(
+	plan: Pick<VisualPlan, "startDate" | "endDate"> & {
+		progress: VisualPlanProgress;
+	},
+	today: string,
+	change: VisualPlanProgressChange,
+	history?: readonly VisualPlanProgressEntry[],
+) {
+	const latest = plan.progress.manualUpdate;
+	if (!history && latest && change.date < latest.date) return plan.progress;
+	const entry = {
+		date: change.date,
+		percent: change.percent,
+		id: change.entry?.id ?? "",
+		version: change.entry?.version ?? 0,
+	};
+	const manual = history
+		? summarizeVisualPlanProgress(
+				[...history.filter((item) => item.id !== entry.id), entry].sort(
+					(first, second) => second.date.localeCompare(first.date),
+				),
+			)
+		: {
+				entry,
+				completedOn:
+					entry.percent === 100
+						? ((latest?.percent === 100
+								? plan.progress.completedOn
+								: undefined) ?? entry.date)
+						: undefined,
+			};
+	return applyVisualPlanProgressUpdate(plan, plan.progress, today, manual);
+}
 export function summarizeVisualPlanProgress(
 	newestFirst: readonly VisualPlanProgressEntry[],
 ) {

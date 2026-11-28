@@ -12,6 +12,11 @@ import {
 	type PlanningImagePlan,
 	planningImageCacheKey,
 } from "./planning-image-cache";
+import {
+	applyVisualPlanProgressUpdate,
+	summarizeVisualPlanProgress,
+	type VisualPlanProgressEntry,
+} from "./planning-model";
 import { PlanningSaveQueue, planningItem } from "./planning-save-queue";
 import type { PreparedPreview } from "./prepared-preview-model";
 import type { PersistentProjectCache } from "./project-persistent-cache";
@@ -578,6 +583,39 @@ export class VisualClientCache {
 
 	mergePlanningPlan(id: string, plan: Parameters<typeof planningItem>[0]) {
 		this.mergePlanningPlans(id, [plan]);
+	}
+
+	mergePlanningProgress(
+		drawingId: string,
+		planId: string,
+		today: string,
+		entries: VisualPlanProgressEntry[],
+	) {
+		const planning = this.planning.get(drawingId)?.value;
+		const manual = summarizeVisualPlanProgress(entries);
+		if (
+			!planning ||
+			!manual ||
+			!planning.plans.some((plan) => plan.id === planId)
+		)
+			return;
+		this.rememberPlanning(drawingId, {
+			...planning,
+			today,
+			plans: planning.plans.map((plan) =>
+				plan.id === planId
+					? {
+							...plan,
+							progress: applyVisualPlanProgressUpdate(
+								plan,
+								plan.progress,
+								today,
+								manual,
+							),
+						}
+					: plan,
+			),
+		});
 	}
 
 	private mergePlanningPlans(

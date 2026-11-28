@@ -636,16 +636,23 @@ afterEach(() => {
 });
 
 function openPlanDetails(task: HTMLElement) {
-	fireEvent.click(task);
 	fireEvent.click(
-		within(screen.getByRole("dialog", { name: "Izpildes progress" })).getByRole(
-			"button",
-			{ name: "Plāna detaļas" },
-		),
+		within(task.closest("li") as HTMLElement).getByRole("button", {
+			name: "Plāna detaļas",
+		}),
 	);
 }
 
-it("updates the progress bar and deadline badge from the sidebar dialog and its history", async () => {
+function pendingProgressSave() {
+	type Result = Awaited<ReturnType<typeof saveVisualPlanProgress>>;
+	let resolve!: (result: Result) => void;
+	const promise = new Promise<Result>((complete) => {
+		resolve = complete;
+	});
+	return { promise, resolve };
+}
+
+it("updates the bar before saving and keeps deadline corrections in the plan details", async () => {
 	const today = "2026-10-19";
 	const earlier = {
 		id: "entry-a",
@@ -660,12 +667,14 @@ it("updates the progress bar and deadline badge from the sidebar dialog and its 
 		version: 1,
 	};
 	const corrected = { ...completed, date: plan.endDate, version: 2 };
+	const firstSave = pendingProgressSave();
+	const cache = new VisualClientCache("site");
 	jest
 		.mocked(getVisualPlanning)
 		.mockResolvedValue({ ...emptyIndex, today, plans: [indexedPlan] });
 	jest
 		.mocked(saveVisualPlanProgress)
-		.mockResolvedValueOnce({ ok: true, entries: [earlier], today })
+		.mockReturnValueOnce(firstSave.promise)
 		.mockResolvedValueOnce({ ok: true, entries: [completed, earlier], today })
 		.mockResolvedValueOnce({ ok: true, entries: [corrected, earlier], today });
 	jest
@@ -676,6 +685,7 @@ it("updates the progress bar and deadline badge from the sidebar dialog and its 
 			siteId="site"
 			drawing={drawing}
 			sidebarOpen
+			resourceCache={cache}
 			onDirtyChange={jest.fn()}
 		/>,
 	);
@@ -695,35 +705,56 @@ it("updates the progress bar and deadline badge from the sidebar dialog and its 
 		fireEvent.click(popup().getByRole("button", { name: "Saglabāt" }));
 	};
 	expect(popup().getByLabelText("Izpildes datums")).toHaveValue(today);
+	expect(
+		popup().queryByRole("button", { name: /Plāna detaļas|Izpildes vēsture/ }),
+	).not.toBeInTheDocument();
 	enter(earlier.date, "55");
-	const partialTask = await screen.findByRole("button", {
-		name: /Smilts.*55%.*Nav pabeigts/,
+	expect(
+		screen.queryByRole("dialog", { name: "Izpildes progress" }),
+	).not.toBeInTheDocument();
+	const partialTask = screen.getByRole("button", {
+		name: /Smilts.*Nav pabeigts.*55%/,
 	});
 	expect(
 		container.querySelector(`[data-plan-progress="${plan.id}"]`),
 	).toHaveStyle({ width: "55%" });
+	expect(
+		cache.peekPlanning(drawing.id)?.plans[0].progress.progressPercent,
+	).toBe(40);
+	expect(toast.success).not.toHaveBeenCalled();
 	expect(saveVisualPlanProgress).toHaveBeenLastCalledWith({
 		siteId: "site",
 		planId: plan.id,
 		date: earlier.date,
 		percent: 55,
 	});
+	await act(async () =>
+		firstSave.resolve({ ok: true, entries: [earlier], today }),
+	);
+	expect(
+		cache.peekPlanning(drawing.id)?.plans[0].progress.progressPercent,
+	).toBe(55);
+	expect(toast.success).toHaveBeenCalledWith("Izpilde saglabāta.", {
+		description: plan.work,
+	});
 
 	fireEvent.click(partialTask);
 	enter(completed.date, "100");
-	fireEvent.click(
-		await screen.findByRole("button", { name: /Smilts.*100%.*Kavējas/ }),
+	await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(2));
+	openPlanDetails(
+		screen.getByRole("button", { name: /Smilts.*Kavējas.*100%/ }),
 	);
-	fireEvent.click(popup().getByRole("button", { name: "Izpildes vēsture" }));
+	fireEvent.click(screen.getByRole("button", { name: "Izpildes vēsture" }));
 	fireEvent.click(
-		await popup().findByRole("button", {
+		await screen.findByRole("button", {
 			name: `Labot izpildi ${completed.date}`,
 		}),
 	);
 	enter(corrected.date, "100");
 	expect(
-		await screen.findByRole("button", { name: /Smilts.*100%.*Laikā/ }),
+		screen.getByRole("button", { name: /Smilts.*Laikā.*100%/ }),
 	).toBeVisible();
+	await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(3));
 	expect(saveVisualPlanProgress).toHaveBeenLastCalledWith({
 		siteId: "site",
 		planId: plan.id,
@@ -732,6 +763,39 @@ it("updates the progress bar and deadline badge from the sidebar dialog and its 
 		entry: { id: completed.id, version: completed.version },
 	});
 	expect(saveVisualPlanningItem).not.toHaveBeenCalled();
+});
+
+it("restores the saved percentage and reports a failed background save", async () => {
+	const save = pendingProgressSave();
+	jest
+		.mocked(getVisualPlanning)
+		.mockResolvedValue({ ...emptyIndex, plans: [indexedPlan] });
+	jest.mocked(saveVisualPlanProgress).mockReturnValueOnce(save.promise);
+	render(
+		<VisualPlanningPanel
+			siteId="site"
+			drawing={drawing}
+			sidebarOpen
+			onDirtyChange={jest.fn()}
+		/>,
+	);
+
+	fireEvent.click(await screen.findByRole("button", { name: /Smilts.*40%/ }));
+	fireEvent.change(screen.getByLabelText("Izpilde %"), {
+		target: { value: "72" },
+	});
+	fireEvent.click(screen.getByRole("button", { name: "Saglabāt" }));
+	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+	expect(screen.getByRole("button", { name: /Smilts.*72%/ })).toBeVisible();
+
+	await act(async () =>
+		save.resolve({ ok: false, error: "Saglabāšana neizdevās." }),
+	);
+	expect(screen.getByRole("button", { name: /Smilts.*40%/ })).toBeEnabled();
+	expect(toast.error).toHaveBeenCalledWith("Saglabāšana neizdevās.", {
+		description: plan.work,
+	});
+	expect(toast.success).not.toHaveBeenCalled();
 });
 
 it("adds project sections from the dropdown and saves the selected section without changing geometry", async () => {
@@ -1002,7 +1066,7 @@ it("opens saved areas in the right drawer and guards closing invalid changes", a
 	expect(screen.getByRole("alertdialog")).toBeInTheDocument();
 	fireEvent.click(screen.getByRole("button", { name: "Atmest un turpināt" }));
 	expect(
-		document.querySelector('[aria-label="Plāna detaļas"]'),
+		document.querySelector('aside[aria-label="Plāna detaļas"]'),
 	).toHaveAttribute("data-state", "closed");
 });
 
@@ -1991,7 +2055,7 @@ it("shows plans chronologically with progress bars", async () => {
 	).toHaveStyle({ width: "40%" });
 	expect(
 		container.querySelector(`[data-plan-progress="${laterPlan.id}"]`),
-	).toHaveStyle({ backgroundColor: "#eab308" });
+	).toHaveClass("bg-emerald-600");
 	expect(screen.getByTestId("planning-pdf")).toHaveTextContent(
 		"Fona krāsas: #16a34a,#eab308",
 	);
