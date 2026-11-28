@@ -60,6 +60,7 @@ type SiteDiaryListMessages = {
   weather: string;
   weatherFor: string;
   weatherLoading: string;
+  weatherLoadFailed: string;
   weatherUnavailableForSite: string;
   weatherMissingGeofence: string;
   weatherNoDataForDay: string;
@@ -735,8 +736,9 @@ const SITE_DIARY_LIST_MESSAGES: Record<OrganizationLanguage, SiteDiaryListMessag
     weather: "Weather",
     weatherFor: "Weather for",
     weatherLoading: "Loading weather…",
+    weatherLoadFailed: "Weather could not be loaded. Please try again.",
     weatherUnavailableForSite: "Weather is available only for sites with geofence polygon.",
-    weatherMissingGeofence: "This site has no geofence polygon, so weather cannot be loaded.",
+    weatherMissingGeofence: "The project location could not be found. Check the project address or mark its location in settings.",
     weatherNoDataForDay: "No weather data is available for this day.",
     weatherHour: "Hour",
     weatherTemperature: "Temperature (°C)",
@@ -857,8 +859,9 @@ const SITE_DIARY_LIST_MESSAGES: Record<OrganizationLanguage, SiteDiaryListMessag
     weather: "Laikapstākļi",
     weatherFor: "Laikapstākļi datumam",
     weatherLoading: "Ielādē laikapstākļus...",
+    weatherLoadFailed: "Neizdevās ielādēt laikapstākļus. Mēģiniet vēlreiz.",
     weatherUnavailableForSite: "Laikapstākļi ir pieejami tikai objektiem ar geofence poligonu.",
-    weatherMissingGeofence: "Šim objektam nav geofence poligona, tāpēc laikapstākļus nevar ielādēt.",
+    weatherMissingGeofence: "Neizdevās atrast objekta atrašanās vietu. Pārbaudiet adresi vai atzīmējiet objektu kartē projekta iestatījumos.",
     weatherNoDataForDay: "Šai dienai nav pieejamu laikapstākļu datu.",
     weatherHour: "Stunda",
     weatherTemperature: "Temperatūra (°C)",

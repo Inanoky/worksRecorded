@@ -580,9 +580,14 @@ function PlanEditor({
 											</span>
 										</div>
 										<p className="mt-2 tabular-nums">
-											{plan.progress.dataIncomplete
-												? `Faktiskais apjoms nav pilnīgs · plāns ${plan.quantity} ${plan.unit}`
-												: `${plan.progress.actualQuantity ?? 0} / ${plan.quantity} ${plan.unit} · ${Math.round(plan.progress.progressPercent ?? 0)}%`}
+										{plan.progress.dataIncomplete
+											? `Faktiskais apjoms nav pilnīgs · plāns ${plan.quantity} ${plan.unit}`
+											: `${plan.progress.actualQuantity ?? 0} / ${plan.quantity} ${plan.unit}`}
+										{plan.progress.manualUpdate
+											? ` · ${plan.progress.manualUpdate.percent}% · ${plan.progress.manualUpdate.date}`
+											: !plan.progress.dataIncomplete
+												? ` · ${Math.round(plan.progress.progressPercent ?? 0)}%`
+												: null}
 										</p>
 										{plan.geometryReviewRequired ? (
 											<p className="mt-1 text-xs font-medium text-amber-800 dark:text-amber-300">

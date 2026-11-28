@@ -155,7 +155,37 @@ export type VisualPlanProgress = {
 	variance: number | null;
 	dataIncomplete: boolean;
 	status: "scheduled" | "active" | "completed" | "overdue";
+	manualUpdate?: VisualPlanProgressEntry;
 };
+
+export type VisualPlanProgressEntry = {
+	id: string;
+	date: string;
+	percent: number;
+	version: number;
+};
+
+export function applyVisualPlanProgressUpdate(
+	plan: Pick<VisualPlan, "startDate" | "endDate">,
+	progress: VisualPlanProgress,
+	today: string,
+	entry?: VisualPlanProgressEntry,
+): VisualPlanProgress {
+	if (!entry) return progress;
+	return {
+		...progress,
+		manualUpdate: entry,
+		progressPercent: entry.percent,
+		status:
+			entry.percent === 100
+				? "completed"
+				: today > plan.endDate
+					? "overdue"
+					: entry.percent > 0 || today >= plan.startDate
+						? "active"
+						: "scheduled",
+	};
+}
 
 export function visualPlanIntervalsOverlap(
 	left: Pick<VisualPlan, "startDate" | "endDate">,

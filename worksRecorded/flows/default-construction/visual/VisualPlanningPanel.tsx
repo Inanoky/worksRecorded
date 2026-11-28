@@ -58,6 +58,7 @@ import {
 import { type VisualDrawing, visualLayers } from "./model";
 import { copyVisualPlanGeometry } from "./planning-copy";
 import {
+	applyVisualPlanProgressUpdate,
 	VISUAL_PLAN_MAX_AREAS,
 	type VisualPlan,
 	type VisualPlanArea,
@@ -67,6 +68,7 @@ import { sameVisualPlanningContent } from "./planning-save-queue";
 import { sectionKey } from "./sections";
 import { usePlanningSaveQueue } from "./usePlanningSaveQueue";
 import { VisualPdf, type VisualPlanAreaSelection } from "./VisualPdf";
+import { VisualPlanningProgress } from "./VisualPlanningProgress";
 import { VisualPlanningSaveStatus } from "./VisualPlanningSaveStatus";
 import { VisualPlanningWhatsApp } from "./VisualPlanningWhatsApp";
 import { VisualPlanningWorkSelect } from "./VisualPlanningWorkSelect";
@@ -1253,6 +1255,9 @@ export function VisualPlanningPanel({
 																	<span className="block text-xs text-muted-foreground">
 																		{formatPlanDate(plan.startDate)}–
 																		{formatPlanDate(plan.endDate)}
+																		{plan.progress.manualUpdate
+																			? ` · ${plan.progress.manualUpdate.percent}%`
+																			: ""}
 																	</span>
 																	{contact ? (
 																		<span className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
@@ -1377,6 +1382,34 @@ export function VisualPlanningPanel({
 								void savePlan();
 							}}
 						>
+							{selectedPlan && (
+								<VisualPlanningProgress
+									key={selectedPlan.id}
+									siteId={siteId}
+									planId={selectedPlan.id}
+									today={index.today}
+									progress={selectedPlan.progress}
+									readOnly={!!selectedPlan.archivedAt}
+									disabled={saving || planPending || dirty || areaEditing}
+									onSaved={(entry, today) => {
+										const current = cache.peekPlanning(drawing.id);
+										const saved = current?.plans.find(
+											(plan) => plan.id === selectedPlan.id,
+										);
+										if (!current || !saved) return;
+										cache.mergePlanningPlan(drawing.id, {
+											...saved,
+											progress: applyVisualPlanProgressUpdate(
+												saved,
+												saved.progress,
+												today,
+												entry,
+											),
+										});
+										setIndex(cache.peekPlanning(drawing.id) ?? null);
+									}}
+								/>
+							)}
 							<div className="flex items-center justify-end gap-3">
 								<div className="flex items-center gap-2">
 									<span className="text-xs tabular-nums text-muted-foreground">

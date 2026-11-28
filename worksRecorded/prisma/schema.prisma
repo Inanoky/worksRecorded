@@ -763,6 +763,7 @@ model ConstructionPlan {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   revisions   ConstructionPlanRevision[]
+  progressUpdates ConstructionPlanProgress[]
   whatsAppTaskSends WhatsAppTaskSend[]
 
   @@unique([siteId, date, matchKey, planType])
@@ -797,6 +798,19 @@ model ConstructionPlanRevision {
   createdAt DateTime @default(now())
 
   @@index([planId, createdAt])
+}
+
+model ConstructionPlanProgress {
+  id        String           @id @default(uuid())
+  planId    String
+  plan      ConstructionPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  date      DateTime         @db.Date
+  percent   Int
+  version   Int              @default(1)
+  updatedAt DateTime         @updatedAt
+  updatedBy String
+
+  @@unique([planId, date])
 }
 
 model ConstructionDiaryReviewQueue {

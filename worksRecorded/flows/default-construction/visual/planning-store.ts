@@ -15,6 +15,7 @@ import { organizationContactReferenceSchema } from "./planning-contact-reference
 import { serializeVisualPlanningContact } from "./planning-contacts";
 import { visualWorkGeometry } from "./planning-copy";
 import {
+	applyVisualPlanProgressUpdate,
 	compareVisualPlanProgress,
 	findVisualPlanConflict,
 	VISUAL_PLAN_TYPE,
@@ -23,6 +24,10 @@ import {
 	visualPlanAreasSchema,
 	visualPlanInputSchema,
 } from "./planning-model";
+import {
+	progressEntrySelect,
+	serializePlanProgressEntry,
+} from "./planning-progress-store";
 import { sectionCatalogForProject } from "./section-catalog";
 import { readVisualSections, sectionKey } from "./sections";
 import { loadVisualDrawing, requireVisualAccess } from "./store";
@@ -231,6 +236,13 @@ export async function loadVisualPlanningProjectData(
 		prisma.constructionPlan.findMany({
 			where: { siteId, planType: VISUAL_PLAN_TYPE },
 			orderBy: [{ archivedAt: "asc" }, { startDate: "asc" }, { date: "asc" }],
+			include: {
+				progressUpdates: {
+					orderBy: { date: "desc" },
+					take: 1,
+					select: progressEntrySelect,
+				},
+			},
 		}),
 		prisma.visualPlanningContact.findMany({
 			where: { siteId },
@@ -261,7 +273,12 @@ export async function loadVisualPlanningProjectData(
 		organizationContacts,
 		actualRows,
 		whatsAppSends,
-		plans: (rows as unknown as StoredVisualPlan[]).map(serializeVisualPlan),
+		plans: rows.map((row) => ({
+			...serializeVisualPlan(row),
+			...(row.progressUpdates?.[0]
+				? { latestProgress: serializePlanProgressEntry(row.progressUpdates[0]) }
+				: {}),
+		})),
 	};
 }
 
@@ -316,9 +333,14 @@ export function visualPlansForLocation(
 				)
 				.map(serializeVisualPlanningContact),
 		],
-		plans: plans.map((plan) => ({
+		plans: plans.map(({ latestProgress, ...plan }) => ({
 			...plan,
-			progress: compareVisualPlanProgress(plan, actuals, today),
+			progress: applyVisualPlanProgressUpdate(
+				plan,
+				compareVisualPlanProgress(plan, actuals, today),
+				today,
+				latestProgress,
+			),
 			whatsAppSends: whatsAppSends
 				.filter((send) => send.planId === plan.id)
 				.slice(0, 10)

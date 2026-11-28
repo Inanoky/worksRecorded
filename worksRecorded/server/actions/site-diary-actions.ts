@@ -28,7 +28,15 @@ import { auditZtcMutation } from "@/flows/ztc-production/lib/ztc-record-audit";
 import { getDiarySourcePhotoUrls } from "@/flows/default-construction/backend/diary-photo-source";
 import { prepareDiaryReviewScope } from "@/flows/default-construction/backend/diary-review-queue";
 import { diaryReviewSourceMetadata } from "@/flows/default-construction/lib/diary-review-pilot";
-import { hasInlineDiaryPhotos } from "@/flows/default-construction/lib/diary-photos";
+import { hasInlineDiaryPhotos, LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
+import { dateSchema, plannerToday } from "@/flows/default-construction/planner/model";
+import {
+  fetchSiteWeatherDay,
+  isWeatherLocation,
+  projectWeatherAddress,
+  siteWeatherMapLocation,
+  type WeatherCoordinates,
+} from "@/lib/site-diary/site-day-weather";
 
 import { inspect } from "node:util";
 import defaultConfig from "@/components/sitediary/configs/defaultConfig.json";
@@ -1238,116 +1246,41 @@ export async function getSiteWeatherAvailability(siteId: string) {
 export async function getSiteDayWeather(args: {
   siteId: string;
   dayISO: string;
+  addressLocation?: WeatherCoordinates;
 }) {
-  await requireUser();
-  const dayISO = parseDateKey(args.dayISO);
-  console.log("[weather] getSiteDayWeather called", {
-    siteId: args.siteId,
-    dayISO,
-  });
-  const site = await prisma.site.findUnique({
-    where: { id: args.siteId },
-    select: { geofencePolygon: true },
-  });
-
-  if (!site) throw new Error("Site not found.");
-  if (!site.geofencePolygon) {
-    console.warn("[weather] getSiteDayWeather: missing geofencePolygon", {
-      siteId: args.siteId,
+  const empty = { location: null, hours: [], address: null };
+  try {
+    const user = await requireUser();
+    const dayISO = dateSchema.parse(args.dayISO);
+    const authorized = await orgCheck(user.id, args.siteId);
+    if (!authorized) return { ...empty, unavailableReason: "access" as const };
+    const site = await prisma.site.findUnique({
+      where: { id: args.siteId, organizationId: authorized.organizationId },
+      select: { geofencePolygon: true, geofenceMapLink: true, name: true, description: true },
     });
-    throw new Error(
-      "Please mark site location in Settings (geofence polygon is missing).",
-    );
-  }
+    if (!site) return { ...empty, unavailableReason: "access" as const };
+    const limeni = authorized.organizationId === LIMENI_ORGANIZATION_ID;
+    const address = limeni ? projectWeatherAddress(site.name, site.description) : null;
+    const geocoded = args.addressLocation;
+    const mapLocation = (site.geofencePolygon ? computePolygonCentroid(site.geofencePolygon) : null) ??
+      (limeni ? siteWeatherMapLocation(site.geofenceMapLink) : null);
+    const location = isWeatherLocation(mapLocation) ? mapLocation :
+      address && isWeatherLocation(geocoded) &&
+        geocoded.latitude >= 55.5 && geocoded.latitude <= 58.2 &&
+        geocoded.longitude >= 20.7 && geocoded.longitude <= 28.3 ? geocoded : null;
+    if (!location) return { ...empty, address, unavailableReason: "location" as const };
 
-  console.log("[weather] getSiteDayWeather: geofencePolygon snapshot", {
-    siteId: args.siteId,
-    geofenceType: typeof site.geofencePolygon,
-    geofencePreview: JSON.stringify(site.geofencePolygon).slice(0, 800),
-  });
-  const center = computePolygonCentroid(site.geofencePolygon);
-  if (!center) {
-    console.error("[weather] getSiteDayWeather: centroid calculation failed", {
-      siteId: args.siteId,
-      geofencePolygon: site.geofencePolygon,
-    });
-    throw new Error("Could not determine center of the geofence polygon.");
-  }
-  console.log("[weather] getSiteDayWeather: centroid", {
-    siteId: args.siteId,
-    center,
-  });
-
-  const todayISO = new Date().toISOString().slice(0, 10);
-  const baseUrl =
-    dayISO <= todayISO
-      ? "https://archive-api.open-meteo.com/v1/archive"
-      : "https://api.open-meteo.com/v1/forecast";
-
-  const params = new URLSearchParams({
-    latitude: center.latitude.toString(),
-    longitude: center.longitude.toString(),
-    start_date: dayISO,
-    end_date: dayISO,
-    timezone: "UTC",
-    hourly: "temperature_2m,wind_speed_10m,precipitation",
-  });
-
-  const weatherUrl = `${baseUrl}?${params.toString()}`;
-  console.log("[weather] getSiteDayWeather: fetching provider", {
-    siteId: args.siteId,
-    dayISO,
-    weatherUrl,
-  });
-  const response = await fetch(weatherUrl, { cache: "no-store" });
-  if (!response.ok) {
-    console.error("[weather] getSiteDayWeather: provider request failed", {
-      siteId: args.siteId,
+    return {
       dayISO,
-      status: response.status,
-      statusText: response.statusText,
-    });
-    throw new Error("Failed to fetch weather from provider.");
+      address,
+      location,
+      hours: await fetchSiteWeatherDay(dayISO, plannerToday(), location),
+      unavailableReason: undefined,
+    };
+  } catch (error) {
+    console.warn("[weather] journal lookup failed", { siteId: args.siteId, error });
+    return { ...empty, unavailableReason: "provider" as const };
   }
-
-  const payload = await response.json();
-  const hourly = payload?.hourly ?? {};
-  const times: string[] = Array.isArray(hourly.time) ? hourly.time : [];
-  const temperatures: Array<number | null> = Array.isArray(
-    hourly.temperature_2m,
-  )
-    ? hourly.temperature_2m
-    : [];
-  const windSpeeds: Array<number | null> = Array.isArray(hourly.wind_speed_10m)
-    ? hourly.wind_speed_10m
-    : [];
-  const precipitation: Array<number | null> = Array.isArray(
-    hourly.precipitation,
-  )
-    ? hourly.precipitation
-    : [];
-
-  const hours: WeatherHourRow[] = [];
-  for (let i = 0; i < times.length; i += 1) {
-    const timestamp = times[i];
-    if (typeof timestamp !== "string") continue;
-    const hour = Number(timestamp.slice(11, 13));
-    if (!Number.isFinite(hour)) continue;
-
-    hours.push({
-      hour,
-      temperatureC: temperatures[i] == null ? null : Number(temperatures[i]),
-      windSpeedMs: windSpeeds[i] == null ? null : Number(windSpeeds[i]),
-      precipitationMm:
-        precipitation[i] == null ? null : Number(precipitation[i]),
-    });
-  }
-
-  return {
-    dayISO,
-    location: center,
-    hours,
-  };
 }
 
 export async function syncRecentActiveDaysWeather() {

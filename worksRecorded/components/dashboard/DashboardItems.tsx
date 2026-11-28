@@ -229,14 +229,19 @@ export function DashboardProjectNavigation({
 				/>
 			</div>
 		);
-	if (!projectName || !projectId || !isProjectRoute) return null;
+	const activeProjectName =
+		projectName ||
+		(searchProjects
+			? availableProjects.find((project) => project.id === projectId)?.name
+			: "");
+	if (!activeProjectName || !projectId || !isProjectRoute) return null;
 
 	return (
 		<div className="hidden min-h-[54px] w-full items-center gap-2 border-t bg-muted/25 px-4 py-1.5 lg:flex lg:px-8">
 			<ProjectSwitcher
 				showAllProjects={fimaCollaborationEnabled}
 				activeProjectId={projectId}
-				activeProjectName={projectName}
+				activeProjectName={activeProjectName}
 				availableProjects={availableProjects}
 				isActive={isProjectOverviewRoute(projectId, pathname)}
 				labels={labels}
@@ -246,6 +251,7 @@ export function DashboardProjectNavigation({
 				pathname={pathname}
 				prefetchOnIntent={!constructionBootstrapClickOnly}
 				searchable={searchProjects}
+				recentScope={searchProjects ? (cacheScope ?? undefined) : undefined}
 			/>
 
 			<div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
@@ -418,6 +424,7 @@ function ProjectSwitcher({
 	pathname,
 	prefetchOnIntent = true,
 	searchable = false,
+	recentScope,
 }: {
 	showAllProjects?: boolean;
 	activeProjectId: string;
@@ -431,6 +438,7 @@ function ProjectSwitcher({
 	pathname: string;
 	prefetchOnIntent?: boolean;
 	searchable?: boolean;
+	recentScope?: string;
 }) {
 	const [open, setOpen] = useState(false);
 	const [search, setSearch] = useState("");
@@ -439,6 +447,29 @@ function ProjectSwitcher({
 	const intentTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const preparedProjects = useRef(new Set<string>());
 	const workspace = useWorkspaceNavigation();
+	const [recent, setRecent] = useState<{ scope: string; ids: string[] } | null>(
+		null,
+	);
+	useEffect(() => {
+		if (!recentScope) return;
+		const key = `project-switcher:recent:${recentScope}`;
+		let ids: string[] = [activeProjectId];
+		try {
+			const stored: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+			if (Array.isArray(stored)) {
+				ids = ids
+					.concat(
+						stored.filter(
+							(item): item is string =>
+								typeof item === "string" && item !== activeProjectId,
+						),
+					)
+					.slice(0, 20);
+			}
+			localStorage.setItem(key, JSON.stringify(ids));
+		} catch {}
+		setRecent({ scope: recentScope, ids });
+	}, [activeProjectId, recentScope]);
 	const projects = normalizeProjectSwitcherOptions(
 		showAllProjects
 			? [{ id: "__all__", name: "Visi projekti" }, ...availableProjects]
@@ -446,6 +477,19 @@ function ProjectSwitcher({
 		activeProjectId,
 		activeProjectName,
 	);
+	if (recentScope) {
+		const visited = recent?.scope === recentScope ? recent.ids : [];
+		const priority = new Map(
+			[activeProjectId, ...visited.filter((id) => id !== activeProjectId)].map(
+				(id, index) => [id, index],
+			),
+		);
+		projects.sort(
+			(first, second) =>
+				(priority.get(first.id) ?? priority.size) -
+				(priority.get(second.id) ?? priority.size),
+		);
+	}
 	const query = normalizeProjectSearch(search.trim());
 	const visibleProjects = query
 		? projects.filter(({ name }) =>

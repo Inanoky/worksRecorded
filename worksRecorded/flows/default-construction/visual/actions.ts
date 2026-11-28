@@ -10,6 +10,11 @@ import {
 	persistVisualPlanningContact,
 	restoreVisualPlanningContact,
 } from "./planning-contacts";
+import {
+	listPlanProgress,
+	persistPlanProgress,
+	PlanProgressChangedError,
+} from "./planning-progress-store";
 import { revokeVisualPlanningShare } from "./planning-share-store";
 import {
 	archiveVisualPlan,
@@ -312,6 +317,40 @@ export async function saveVisualPlanningItem(input: unknown) {
 		};
 	} catch (error) {
 		return planningFailure(error);
+	}
+}
+
+export async function getVisualPlanProgress(input: unknown) {
+	try {
+		const user = await requireUser();
+		return {
+			ok: true as const,
+			entries: await listPlanProgress(user.id, input),
+		};
+	} catch {
+		return { ok: false as const, error: "Neizdevās ielādēt izpildes vēsturi." };
+	}
+}
+
+export async function saveVisualPlanProgress(input: unknown) {
+	try {
+		const user = await requireUser();
+		const result = await persistPlanProgress(user.id, input);
+		revalidateVisualPlanning((input as { siteId?: unknown })?.siteId);
+		return { ok: true as const, ...result };
+	} catch (error) {
+		const code = (error as { code?: string } | null)?.code;
+		return {
+			ok: false as const,
+			error:
+				error instanceof PlanProgressChangedError
+					? error.message
+					: code === "P2002"
+						? "Šim datumam jau ir ieraksts. Atveriet vēsturi, lai to labotu."
+						: code === "P2034"
+							? "Izpilde tikko mainīta. Atjaunojiet vēsturi un mēģiniet vēlreiz."
+							: "Neizdevās saglabāt izpildi.",
+		};
 	}
 }
 

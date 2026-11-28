@@ -1,5 +1,6 @@
 import type { saveVisualPlanningItem } from "./actions";
 import {
+	applyVisualPlanProgressUpdate,
 	compareVisualPlanProgress,
 	type VisualPlan,
 	type VisualPlanInput,
@@ -26,7 +27,18 @@ export function planningItem(
 	previous: (VisualPlan & { progress: VisualPlanProgress }) | undefined,
 	today: string,
 ) {
-	if (plan.progress) return { ...plan, progress: plan.progress };
+	const manualUpdate =
+		plan.progress?.manualUpdate ?? previous?.progress.manualUpdate;
+	if (plan.progress)
+		return {
+			...plan,
+			progress: applyVisualPlanProgressUpdate(
+				plan,
+				plan.progress,
+				today,
+				manualUpdate,
+			),
+		};
 	const sameActuals =
 		previous &&
 		["work", "location", "unit", "startDate"].every(
@@ -38,28 +50,38 @@ export function planningItem(
 		const actual = previous.progress.actualQuantity;
 		return {
 			...plan,
-			progress: {
-				...progress,
-				...previous.progress,
-				progressPercent:
-					actual === null ? null : (actual / plan.quantity) * 100,
-				variance: actual === null ? null : actual - plan.quantity,
-				status:
-					actual !== null && actual >= plan.quantity
-						? ("completed" as const)
-						: progress.status,
-			},
+			progress: applyVisualPlanProgressUpdate(
+				plan,
+				{
+					...progress,
+					...previous.progress,
+					progressPercent:
+						actual === null ? null : (actual / plan.quantity) * 100,
+					variance: actual === null ? null : actual - plan.quantity,
+					status:
+						actual !== null && actual >= plan.quantity
+							? ("completed" as const)
+							: progress.status,
+				},
+				today,
+				manualUpdate,
+			),
 		};
 	}
 	return {
 		...plan,
-		progress: {
-			...progress,
-			actualQuantity: null,
-			progressPercent: null,
-			variance: null,
-			dataIncomplete: true,
-		},
+		progress: applyVisualPlanProgressUpdate(
+			plan,
+			{
+				...progress,
+				actualQuantity: null,
+				progressPercent: null,
+				variance: null,
+				dataIncomplete: true,
+			},
+			today,
+			manualUpdate,
+		),
 	};
 }
 

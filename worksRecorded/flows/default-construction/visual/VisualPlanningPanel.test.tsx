@@ -12,9 +12,11 @@ import { type Action, toast } from "sonner";
 import {
 	addVisualSection,
 	archiveVisualPlanningItem,
+	getVisualPlanProgress,
 	getVisualPlanning,
 	restoreVisualPlanningItem,
 	saveVisualDrawingScale,
+	saveVisualPlanProgress,
 	saveVisualPlanningItem,
 } from "./actions";
 import type { VisualDrawing } from "./model";
@@ -48,6 +50,8 @@ import {
 jest.mock("./actions", () => ({
 	addVisualSection: jest.fn(),
 	getVisualPlanning: jest.fn(),
+	getVisualPlanProgress: jest.fn(),
+	saveVisualPlanProgress: jest.fn(),
 	saveVisualPlanningItem: jest.fn(),
 	archiveVisualPlanningItem: jest.fn(),
 	restoreVisualPlanningItem: jest.fn(),
@@ -630,6 +634,94 @@ beforeEach(() => {
 afterEach(() => {
 	jest.restoreAllMocks();
 	jest.useRealTimers();
+});
+
+it("records dated progress, marks the task complete and corrects an older update", async () => {
+	const today = "2026-10-16";
+	const earlier = {
+		id: "entry-a",
+		date: "2026-10-14",
+		percent: 55,
+		version: 1,
+	};
+	const latest = { id: "entry-b", date: today, percent: 100, version: 1 };
+	jest
+		.mocked(getVisualPlanning)
+		.mockResolvedValue({ ...emptyIndex, today, plans: [indexedPlan] });
+	jest
+		.mocked(saveVisualPlanProgress)
+		.mockResolvedValueOnce({ ok: true, entries: [earlier], today })
+		.mockResolvedValueOnce({ ok: true, entries: [latest, earlier], today })
+		.mockResolvedValueOnce({
+			ok: true,
+			entries: [latest, { ...earlier, percent: 60, version: 2 }],
+			today,
+		});
+	jest
+		.mocked(getVisualPlanProgress)
+		.mockResolvedValue({ ok: true, entries: [latest, earlier] });
+	render(
+		<VisualPlanningPanel
+			siteId="site"
+			drawing={drawing}
+			sidebarOpen
+			onDirtyChange={jest.fn()}
+		/>,
+	);
+
+	fireEvent.click(
+		await screen.findByRole("button", { name: /Smilts.*12\.10\.2026/ }),
+	);
+	fireEvent.change(screen.getByLabelText("Izpildes datums"), {
+		target: { value: earlier.date },
+	});
+	fireEvent.change(screen.getByLabelText("Izpilde %"), {
+		target: { value: "55" },
+	});
+	fireEvent.click(screen.getByRole("button", { name: "Saglabāt izpildi" }));
+	expect(
+		await screen.findByRole("button", { name: /Smilts.*55%/ }),
+	).toBeVisible();
+	expect(saveVisualPlanProgress).toHaveBeenLastCalledWith({
+		siteId: "site",
+		planId: plan.id,
+		date: earlier.date,
+		percent: 55,
+	});
+
+	fireEvent.click(screen.getByRole("button", { name: "Atzīmēt kā pabeigtu" }));
+	expect(
+		await screen.findByRole("button", { name: /Smilts.*100%.*Izpildīts/ }),
+	).toBeVisible();
+	expect(saveVisualPlanProgress).toHaveBeenLastCalledWith({
+		siteId: "site",
+		planId: plan.id,
+		date: today,
+		percent: 100,
+	});
+
+	fireEvent.click(screen.getByRole("button", { name: "Izpildes vēsture" }));
+	fireEvent.click(
+		await screen.findByRole("button", {
+			name: `Labot izpildi ${earlier.date}`,
+		}),
+	);
+	fireEvent.change(screen.getByLabelText("Izpilde %"), {
+		target: { value: "60" },
+	});
+	fireEvent.click(screen.getByRole("button", { name: "Saglabāt labojumu" }));
+	expect(await screen.findByText("60%")).toBeVisible();
+	expect(
+		screen.getByRole("button", { name: /Smilts.*100%.*Izpildīts/ }),
+	).toBeVisible();
+	expect(saveVisualPlanProgress).toHaveBeenLastCalledWith({
+		siteId: "site",
+		planId: plan.id,
+		date: earlier.date,
+		percent: 60,
+		entry: { id: earlier.id, version: earlier.version },
+	});
+	expect(saveVisualPlanningItem).not.toHaveBeenCalled();
 });
 
 it("adds project sections from the dropdown and saves the selected section without changing geometry", async () => {
@@ -1790,6 +1882,11 @@ it("requires assigning a contact and blocks sending unsaved changes", async () =
 	expect(
 		screen.queryByText("Pirms nosūtīšanas saglabājiet plānu."),
 	).not.toBeInTheDocument();
+	await waitFor(() =>
+		expect(saveVisualPlanningItem).toHaveBeenCalledWith(
+			expect.objectContaining({ id: plan.id, quantity: 25 }),
+		),
+	);
 });
 
 it("shows full history and filters the PDF cumulatively with the bottom slider", async () => {

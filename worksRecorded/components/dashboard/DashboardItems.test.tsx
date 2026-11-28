@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { AnchorHTMLAttributes, MouseEvent, ReactNode } from "react";
+import { ProjectLoadingProgressProvider } from "@/components/providers/ProjectLoadingProgressProvider";
 import { ProjectProvider } from "@/components/providers/ProjectProvider";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import { DEFAULT_PRODUCTION_FLOW_CONFIG } from "@/lib/production-flow/config";
@@ -649,6 +650,44 @@ it("searches Līmeni projects inside the dropdown and selects a match with the k
 	await user.keyboard("{Enter}");
 	expect(screen.queryByRole("menu")).not.toBeInTheDocument();
 	expect(window.sessionStorage.getItem("project:limeni-nav")).toContain('"upb"');
+});
+
+it("shows opened Līmeni projects ahead of unvisited projects after a reload", async () => {
+	const scope = "recent-user:limeni";
+	const key = `project-switcher:recent:${scope}`;
+	const projects = [
+		{ id: "upb", name: "Hipokrātu iela 2" },
+		{ id: "raudas", name: "Raudas iela 16" },
+		{ id: "smerla", name: "Šmerļa iela 3" },
+	];
+	window.localStorage.removeItem(key);
+	const navigation = (
+		<ProjectLoadingProgressProvider enabled={false} cacheScope={scope}>
+			<ProjectProvider userId="recent-user">
+				<DashboardProjectNavigation
+					searchProjects
+					availableProjects={projects}
+					organizationLanguage="lv"
+				/>
+			</ProjectProvider>
+		</ProjectLoadingProgressProvider>
+	);
+	mockPathname = "/dashboard/sites/raudas/izpildshemas";
+	const firstPage = render(navigation);
+	await waitFor(() =>
+		expect(window.localStorage.getItem(key)).toBe('["raudas"]'),
+	);
+	firstPage.unmount();
+
+	mockPathname = "/dashboard/sites/smerla/izpildshemas";
+	render(navigation);
+	await userEvent
+		.setup()
+		.click(screen.getByRole("button", { name: "Mainīt projektu" }));
+	expect(
+		screen.getAllByRole("menuitem").map((item) => item.textContent),
+	).toEqual(["Šmerļa iela 3", "Raudas iela 16", "Hipokrātu iela 2"]);
+	window.localStorage.removeItem(key);
 });
 
 it("shows Acts for the enabled FIMA project and preserves the Acts route when switching projects", async () => {

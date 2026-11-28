@@ -5,6 +5,7 @@ import type { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import defaultConfig from "@/components/sitediary/configs/defaultConfig.json";
+import { LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
 import { getDefaultConstructionQuantityComparison } from "@/flows/default-construction/lib/quantity-plan-actual";
 import {
 	createDefaultConstructionRecordCostCalculator,
@@ -26,10 +27,15 @@ import {
 	weekStart,
 } from "@/flows/default-construction/planner/model";
 import {
+	applyVisualPlanProgressUpdate,
 	compareVisualPlanProgress,
 	VISUAL_PLAN_TYPE,
 	type VisualPlanActual,
 } from "@/flows/default-construction/visual/planning-model";
+import {
+	progressEntrySelect,
+	serializePlanProgressEntry,
+} from "@/flows/default-construction/visual/planning-progress-store";
 import { resolveFlowModuleKeyForRuntime } from "@/lib/flows/resolve-flow-module-server";
 import { prisma } from "@/lib/utils/db";
 
@@ -132,6 +138,13 @@ export async function loadConstructionWeek(siteId: string, date: string) {
 					date: { gte: new Date(start) },
 				},
 				orderBy: [{ date: "asc" }, { startDate: "asc" }],
+				include: {
+					progressUpdates: site.organizationId === LIMENI_ORGANIZATION_ID && {
+						orderBy: { date: "desc" },
+						take: 1,
+						select: progressEntrySelect,
+					},
+				},
 			}),
 		]);
 		const today = plannerToday();
@@ -206,10 +219,12 @@ export async function loadConstructionWeek(siteId: string, date: string) {
 				return [
 					{
 						...visualPlan,
-						progress: compareVisualPlanProgress(
+						progress: applyVisualPlanProgressUpdate(
 							visualPlan,
-							visualActuals,
+							compareVisualPlanProgress(visualPlan, visualActuals, today),
 							today,
+							row.progressUpdates?.[0] &&
+								serializePlanProgressEntry(row.progressUpdates[0]),
 						),
 					},
 				];

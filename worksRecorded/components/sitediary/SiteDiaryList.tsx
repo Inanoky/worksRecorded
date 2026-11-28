@@ -796,10 +796,12 @@ export default function SiteDiaryCalendar({
   const [weatherDate, setWeatherDate] = React.useState<Date | null>(null);
   const [weatherLoading, setWeatherLoading] = React.useState(false);
   const [weatherError, setWeatherError] = React.useState<string | null>(null);
+  const weatherRequest = React.useRef(0);
   const [weatherHours, setWeatherHours] = React.useState<WeatherHour[]>([]);
   const [weatherLocation, setWeatherLocation] = React.useState<{
     latitude: number;
     longitude: number;
+    address?: string | null;
   } | null>(null);
 
   // Calendar state
@@ -2705,22 +2707,39 @@ export default function SiteDiaryCalendar({
 
   const openWeather = async (date: Date) => {
     if (!siteId) return;
+    const request = ++weatherRequest.current;
     const dayISO = toLocalDateKey(date);
     setWeatherDate(date);
     setWeatherDialogOpen(true);
     setWeatherLoading(true);
     setWeatherError(null);
     setWeatherHours([]);
+    setWeatherLocation(null);
 
     try {
-      const weather = await getSiteDayWeather({ siteId, dayISO });
-      setWeatherHours(Array.isArray(weather?.hours) ? weather.hours : []);
-      setWeatherLocation(weather?.location ?? null);
-    } catch (e: any) {
-      setWeatherError(e?.message ?? "Failed to load weather.");
-      setWeatherLocation(null);
+      let weather = await getSiteDayWeather({ siteId, dayISO });
+      if (request !== weatherRequest.current) return;
+      const address = weather?.address;
+      if (weather?.unavailableReason === "location" && address) {
+        const addressLocation = await import("@/lib/site-diary/weather-address-client")
+          .then(({ geocodeWeatherAddress }) => geocodeWeatherAddress(address))
+          .catch(() => null);
+        if (request !== weatherRequest.current) return;
+        if (addressLocation) weather = await getSiteDayWeather({ siteId, dayISO, addressLocation });
+      }
+      if (request !== weatherRequest.current) return;
+      if (weather?.unavailableReason) {
+        setWeatherError(weather.unavailableReason === "location"
+          ? t.weatherMissingGeofence
+          : t.weatherLoadFailed);
+        return;
+      }
+      setWeatherHours(weather?.hours ?? []);
+      setWeatherLocation(weather?.location ? { ...weather.location, address: weather.address } : null);
+    } catch {
+      if (request === weatherRequest.current) setWeatherError(t.weatherLoadFailed);
     } finally {
-      setWeatherLoading(false);
+      if (request === weatherRequest.current) setWeatherLoading(false);
     }
   };
 
@@ -7528,7 +7547,10 @@ export default function SiteDiaryCalendar({
           </DialogContent>
         </Dialog>
 
-        <Dialog open={weatherDialogOpen} onOpenChange={setWeatherDialogOpen}>
+        <Dialog open={weatherDialogOpen} onOpenChange={(open) => {
+          if (!open) weatherRequest.current++;
+          setWeatherDialogOpen(open);
+        }}>
           <DialogContent className="max-w-3xl">
             <DialogHeader>
               <DialogTitle>
@@ -7563,8 +7585,11 @@ export default function SiteDiaryCalendar({
               <div className="space-y-3">
                 {weatherLocation ? (
                   <p className="text-xs text-muted-foreground">
-                    Lat: {weatherLocation.latitude.toFixed(6)} • Lon:{" "}
-                    {weatherLocation.longitude.toFixed(6)}
+                    {weatherLocation.address ?? `${weatherLocation.latitude.toFixed(6)}, ${weatherLocation.longitude.toFixed(6)}`}
+                    {" · "}
+                    <a href="https://open-meteo.com/" target="_blank" rel="noreferrer" className="underline underline-offset-2">
+                      Open-Meteo
+                    </a>
                   </p>
                 ) : null}
 
@@ -7596,8 +7621,8 @@ export default function SiteDiaryCalendar({
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {weatherHours.map((h) => (
-                        <TableRow key={h.hour}>
+                      {weatherHours.map((h, index) => (
+                        <TableRow key={h.hour * 100 + index}>
                           <TableCell>
                             {String(h.hour).padStart(2, "0")}:00
                           </TableCell>
