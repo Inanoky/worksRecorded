@@ -802,6 +802,7 @@ export default function SiteDiaryCalendar({
     latitude: number;
     longitude: number;
     address?: string | null;
+    addressFromRegistry: boolean;
   } | null>(null);
 
   // Calendar state
@@ -2735,7 +2736,11 @@ export default function SiteDiaryCalendar({
         return;
       }
       setWeatherHours(weather?.hours ?? []);
-      setWeatherLocation(weather?.location ? { ...weather.location, address: weather.address } : null);
+      setWeatherLocation(weather?.location ? {
+        ...weather.location,
+        address: weather.address,
+        addressFromRegistry: weather.addressFromRegistry,
+      } : null);
     } catch {
       if (request === weatherRequest.current) setWeatherError(t.weatherLoadFailed);
     } finally {
@@ -7590,6 +7595,14 @@ export default function SiteDiaryCalendar({
                     <a href="https://open-meteo.com/" target="_blank" rel="noreferrer" className="underline underline-offset-2">
                       Open-Meteo
                     </a>
+                    {weatherLocation.addressFromRegistry && (
+                      <>
+                        {" · "}
+                        <a href="https://data.gov.lv/dati/dataset/varis-atvertie-dati" target="_blank" rel="noreferrer" className="underline underline-offset-2">
+                          Valsts zemes dienests
+                        </a>
+                      </>
+                    )}
                   </p>
                 ) : null}
 

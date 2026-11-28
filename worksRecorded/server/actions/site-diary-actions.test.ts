@@ -138,6 +138,7 @@ import {
   getPhotosByDate,
   getSiteDiaryMediaOnlyDays,
   getSiteDiaryRecordsPage,
+  getSiteDayWeather,
   getSitediaryRecordsBySiteIdForExcel,
   getSiteDiaryProjectCopyTargets,
   movePhotoToDate,
@@ -155,6 +156,31 @@ import { prisma } from "@/lib/utils/db";
 import { orgCheck } from "./shared-actions";
 import { runWithWhatsappSourceContext } from "@/server/ai-flows/agents/whatsapp-agent/whatsappSourceContext";
 import * as diaryReviewQueue from "@/flows/default-construction/backend/diary-review-queue";
+
+it("loads Līmeni weather from the project name without browser coordinates", async () => {
+  jest.mocked(requireUser).mockResolvedValueOnce({ id: "user-1" } as never);
+  jest.mocked(orgCheck).mockResolvedValueOnce({ organizationId: "58467603-196e-4661-83ff-fe26e4b0ff0b" } as never);
+  siteFindUniqueMock.mockResolvedValueOnce({ name: "Šmerļa iela 3", geofencePolygon: null, geofenceMapLink: null });
+  const originalFetch = globalThis.fetch;
+  const fetchWeather = jest.fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ success: true, result: { records: [
+      { STD: "Šmerļa iela 3, Rīga, LV-1006", DD_N: 56.979963, DD_E: 24.20962 },
+    ], total: 1 } }) })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ hourly: { time: ["2026-11-17T00:00"], temperature_2m: [4] } }) });
+  globalThis.fetch = fetchWeather;
+  try {
+    await expect(getSiteDayWeather({ siteId: "site-1", dayISO: "2026-11-17" })).resolves.toMatchObject({
+      address: "Šmerļa iela 3",
+      addressFromRegistry: true,
+      hours: [{ hour: 0, temperatureC: 4 }],
+    });
+    const addressQuery = new URL(fetchWeather.mock.calls[0][0]);
+    expect(addressQuery.searchParams.get("q")).toBe("Šmerļa iela 3");
+    expect(new URL(fetchWeather.mock.calls[1][0]).searchParams.get("start_date")).toBe("2026-11-17");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
 
 describe("BIS estimate quantity units", () => {
 	const options = {

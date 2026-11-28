@@ -39,21 +39,13 @@ export function siteWeatherMapLocation(link: string | null) {
 	}
 }
 
-export function projectWeatherAddress(name: string, description: string) {
-	for (const value of [description, name]) {
-		const address = value
+export function projectWeatherAddress(name: string) {
+	return (
+		name
 			.split(/\r?\n/, 1)[0]
-			.replace(/\s*\([^)]*\)\s*$/, "")
-			.trim();
-		if (
-			/\b(?:iela|bulvāris|gatve|prospekts|laukums|dambis|aleja|ceļš)\b/iu.test(
-				address,
-			) &&
-			/\d/.test(address)
-		)
-			return address;
-	}
-	return null;
+			.replace(/(?:\s*\([^()]*\))+\s*$/, "")
+			.trim() || null
+	);
 }
 
 function hourlyValue(values: unknown, index: number) {

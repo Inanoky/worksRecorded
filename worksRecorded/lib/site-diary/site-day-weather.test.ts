@@ -3,6 +3,7 @@ import {
 	projectWeatherAddress,
 	siteWeatherMapLocation,
 } from "./site-day-weather";
+import { weatherLocationFromAddress } from "./weather-address-register";
 
 const location = { latitude: 56.95, longitude: 24.1 };
 const originalFetch = globalThis.fetch;
@@ -52,18 +53,74 @@ it.each([
 	},
 );
 
-it("uses the configured street address or the project title and reads stored coordinate links", () => {
-	expect(projectWeatherAddress("UPB", "Hipokrātu iela 2, Rīga")).toBe(
+it("uses the project title as the address and reads stored coordinate links", () => {
+	expect(projectWeatherAddress("Hipokrātu iela 2, Rīga (UPB)")).toBe(
 		"Hipokrātu iela 2, Rīga",
 	);
-	expect(projectWeatherAddress("Šmerļa iela 3 (Limeni)", "Būvdarbi")).toBe(
-		"Šmerļa iela 3",
+	expect(projectWeatherAddress("Šmerļa iela 3 (Līmeni)")).toBe("Šmerļa iela 3");
+	expect(projectWeatherAddress("Raudas iela, Tukums")).toBe(
+		"Raudas iela, Tukums",
 	);
-	expect(projectWeatherAddress("Raudas iela, Tukums", "Grīdas")).toBeNull();
+	expect(projectWeatherAddress("  ")).toBeNull();
 	expect(
 		siteWeatherMapLocation("https://www.google.com/maps/@56.95,24.1,18z"),
 	).toEqual(location);
 	expect(
 		siteWeatherMapLocation("https://www.google.com/maps/@200,24.1,18z"),
 	).toBeNull();
+});
+
+function registryResponse(records: object[]) {
+	weatherFetch.mockResolvedValue({
+		ok: true,
+		json: async () => ({
+			success: true,
+			result: { records, total: records.length },
+		}),
+	});
+}
+
+it("resolves the exact building from the register instead of a neighboring house or block", async () => {
+	registryResponse([
+		{ STD: "Šmerļa iela 13, Rīga, LV-1006", DD_N: 56.97, DD_E: 24.22 },
+		{ STD: "Šmerļa iela 3 k-10, Rīga, LV-1006", DD_N: 56.98, DD_E: 24.21 },
+		{ STD: "Šmerļa iela 3, Rīga, LV-1006", DD_N: 56.979963, DD_E: 24.20962 },
+	]);
+	await expect(weatherLocationFromAddress("Šmerļa iela 3")).resolves.toEqual({
+		latitude: 56.979963,
+		longitude: 24.20962,
+	});
+	const request = new URL(weatherFetch.mock.calls[0][0]);
+	expect(request.hostname).toBe("data.gov.lv");
+	expect(request.searchParams.get("q")).toBe("Šmerļa iela 3");
+});
+
+it("uses the buildings on the named street in the requested town and rejects ambiguous streets", async () => {
+	registryResponse([
+		{
+			STD: "Raudas iela 10, Tukums, Tukuma nov., LV-3101",
+			NOSAUKUMS: "10",
+			VKUR_CD: 1,
+			DD_N: 56.96,
+			DD_E: 23.15,
+		},
+		{
+			STD: "Raudas iela 12B, Tukums, Tukuma nov., LV-3101",
+			NOSAUKUMS: "12B",
+			VKUR_CD: 1,
+			DD_N: 56.98,
+			DD_E: 23.16,
+		},
+		{
+			STD: "Raudas iela 14, Rīga, LV-1002",
+			NOSAUKUMS: "14",
+			VKUR_CD: 2,
+			DD_N: 56.95,
+			DD_E: 24.1,
+		},
+	]);
+	const point = await weatherLocationFromAddress("Raudas iela, Tukums");
+	expect(point?.latitude).toBeCloseTo(56.97, 5);
+	expect(point?.longitude).toBeCloseTo(23.155, 5);
+	await expect(weatherLocationFromAddress("Raudas iela")).resolves.toBeNull();
 });

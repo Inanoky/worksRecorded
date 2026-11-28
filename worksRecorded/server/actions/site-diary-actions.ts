@@ -30,6 +30,7 @@ import { prepareDiaryReviewScope } from "@/flows/default-construction/backend/di
 import { diaryReviewSourceMetadata } from "@/flows/default-construction/lib/diary-review-pilot";
 import { hasInlineDiaryPhotos, LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
 import { dateSchema, plannerToday } from "@/flows/default-construction/planner/model";
+import { weatherLocationFromAddress } from "@/lib/site-diary/weather-address-register";
 import {
   fetchSiteWeatherDay,
   isWeatherLocation,
@@ -1248,7 +1249,12 @@ export async function getSiteDayWeather(args: {
   dayISO: string;
   addressLocation?: WeatherCoordinates;
 }) {
-  const empty = { location: null, hours: [], address: null };
+  const empty = {
+    location: null,
+    hours: [],
+    address: null,
+    addressFromRegistry: false,
+  };
   try {
     const user = await requireUser();
     const dayISO = dateSchema.parse(args.dayISO);
@@ -1256,24 +1262,32 @@ export async function getSiteDayWeather(args: {
     if (!authorized) return { ...empty, unavailableReason: "access" as const };
     const site = await prisma.site.findUnique({
       where: { id: args.siteId, organizationId: authorized.organizationId },
-      select: { geofencePolygon: true, geofenceMapLink: true, name: true, description: true },
+      select: { geofencePolygon: true, geofenceMapLink: true, name: true },
     });
     if (!site) return { ...empty, unavailableReason: "access" as const };
     const limeni = authorized.organizationId === LIMENI_ORGANIZATION_ID;
-    const address = limeni ? projectWeatherAddress(site.name, site.description) : null;
+    const address = limeni ? projectWeatherAddress(site.name) : null;
     const geocoded = args.addressLocation;
-    const mapLocation = (site.geofencePolygon ? computePolygonCentroid(site.geofencePolygon) : null) ??
+    const mapLocation =
+      (site.geofencePolygon ? computePolygonCentroid(site.geofencePolygon) : null) ??
       (limeni ? siteWeatherMapLocation(site.geofenceMapLink) : null);
-    const location = isWeatherLocation(mapLocation) ? mapLocation :
-      address && isWeatherLocation(geocoded) &&
-        geocoded.latitude >= 55.5 && geocoded.latitude <= 58.2 &&
-        geocoded.longitude >= 20.7 && geocoded.longitude <= 28.3 ? geocoded : null;
+    const browserLocation = address && isWeatherLocation(geocoded) &&
+      geocoded.latitude >= 55.5 && geocoded.latitude <= 58.2 &&
+      geocoded.longitude >= 20.7 && geocoded.longitude <= 28.3
+      ? geocoded
+      : null;
+    const knownLocation = isWeatherLocation(mapLocation) ? mapLocation : browserLocation;
+    const registryLocation = !knownLocation && address
+      ? await weatherLocationFromAddress(address)
+      : null;
+    const location = knownLocation ?? registryLocation;
     if (!location) return { ...empty, address, unavailableReason: "location" as const };
 
     return {
       dayISO,
       address,
       location,
+      addressFromRegistry: Boolean(registryLocation),
       hours: await fetchSiteWeatherDay(dayISO, plannerToday(), location),
       unavailableReason: undefined,
     };
