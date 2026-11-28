@@ -29,6 +29,7 @@ import {
 import {
 	applyVisualPlanProgressUpdate,
 	compareVisualPlanProgress,
+	summarizeVisualPlanProgress,
 	VISUAL_PLAN_TYPE,
 	type VisualPlanActual,
 } from "@/flows/default-construction/visual/planning-model";
@@ -141,7 +142,6 @@ export async function loadConstructionWeek(siteId: string, date: string) {
 				include: {
 					progressUpdates: site.organizationId === LIMENI_ORGANIZATION_ID && {
 						orderBy: { date: "desc" },
-						take: 1,
 						select: progressEntrySelect,
 					},
 				},
@@ -223,8 +223,9 @@ export async function loadConstructionWeek(siteId: string, date: string) {
 							visualPlan,
 							compareVisualPlanProgress(visualPlan, visualActuals, today),
 							today,
-							row.progressUpdates?.[0] &&
-								serializePlanProgressEntry(row.progressUpdates[0]),
+							summarizeVisualPlanProgress(
+								(row.progressUpdates ?? []).map(serializePlanProgressEntry),
+							),
 						),
 					},
 				];

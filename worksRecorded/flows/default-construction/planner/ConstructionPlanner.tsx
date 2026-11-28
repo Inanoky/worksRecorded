@@ -12,6 +12,10 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
+	visualPlanDeadlineStatus,
+	visualPlanStatusLabels,
+} from "@/flows/default-construction/visual/planning-model";
+import {
 	loadConstructionDiaryPlans,
 	loadConstructionWeek,
 	saveConstructionPlanBatch,
@@ -46,17 +50,13 @@ const emptyDraft = (date: string): Draft => ({
 	unit: "",
 	quantity: "",
 });
-const visualPlanStatus = {
-	scheduled: "Plānots",
-	active: "Notiek",
-	completed: "Izpildīts",
-	overdue: "Kavējas",
-} as const;
 const visualPlanTone = {
 	scheduled: "border-slate-300",
 	active: "border-teal-500",
 	completed: "border-emerald-500",
 	overdue: "border-amber-500",
+	onTime: "border-emerald-500",
+	late: "border-amber-500",
 } as const;
 
 export function useConstructionPlanner(
@@ -566,7 +566,7 @@ function PlanEditor({
 								{data.visualPlans.map((plan) => (
 									<article
 										key={plan.id}
-										className={`rounded-md border-l-4 bg-background p-3 text-sm ${visualPlanTone[plan.progress.status]}`}
+										className={`rounded-md border-l-4 bg-background p-3 text-sm ${visualPlanTone[visualPlanDeadlineStatus(plan)]}`}
 									>
 										<div className="flex items-start justify-between gap-3">
 											<div className="min-w-0">
@@ -576,18 +576,18 @@ function PlanEditor({
 												</p>
 											</div>
 											<span className="shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium">
-												{visualPlanStatus[plan.progress.status]}
+												{visualPlanStatusLabels[visualPlanDeadlineStatus(plan)]}
 											</span>
 										</div>
 										<p className="mt-2 tabular-nums">
-										{plan.progress.dataIncomplete
-											? `Faktiskais apjoms nav pilnīgs · plāns ${plan.quantity} ${plan.unit}`
-											: `${plan.progress.actualQuantity ?? 0} / ${plan.quantity} ${plan.unit}`}
-										{plan.progress.manualUpdate
-											? ` · ${plan.progress.manualUpdate.percent}% · ${plan.progress.manualUpdate.date}`
-											: !plan.progress.dataIncomplete
-												? ` · ${Math.round(plan.progress.progressPercent ?? 0)}%`
-												: null}
+											{plan.progress.dataIncomplete
+												? `Faktiskais apjoms nav pilnīgs · plāns ${plan.quantity} ${plan.unit}`
+												: `${plan.progress.actualQuantity ?? 0} / ${plan.quantity} ${plan.unit}`}
+											{plan.progress.manualUpdate
+												? ` · ${plan.progress.manualUpdate.percent}% · ${plan.progress.manualUpdate.date}`
+												: !plan.progress.dataIncomplete
+													? ` · ${Math.round(plan.progress.progressPercent ?? 0)}%`
+													: null}
 										</p>
 										{plan.geometryReviewRequired ? (
 											<p className="mt-1 text-xs font-medium text-amber-800 dark:text-amber-300">

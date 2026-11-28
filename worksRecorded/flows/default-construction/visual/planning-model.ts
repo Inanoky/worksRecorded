@@ -156,6 +156,7 @@ export type VisualPlanProgress = {
 	dataIncomplete: boolean;
 	status: "scheduled" | "active" | "completed" | "overdue";
 	manualUpdate?: VisualPlanProgressEntry;
+	completedOn?: string;
 };
 
 export type VisualPlanProgressEntry = {
@@ -165,16 +166,53 @@ export type VisualPlanProgressEntry = {
 	version: number;
 };
 
+export function summarizeVisualPlanProgress(
+	newestFirst: readonly VisualPlanProgressEntry[],
+) {
+	const entry = newestFirst[0];
+	if (!entry) return undefined;
+	let completedOn: string | undefined;
+	for (const item of newestFirst) {
+		if (item.percent !== 100) break;
+		completedOn = item.date;
+	}
+	return { entry, completedOn };
+}
+
+export function visualPlanDeadlineStatus(
+	plan: Pick<VisualPlan, "endDate"> & { progress: VisualPlanProgress },
+) {
+	if (plan.progress.status !== "completed" || !plan.progress.completedOn)
+		return plan.progress.status;
+	return plan.progress.completedOn <= plan.endDate ? "onTime" : "late";
+}
+
+export const visualPlanStatusLabels = {
+	scheduled: "Plānots",
+	active: "Notiek",
+	completed: "Izpildīts",
+	overdue: "Nav pabeigts",
+	onTime: "Laikā",
+	late: "Kavējas",
+} as const;
+
+export function visualPlanDisplayPercent(value: number | null) {
+	if (value === null || !Number.isFinite(value)) return null;
+	return value >= 100 ? 100 : Math.min(99, Math.max(0, Math.round(value)));
+}
+
 export function applyVisualPlanProgressUpdate(
 	plan: Pick<VisualPlan, "startDate" | "endDate">,
 	progress: VisualPlanProgress,
 	today: string,
-	entry?: VisualPlanProgressEntry,
+	manual?: ReturnType<typeof summarizeVisualPlanProgress>,
 ): VisualPlanProgress {
-	if (!entry) return progress;
+	if (!manual) return progress;
+	const { entry, completedOn } = manual;
 	return {
 		...progress,
 		manualUpdate: entry,
+		completedOn,
 		progressPercent: entry.percent,
 		status:
 			entry.percent === 100
@@ -244,6 +282,21 @@ export function compareVisualPlanProgress(
 		actualQuantity === null ? null : (actualQuantity / plan.quantity) * 100;
 	const variance =
 		actualQuantity === null ? null : actualQuantity - plan.quantity;
+	let completedOn: string | undefined;
+	if (actualQuantity !== null && actualQuantity >= plan.quantity) {
+		const byDay = new Map<string, number>();
+		for (const actual of matching) {
+			byDay.set(
+				actual.date,
+				(byDay.get(actual.date) ?? 0) + (actual.quantity ?? 0),
+			);
+		}
+		let total = 0;
+		for (const date of [...byDay.keys()].sort()) {
+			total += byDay.get(date) ?? 0;
+			completedOn = total >= plan.quantity ? (completedOn ?? date) : undefined;
+		}
+	}
 	const status =
 		actualQuantity !== null && actualQuantity >= plan.quantity
 			? "completed"
@@ -259,5 +312,6 @@ export function compareVisualPlanProgress(
 		variance,
 		dataIncomplete,
 		status,
+		...(completedOn ? { completedOn } : {}),
 	};
 }

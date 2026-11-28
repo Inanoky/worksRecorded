@@ -36,7 +36,6 @@ import { fetchSectionDrawing } from "./section-drawing-client";
 import {
 	cumulativeVisualPlanningPlans,
 	VisualPlanningPanel,
-	visualPlanningTimelineBar,
 	visualPlanningTimelineRange,
 } from "./VisualPlanningPanel";
 import { VisualPlanningWhatsApp } from "./VisualPlanningWhatsApp";
@@ -406,7 +405,7 @@ it("plans one measured polygon for multiple works and sends each task separately
 
 	for (const [index, task] of tasks.entries()) {
 		if (index > 0)
-			fireEvent.click(
+			openPlanDetails(
 				screen.getByRole("button", {
 					name: new RegExp(`${task.work}.*11\\.10\\.2026`),
 				}),
@@ -458,7 +457,7 @@ it.each(["polygon", "zone"])(
 				onDirtyChange={jest.fn()}
 			/>,
 		);
-		fireEvent.click(
+		openPlanDetails(
 			await screen.findByRole("button", { name: /Smilts.*12\.10\.2026/ }),
 		);
 		if (scope === "polygon")
@@ -636,31 +635,43 @@ afterEach(() => {
 	jest.useRealTimers();
 });
 
-it("records dated progress, marks the task complete and corrects an older update", async () => {
-	const today = "2026-10-16";
+function openPlanDetails(task: HTMLElement) {
+	fireEvent.click(task);
+	fireEvent.click(
+		within(screen.getByRole("dialog", { name: "Izpildes progress" })).getByRole(
+			"button",
+			{ name: "Plāna detaļas" },
+		),
+	);
+}
+
+it("updates the progress bar and deadline badge from the sidebar dialog and its history", async () => {
+	const today = "2026-10-19";
 	const earlier = {
 		id: "entry-a",
 		date: "2026-10-14",
 		percent: 55,
 		version: 1,
 	};
-	const latest = { id: "entry-b", date: today, percent: 100, version: 1 };
+	const completed = {
+		id: "entry-b",
+		date: "2026-10-17",
+		percent: 100,
+		version: 1,
+	};
+	const corrected = { ...completed, date: plan.endDate, version: 2 };
 	jest
 		.mocked(getVisualPlanning)
 		.mockResolvedValue({ ...emptyIndex, today, plans: [indexedPlan] });
 	jest
 		.mocked(saveVisualPlanProgress)
 		.mockResolvedValueOnce({ ok: true, entries: [earlier], today })
-		.mockResolvedValueOnce({ ok: true, entries: [latest, earlier], today })
-		.mockResolvedValueOnce({
-			ok: true,
-			entries: [latest, { ...earlier, percent: 60, version: 2 }],
-			today,
-		});
+		.mockResolvedValueOnce({ ok: true, entries: [completed, earlier], today })
+		.mockResolvedValueOnce({ ok: true, entries: [corrected, earlier], today });
 	jest
 		.mocked(getVisualPlanProgress)
-		.mockResolvedValue({ ok: true, entries: [latest, earlier] });
-	render(
+		.mockResolvedValue({ ok: true, entries: [completed, earlier] });
+	const { container } = render(
 		<VisualPlanningPanel
 			siteId="site"
 			drawing={drawing}
@@ -672,16 +683,25 @@ it("records dated progress, marks the task complete and corrects an older update
 	fireEvent.click(
 		await screen.findByRole("button", { name: /Smilts.*12\.10\.2026/ }),
 	);
-	fireEvent.change(screen.getByLabelText("Izpildes datums"), {
-		target: { value: earlier.date },
+	const popup = () =>
+		within(screen.getByRole("dialog", { name: "Izpildes progress" }));
+	const enter = (date: string, percent: string) => {
+		fireEvent.change(popup().getByLabelText("Izpildes datums"), {
+			target: { value: date },
+		});
+		fireEvent.change(popup().getByLabelText("Izpilde %"), {
+			target: { value: percent },
+		});
+		fireEvent.click(popup().getByRole("button", { name: "Saglabāt" }));
+	};
+	expect(popup().getByLabelText("Izpildes datums")).toHaveValue(today);
+	enter(earlier.date, "55");
+	const partialTask = await screen.findByRole("button", {
+		name: /Smilts.*55%.*Nav pabeigts/,
 	});
-	fireEvent.change(screen.getByLabelText("Izpilde %"), {
-		target: { value: "55" },
-	});
-	fireEvent.click(screen.getByRole("button", { name: "Saglabāt izpildi" }));
 	expect(
-		await screen.findByRole("button", { name: /Smilts.*55%/ }),
-	).toBeVisible();
+		container.querySelector(`[data-plan-progress="${plan.id}"]`),
+	).toHaveStyle({ width: "55%" });
 	expect(saveVisualPlanProgress).toHaveBeenLastCalledWith({
 		siteId: "site",
 		planId: plan.id,
@@ -689,37 +709,27 @@ it("records dated progress, marks the task complete and corrects an older update
 		percent: 55,
 	});
 
-	fireEvent.click(screen.getByRole("button", { name: "Atzīmēt kā pabeigtu" }));
-	expect(
-		await screen.findByRole("button", { name: /Smilts.*100%.*Izpildīts/ }),
-	).toBeVisible();
-	expect(saveVisualPlanProgress).toHaveBeenLastCalledWith({
-		siteId: "site",
-		planId: plan.id,
-		date: today,
-		percent: 100,
-	});
-
-	fireEvent.click(screen.getByRole("button", { name: "Izpildes vēsture" }));
+	fireEvent.click(partialTask);
+	enter(completed.date, "100");
 	fireEvent.click(
-		await screen.findByRole("button", {
-			name: `Labot izpildi ${earlier.date}`,
+		await screen.findByRole("button", { name: /Smilts.*100%.*Kavējas/ }),
+	);
+	fireEvent.click(popup().getByRole("button", { name: "Izpildes vēsture" }));
+	fireEvent.click(
+		await popup().findByRole("button", {
+			name: `Labot izpildi ${completed.date}`,
 		}),
 	);
-	fireEvent.change(screen.getByLabelText("Izpilde %"), {
-		target: { value: "60" },
-	});
-	fireEvent.click(screen.getByRole("button", { name: "Saglabāt labojumu" }));
-	expect(await screen.findByText("60%")).toBeVisible();
+	enter(corrected.date, "100");
 	expect(
-		screen.getByRole("button", { name: /Smilts.*100%.*Izpildīts/ }),
+		await screen.findByRole("button", { name: /Smilts.*100%.*Laikā/ }),
 	).toBeVisible();
 	expect(saveVisualPlanProgress).toHaveBeenLastCalledWith({
 		siteId: "site",
 		planId: plan.id,
-		date: earlier.date,
-		percent: 60,
-		entry: { id: earlier.id, version: earlier.version },
+		date: corrected.date,
+		percent: 100,
+		entry: { id: completed.id, version: completed.version },
 	});
 	expect(saveVisualPlanningItem).not.toHaveBeenCalled();
 });
@@ -739,7 +749,7 @@ it("adds project sections from the dropdown and saves the selected section witho
 			onDirtyChange={jest.fn()}
 		/>,
 	);
-	fireEvent.click(
+	openPlanDetails(
 		await screen.findByRole("button", { name: /Smilts.*12\.10\.2026/ }),
 	);
 	const select = screen
@@ -923,7 +933,7 @@ it("reuses cached planning data and pauses stale refresh while the draft is dirt
 	await screen.findByRole("button", { name: /Smilts.*12\.10\.2026/ });
 	expect(screen.queryByText("4 / 10 m2 · 40%")).not.toBeInTheDocument();
 	expect(getVisualPlanning).not.toHaveBeenCalled();
-	fireEvent.click(screen.getByRole("button", { name: /Smilts.*12\.10\.2026/ }));
+	openPlanDetails(screen.getByRole("button", { name: /Smilts.*12\.10\.2026/ }));
 	fireEvent.change(screen.getByLabelText("Plānotais apjoms"), {
 		target: { value: "12" },
 	});
@@ -974,7 +984,7 @@ it("opens saved areas in the right drawer and guards closing invalid changes", a
 	fireEvent.change(within(drawer).getByLabelText("Plānotais apjoms"), {
 		target: { value: "0" },
 	});
-	fireEvent.click(screen.getByRole("button", { name: /XPS.*15\.10\.2026/ }));
+	openPlanDetails(screen.getByRole("button", { name: /XPS.*15\.10\.2026/ }));
 	expect(screen.getByRole("alertdialog")).toHaveTextContent(
 		"Pašreizējā plāna nesaglabātās izmaiņas tiks atmestas.",
 	);
@@ -1017,7 +1027,7 @@ it("truncates long work names in headers and shows the full selected work", asyn
 	const savedName = await screen.findByText(longWork);
 	expect(savedName).toHaveAttribute("data-plan-work-name", "saved");
 	expect(savedName).toHaveClass("min-w-0", "flex-1", "truncate");
-	fireEvent.click(savedName.closest("button") as HTMLButtonElement);
+	openPlanDetails(savedName.closest("button") as HTMLButtonElement);
 
 	const detailName = container.querySelector('[data-plan-work-name="detail"]');
 	expect(detailName).toHaveTextContent(longWork);
@@ -1044,7 +1054,7 @@ it("guards the planning drawer while a zone geometry edit is active", async () =
 			onDirtyChange={onDirtyChange}
 		/>,
 	);
-	fireEvent.click(
+	openPlanDetails(
 		await screen.findByRole("button", { name: /Smilts.*12\.10\.2026/ }),
 	);
 	const drawer = screen.getByRole("complementary", { name: "Plāna detaļas" });
@@ -1168,7 +1178,7 @@ it("adds a zone from task details without replacing the saved task or dirty fiel
 			onDirtyChange={jest.fn()}
 		/>,
 	);
-	fireEvent.click(
+	openPlanDetails(
 		await screen.findByRole("button", { name: /Smilts.*12\.10\.2026/ }),
 	);
 	const drawer = screen.getByRole("complementary", { name: "Plāna detaļas" });
@@ -1217,7 +1227,7 @@ it("creates a separate task from the sidebar while preserving the selected task"
 			onDirtyChange={jest.fn()}
 		/>,
 	);
-	fireEvent.click(screen.getByRole("button", { name: /Smilts.*12\.10\.2026/ }));
+	openPlanDetails(screen.getByRole("button", { name: /Smilts.*12\.10\.2026/ }));
 	fireEvent.click(sidebarAddTask());
 	expect(screen.getByText("Jauns uzdevums")).toBeInTheDocument();
 	expect(screen.getByLabelText("Plānotais apjoms")).toHaveValue(null);
@@ -1296,7 +1306,7 @@ it("allows a new task when the selected task has reached its polygon limit", asy
 			onDirtyChange={jest.fn()}
 		/>,
 	);
-	fireEvent.click(
+	openPlanDetails(
 		await screen.findByRole("button", { name: /Smilts.*12\.10\.2026/ }),
 	);
 	expect(sidebarAddTask()).toBeEnabled();
@@ -1402,7 +1412,7 @@ it("prepares images before opening and sends to the assigned contact without ask
 			onDirtyChange={jest.fn()}
 		/>,
 	);
-	fireEvent.click(
+	openPlanDetails(
 		await screen.findByRole("button", { name: /Smilts.*12\.10\.2026/ }),
 	);
 	await waitFor(() => expect(renderPlanningImages).toHaveBeenCalledTimes(1));
@@ -1467,7 +1477,7 @@ it("opens saved WhatsApp groups from cache while checking the connection in the 
 		expect(cache.peekWhatsAppGroups()?.groups).toHaveLength(1),
 	);
 	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-	fireEvent.click(
+	openPlanDetails(
 		await screen.findByRole("button", { name: /Smilts.*12\.10\.2026/ }),
 	);
 	for (let attempt = 0; attempt < 2; attempt++) {
@@ -1795,7 +1805,7 @@ it("shows WhatsApp delivery history on the connected planning task", async () =>
 			onDirtyChange={jest.fn()}
 		/>,
 	);
-	fireEvent.click(
+	openPlanDetails(
 		await screen.findByRole("button", { name: /Smilts.*12\.10\.2026/ }),
 	);
 	const summary = screen.getByText("WhatsApp sūtījumi").closest("summary");
@@ -1833,7 +1843,7 @@ it("prepares only the selected project section drawing with the saved task's zon
 			onDirtyChange={jest.fn()}
 		/>,
 	);
-	fireEvent.click(
+	openPlanDetails(
 		await screen.findByRole("button", { name: /Smilts.*12\.10\.2026/ }),
 	);
 	fireEvent.click(screen.getByRole("button", { name: "Nosūtīt uzdevumu" }));
@@ -1861,7 +1871,7 @@ it("requires assigning a contact and blocks sending unsaved changes", async () =
 			onDirtyChange={jest.fn()}
 		/>,
 	);
-	fireEvent.click(
+	openPlanDetails(
 		await screen.findByRole("button", { name: /Smilts.*12\.10\.2026/ }),
 	);
 	fireEvent.click(screen.getByRole("button", { name: "Nosūtīt uzdevumu" }));
@@ -1937,7 +1947,7 @@ it("shows full history and filters the PDF cumulatively with the bottom slider",
 	).toBeInTheDocument();
 	fireEvent.click(screen.getByRole("button", { name: "Nākamā diena" }));
 	expect(slider).toHaveValue(String(day("2026-10-13")));
-	fireEvent.click(screen.getByRole("button", { name: /XPS.*20\.10\.2026/ }));
+	openPlanDetails(screen.getByRole("button", { name: /XPS.*20\.10\.2026/ }));
 	expect(slider).toHaveValue(String(day("2026-10-20")));
 	expect(screen.getByTestId("planning-pdf")).toHaveTextContent(
 		"Plāna zonas: 1",
@@ -1948,7 +1958,7 @@ it("shows full history and filters the PDF cumulatively with the bottom slider",
 	expect(screen.getByLabelText("Sākuma datums")).toHaveValue("2026-10-11");
 });
 
-it("shows plans chronologically with duration bars across the selected period", async () => {
+it("shows plans chronologically with progress bars", async () => {
 	const laterPlan = {
 		...indexedPlan,
 		id: "55555555-5555-4555-8555-555555555555",
@@ -1977,20 +1987,15 @@ it("shows plans chronologically with duration bars across the selected period", 
 	expect(rows[1]).toHaveTextContent("02");
 	expect(rows[1]).toHaveTextContent("XPS");
 	expect(
-		container.querySelector(`[data-plan-timeline="${laterPlan.id}"]`),
-	).toHaveStyle(
-		visualPlanningTimelineBar(laterPlan, {
-			start: "2026-10-12",
-			end: "2026-10-17",
-		}),
-	);
+		container.querySelector(`[data-plan-progress="${laterPlan.id}"]`),
+	).toHaveStyle({ width: "40%" });
 	expect(
-		container.querySelector(`[data-plan-timeline="${laterPlan.id}"]`),
+		container.querySelector(`[data-plan-progress="${laterPlan.id}"]`),
 	).toHaveStyle({ backgroundColor: "#eab308" });
 	expect(screen.getByTestId("planning-pdf")).toHaveTextContent(
 		"Fona krāsas: #16a34a,#eab308",
 	);
-	fireEvent.click(rows[1]);
+	openPlanDetails(rows[1]);
 	expect(
 		screen.getByRole("complementary", { name: "Plāna detaļas" }),
 	).toHaveAttribute("data-state", "open");
@@ -2022,7 +2027,7 @@ it("automatically saves finished polygon edits and m² without saving intermedia
 			onDirtyChange={jest.fn()}
 		/>,
 	);
-	fireEvent.click(
+	openPlanDetails(
 		await screen.findByRole("button", { name: /Smilts.*12\.10\.2026/ }),
 	);
 	fireEvent.click(
@@ -2073,7 +2078,7 @@ it("does not write an unchanged field value", async () => {
 			onDirtyChange={jest.fn()}
 		/>,
 	);
-	fireEvent.click(
+	openPlanDetails(
 		await screen.findByRole("button", { name: /Smilts.*12\.10\.2026/ }),
 	);
 	fireEvent.change(screen.getByLabelText("Plānotais apjoms"), {
@@ -2119,7 +2124,7 @@ it("shows cumulative actual progress and saves edits with optimistic versioning"
 	expect(screen.getByTestId("planning-pdf")).toHaveTextContent(
 		"Plāna zonas: 0",
 	);
-	fireEvent.click(screen.getByRole("button", { name: /Smilts.*12\.10\.2026/ }));
+	openPlanDetails(screen.getByRole("button", { name: /Smilts.*12\.10\.2026/ }));
 	expect(screen.getByTestId("planning-pdf")).toHaveTextContent(
 		"Plāna zonas: 1",
 	);
@@ -2153,7 +2158,7 @@ it("archives and restores plans while keeping them available in the archive list
 		/>,
 	);
 	await screen.findByRole("button", { name: /Smilts.*12\.10\.2026/ });
-	fireEvent.click(screen.getByRole("button", { name: /Smilts.*12\.10\.2026/ }));
+	openPlanDetails(screen.getByRole("button", { name: /Smilts.*12\.10\.2026/ }));
 	fireEvent.click(screen.getByRole("button", { name: "Arhivēt" }));
 	await waitFor(() =>
 		expect(archiveVisualPlanningItem).toHaveBeenCalledWith({
@@ -2172,7 +2177,7 @@ it("archives and restores plans while keeping them available in the archive list
 		screen.getByRole("slider", { name: "Plānošanas datums" }),
 	).toBeInTheDocument();
 	expect(screen.getByTestId("planning-pdf")).toHaveTextContent("Fona plāni: 1");
-	fireEvent.click(screen.getByRole("button", { name: /Smilts.*Arhivēts/ }));
+	openPlanDetails(screen.getByRole("button", { name: /Smilts.*Arhivēts/ }));
 	fireEvent.click(screen.getByRole("button", { name: "Atjaunot plānu" }));
 	await waitFor(() =>
 		expect(restoreVisualPlanningItem).toHaveBeenCalledWith({
@@ -2205,7 +2210,7 @@ it("links an overlapping date range to the existing plan", async () => {
 		/>,
 	);
 	await screen.findByRole("button", { name: /Smilts.*12\.10\.2026/ });
-	fireEvent.click(screen.getByRole("button", { name: /Smilts.*12\.10\.2026/ }));
+	openPlanDetails(screen.getByRole("button", { name: /Smilts.*12\.10\.2026/ }));
 	fireEvent.change(screen.getByLabelText("Plānotais apjoms"), {
 		target: { value: "11" },
 	});
@@ -2243,7 +2248,7 @@ it("saves locally immediately, keeps newer edits when the acknowledgement arrive
 			onDirtyChange={onDirtyChange}
 		/>,
 	);
-	fireEvent.click(
+	openPlanDetails(
 		await screen.findByRole("button", { name: /Smilts.*12\.10\.2026/ }),
 	);
 	fireEvent.change(screen.getByLabelText("Plānotais apjoms"), {
@@ -2306,7 +2311,7 @@ it("keeps a pending local save when changing floors and displays the cached task
 	const view = render(
 		<VisualPlanningPanel key={drawing.id} {...props} drawing={drawing} />,
 	);
-	fireEvent.click(screen.getByRole("button", { name: /Smilts.*12\.10\.2026/ }));
+	openPlanDetails(screen.getByRole("button", { name: /Smilts.*12\.10\.2026/ }));
 	fireEvent.change(screen.getByLabelText("Plānotais apjoms"), {
 		target: { value: "12" },
 	});
@@ -2322,7 +2327,7 @@ it("keeps a pending local save when changing floors and displays the cached task
 	view.rerender(
 		<VisualPlanningPanel key={drawing.id} {...props} drawing={drawing} />,
 	);
-	fireEvent.click(screen.getByRole("button", { name: /Smilts.*12\.10\.2026/ }));
+	openPlanDetails(screen.getByRole("button", { name: /Smilts.*12\.10\.2026/ }));
 	expect(screen.getByLabelText("Plānotais apjoms")).toHaveValue(12);
 	expect(getVisualPlanning).not.toHaveBeenCalled();
 	await waitFor(() => expect(saveVisualPlanningItem).toHaveBeenCalledTimes(1));

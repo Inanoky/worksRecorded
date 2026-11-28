@@ -1,5 +1,8 @@
 import {
+	applyVisualPlanProgressUpdate,
 	compareVisualPlanProgress,
+	summarizeVisualPlanProgress,
+	visualPlanDeadlineStatus,
 	findVisualPlanConflict,
 	type VisualPlan,
 	visualPlanAreasSchema,
@@ -229,4 +232,39 @@ it("continues live progress after the deadline and flags incomplete quantities",
 		dataIncomplete: true,
 		status: "overdue",
 	});
+});
+
+it("uses the start of the latest completed period for the deadline badge", () => {
+	const task = plan();
+	const today = "2026-10-20";
+	const entry = (date: string, percent: number) => ({
+		id: date,
+		date,
+		percent,
+		version: 1,
+	});
+	const getStatus = (...entries: ReturnType<typeof entry>[]) =>
+		visualPlanDeadlineStatus({
+			...task,
+			progress: applyVisualPlanProgressUpdate(
+				task,
+				compareVisualPlanProgress(task, [], today),
+				today,
+				summarizeVisualPlanProgress(entries),
+			),
+		});
+
+	expect(getStatus(entry("2026-10-20", 100), entry(task.endDate, 100))).toBe(
+		"onTime",
+	);
+	expect(
+		getStatus(
+			entry("2026-10-20", 100),
+			entry("2026-10-19", 75),
+			entry(task.endDate, 100),
+		),
+	).toBe("late");
+	expect(getStatus(entry("2026-10-19", 75), entry(task.endDate, 100))).toBe(
+		"overdue",
+	);
 });

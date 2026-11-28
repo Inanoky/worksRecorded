@@ -59,10 +59,14 @@ import { type VisualDrawing, visualLayers } from "./model";
 import { copyVisualPlanGeometry } from "./planning-copy";
 import {
 	applyVisualPlanProgressUpdate,
+	summarizeVisualPlanProgress,
 	VISUAL_PLAN_MAX_AREAS,
 	type VisualPlan,
 	type VisualPlanArea,
 	type VisualPlanInput,
+	visualPlanDeadlineStatus,
+	visualPlanDisplayPercent,
+	visualPlanStatusLabels,
 } from "./planning-model";
 import { sameVisualPlanningContent } from "./planning-save-queue";
 import { sectionKey } from "./sections";
@@ -110,18 +114,13 @@ type PendingDrawerAction =
 	| { type: "close" }
 	| { type: "select"; planId: string; areaId?: string };
 
-const statusLabels = {
-	scheduled: "Plānots",
-	active: "Notiek",
-	completed: "Izpildīts",
-	overdue: "Kavējas",
-} as const;
-
 const statusClasses = {
 	scheduled: "border-slate-300 text-slate-700",
 	active: "border-teal-500 text-teal-800",
 	completed: "border-emerald-500 text-emerald-800",
 	overdue: "border-amber-500 text-amber-900",
+	onTime: "border-emerald-500 text-emerald-800",
+	late: "border-amber-500 text-amber-900",
 } as const;
 
 const whatsAppStatusLabels: Record<string, string> = {
@@ -172,10 +171,6 @@ function utcDay(date: string) {
 	return Date.parse(`${date}T00:00:00Z`) / 86_400_000;
 }
 
-function dateFromUtcDay(day: number) {
-	return new Date(day * 86_400_000).toISOString().slice(0, 10);
-}
-
 export function visualPlanningTimelineRange(
 	plans: Array<Pick<VisualPlan, "startDate" | "endDate">>,
 ) {
@@ -192,21 +187,6 @@ export function cumulativeVisualPlanningPlans<
 	return day === null
 		? []
 		: plans.filter((plan) => utcDay(plan.startDate) <= day);
-}
-
-export function visualPlanningTimelineBar(
-	plan: Pick<VisualPlan, "startDate" | "endDate">,
-	range: { start: string; end: string },
-) {
-	const rangeStart = utcDay(range.start);
-	const rangeEnd = utcDay(range.end);
-	const totalDays = Math.max(1, rangeEnd - rangeStart + 1);
-	const visibleStart = Math.max(rangeStart, utcDay(plan.startDate));
-	const visibleEnd = Math.min(rangeEnd, utcDay(plan.endDate));
-	return {
-		left: `${((visibleStart - rangeStart) / totalDays) * 100}%`,
-		width: `${(Math.max(1, visibleEnd - visibleStart + 1) / totalDays) * 100}%`,
-	};
 }
 
 function emptyDraft(
@@ -411,6 +391,8 @@ export function VisualPlanningPanel({
 	const [loading, setLoading] = useState(true);
 	const [saving, setSaving] = useState(false);
 	const [showArchived, setShowArchived] = useState(false);
+	const [progressPlanId, setProgressPlanId] = useState<string | null>(null);
+	const progressTrigger = useRef<HTMLButtonElement | null>(null);
 	const [planningDay, setPlanningDay] = useState<number | null>(null);
 	const [whatsAppHistoryPlanId, setWhatsAppHistoryPlanId] = useState<
 		string | null
@@ -494,6 +476,7 @@ export function VisualPlanningPanel({
 	);
 	useEffect(() => {
 		const run = ++request.current;
+		setProgressPlanId(null);
 		const cached = cache.peekPlanning(drawing.id);
 		setLoading(!cached);
 		setError(null);
@@ -944,6 +927,8 @@ export function VisualPlanningPanel({
 	const selectedPlan = draft?.id
 		? index?.plans.find((plan) => plan.id === draft.id)
 		: null;
+	const progressPlan = index?.plans.find((plan) => plan.id === progressPlanId);
+	const progressScope = request.current;
 	const timelinePlans = useMemo(
 		() =>
 			[
@@ -975,13 +960,6 @@ export function VisualPlanningPanel({
 		timelinePlans,
 		selectedPlanningDay,
 	);
-	const timelineRange =
-		planningTimeline.firstDay !== null && planningTimeline.lastDay !== null
-			? {
-					start: dateFromUtcDay(planningTimeline.firstDay),
-					end: dateFromUtcDay(planningTimeline.lastDay),
-				}
-			: null;
 	const activePlanVisible =
 		!!draft &&
 		(!draft.id ||
@@ -1206,86 +1184,82 @@ export function VisualPlanningPanel({
 										Arhīvs
 									</Label>
 								</div>
-								{timelinePlans.length && timelineRange ? (
-									<>
-										<div
-											aria-hidden="true"
-											className="flex justify-between px-1 text-[10px] tabular-nums text-muted-foreground"
-										>
-											<span>{formatPlanDate(timelineRange.start)}</span>
-											<span>{formatPlanDate(timelineRange.end)}</span>
-										</div>
-										<ul className="space-y-2">
-											{timelinePlans.map((plan, position) => {
-												const bar = visualPlanningTimelineBar(
-													plan,
-													timelineRange,
-												);
-												const color = workColor(plan.work);
-												const contact = index?.contacts?.find(
-													(item) => item.id === plan.contactId,
-												);
-												return (
-													<li key={plan.id}>
-														<button
-															type="button"
-															aria-pressed={draft?.id === plan.id}
-															disabled={saving}
-															className={`w-full rounded-lg border-l-4 bg-muted/20 px-3 py-2 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 ${statusClasses[plan.progress.status]} ${draft?.id === plan.id ? "ring-2 ring-teal-700/30" : ""}`}
-															onClick={() => selectPlan(plan)}
-														>
-															<span className="flex items-start gap-2.5">
-																<span className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-																	{String(position + 1).padStart(2, "0")}
-																</span>
-																<span className="min-w-0 flex-1">
-																	<span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-foreground">
-																		<span
-																			aria-hidden="true"
-																			className="h-2.5 w-2.5 shrink-0 rounded-sm"
-																			style={{ backgroundColor: color }}
-																		/>
-																		<span
-																			data-plan-work-name="saved"
-																			className="min-w-0 flex-1 truncate"
-																		>
-																			{plan.work}
-																		</span>
-																	</span>
-																	<span className="block text-xs text-muted-foreground">
-																		{formatPlanDate(plan.startDate)}–
-																		{formatPlanDate(plan.endDate)}
-																		{plan.progress.manualUpdate
-																			? ` · ${plan.progress.manualUpdate.percent}%`
-																			: ""}
-																	</span>
-																	{contact ? (
-																		<span className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
-																			<ContactRound className="h-3 w-3" />
-																			{contact.name}
-																		</span>
-																	) : null}
-																</span>
-																<span className="shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium">
-																	{plan.archivedAt
-																		? "Arhivēts"
-																		: statusLabels[plan.progress.status]}
-																</span>
+								{timelinePlans.length ? (
+									<ul className="space-y-2">
+										{timelinePlans.map((plan, position) => {
+											const status = visualPlanDeadlineStatus(plan);
+											const percent = visualPlanDisplayPercent(
+												plan.progress.progressPercent,
+											);
+											const color = workColor(plan.work);
+											const contact = index?.contacts?.find(
+												(item) => item.id === plan.contactId,
+											);
+											return (
+												<li key={plan.id}>
+													<button
+														type="button"
+														aria-haspopup="dialog"
+														aria-expanded={progressPlanId === plan.id}
+														disabled={saving}
+														className={`w-full rounded-lg border-l-4 bg-muted/20 px-3 py-2 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 ${statusClasses[status]} ${draft?.id === plan.id ? "ring-2 ring-teal-700/30" : ""}`}
+														onClick={(event) => {
+															progressTrigger.current = event.currentTarget;
+															setProgressPlanId(plan.id);
+														}}
+													>
+														<span className="flex items-start gap-2.5">
+															<span className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+																{String(position + 1).padStart(2, "0")}
 															</span>
-															<span className="relative mt-2 block h-1.5 overflow-hidden rounded-full bg-muted">
-																<span
-																	aria-hidden="true"
-																	data-plan-timeline={plan.id}
-																	className="absolute inset-y-0 rounded-full"
-																	style={{ ...bar, backgroundColor: color }}
-																/>
+															<span className="min-w-0 flex-1">
+																<span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-foreground">
+																	<span
+																		aria-hidden="true"
+																		className="h-2.5 w-2.5 shrink-0 rounded-sm"
+																		style={{ backgroundColor: color }}
+																	/>
+																	<span
+																		data-plan-work-name="saved"
+																		className="min-w-0 flex-1 truncate"
+																	>
+																		{plan.work}
+																	</span>
+																</span>
+																<span className="block text-xs text-muted-foreground">
+																	{formatPlanDate(plan.startDate)}–
+																	{formatPlanDate(plan.endDate)}
+																	{percent !== null ? ` · ${percent}%` : ""}
+																</span>
+																{contact ? (
+																	<span className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
+																		<ContactRound className="h-3 w-3" />
+																		{contact.name}
+																	</span>
+																) : null}
 															</span>
-														</button>
-													</li>
-												);
-											})}
-										</ul>
-									</>
+															<span className="shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium">
+																{plan.archivedAt
+																	? "Arhivēts"
+																	: visualPlanStatusLabels[status]}
+															</span>
+														</span>
+														<span className="relative mt-2 block h-1.5 overflow-hidden rounded-full bg-muted">
+															<span
+																aria-hidden="true"
+																data-plan-progress={plan.id}
+																className="absolute inset-y-0 left-0 rounded-full transition-[width] motion-reduce:transition-none"
+																style={{
+																	width: `${percent ?? 0}%`,
+																	backgroundColor: color,
+																}}
+															/>
+														</span>
+													</button>
+												</li>
+											);
+										})}
+									</ul>
 								) : (
 									<p className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
 										Šai lokācijai vēl nav saglabātu plānu. Spiediet “Pievienot
@@ -1382,34 +1356,6 @@ export function VisualPlanningPanel({
 								void savePlan();
 							}}
 						>
-							{selectedPlan && (
-								<VisualPlanningProgress
-									key={selectedPlan.id}
-									siteId={siteId}
-									planId={selectedPlan.id}
-									today={index.today}
-									progress={selectedPlan.progress}
-									readOnly={!!selectedPlan.archivedAt}
-									disabled={saving || planPending || dirty || areaEditing}
-									onSaved={(entry, today) => {
-										const current = cache.peekPlanning(drawing.id);
-										const saved = current?.plans.find(
-											(plan) => plan.id === selectedPlan.id,
-										);
-										if (!current || !saved) return;
-										cache.mergePlanningPlan(drawing.id, {
-											...saved,
-											progress: applyVisualPlanProgressUpdate(
-												saved,
-												saved.progress,
-												today,
-												entry,
-											),
-										});
-										setIndex(cache.peekPlanning(drawing.id) ?? null);
-									}}
-								/>
-							)}
 							<div className="flex items-center justify-end gap-3">
 								<div className="flex items-center gap-2">
 									<span className="text-xs tabular-nums text-muted-foreground">
@@ -1983,6 +1929,49 @@ export function VisualPlanningPanel({
 						</form>
 					) : null}
 				</aside>
+				{progressPlan && index && (
+					<VisualPlanningProgress
+						key={progressPlan.id}
+						siteId={siteId}
+						planId={progressPlan.id}
+						work={progressPlan.work}
+						today={index.today}
+						progress={progressPlan.progress}
+						readOnly={!!progressPlan.archivedAt}
+						onClose={() => setProgressPlanId(null)}
+						onCloseAutoFocus={(event) => {
+							event.preventDefault();
+							progressTrigger.current?.focus();
+						}}
+						onPlanDetails={() => {
+							progressTrigger.current = null;
+							setProgressPlanId(null);
+							selectPlan(progressPlan);
+						}}
+						onSaved={(entries, today) => {
+							const saved = cache
+								.peekPlanning(drawing.id)
+								?.plans.find((plan) => plan.id === progressPlan.id);
+							if (saved) {
+								cache.mergePlanningPlan(drawing.id, {
+									...saved,
+									progress: applyVisualPlanProgressUpdate(
+										saved,
+										saved.progress,
+										today,
+										summarizeVisualPlanProgress(entries),
+									),
+								});
+								if (request.current === progressScope)
+									setIndex(cache.peekPlanning(drawing.id) ?? null);
+							}
+							if (request.current === progressScope)
+								setProgressPlanId((current) =>
+									current === progressPlan.id ? null : current,
+								);
+						}}
+					/>
+				)}
 				<AlertDialog
 					open={!!pendingDrawerAction}
 					onOpenChange={(open) => {

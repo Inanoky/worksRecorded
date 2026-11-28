@@ -27,8 +27,15 @@ export function planningItem(
 	previous: (VisualPlan & { progress: VisualPlanProgress }) | undefined,
 	today: string,
 ) {
-	const manualUpdate =
-		plan.progress?.manualUpdate ?? previous?.progress.manualUpdate;
+	const manualProgress = plan.progress?.manualUpdate
+		? plan.progress
+		: previous?.progress;
+	const manual = manualProgress?.manualUpdate
+		? {
+				entry: manualProgress.manualUpdate,
+				completedOn: manualProgress.completedOn,
+			}
+		: undefined;
 	if (plan.progress)
 		return {
 			...plan,
@@ -36,7 +43,7 @@ export function planningItem(
 				plan,
 				plan.progress,
 				today,
-				manualUpdate,
+				manual,
 			),
 		};
 	const sameActuals =
@@ -58,13 +65,17 @@ export function planningItem(
 					progressPercent:
 						actual === null ? null : (actual / plan.quantity) * 100,
 					variance: actual === null ? null : actual - plan.quantity,
+					completedOn:
+						plan.quantity === previous.quantity
+							? previous.progress.completedOn
+							: undefined,
 					status:
 						actual !== null && actual >= plan.quantity
 							? ("completed" as const)
 							: progress.status,
 				},
 				today,
-				manualUpdate,
+				manual,
 			),
 		};
 	}
@@ -80,7 +91,7 @@ export function planningItem(
 				dataIncomplete: true,
 			},
 			today,
-			manualUpdate,
+			manual,
 		),
 	};
 }
