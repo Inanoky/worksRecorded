@@ -241,13 +241,35 @@ function draftFromPlan(plan: VisualPlan): PlanningDraft {
 	};
 }
 
+const planDateFormatter = new Intl.DateTimeFormat("lv-LV", {
+	day: "2-digit",
+	month: "2-digit",
+	year: "numeric",
+	timeZone: "UTC",
+});
+
 function formatPlanDate(date: string) {
-	return new Intl.DateTimeFormat("lv-LV", {
-		day: "2-digit",
-		month: "2-digit",
-		year: "numeric",
-		timeZone: "UTC",
-	}).format(new Date(`${date}T00:00:00Z`));
+	return planDateFormatter.format(new Date(`${date}T00:00:00Z`));
+}
+
+function formatPlanDateRange(start: string, end: string) {
+	return start === end
+		? formatPlanDate(start)
+		: `${formatPlanDate(start)} – ${formatPlanDate(end)}`;
+}
+
+function formatActualPlanDates(progress: VisualPlanProgress) {
+	const { journalStartedOn, manualStartedOn, completedOn } = progress;
+	const startedOn =
+		manualStartedOn && (!journalStartedOn || manualStartedOn < journalStartedOn)
+			? manualStartedOn
+			: journalStartedOn;
+	if (completedOn) {
+		return startedOn && startedOn <= completedOn
+			? formatPlanDateRange(startedOn, completedOn)
+			: `Pabeigts ${formatPlanDate(completedOn)}`;
+	}
+	return startedOn ? `No ${formatPlanDate(startedOn)}` : "—";
 }
 
 export function VisualPlanningPanel({
@@ -1310,16 +1332,6 @@ export function VisualPlanningPanel({
 																		{plan.work}
 																	</span>
 																</span>
-																<span className="block text-xs text-muted-foreground">
-																	{formatPlanDate(plan.startDate)}–
-																	{formatPlanDate(plan.endDate)}
-																</span>
-																{contact ? (
-																	<span className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
-																		<ContactRound className="h-3 w-3" />
-																		{contact.name}
-																	</span>
-																) : null}
 															</span>
 															<span className="shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium">
 																{plan.archivedAt
@@ -1327,6 +1339,32 @@ export function VisualPlanningPanel({
 																	: visualPlanStatusLabels[status]}
 															</span>
 														</span>
+														<span className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-0.5 text-xs tabular-nums">
+															<span className="text-muted-foreground">
+																Plāns
+															</span>
+															<span className="text-foreground">
+																{formatPlanDateRange(
+																	plan.startDate,
+																	plan.endDate,
+																)}
+															</span>
+															<span className="text-muted-foreground">
+																Fakts
+															</span>
+															<span className="text-foreground">
+																{formatActualPlanDates(progress)}
+															</span>
+														</span>
+														{contact ? (
+															<span className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
+																<ContactRound
+																	aria-hidden="true"
+																	className="h-3 w-3 shrink-0"
+																/>
+																<span className="truncate">{contact.name}</span>
+															</span>
+														) : null}
 														<span className="mt-2 flex items-center gap-2">
 															<span
 																className="relative h-2.5 flex-1 overflow-hidden rounded-full bg-muted"

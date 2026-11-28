@@ -155,7 +155,9 @@ export type VisualPlanProgress = {
 	variance: number | null;
 	dataIncomplete: boolean;
 	status: "scheduled" | "active" | "completed" | "overdue";
+	journalStartedOn?: string;
 	manualUpdate?: VisualPlanProgressEntry;
+	manualStartedOn?: string;
 	completedOn?: string;
 };
 
@@ -181,7 +183,15 @@ export function previewVisualPlanProgress(
 	history?: readonly VisualPlanProgressEntry[],
 ) {
 	const latest = plan.progress.manualUpdate;
-	if (!history && latest && change.date < latest.date) return plan.progress;
+	const previousStart = plan.progress.manualStartedOn;
+	const startedOn =
+		change.percent > 0 && (!previousStart || change.date < previousStart)
+			? change.date
+			: change.percent === 0 && change.date === previousStart
+				? undefined
+				: previousStart;
+	if (!history && latest && change.date < latest.date)
+		return { ...plan.progress, manualStartedOn: startedOn };
 	const entry = {
 		date: change.date,
 		percent: change.percent,
@@ -196,6 +206,7 @@ export function previewVisualPlanProgress(
 			)
 		: {
 				entry,
+				startedOn,
 				completedOn:
 					entry.percent === 100
 						? ((latest?.percent === 100
@@ -215,7 +226,15 @@ export function summarizeVisualPlanProgress(
 		if (item.percent !== 100) break;
 		completedOn = item.date;
 	}
-	return { entry, completedOn };
+	let startedOn: string | undefined;
+	for (let index = newestFirst.length - 1; index >= 0; index--) {
+		const item = newestFirst[index];
+		if (item.percent > 0) {
+			startedOn = item.date;
+			break;
+		}
+	}
+	return { entry, startedOn, completedOn };
 }
 
 export function visualPlanDeadlineStatus(
@@ -247,10 +266,11 @@ export function applyVisualPlanProgressUpdate(
 	manual?: ReturnType<typeof summarizeVisualPlanProgress>,
 ): VisualPlanProgress {
 	if (!manual) return progress;
-	const { entry, completedOn } = manual;
+	const { entry, startedOn, completedOn } = manual;
 	return {
 		...progress,
 		manualUpdate: entry,
+		manualStartedOn: startedOn,
 		completedOn,
 		progressPercent: entry.percent,
 		status:
@@ -321,6 +341,16 @@ export function compareVisualPlanProgress(
 		actualQuantity === null ? null : (actualQuantity / plan.quantity) * 100;
 	const variance =
 		actualQuantity === null ? null : actualQuantity - plan.quantity;
+	let journalStartedOn: string | undefined;
+	for (const actual of matching) {
+		if (
+			actual.quantity !== null &&
+			Number.isFinite(actual.quantity) &&
+			actual.quantity > 0 &&
+			(!journalStartedOn || actual.date < journalStartedOn)
+		)
+			journalStartedOn = actual.date;
+	}
 	let completedOn: string | undefined;
 	if (actualQuantity !== null && actualQuantity >= plan.quantity) {
 		const byDay = new Map<string, number>();
@@ -351,6 +381,7 @@ export function compareVisualPlanProgress(
 		variance,
 		dataIncomplete,
 		status,
+		...(journalStartedOn ? { journalStartedOn } : {}),
 		...(completedOn ? { completedOn } : {}),
 	};
 }

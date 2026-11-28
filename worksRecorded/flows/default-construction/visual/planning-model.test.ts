@@ -1,11 +1,11 @@
 import {
 	applyVisualPlanProgressUpdate,
 	compareVisualPlanProgress,
-	summarizeVisualPlanProgress,
-	visualPlanDeadlineStatus,
 	findVisualPlanConflict,
+	summarizeVisualPlanProgress,
 	type VisualPlan,
 	visualPlanAreasSchema,
+	visualPlanDeadlineStatus,
 	visualPlanInputSchema,
 	visualPlanIntervalsOverlap,
 } from "./planning-model";
@@ -167,6 +167,14 @@ it("counts matching actual quantities from the start date through today", () => 
 				quantity: 50,
 			},
 			{
+				id: "no-work",
+				date: "2026-10-12",
+				work: "XPS",
+				location: "1. stāvs",
+				unit: "m²",
+				quantity: 0,
+			},
+			{
 				id: "included",
 				date: "2026-10-13",
 				work: "xps",
@@ -186,10 +194,11 @@ it("counts matching actual quantities from the start date through today", () => 
 		"2026-10-15",
 	);
 	expect(result).toMatchObject({
-		actualIds: ["included"],
+		actualIds: ["no-work", "included"],
 		actualQuantity: 60,
 		progressPercent: 60,
 		variance: -40,
+		journalStartedOn: "2026-10-13",
 		status: "active",
 	});
 });
@@ -209,8 +218,12 @@ it("continues live progress after the deadline and flags incomplete quantities",
 				},
 			],
 			"2026-10-20",
-		).status,
-	).toBe("completed");
+		),
+	).toMatchObject({
+		status: "completed",
+		journalStartedOn: "2026-10-20",
+		completedOn: "2026-10-20",
+	});
 	expect(
 		compareVisualPlanProgress(
 			plan(),

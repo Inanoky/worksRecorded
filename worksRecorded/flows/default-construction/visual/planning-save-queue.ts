@@ -33,6 +33,7 @@ export function planningItem(
 	const manual = manualProgress?.manualUpdate
 		? {
 				entry: manualProgress.manualUpdate,
+				startedOn: manualProgress.manualStartedOn,
 				completedOn: manualProgress.completedOn,
 			}
 		: undefined;

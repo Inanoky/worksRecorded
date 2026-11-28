@@ -12,12 +12,12 @@ import { type Action, toast } from "sonner";
 import {
 	addVisualSection,
 	archiveVisualPlanningItem,
-	getVisualPlanProgress,
 	getVisualPlanning,
+	getVisualPlanProgress,
 	restoreVisualPlanningItem,
 	saveVisualDrawingScale,
-	saveVisualPlanProgress,
 	saveVisualPlanningItem,
+	saveVisualPlanProgress,
 } from "./actions";
 import type { VisualDrawing } from "./model";
 import { visualWorkGeometry } from "./planning-copy";
@@ -715,6 +715,8 @@ it("updates the bar before saving and keeps deadline corrections in the plan det
 	const partialTask = screen.getByRole("button", {
 		name: /Smilts.*Nav pabeigts.*55%/,
 	});
+	expect(partialTask).toHaveAccessibleName(/Plāns 12\.10\.2026 – 16\.10\.2026/);
+	expect(partialTask).toHaveAccessibleName(/Fakts No 14\.10\.2026/);
 	expect(
 		container.querySelector(`[data-plan-progress="${plan.id}"]`),
 	).toHaveStyle({ width: "55%" });
@@ -741,9 +743,13 @@ it("updates the bar before saving and keeps deadline corrections in the plan det
 	fireEvent.click(partialTask);
 	enter(completed.date, "100");
 	await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(2));
-	openPlanDetails(
-		screen.getByRole("button", { name: /Smilts.*Kavējas.*100%/ }),
+	const completedTask = screen.getByRole("button", {
+		name: /Smilts.*Kavējas.*100%/,
+	});
+	expect(completedTask).toHaveAccessibleName(
+		/Fakts 14\.10\.2026 – 17\.10\.2026/,
 	);
+	openPlanDetails(completedTask);
 	fireEvent.click(screen.getByRole("button", { name: "Izpildes vēsture" }));
 	fireEvent.click(
 		await screen.findByRole("button", {
@@ -753,7 +759,7 @@ it("updates the bar before saving and keeps deadline corrections in the plan det
 	enter(corrected.date, "100");
 	expect(
 		screen.getByRole("button", { name: /Smilts.*Laikā.*100%/ }),
-	).toBeVisible();
+	).toHaveAccessibleName(/Fakts 14\.10\.2026 – 16\.10\.2026/);
 	await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(3));
 	expect(saveVisualPlanProgress).toHaveBeenLastCalledWith({
 		siteId: "site",
@@ -2048,6 +2054,7 @@ it("shows plans chronologically with progress bars", async () => {
 	});
 	expect(rows[0]).toHaveTextContent("01");
 	expect(rows[0]).toHaveTextContent("Smilts");
+	expect(rows[0]).toHaveAccessibleName(/Fakts —/);
 	expect(rows[1]).toHaveTextContent("02");
 	expect(rows[1]).toHaveTextContent("XPS");
 	expect(
