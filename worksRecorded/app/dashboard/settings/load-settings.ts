@@ -18,6 +18,7 @@ import {
 	getOrganizationIdByUserId,
 	getOrganizationLanguageByUserId,
 } from "@/server/actions/shared-actions";
+import { getTgemNotificationSettings } from "@/server/actions/tgem-notification-settings-actions";
 
 export async function loadOrganizationSettings() {
 	const user = await requireUser();
@@ -40,6 +41,7 @@ export async function loadOrganizationSettings() {
 		materialConfigurationTemplates,
 		materialConfigurationTemplateOptions,
 		currentLanguage,
+		tgemNotificationSettings,
 	] = await Promise.all([
 		getUserData(orgId),
 		isTgemOrganization ? null : getOrganizationWorkers(orgId),
@@ -53,6 +55,9 @@ export async function loadOrganizationSettings() {
 			? { materialMeasures: [], materialTypes: [] }
 			: getOrganizationMaterialConfigurationTemplateOptions(orgId),
 		getOrganizationLanguageByUserId(user.id),
+		flowModuleKey === "tgem-invoice-approval"
+			? getTgemNotificationSettings()
+			: null,
 	]);
 
 	return {
@@ -68,6 +73,7 @@ export async function loadOrganizationSettings() {
 		materialConfigurationTemplates,
 		materialConfigurationTemplateOptions,
 		currentLanguage,
+		tgemNotificationSettings,
 	};
 }
 

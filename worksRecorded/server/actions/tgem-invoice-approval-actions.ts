@@ -13,6 +13,8 @@ import {
 	type TgemApprovalTemplateStepInput,
 	validateTgemApprovalDecisionComment,
 } from "@/lib/tgem-invoice-approval/approval";
+import { dispatchTgemApprovalNotification } from "@/lib/tgem-invoice-approval/approval-notification-dispatch";
+import { queueTgemApprovalNotification } from "@/lib/tgem-invoice-approval/approval-notification-events";
 import type {
 	TgemDashboardApprovalSetup,
 	TgemSubmitterApprovalFlowSettings,
@@ -802,7 +804,7 @@ export async function decideTgemInvoiceApproval(input: {
 		input.comment,
 	);
 
-	return prisma.$transaction(async (tx) => {
+	const result = await prisma.$transaction(async (tx) => {
 		const invoiceCase = await tx.tgemInvoiceCase.findFirst({
 			where: {
 				id: input.invoiceCaseId,
@@ -872,6 +874,7 @@ export async function decideTgemInvoiceApproval(input: {
 			throw new Error("This approval step has already been decided");
 		}
 
+		let notificationId: string | null = null;
 		let resultingInvoiceStatus = "in_approval";
 		if (input.decision === "approve") {
 			const nextStep = await tx.tgemInvoiceApprovalStep.findFirst({
@@ -888,6 +891,13 @@ export async function decideTgemInvoiceApproval(input: {
 					where: { id: nextStep.id },
 					data: { status: "current" },
 				});
+				if (nextStep.approverUserId)
+					notificationId = await queueTgemApprovalNotification(tx, {
+						organizationId: invoiceCase.organizationId,
+						invoiceCaseId: invoiceCase.id,
+						approvalStepId: nextStep.id,
+						recipientUserId: nextStep.approverUserId,
+					});
 			} else {
 				resultingInvoiceStatus = "approved";
 				const updated = await tx.tgemInvoiceCase.updateMany({
@@ -943,6 +953,16 @@ export async function decideTgemInvoiceApproval(input: {
 			},
 		});
 
-		return { invoiceCaseId: invoiceCase.id, decision: input.decision };
+		return {
+			invoiceCaseId: invoiceCase.id,
+			decision: input.decision,
+			notificationId,
+		};
 	});
+	const { notificationId, ...decision } = result;
+	if (notificationId)
+		await dispatchTgemApprovalNotification(notificationId).catch(() =>
+			console.error("[tgem-approval-email] dispatch unavailable"),
+		);
+	return decision;
 }

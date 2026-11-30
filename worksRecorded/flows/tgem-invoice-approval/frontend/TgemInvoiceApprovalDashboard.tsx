@@ -118,6 +118,7 @@ type Props = {
 	cacheScope?: string;
 	siteId?: string;
 	initialProjectFilter?: string | null;
+	initialInvoiceId?: string | null;
 	initialView?: "approval" | "register";
 	organizationLanguage?: string | null;
 };
@@ -133,6 +134,8 @@ function getCopy(language?: string | null) {
 			details: "Rēķina informācija",
 			loading: "Ielādē rēķinus…",
 			empty: "Šim objektam vēl nav rēķinu.",
+			linkedInvoiceUnavailable:
+				"Saistītais rēķins nav pieejams vai Jums nav piekļuves tam.",
 			failed: "Neizdevās ielādēt rēķinus.",
 			refresh: "Atjaunināt rēķinus",
 			refreshing: "Atjaunina…",
@@ -295,6 +298,16 @@ function getCopy(language?: string | null) {
 				fixture: "Demo dati",
 			},
 			events: {
+				invoice_approval_notification_dispatch_failed:
+					"Apstiprināšanas e-pasts gaida atkārtotu nosūtīšanu",
+				invoice_approval_notification_attempted:
+					"Sagatavots apstiprināšanas e-pasts",
+				invoice_approval_notification_sent:
+					"Apstiprināšanas e-pasts nodots nosūtīšanai",
+				invoice_approval_notification_failed:
+					"Apstiprināšanas e-pastu neizdevās nosūtīt",
+				invoice_approval_notification_skipped:
+					"Apstiprināšanas e-pasts izlaists",
 				fixture_created: "Izveidots demonstrācijas rēķins",
 				invoice_received: "Rēķins saņemts",
 				invoice_package_review_required: "Dokumentu pakete jāpārbauda",
@@ -343,6 +356,8 @@ function getCopy(language?: string | null) {
 			details: "Данные счета",
 			loading: "Загрузка счетов…",
 			empty: "Для этого проекта счетов пока нет.",
+			linkedInvoiceUnavailable:
+				"Счет по ссылке недоступен или у Вас нет к нему доступа.",
 			failed: "Не удалось загрузить счета.",
 			refresh: "Обновить счета",
 			refreshing: "Обновление…",
@@ -505,6 +520,16 @@ function getCopy(language?: string | null) {
 				fixture: "Демонстрационные данные",
 			},
 			events: {
+				invoice_approval_notification_dispatch_failed:
+					"Письмо о согласовании ожидает повторной отправки",
+				invoice_approval_notification_attempted:
+					"Подготовлено письмо о согласовании",
+				invoice_approval_notification_sent:
+					"Письмо о согласовании передано для отправки",
+				invoice_approval_notification_failed:
+					"Не удалось отправить письмо о согласовании",
+				invoice_approval_notification_skipped:
+					"Письмо о согласовании пропущено",
 				fixture_created: "Создан демонстрационный счет",
 				invoice_received: "Счет получен",
 				invoice_processing_job_finished: "Обработка документа завершена",
@@ -553,6 +578,8 @@ function getCopy(language?: string | null) {
 		details: "Invoice details",
 		loading: "Loading invoices…",
 		empty: "No invoices exist for this project yet.",
+		linkedInvoiceUnavailable:
+			"The linked invoice is unavailable or you do not have access to it.",
 		failed: "Could not load invoices.",
 		refresh: "Refresh invoices",
 		refreshing: "Refreshing…",
@@ -715,6 +742,12 @@ function getCopy(language?: string | null) {
 			fixture: "Demo data",
 		},
 		events: {
+			invoice_approval_notification_dispatch_failed:
+				"Approval email is waiting to be retried",
+			invoice_approval_notification_attempted: "Prepared approval email",
+			invoice_approval_notification_sent: "Approval email accepted for sending",
+			invoice_approval_notification_failed: "Could not send approval email",
+			invoice_approval_notification_skipped: "Approval email skipped",
 			fixture_created: "Demo invoice created",
 			invoice_received: "Invoice received",
 			invoice_package_review_required: "Document package requires review",
@@ -2884,6 +2917,7 @@ export function TgemInvoiceApprovalDashboard({
 	cacheScope,
 	siteId,
 	initialProjectFilter,
+	initialInvoiceId,
 	initialView = "register",
 	organizationLanguage,
 }: Props) {
@@ -2909,7 +2943,7 @@ export function TgemInvoiceApprovalDashboard({
 	);
 	const [selectedInvoiceId, setSelectedInvoiceId] = React.useState<
 		string | null
-	>(null);
+	>(initialInvoiceId ?? null);
 	const [error, setError] = React.useState(false);
 	const [refreshing, setRefreshing] = React.useState(false);
 	const [refreshError, setRefreshError] = React.useState(false);
@@ -2925,11 +2959,11 @@ export function TgemInvoiceApprovalDashboard({
 		);
 	React.useEffect(() => {
 		setProjectFilter(initialFilter);
-		setSelectedInvoiceId(null);
+		setSelectedInvoiceId(initialInvoiceId ?? null);
 		setRegisterFilters(createDefaultTgemInvoiceRegisterFilters());
 		setRefreshError(false);
 		setLastRefreshedAt(null);
-	}, [initialFilter]);
+	}, [initialFilter, initialInvoiceId]);
 	React.useEffect(() => {
 		setDashboardView(initialView);
 	}, [initialView]);
@@ -2942,6 +2976,7 @@ export function TgemInvoiceApprovalDashboard({
 			const url = new URL(window.location.href);
 			if (nextView === "approval") url.searchParams.set("view", "approval");
 			else url.searchParams.delete("view");
+			if (invoiceId) url.searchParams.set("invoice", invoiceId);
 			window.history.replaceState(null, "", `${url.pathname}${url.search}`);
 		},
 		[],
@@ -2992,10 +3027,10 @@ export function TgemInvoiceApprovalDashboard({
 				) {
 					return currentId;
 				}
-				return nextData?.invoices[0]?.id ?? null;
+				return initialInvoiceId ?? nextData?.invoices[0]?.id ?? null;
 			});
 		},
-		[cache, projectFilter],
+		[cache, projectFilter, initialInvoiceId],
 	);
 
 	const refreshData = React.useCallback(async () => {
@@ -3021,6 +3056,7 @@ export function TgemInvoiceApprovalDashboard({
 				const url = new URL(window.location.href);
 				if (nextFilter === "all") url.searchParams.delete("project");
 				else url.searchParams.set("project", nextFilter);
+				url.searchParams.delete("invoice");
 				router.replace(`${url.pathname}${url.search}`, { scroll: false });
 			}
 		},
@@ -3060,10 +3096,11 @@ export function TgemInvoiceApprovalDashboard({
 		setSelectedInvoiceId((current) =>
 			cached?.data.invoices.some((invoice) => invoice.id === current)
 				? current
-				: (cached?.data.invoices[0]?.id ?? null),
+				: (initialInvoiceId ?? cached?.data.invoices[0]?.id ?? null),
 		);
 		if (
 			!cached ||
+			Boolean(initialInvoiceId) ||
 			Date.now() - cached.fetchedAt >= TGEM_DASHBOARD_CACHE_FRESH_MS
 		) {
 			void refreshDashboard();
@@ -3091,7 +3128,7 @@ export function TgemInvoiceApprovalDashboard({
 			active = false;
 			window.clearInterval(intervalId);
 		};
-	}, [cache, loadData, projectFilter]);
+	}, [cache, loadData, projectFilter, initialInvoiceId]);
 
 	const selectedInvoice =
 		data?.invoices.find((invoice) => invoice.id === selectedInvoiceId) ?? null;
@@ -3226,7 +3263,9 @@ export function TgemInvoiceApprovalDashboard({
 											key={invoice.id}
 											type="button"
 											data-testid={`tgem-invoice-${invoice.id}`}
-											onClick={() => setSelectedInvoiceId(invoice.id)}
+											onClick={() =>
+												changeDashboardView("approval", invoice.id)
+											}
 											className={`w-full rounded-md border p-3 text-left transition hover:bg-[#F1F6FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tgem-primary/50 ${selectedInvoiceId === invoice.id ? "border-[#7CA5E8] bg-[#F1F6FF] shadow-[inset_3px_0_0_#214EA3]" : "border-[#E1E6ED] bg-background"}`}
 										>
 											<div className="flex items-start justify-between gap-2">
@@ -3288,7 +3327,9 @@ export function TgemInvoiceApprovalDashboard({
 							) : (
 								<Card>
 									<CardContent className="flex min-h-32 items-center justify-center text-sm text-muted-foreground">
-										{copy.empty}
+										{initialInvoiceId && selectedInvoiceId === initialInvoiceId
+											? copy.linkedInvoiceUnavailable
+											: copy.empty}
 									</CardContent>
 								</Card>
 							)}

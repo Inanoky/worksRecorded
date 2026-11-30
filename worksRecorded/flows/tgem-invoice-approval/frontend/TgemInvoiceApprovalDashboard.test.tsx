@@ -354,6 +354,96 @@ describe("TgemInvoiceApprovalDashboard", () => {
 		});
 	});
 
+	it("opens the invoice from an approval notification instead of the first invoice", async () => {
+		jest.mocked(getTgemInvoiceDashboardData).mockResolvedValue({
+			...dashboardData,
+			invoices: [
+				dashboardData.invoices[0],
+				{
+					...dashboardData.invoices[0],
+					id: "case-2",
+					invoiceNumber: "LINKED-INVOICE",
+					supplierName: "Linked supplier",
+				},
+			],
+		});
+		render(
+			<TgemInvoiceApprovalDashboard
+				siteId="site-1"
+				initialView="approval"
+				initialInvoiceId="case-2"
+				organizationLanguage="en"
+			/>,
+		);
+		await waitFor(() =>
+			expect(
+				screen.getByRole("button", { name: "Save project" }),
+			).toBeInTheDocument(),
+		);
+		fireEvent.click(
+			screen.getByRole("button", { name: "Edit: Invoice number" }),
+		);
+		expect(screen.getByDisplayValue("LINKED-INVOICE")).toBeInTheDocument();
+	});
+	it("does not silently open another invoice when a notification target is unavailable", async () => {
+		jest.mocked(getTgemInvoiceDashboardData).mockResolvedValue(dashboardData);
+		render(
+			<TgemInvoiceApprovalDashboard
+				siteId="site-1"
+				initialView="approval"
+				initialInvoiceId="unavailable-case"
+				organizationLanguage="en"
+			/>,
+		);
+		expect(
+			await screen.findByText(
+				"The linked invoice is unavailable or you do not have access to it.",
+			),
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: "Save project" }),
+		).not.toBeInTheDocument();
+	});
+	it("revalidates a warm project cache when an approval link targets a newly submitted invoice", async () => {
+		jest
+			.mocked(getTgemInvoiceDashboardData)
+			.mockResolvedValueOnce(dashboardData)
+			.mockResolvedValueOnce({
+				...dashboardData,
+				invoices: [
+					dashboardData.invoices[0],
+					{
+						...dashboardData.invoices[0],
+						id: "case-2",
+						invoiceNumber: "NEW-LINKED-INVOICE",
+					},
+				],
+			});
+		const first = render(
+			<TgemInvoiceApprovalDashboard
+				cacheScope="notification-cache-check"
+				siteId="site-1"
+				organizationLanguage="en"
+			/>,
+		);
+		await screen.findByTestId("tgem-invoice-register");
+		first.unmount();
+		render(
+			<TgemInvoiceApprovalDashboard
+				cacheScope="notification-cache-check"
+				siteId="site-1"
+				initialView="approval"
+				initialInvoiceId="case-2"
+				organizationLanguage="en"
+			/>,
+		);
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Edit: Invoice number" }),
+		);
+		expect(screen.getByDisplayValue("NEW-LINKED-INVOICE")).toBeInTheDocument();
+		expect(getTgemInvoiceDashboardData).toHaveBeenCalledTimes(2);
+	});
+
 	it.each(["approval", "register"] as const)(
 		"opens the main document and switches attachments in the %s view",
 		async (view) => {
@@ -1888,7 +1978,7 @@ describe("TgemInvoiceApprovalDashboard", () => {
 		).not.toBeInTheDocument();
 		expect(screen.getByTestId("tgem-invoice-case-1")).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Split invoice" })).toBeEnabled();
-		expect(window.location.search).toBe("?view=approval");
+		expect(window.location.search).toBe("?view=approval&invoice=case-1");
 		expect(mockReplace).not.toHaveBeenCalled();
 		expect(getTgemInvoiceDashboardData).toHaveBeenCalledTimes(1);
 	});

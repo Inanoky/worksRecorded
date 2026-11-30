@@ -5,6 +5,7 @@ import { MembersTable } from "@/components/settings/MembersTable";
 import { OrganizationLanguageSwitcher } from "@/components/settings/OrganizationLanguageSwitcher";
 import { WhatsappReminderLogsTable } from "@/components/settings/WhatsappReminderLogsTable";
 import { WorkersSettingsTable } from "@/components/settings/WorkersSettingsTable";
+import { TgemNotificationSettings } from "@/flows/tgem-invoice-approval/frontend/TgemNotificationSettings";
 import type { OrganizationSettingsData } from "./load-settings";
 
 export function OrganizationSettingsView({
@@ -25,10 +26,18 @@ export function OrganizationSettingsView({
 		materialConfigurationTemplates,
 		materialConfigurationTemplateOptions,
 		currentLanguage,
+		tgemNotificationSettings,
 	} = data;
 	return (
 		<>
 			<OrganizationLanguageSwitcher currentLanguage={currentLanguage} />
+			{tgemNotificationSettings ? (
+				<TgemNotificationSettings
+					key={`${orgId}-${tgemNotificationSettings.revision}-${tgemNotificationSettings.canManage}-${tgemNotificationSettings.availableRecipients.map((recipient) => recipient.userId).join(",")}`}
+					initial={tgemNotificationSettings}
+					language={currentLanguage}
+				/>
+			) : null}
 			{!hideOrganizationMaterialSettings ? (
 				<MaterialConfigurationTemplatesSettings
 					orgId={orgId || ""}

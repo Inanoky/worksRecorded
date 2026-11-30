@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { MembersTable } from "@/components/settings/MembersTable";
 import { TGEM_ORGANIZATION_ID } from "@/lib/client-flows/constants";
 import { getFlowModuleUi } from "@/lib/flows/registry";
+import { resolveFlowModuleKeyForRuntime } from "@/lib/flows/resolve-flow-module-server";
 import { requireUser } from "@/lib/utils/requireUser";
 import { getOrganizationMaterialConfigurationTemplates } from "@/server/actions/material-configuration-template-actions";
 import {
@@ -10,6 +11,7 @@ import {
 	getWhatsappReminderLogs,
 } from "@/server/actions/settings-actions";
 import { getOrganizationIdByUserId } from "@/server/actions/shared-actions";
+import { getTgemNotificationSettings } from "@/server/actions/tgem-notification-settings-actions";
 import { loadOrganizationSettings } from "./load-settings";
 import { OrganizationSettingsView } from "./OrganizationSettingsView";
 
@@ -41,8 +43,22 @@ jest.mock("@/lib/flows/registry", () => ({
 	getFlowModuleUi: jest.fn(() => ({})),
 }));
 jest.mock("@/lib/flows/resolve-flow-module-server", () => ({
-	resolveFlowModuleKeyForRuntime: async () => "tgem-invoice-approval",
+	resolveFlowModuleKeyForRuntime: jest.fn(async () => "tgem-invoice-approval"),
 }));
+jest.mock("@/server/actions/tgem-notification-settings-actions", () => ({
+	getTgemNotificationSettings: jest.fn(async () => ({
+		organizationId: "tgem-org",
+		revision: 0,
+		recipients: [],
+		availableRecipients: [],
+	})),
+}));
+jest.mock(
+	"@/flows/tgem-invoice-approval/frontend/TgemNotificationSettings",
+	() => ({
+		TgemNotificationSettings: () => <div>TGEM approval notifications</div>,
+	}),
+);
 jest.mock("@/components/settings/MembersTable", () => ({
 	MembersTable: jest.fn(() => <div>Members</div>),
 }));
@@ -72,6 +88,7 @@ it("simplifies only the specified TGEM organization and skips hidden-card querie
 	render(<OrganizationSettingsView data={await loadOrganizationSettings()} />);
 	expect(screen.getByText("Members")).toBeInTheDocument();
 	expect(screen.getByText("Language")).toBeInTheDocument();
+	expect(screen.getByText("TGEM approval notifications")).toBeInTheDocument();
 	for (const title of ["BIS", "Workers", "Reminder logs"]) {
 		expect(screen.queryByText(title)).not.toBeInTheDocument();
 	}
@@ -147,4 +164,16 @@ it("does not read settings when authentication fails", async () => {
 	await expect(loadOrganizationSettings()).rejects.toThrow("login required");
 	expect(getOrganizationIdByUserId).not.toHaveBeenCalled();
 	expect(getOrganizationWorkers).not.toHaveBeenCalled();
+});
+
+it("does not load or render TGEM notification controls for construction organizations", async () => {
+	jest.mocked(getOrganizationIdByUserId).mockResolvedValue("construction-org");
+	jest
+		.mocked(resolveFlowModuleKeyForRuntime)
+		.mockResolvedValueOnce("default-construction");
+	render(<OrganizationSettingsView data={await loadOrganizationSettings()} />);
+	expect(
+		screen.queryByText("TGEM approval notifications"),
+	).not.toBeInTheDocument();
+	expect(getTgemNotificationSettings).not.toHaveBeenCalled();
 });

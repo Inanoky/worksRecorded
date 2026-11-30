@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import {
 	canTgem,
@@ -9,6 +10,8 @@ import {
 	type TgemApprovalRoleKey,
 	validateTgemInvoiceApprovalParticipants,
 } from "@/lib/tgem-invoice-approval/approval";
+import { dispatchTgemApprovalNotification } from "@/lib/tgem-invoice-approval/approval-notification-dispatch";
+import { queueTgemApprovalNotification } from "@/lib/tgem-invoice-approval/approval-notification-events";
 import {
 	buildTgemApprovalRouteSnapshot,
 	parseTgemApprovalRouteSnapshot,
@@ -265,7 +268,7 @@ export async function startTgemInvoiceApproval(input: {
 		throw new Error("Manual approval requires an active user");
 	}
 
-	return prisma.$transaction(
+	const result = await prisma.$transaction(
 		async (tx) => {
 			const invoiceCase = await tx.tgemInvoiceCase.findFirst({
 				where: {
@@ -355,8 +358,10 @@ export async function startTgemInvoiceApproval(input: {
 				);
 			}
 
+			const firstStepId = randomUUID();
 			await tx.tgemInvoiceApprovalStep.createMany({
 				data: routeSteps.map((step, index) => ({
+					id: index === 0 ? firstStepId : randomUUID(),
 					invoiceCaseId: invoiceCase.id,
 					approvalRound,
 					stepOrder: index + 1,
@@ -371,6 +376,12 @@ export async function startTgemInvoiceApproval(input: {
 						: null,
 					status: index === 0 ? "current" : "waiting",
 				})),
+			});
+			const notificationId = await queueTgemApprovalNotification(tx, {
+				organizationId: invoiceCase.organizationId,
+				invoiceCaseId: invoiceCase.id,
+				approvalStepId: firstStepId,
+				recipientUserId: routeSteps[0].approverUserId,
 			});
 			await tx.tgemInvoiceAuditEvent.create({
 				data: {
@@ -403,6 +414,7 @@ export async function startTgemInvoiceApproval(input: {
 			});
 
 			return {
+				notificationId,
 				invoiceCaseId: invoiceCase.id,
 				approvalRound,
 				currentApproverUserId: routeSteps[0].approverUserId,
@@ -411,4 +423,10 @@ export async function startTgemInvoiceApproval(input: {
 		},
 		{ timeout: 15_000 },
 	);
+	const { notificationId, ...approval } = result;
+	if (notificationId)
+		await dispatchTgemApprovalNotification(notificationId).catch(() =>
+			console.error("[tgem-approval-email] dispatch unavailable"),
+		);
+	return approval;
 }

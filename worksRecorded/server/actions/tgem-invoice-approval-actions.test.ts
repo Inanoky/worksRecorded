@@ -1,4 +1,14 @@
 const mockRequireUser = jest.fn();
+const mockQueueNotification = jest.fn();
+const mockDispatchNotification = jest.fn();
+jest.mock("@/lib/tgem-invoice-approval/approval-notification-events", () => ({
+	queueTgemApprovalNotification: (...args: unknown[]) =>
+		mockQueueNotification(...args),
+}));
+jest.mock("@/lib/tgem-invoice-approval/approval-notification-dispatch", () => ({
+	dispatchTgemApprovalNotification: (...args: unknown[]) =>
+		mockDispatchNotification(...args),
+}));
 const mockCanTgem = jest.fn();
 const mockLoadTgemAccessScopes = jest.fn();
 const mockPrisma = {
@@ -163,6 +173,8 @@ function peopleFlow(id = "flow-1") {
 describe("TGEM invoice approval actions", () => {
 	beforeEach(() => {
 		jest.clearAllMocks();
+		mockQueueNotification.mockResolvedValue(null);
+		mockDispatchNotification.mockResolvedValue({ status: "started" });
 		mockCanTgem.mockReturnValue(true);
 		mockLoadTgemAccessScopes.mockImplementation(
 			async (_db, input: { userIds: string[] }) =>
@@ -1254,6 +1266,112 @@ describe("TGEM invoice approval actions", () => {
 			where: { id: "step-2" },
 			data: { status: "current" },
 		});
+	});
+	it("queues the first active step inside approval creation and dispatches only after commit", async () => {
+		let committed = false;
+		mockPrisma.$transaction.mockImplementation(async (callback) => {
+			const result = await callback(mockPrisma);
+			committed = true;
+			return result;
+		});
+		mockPrisma.tgemInvoiceCase.findFirst.mockResolvedValue({
+			id: "case-1",
+			organizationId: "org-1",
+			siteId: "site-1",
+			status: "needs_review",
+			approvalRound: 0,
+		});
+		mockPrisma.tgemInvoiceApprovalTemplate.findFirst.mockResolvedValue(
+			approvalTemplate(),
+		);
+		mockQueueNotification.mockImplementation(async () => {
+			expect(committed).toBe(false);
+			return "notification-1";
+		});
+		mockDispatchNotification.mockImplementation(async () => {
+			expect(committed).toBe(true);
+			return { status: "started" };
+		});
+		await startTgemInvoiceApproval({
+			invoiceCaseId: "case-1",
+			actorUserId: null,
+			trigger: "automatic",
+		});
+		const firstStep =
+			mockPrisma.tgemInvoiceApprovalStep.createMany.mock.calls[0][0].data[0];
+		expect(mockQueueNotification).toHaveBeenCalledWith(mockPrisma, {
+			organizationId: "org-1",
+			invoiceCaseId: "case-1",
+			approvalStepId: firstStep.id,
+			recipientUserId: "user-1",
+		});
+		expect(mockDispatchNotification).toHaveBeenCalledWith("notification-1");
+	});
+	it("notifies the next approver after their handoff commits", async () => {
+		let committed = false;
+		mockPrisma.$transaction.mockImplementation(async (callback) => {
+			const result = await callback(mockPrisma);
+			committed = true;
+			return result;
+		});
+		mockPrisma.tgemInvoiceCase.findFirst.mockResolvedValue({
+			id: "case-1",
+			organizationId: "org-1",
+			siteId: "site-1",
+			approvalRound: 1,
+		});
+		mockPrisma.tgemInvoiceApprovalStep.findFirst
+			.mockReset()
+			.mockResolvedValueOnce({ id: "step-1", stepOrder: 1 })
+			.mockResolvedValueOnce({
+				id: "step-2",
+				stepOrder: 2,
+				approverUserId: "user-2",
+			});
+		mockPrisma.tgemInvoiceApprovalStep.updateMany.mockResolvedValue({
+			count: 1,
+		});
+		mockQueueNotification.mockResolvedValue("notification-2");
+		mockDispatchNotification.mockImplementation(async () => {
+			expect(committed).toBe(true);
+			return { status: "started" };
+		});
+		expect(
+			await decideTgemInvoiceApproval({
+				invoiceCaseId: "case-1",
+				decision: "approve",
+			}),
+		).toEqual({ invoiceCaseId: "case-1", decision: "approve" });
+		expect(mockQueueNotification).toHaveBeenCalledWith(mockPrisma, {
+			organizationId: "org-1",
+			invoiceCaseId: "case-1",
+			approvalStepId: "step-2",
+			recipientUserId: "user-2",
+		});
+		expect(mockDispatchNotification).toHaveBeenCalledWith("notification-2");
+	});
+	it("does not dispatch an email when the approval transaction rolls back", async () => {
+		mockPrisma.tgemInvoiceCase.findFirst.mockResolvedValue({
+			id: "case-1",
+			organizationId: "org-1",
+			siteId: "site-1",
+			status: "needs_review",
+			approvalRound: 0,
+		});
+		mockPrisma.tgemInvoiceApprovalTemplate.findFirst.mockResolvedValue(
+			approvalTemplate(),
+		);
+		mockQueueNotification.mockRejectedValueOnce(
+			new Error("outbox unavailable"),
+		);
+		await expect(
+			startTgemInvoiceApproval({
+				invoiceCaseId: "case-1",
+				actorUserId: null,
+				trigger: "automatic",
+			}),
+		).rejects.toThrow("outbox unavailable");
+		expect(mockDispatchNotification).not.toHaveBeenCalled();
 	});
 
 	it("blocks the named current approver after approval permission is revoked", async () => {

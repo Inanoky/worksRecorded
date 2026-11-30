@@ -41,6 +41,9 @@ model Organization {
       tgemInvoiceCases TgemInvoiceCase[]
       tgemInvoiceUploadDrafts TgemInvoiceUploadDraft[]
       tgemInvoiceAuditEvents TgemInvoiceAuditEvent[]
+      tgemApprovalNotifications TgemApprovalNotification[]
+      tgemApprovalNotificationSettings TgemApprovalNotificationSettings?
+      tgemNotificationRecipientSettings TgemApprovalNotificationRecipientSettings[]
       tgemInvoiceApprovalTemplates TgemInvoiceApprovalTemplate[]
       tgemInvoiceApprovalFlows TgemInvoiceApprovalFlow[]
       tgemInvoiceSubmitterApprovalFlows TgemInvoiceSubmitterApprovalFlow[]
@@ -100,6 +103,9 @@ model User {
   tgemInvoiceSubmitterApprovalFlow TgemInvoiceSubmitterApprovalFlow? @relation("TgemInvoiceSubmitterApprovalFlowUser")
   tgemInvoiceWorkflowManagers TgemInvoiceWorkflowManager[] @relation("TgemInvoiceWorkflowManagerUser")
   tgemInvoiceAuditEvents TgemInvoiceAuditEvent[] @relation("TgemInvoiceAuditActor")
+  tgemApprovalNotifications TgemApprovalNotification[]
+  tgemNotificationSettingsEdited TgemApprovalNotificationSettings[]
+  tgemNotificationRecipientSettings TgemApprovalNotificationRecipientSettings[]
   tgemOrganizationAccessMemberships TgemOrganizationAccessMembership[] @relation("TgemOrganizationAccessMember")
   tgemSiteAccessMemberships TgemSiteAccessMembership[] @relation("TgemSiteAccessMember")
   tgemAccessAuditEvents TgemAccessAuditEvent[] @relation("TgemAccessAuditActor")
@@ -305,6 +311,7 @@ model TgemInvoiceCase {
   lines                     TgemInvoiceLine[]
   approvalSteps             TgemInvoiceApprovalStep[]
   auditEvents               TgemInvoiceAuditEvent[]
+  approvalNotifications     TgemApprovalNotification[]
 
   @@index([organizationId, status, createdAt])
   @@index([organizationId, archivedAt, createdAt])
@@ -482,9 +489,74 @@ model TgemInvoiceApprovalStep {
 
   invoiceCase        TgemInvoiceCase @relation(fields: [invoiceCaseId], references: [id], onDelete: Cascade)
   approver           User? @relation("TgemInvoiceApprover", fields: [approverUserId], references: [id], onDelete: SetNull)
+  notifications      TgemApprovalNotification[]
 
   @@unique([invoiceCaseId, approvalRound, stepOrder])
   @@index([approverUserId, status, dueAt])
+}
+
+model TgemApprovalNotification {
+  id                  String   @id @default(uuid())
+  organizationId      String
+  invoiceCaseId       String
+  approvalStepId      String
+  recipientUserId     String
+  channel             String   @default("email")
+  status              String   @default("pending")
+  attemptCount        Int      @default(0)
+  nextAttemptAt       DateTime @default(now())
+  expiresAt           DateTime
+  firstAttemptAt      DateTime?
+  leaseExpiresAt      DateTime?
+  leaseToken          String?
+  payload             Json?
+  providerMessageId   String?
+  sentAt              DateTime?
+  failureCode         String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invoiceCase TgemInvoiceCase @relation(fields: [invoiceCaseId], references: [id], onDelete: Cascade)
+  approvalStep TgemInvoiceApprovalStep @relation(fields: [approvalStepId], references: [id], onDelete: Cascade)
+  recipient User @relation(fields: [recipientUserId], references: [id], onDelete: Cascade)
+
+  @@unique([approvalStepId, channel])
+  @@index([status, nextAttemptAt])
+  @@index([organizationId, recipientUserId, status])
+}
+
+model TgemApprovalNotificationSettings {
+  organizationId         String   @id
+  enabled                Boolean  @default(false)
+  weekdays               Int[]    @default([1, 2, 3, 4, 5])
+  startTime              String   @default("09:00")
+  endTime                String   @default("18:00")
+  recipientHourlyLimit   Int      @default(3)
+  recipientDailyLimit    Int      @default(10)
+  organizationDailyLimit Int      @default(100)
+  revision               Int      @default(1)
+  updatedByUserId        String?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  updatedBy User? @relation(fields: [updatedByUserId], references: [id], onDelete: SetNull)
+}
+
+model TgemApprovalNotificationRecipientSettings {
+  organizationId String
+  userId         String
+  enabled        Boolean  @default(false)
+  email          String   @default("")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([organizationId, userId])
+  @@index([userId])
 }
 
 model TgemInvoiceApprovalTemplate {
@@ -605,6 +677,7 @@ model TgemInvoiceAuditEvent {
 
   @@index([invoiceCaseId, createdAt])
   @@index([organizationId, createdAt])
+  @@index([eventType, createdAt])
 }
 
 model TgemAccessGroup {

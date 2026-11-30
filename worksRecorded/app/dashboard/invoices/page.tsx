@@ -38,6 +38,7 @@ export default async function TgemInvoicesPage({
 			cacheScope={JSON.stringify([user.id, dbUser.organizationId])}
 			key={JSON.stringify([user.id, dbUser.organizationId])}
 			initialProjectFilter={firstValue(rawSearchParams.project) ?? null}
+			initialInvoiceId={firstValue(rawSearchParams.invoice) ?? null}
 			initialView={
 				firstValue(rawSearchParams.view) === "approval"
 					? "approval"
