@@ -708,6 +708,7 @@ export default function SiteDiaryCalendar({
   siteId,
   bisEnabled = true,
   constructionBisTools = false,
+  bisActCreation = true,
   organizationLanguage,
   isZtcFlow = false,
   limeniClientDiary = false,
@@ -719,10 +720,12 @@ export default function SiteDiaryCalendar({
   fimaClientData,
   onFimaRowsChange,
   onFimaSync,
+  workPositionCodes,
 }: {
   siteId: string | null;
   bisEnabled?: boolean;
   constructionBisTools?: boolean;
+  bisActCreation?: boolean;
   organizationLanguage?: string | null;
   isZtcFlow?: boolean;
   limeniClientDiary?: boolean;
@@ -734,6 +737,7 @@ export default function SiteDiaryCalendar({
   fimaClientData?: FimaDiaryWorkspace;
   onFimaRowsChange?: (rows: (Partial<ConstructionDiaryListRow> & {id: string})[], removed?: string[]) => void;
   onFimaSync?: () => Promise<FimaDiaryWorkspace | null>;
+  workPositionCodes?: ReadonlyMap<string, string>;
 }) {
   const active = useWorkspaceVisible() && viewActive;
   const workspaceManaged = useWorkspaceManaged();
@@ -1025,6 +1029,12 @@ export default function SiteDiaryCalendar({
       formatZeroDisplayValue(key, value, config) ??
       formatValueByConfig(key, value, config)
     );
+  }
+
+  function formatNumberedWork(row: DiaryRow, value = row.Works) {
+    const label = formatSiteDiaryDisplayValue("Works", value, defaultMap);
+    const position = row.id ? workPositionCodes?.get(row.id) : undefined;
+    return position && value ? `${position} · ${label}` : label;
   }
 
   function formatSiteDiaryCompactMetric(key: string, value: unknown): string {
@@ -4055,7 +4065,7 @@ export default function SiteDiaryCalendar({
                   </div>
                   {selectedRecordIds.size > 0 ? (
                     <div className="mt-3 flex flex-col gap-2 border-t pt-3 lg:flex-row lg:items-center lg:justify-between">
-                      {constructionBisTools && bisUiEnabled && !isZtcSite && !fimaDiary && siteId ? (
+                      {bisActCreation && constructionBisTools && bisUiEnabled && !isZtcSite && !fimaDiary && siteId ? (
                         <CreateBisAct
                           siteId={siteId}
                           recordIds={[...selectedRecordIds]}
@@ -4943,7 +4953,7 @@ export default function SiteDiaryCalendar({
                                           )
                                         }
                                       >
-                                        {r.Works}
+                                        {workPositionCodes ? formatNumberedWork(r) : r.Works}
                                       </button>
                                     ) : (
                                       <div className="font-semibold">
@@ -5995,7 +6005,7 @@ export default function SiteDiaryCalendar({
 
                                 return (
                                   <Table
-                                    className={cn("table-fixed text-xs", showDayPlan || clientDiary || fitDiaryTable ? "w-full min-w-0 [&_th]:!w-auto [&_td]:!w-auto [&_th]:!px-1.5 [&_td]:!px-1.5 [&_th]:!whitespace-normal [&_td]:!whitespace-normal [&_th]:[overflow-wrap:anywhere] [&_td]:[overflow-wrap:anywhere] [&_button]:max-w-full" : isZtcSite ? "min-w-[1180px] sm:text-sm" : "min-w-[985px] sm:text-sm", fimaDiary && fimaDiaryTableClassName, fitDiaryTable && !fimaDiary && "[&_button]:whitespace-normal [&_button]:break-words [&_button]:h-auto [&_button]:min-h-8 [&_button]:px-1")}
+                                    className={cn("table-fixed text-xs", showDayPlan || clientDiary || fitDiaryTable ? "w-full min-w-0 [&_th]:!w-auto [&_td]:!w-auto [&_th]:!px-1.5 [&_td]:!px-1.5 [&_th]:!whitespace-normal [&_td]:!whitespace-normal [&_th]:[overflow-wrap:anywhere] [&_td]:[overflow-wrap:anywhere] [&_button]:max-w-full" : isZtcSite ? "min-w-[1180px] sm:text-sm" : "min-w-[985px] sm:text-sm", fimaDiary && fimaDiaryTableClassName, fitDiaryTable && !fimaDiary && "[&_button:not([data-slot=checkbox])]:whitespace-normal [&_button:not([data-slot=checkbox])]:break-words [&_button:not([data-slot=checkbox])]:h-auto [&_button:not([data-slot=checkbox])]:min-h-8 [&_button:not([data-slot=checkbox])]:px-1")}
                                   >
                                     {showDayPlan || clientDiary || fitDiaryTable ? <PlanTableColumns hideBisStatus={fimaDiary} trailingFields={trailingFields} fields={dayTableHeads} bisEnabled={bisUiEnabled} showPlan={showDayPlan} columnWeights={fitDiaryTable ? {
                                       ...Object.fromEntries(dayTableHeads.map((field) => [field, getCellWidthByKey(field, defaultMap)])),
@@ -6281,7 +6291,7 @@ export default function SiteDiaryCalendar({
                                                             )
                                                       }
                                                     >
-                                                      {formatSiteDiaryDisplayValue(
+                                                      {field === "Works" && workPositionCodes ? formatNumberedWork(originalRow, row.Works) : formatSiteDiaryDisplayValue(
                                                         field,
                                                         row[field],
                                                         defaultMap,

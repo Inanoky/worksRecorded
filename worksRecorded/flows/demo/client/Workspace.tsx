@@ -7,7 +7,7 @@ import {
 	Layers,
 	Package,
 } from "lucide-react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Toaster } from "sonner";
 import { WorkspaceView } from "@/components/projects/WorkspaceActivity";
 import {
@@ -23,13 +23,19 @@ import { DefaultConstructionForma2View } from "@/flows/default-construction/fron
 import { DiarySaveProvider } from "@/flows/default-construction/frontend/DiarySaveProvider";
 import { Forma2RefreshContext } from "@/flows/default-construction/frontend/forma2-client-refresh";
 import VisualView from "@/flows/default-construction/visual/VisualView";
-import { DEMO_ORGANIZATION_ID, DEMO_SITE_ID } from "../constants";
+import {
+	DEMO_ORGANIZATION_ID,
+	DEMO_PROJECT_NAME,
+	DEMO_SITE_ID,
+} from "../constants";
+import { demoBisAvailable } from "./bis";
 import { navigate, useView, type ViewName } from "./navigation";
 import { OzoluWarehouse } from "./OzoluWarehouse";
 import {
 	getData,
 	getDiarySnapshot,
 	getTimeRows,
+	getWorkPositionCodes,
 	restoreData,
 	subscribe,
 } from "./store";
@@ -45,13 +51,22 @@ const tabs = [
 const projects = [
 	{
 		id: DEMO_SITE_ID,
-		name: "Ozolu biroju centrs",
+		name: DEMO_PROJECT_NAME,
 		organizationId: DEMO_ORGANIZATION_ID,
 	},
 ];
 export default function OzoluWorkspace() {
 	const data = useSyncExternalStore(subscribe, getData, getData);
+	const workPositionCodes = useMemo(() => getWorkPositionCodes(data), [data]);
 	const active = useView();
+	const [bisEnabled, setBisEnabled] = useState(false);
+	useEffect(() => {
+		const controller = new AbortController();
+		void demoBisAvailable(controller.signal)
+			.then(setBisEnabled)
+			.catch(() => {});
+		return () => controller.abort();
+	}, []);
 	const [openedViews, setOpenedViews] = useState<ReadonlySet<ViewName>>(
 		() => new Set([active]),
 	);
@@ -65,7 +80,7 @@ export default function OzoluWorkspace() {
 	}, [active]);
 	return (
 		<ProjectProvider userId="ozolu-user">
-			<ProjectScope id={DEMO_SITE_ID} name="Ozolu biroju centrs">
+			<ProjectScope id={DEMO_SITE_ID} name={DEMO_PROJECT_NAME}>
 				<DiarySaveProvider
 					userId="ozolu-user"
 					projects={projects}
@@ -90,7 +105,7 @@ export default function OzoluWorkspace() {
 						aria-label="Projekta sadaļas"
 					>
 						<span className="mr-2 rounded-md border px-3 py-2 text-sm font-medium">
-							Ozolu biroju centrs
+							{DEMO_PROJECT_NAME}
 						</span>
 						{tabs.map(({ view, label, Icon }) => (
 							<Button
@@ -124,9 +139,14 @@ export default function OzoluWorkspace() {
 											<SiteDiary
 												siteId={DEMO_SITE_ID}
 												organizationLanguage="lv"
-												bisEnabled={false}
+												bisEnabled={view === "diary" && bisEnabled}
+												constructionBisTools={view === "diary" && bisEnabled}
+												bisActCreation={false}
 												limeniClientDiary
 												batchEditing
+												workPositionCodes={
+													view === "diary" ? workPositionCodes : undefined
+												}
 												initialLimeniProject={getDiarySnapshot(view === "bis")}
 												active={active === view}
 											/>

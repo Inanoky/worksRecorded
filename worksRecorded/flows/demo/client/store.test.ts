@@ -161,7 +161,7 @@ it("answers project reads locally and rejects external service calls without fet
 	expect((await response.json()).drawings).toHaveLength(2);
 	await expect(
 		invoke("", "sendSiteDiaryRecordToBis", ["record"]),
-	).rejects.toThrow("ārējo pakalpojumu");
+	).rejects.toThrow("Ieraksts nav atrasts.");
 	const remote = await store.localFetch("/api/sites/another-project/visual");
 	expect(remote.status).toBe(501);
 	expect(fetch).not.toHaveBeenCalled();
@@ -180,6 +180,64 @@ it("returns both pages of gallery photos in the format the gallery expects", asy
 	expect(new Set(photos.map((photo) => photo.id)).size).toBe(first.totalCount);
 	const dates = photos.map((photo) => photo.Date);
 	expect(dates).toEqual([...dates].sort().reverse());
+});
+
+it("loads the same dated photos into the day dialog as the gallery", async () => {
+	const range = {
+		siteId: DEMO_SITE_ID,
+		startISO: "2026-11-20T00:00:00Z",
+		endISO: "2026-11-21T00:00:00Z",
+	};
+	const day = await invoke("", "getPhotosByDate", [range]);
+	const gallery = await (
+		await store.localFetch(`/api/sites/${DEMO_SITE_ID}/photos`)
+	).json();
+	expect(day.photos).toHaveLength(4);
+	expect(day.audioRecords).toEqual([]);
+	expect(day.photos.map((photo: { id: string }) => photo.id).sort()).toEqual(
+		gallery.photos
+			.filter((photo: { Date: string }) => photo.Date.startsWith("2026-11-20"))
+			.map((photo: { id: string }) => photo.id)
+			.sort(),
+	);
+	expect(
+		await invoke("", "getPhotosByDate", [{ ...range, siteId: "other" }]),
+	).toEqual({ photos: [], audioRecords: [] });
+});
+
+it("uses the same work position and labor cost in the diary and Forma 2", async () => {
+	const { createDefaultConstructionRecordCostCalculator } = await import(
+		"@/flows/default-construction/lib/site-diary-productivity-settings"
+	);
+	const check = () => {
+		const { config, diary } = store.getDiarySnapshot(false);
+		const calculateCost = createDefaultConstructionRecordCostCalculator(config);
+		const codes = store.getWorkPositionCodes(store.getData());
+		const { sources, allocations, positions } =
+			store.getData().snapshot.forma2.data.clientCosts;
+		for (const row of diary.rows) {
+			expect(calculateCost(row).actualCost).toBeCloseTo(
+				sources.find((source: { id: string }) => source.id === row.id)
+					.actualCost,
+			);
+			const allocation = allocations.find(
+				(entry: { sourceId: string }) => entry.sourceId === row.id,
+			);
+			expect(codes.get(row.id)).toBe(
+				positions.find(
+					(position: { id: string }) => position.id === allocation.positionId,
+				).code,
+			);
+		}
+	};
+	check();
+	const id = store.getDiarySnapshot(false).diary.rows[0].id;
+	store.saveLocal((draft) => {
+		draft.snapshot.diary.rows.find(
+			(row: { id: string }) => row.id === id,
+		).TimeInvolved = 2.5;
+	});
+	check();
 });
 
 it("uses the same material record in the warehouse and Forma 2", async () => {

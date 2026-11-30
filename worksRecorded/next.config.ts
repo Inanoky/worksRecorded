@@ -14,6 +14,7 @@ import { withWorkflow } from "workflow/next";
 const nextConfig: NextConfig = {
 	serverExternalPackages: ["@napi-rs/canvas", "pdfjs-dist", "@embedpdf/pdfium"],
 	outputFileTracingIncludes: {
+		"/api/demo/bis": ["./public/demo/*.webp", "./public/demo/*.jpg"],
 		"/api/uploadthing": [
 			"./node_modules/@embedpdf/pdfium/dist/pdfium.wasm",
 			"./node_modules/pdfjs-dist/standard_fonts/**",

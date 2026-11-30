@@ -8,7 +8,11 @@ import {
 } from "@/flows/default-construction/lib/forma2-analytics";
 import { resolveVisualWorkLayer } from "@/flows/default-construction/visual/layer-settings";
 import { compareVisualPlanProgress } from "@/flows/default-construction/visual/planning-model";
-import { DEMO_ORGANIZATION_ID, DEMO_SITE_ID } from "../constants";
+import {
+	DEMO_ORGANIZATION_ID,
+	DEMO_PROJECT_NAME,
+	DEMO_SITE_ID,
+} from "../constants";
 import fixture from "./fixture.json";
 
 type LocalRecord = Record<string, any>;
@@ -27,11 +31,13 @@ export type LocalData = {
 };
 const storageKey = "worksrecorded:ozolu:client:v4";
 const PHOTOS_PER_PAGE = 30;
+const LABOR_HOURLY_RATE = 12.5;
 const listeners = new Set<() => void>();
 let data = hydrate(structuredClone(fixture) as LocalData);
 let restored = false;
 const diaries = new Map<boolean, any>();
 function hydrate(value: LocalData) {
+	value.snapshot.forma2.data.siteName = DEMO_PROJECT_NAME;
 	for (const item of value.snapshot.drawings) {
 		for (const contact of item.planning.contacts) {
 			if (contact.id === "ozolu-contact") contact.id = "member:ozolu-user";
@@ -151,10 +157,22 @@ function synchronize(next: LocalData) {
 		const source = costs.sources.find(
 			(item: LocalRecord) => item.type === "work" && item.id === row.id,
 		);
+		const workers =
+			row.WorkersInvolved == null || row.WorkersInvolved === ""
+				? NaN
+				: Number(row.WorkersInvolved);
+		const duration =
+			row.TimeInvolved == null || row.TimeInvolved === ""
+				? NaN
+				: Number(row.TimeInvolved);
 		const hours =
-			Number(row.WorkersInvolved || 0) * Number(row.TimeInvolved || 0);
+			Number.isFinite(workers) && Number.isFinite(duration)
+				? workers * duration
+				: null;
+		const actualCost = hours === null ? null : hours * LABOR_HOURLY_RATE;
 		if (row.beginSalaryAllocation)
-			row.beginSalaryAllocation.totalCents = Math.round(hours * 1250);
+			row.beginSalaryAllocation.totalCents =
+				actualCost === null ? null : Math.round(actualCost * 100);
 		const fields = {
 			label: row.Works,
 			secondaryLabel: row.Location,
@@ -163,7 +181,8 @@ function synchronize(next: LocalData) {
 			reportedQuantity: Number(row.Amounts) || null,
 			unit: row.Units,
 			hours,
-			actualCost: hours * 12.5,
+			actualCost,
+			hourlyRate: LABOR_HOURLY_RATE,
 		};
 		if (source) Object.assign(source, fields);
 		else {
@@ -174,7 +193,6 @@ function synchronize(next: LocalData) {
 				id: row.id,
 				type: "work",
 				selectedPositionId: position?.id ?? null,
-				hourlyRate: 12.5,
 				...fields,
 			});
 			if (position)
@@ -240,6 +258,14 @@ function synchronize(next: LocalData) {
 }
 export function getDiarySnapshot(bis: boolean) {
 	if (diaries.has(bis)) return diaries.get(bis);
+	const workUnits = new Map<string, string>(
+		data.snapshot.forma2.data.clientCosts.positions
+			.filter((position: LocalRecord) => position.kind === "work")
+			.map((position: LocalRecord) => [position.name, position.unit]),
+	);
+	for (const row of data.snapshot.diary.rows) {
+		if (!workUnits.has(row.Works)) workUnits.set(row.Works, row.Units ?? "");
+	}
 	const config = bis
 		? data.snapshot.config
 		: buildDefaultConstructionDiaryConfig({
@@ -262,12 +288,41 @@ export function getDiarySnapshot(bis: boolean) {
 						...data.snapshot.config.otherSettings,
 						fimaCollaboration: false,
 						preferConfigDisplayNames: false,
+						beginSalaryAllocation: undefined,
+						defaultConstructionProductivity: {
+							version: 4,
+							works: Array.from(workUnits, ([work, unit]) => ({
+								work,
+								unit,
+								laborNormHoursPerUnit: null,
+								hourlyCost: LABOR_HOURLY_RATE,
+								costCalculationMode: "hourly",
+							})),
+						},
 					},
 				},
 			});
 	const snapshot = { ...data.snapshot, config };
 	diaries.set(bis, snapshot);
 	return snapshot;
+}
+
+export function getWorkPositionCodes(value: LocalData) {
+	const costs = value.snapshot.forma2.data.clientCosts;
+	const codes = new Map<string, string>(
+		costs.positions.map((position: LocalRecord) => [
+			position.id,
+			position.code,
+		]),
+	);
+	const byRecord = new Map<string, string>();
+	for (const allocation of costs.allocations) {
+		const code = codes.get(allocation.positionId);
+		if (allocation.sourceType === "work" && code) {
+			byRecord.set(allocation.sourceId, code);
+		}
+	}
+	return byRecord;
 }
 export function localDrawingUrl(id: string) {
 	return data.documents.find((document) => document.id === id)?.url ?? "";
@@ -303,6 +358,15 @@ export async function localFetch(
 	}
 	if (url.pathname.startsWith(prefix)) {
 		const route = url.pathname.slice(prefix.length);
+		if (route === "/bis-diary") {
+			const { demoBisPhotos, loadDemoBisOptions, syncDemoBisRecords } =
+				await import("./bis");
+			if (init?.method === "POST")
+				return json({ records: await syncDemoBisRecords() });
+			if (url.searchParams.get("kind") === "attachments")
+				return json({ data: demoBisPhotos() });
+			return loadDemoBisOptions(url.search, init?.signal);
+		}
 		if (route === "/photos") {
 			const requestedPage = Number(url.searchParams.get("page"));
 			const page =

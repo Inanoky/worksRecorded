@@ -17,6 +17,13 @@ import {
 } from "@/flows/default-construction/visual/polygon-edit";
 import { visualRecordInputSchema } from "@/flows/default-construction/visual/record-model";
 import { appendFimaEvent } from "@/lib/fima/diary-collaboration";
+import { DEMO_PROJECT_NAME, DEMO_SITE_ID } from "../constants";
+import {
+	demoBisPhotos,
+	demoBisRecordLink,
+	demoBisRequest,
+	syncDemoBisRecords,
+} from "./bis";
 import { getData, type LocalData, saveLocal } from "./store";
 import { warehouseLocalActions, warehouseRows } from "./warehouse";
 
@@ -69,6 +76,9 @@ function cloneRecord(input: LocalRecord) {
 		WorkersInvolved: "",
 		TimeInvolved: "",
 		...structuredClone(input),
+		BISId: null,
+		bisStatus: null,
+		demoBisLinked: false,
 		id: crypto.randomUUID(),
 		createdAt: new Date(),
 		fimaNumber: Math.max(0, ...rows().map((row) => row.fimaNumber ?? 0)) + 1,
@@ -272,7 +282,7 @@ function week(date: string) {
 	return {
 		start: weekStart(date),
 		today: plannerToday(),
-		siteName: "Ozolu biroju centrs",
+		siteName: DEMO_PROJECT_NAME,
 		organizationId: data.snapshot.settings.organizationId,
 		plans: data.dailyPlans ?? [],
 		visualPlans: data.snapshot.drawings.flatMap(
@@ -435,16 +445,87 @@ const handlers: Record<string, Handler> = {
 		});
 		return copy;
 	},
-	syncDeletedSiteDiaryBisRecords: () => ({ deletedCount: 0, deletedIds: [] }),
 	refreshFimaAcceptanceActs: () => ({ updated: 0, success: true }),
 	getSiteWeatherAvailability: () => ({ enabled: false, available: false }),
 	getSiteDayWeather: () => null,
-	getSiteGalleryAttachments: () => getData().photos,
+	getSiteGalleryAttachments: demoBisPhotos,
 	getAllPhotos: () => getData().photos,
-	getPhotosByDate: (_siteId: string, date: string) =>
-		getData().photos.filter(
-			(photo) => new Date(photo.Date).toISOString().slice(0, 10) === date,
-		),
+	sendSiteDiaryRecordToBis: async (id: string, options: LocalRecord) => {
+		const row = record(id);
+		if (row.BISId) throw new Error("Ieraksts jau nosūtīts uz testa BIS.");
+		const result = await demoBisRequest({
+			operation: "send",
+			id,
+			eventDate:
+				options.eventDate ?? new Date(row.Date).toISOString().slice(0, 10),
+			eventDateTo: options.eventDateTo,
+			description:
+				options.worksDescription?.trim() || row.Comments?.trim() || row.Works,
+			employees: Math.max(1, Math.round(Number(row.WorkersInvolved) || 1)),
+			amount: options.amount,
+			measurement: String(options.measurement ?? ""),
+			quantityUnit: options.quantityUnit ?? row.Units ?? "",
+			responsiblePersonId: options.responsiblePersonId,
+			responsiblePersonType: options.responsiblePersonType,
+			projectDocumentIds: options.projectDocumentIds ?? [],
+			estimatePositionId: options.estimatePositionId,
+			materials: options.materials ?? [],
+			attachments: (options.attachments ?? []).map(
+				(item: LocalRecord) => item.url,
+			),
+		});
+		changeRecord(id, {
+			BISId: result.bisId,
+			bisStatus: result.response.data.attributes.status,
+			demoBisLinked: true,
+		});
+		return result;
+	},
+	getSiteDiaryBisApprovalStatus: async (id: string) => {
+		const [row] = await syncDemoBisRecords([demoBisRecordLink(id)]);
+		return row?.bisStatus ?? null;
+	},
+	getPossibleSiteDiaryBisApprovers: (id: string) =>
+		demoBisRequest({ operation: "approvers", link: demoBisRecordLink(id) }),
+	submitSiteDiaryRecordToBisApproval: async (
+		id: string,
+		approvers: unknown[],
+	) => {
+		const link = demoBisRecordLink(id);
+		const result = await demoBisRequest({
+			operation: "approve",
+			link,
+			approvers,
+		});
+		changeRecord(id, { bisStatus: result.status });
+		return result;
+	},
+	getSiteDiaryRecordBisUrl: (id: string) =>
+		`https://test.bis.gov.lv/bisp/lv/portal/logbooks/performed_works/${encodeURIComponent(demoBisRecordLink(id).BISId)}/edit`,
+	syncDeletedSiteDiaryBisRecords: async () => {
+		const records = await syncDemoBisRecords();
+		const clearedRecordIds = records
+			.filter((row) => row.BISId === null)
+			.map((row) => row.id);
+		return { cleared: clearedRecordIds.length, clearedRecordIds };
+	},
+	getPhotosByDate: ({ siteId, startISO, endISO }: LocalRecord) => {
+		const start = Date.parse(startISO);
+		const end = Date.parse(endISO);
+		const inRange = (row: LocalRecord) => {
+			const date = new Date(row.Date).getTime();
+			return date >= start && date < end;
+		};
+		if (siteId !== DEMO_SITE_ID || !(start < end)) {
+			return { photos: [], audioRecords: [] };
+		}
+		return {
+			photos: getData().photos.filter(inRange),
+			audioRecords: rows().filter(
+				(row) => inRange(row) && row.originalAudioUrl,
+			),
+		};
+	},
 	deletePhotoById: removePhoto,
 	attachLocalPhotos: (input: LocalRecord, files: LocalRecord[]) => {
 		const row = record(input.recordId);

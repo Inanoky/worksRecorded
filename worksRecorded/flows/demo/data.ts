@@ -2,8 +2,8 @@ import type { VisualMark } from "@/flows/default-construction/visual/model";
 import { emptyProposal, type FimaRow } from "@/flows/fima/lib/records";
 
 import { DEMO_SITE_ID } from "./constants";
-export { DEMO_SITE_ID };
-export const DEMO_PROJECT_NAME = "Ozolu biroju centrs";
+
+export { DEMO_PROJECT_NAME, DEMO_SITE_ID } from "./constants";
 export const demoFloors = ["1. stāvs", "2. stāvs"];
 export const demoWorks = [
 	"Smilts pamatnes izlīdzināšana",
