@@ -193,7 +193,11 @@ it("loads the same dated photos into the day dialog as the gallery", async () =>
 		await store.localFetch(`/api/sites/${DEMO_SITE_ID}/photos`)
 	).json();
 	expect(day.photos).toHaveLength(4);
-	expect(day.audioRecords).toEqual([]);
+	expect(day.audioRecords).toHaveLength(10);
+	expect(day.audioRecords[0]).toMatchObject({
+		createdBy: "Jānis Ozols",
+		originalAudioUrl: expect.stringMatching(/^\/demo\/voice\/[0-9a-f-]+\.mp3$/),
+	});
 	expect(day.photos.map((photo: { id: string }) => photo.id).sort()).toEqual(
 		gallery.photos
 			.filter((photo: { Date: string }) => photo.Date.startsWith("2026-11-20"))

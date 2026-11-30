@@ -8,10 +8,17 @@ const route = "/api/demo/bis";
 const isFixturePhoto = (path: string) =>
 	/^\/demo\/[\w-]+\.(webp|jpg)$/.test(path);
 type DiaryLink = { id: string; BISId: string };
+let activeScope: string | null = null;
 
 export async function demoBisAvailable(signal: AbortSignal) {
 	const response = await globalThis.fetch(route, { signal, cache: "no-store" });
-	return response.ok && (await response.json()).enabled === true;
+	const status = response.ok ? await response.json() : null;
+	const scope =
+		status?.enabled === true && typeof status.scope === "string"
+			? status.scope
+			: null;
+	if (!signal.aborted) activeScope = scope;
+	return scope;
 }
 
 export function demoBisPhotos(): GalleryAttachmentOption[] {
@@ -26,19 +33,27 @@ export function demoBisPhotos(): GalleryAttachmentOption[] {
 }
 
 export function loadDemoBisOptions(query: string, signal?: AbortSignal | null) {
-	return globalThis.fetch(`${route}${query}`, { signal, cache: "no-store" });
+	return globalThis.fetch(`${route}${query}`, {
+		signal,
+		cache: "no-store",
+		headers: activeScope ? { "x-ozolu-bis-scope": activeScope } : undefined,
+	});
 }
 
 export async function demoBisRequest(body: object) {
+	const scope = activeScope;
+	if (!scope) throw new Error("Test House nav pieslēgts.");
 	const response = await globalThis.fetch(route, {
 		method: "POST",
-		headers: { "Content-Type": "application/json" },
+		headers: { "Content-Type": "application/json", "x-ozolu-bis-scope": scope },
 		body: JSON.stringify(body),
 	});
 	const result = await response.json();
 	if (!response.ok)
 		throw new Error(result.error ?? "Testa BIS pieprasījums neizdevās.");
-	return result;
+	return "operation" in body && body.operation === "send"
+		? { ...result, scope }
+		: result;
 }
 
 function linkedRecords(): DiaryLink[] {
@@ -46,7 +61,9 @@ function linkedRecords(): DiaryLink[] {
 		(row: Record<string, unknown>) =>
 			typeof row.id === "string" &&
 			typeof row.BISId === "string" &&
-			row.demoBisLinked === true
+			row.demoBisLinked === true &&
+			activeScope !== null &&
+			(row.demoBisScope == null || row.demoBisScope === activeScope)
 				? [{ id: row.id, BISId: row.BISId }]
 				: [],
 	);

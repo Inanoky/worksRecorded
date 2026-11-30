@@ -79,6 +79,7 @@ function cloneRecord(input: LocalRecord) {
 		BISId: null,
 		bisStatus: null,
 		demoBisLinked: false,
+		demoBisScope: null,
 		id: crypto.randomUUID(),
 		createdAt: new Date(),
 		fimaNumber: Math.max(0, ...rows().map((row) => row.fimaNumber ?? 0)) + 1,
@@ -478,6 +479,7 @@ const handlers: Record<string, Handler> = {
 			BISId: result.bisId,
 			bisStatus: result.response.data.attributes.status,
 			demoBisLinked: true,
+			demoBisScope: result.scope,
 		});
 		return result;
 	},

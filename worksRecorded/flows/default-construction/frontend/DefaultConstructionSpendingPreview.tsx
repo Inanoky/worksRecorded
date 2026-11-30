@@ -58,6 +58,7 @@ export function DefaultConstructionSpendingPreview({
 	positionGroups,
 	demonstration = false,
 	projectData = false,
+	as: Container = "main",
 	snapshotAt,
 }: {
 	current: Forma2ClientCosts;
@@ -69,6 +70,7 @@ export function DefaultConstructionSpendingPreview({
 	positionGroups: Record<string, string>;
 	demonstration?: boolean;
 	projectData?: boolean;
+	as?: "main" | "div";
 	snapshotAt?: string;
 }) {
 	const [includeChanges, setIncludeChanges] = useState(true);
@@ -210,7 +212,7 @@ export function DefaultConstructionSpendingPreview({
 	);
 
 	return (
-		<main className="mx-auto max-w-[1560px] space-y-6 px-5 py-8 md:px-9">
+		<Container className="mx-auto max-w-[1560px] space-y-6 px-5 py-8 md:px-9">
 			<div className="flex flex-wrap items-start justify-between gap-4">
 				<div>
 					<div className="mb-2 flex items-center gap-2 text-sm text-muted-foreground">
@@ -704,6 +706,6 @@ export function DefaultConstructionSpendingPreview({
 					? ` Grafikā nav ietvertas izmaksas bez datuma: ${currency(timeline.undatedCost)}.`
 					: ""}
 			</p>
-		</main>
+		</Container>
 	);
 }

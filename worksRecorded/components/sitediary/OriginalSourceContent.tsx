@@ -4,6 +4,7 @@ export type OriginalSourceContentProps = {
 	originalUserComment?: string | null;
 	originalAudioUrl?: string | null;
 	sectionMapping?: SectionMappingSource;
+	audioLabel?: string;
 };
 
 function parseAudioUrls(value: string | null | undefined) {
@@ -31,8 +32,14 @@ export function OriginalSourceContent({
 	originalUserComment,
 	originalAudioUrl,
 	sectionMapping,
+	audioLabel,
 }: OriginalSourceContentProps) {
-	const audioUrls = parseAudioUrls(originalAudioUrl);
+	const audioUrls = [...new Set(parseAudioUrls(originalAudioUrl))];
+	const captionText =
+		audioLabel && audioUrls.length === 1 ? originalUserComment?.trim() : null;
+	const captionUrl = captionText
+		? `data:text/vtt;charset=utf-8,${encodeURIComponent(`WEBVTT\n\n00:00:00.000 --> 00:01:00.000\n${captionText.replace(/\s+/gu, " ")}\n`)}`
+		: undefined;
 
 	return (
 		<div className="space-y-3">
@@ -81,19 +88,28 @@ export function OriginalSourceContent({
 			{audioUrls.length > 0 ? (
 				<div className="space-y-1">
 					<p className="text-[11px] font-medium uppercase tracking-normal text-muted-foreground">
-						{audioUrls.length > 1
-							? "Original voice messages"
-							: "Original voice message"}
+						{audioLabel ??
+							(audioUrls.length > 1
+								? "Original voice messages"
+								: "Original voice message")}
 					</p>
 					<div className="space-y-2">
-						{audioUrls.map((audioUrl, index) => (
+						{audioUrls.map((audioUrl) => (
 							<audio
-								key={`${audioUrl}-${index}`}
+								key={audioUrl}
 								controls
+								aria-label={audioLabel}
 								preload="metadata"
 								src={audioUrl}
 								className="w-full"
-							/>
+							>
+								<track
+									kind="captions"
+									src={captionUrl}
+									srcLang="lv"
+									label="Ziņas teksts"
+								/>
+							</audio>
 						))}
 					</div>
 				</div>

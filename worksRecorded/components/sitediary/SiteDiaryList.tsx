@@ -73,6 +73,7 @@ import defaultConfig from "@/components/sitediary/configs/defaultConfig.json";
 import { ProjectOpeningOverlay } from "@/components/providers/ProjectOpeningOverlay";
 import { useProjectPreparationStep, useProjectCacheScope } from "@/components/providers/ProjectLoadingProgressProvider";
 import ImageGallery from "@/components/sitediary/ImageGallery";
+import { DiarySourceSidebar, DiarySourceTrigger } from "@/components/sitediary/DiarySourceSidebar";
 import { OriginalSourceContent } from "@/components/sitediary/OriginalSourceContent";
 import { SiteDiaryOptionsManager } from "@/components/sitediary/SiteDiaryOptionsManager";
 import {
@@ -709,6 +710,8 @@ export default function SiteDiaryCalendar({
   bisEnabled = true,
   constructionBisTools = false,
   bisActCreation = true,
+  bisConnectionScope,
+  sourceSidebar = false,
   organizationLanguage,
   isZtcFlow = false,
   limeniClientDiary = false,
@@ -726,6 +729,8 @@ export default function SiteDiaryCalendar({
   bisEnabled?: boolean;
   constructionBisTools?: boolean;
   bisActCreation?: boolean;
+  bisConnectionScope?: string;
+  sourceSidebar?: boolean;
   organizationLanguage?: string | null;
   isZtcFlow?: boolean;
   limeniClientDiary?: boolean;
@@ -1249,14 +1254,14 @@ export default function SiteDiaryCalendar({
   const bisUiEnabled = bisEnabled && showBisUi;
   const constructionBisEnabled =
     constructionBisTools && bisUiEnabled && !isZtcFlow && !fimaDiary && configSiteId === siteId;
-  const bisSendOptions = useBisSendOptions(siteId, constructionBisEnabled);
+  const bisSendOptions = useBisSendOptions(siteId, constructionBisEnabled, bisConnectionScope);
   const projectCacheScope = useProjectCacheScope();
-  const bisScope = `${projectCacheScope}:${siteId}:${constructionBisEnabled}`;
+  const bisScope = `${projectCacheScope}:${siteId}:${constructionBisEnabled}:${bisConnectionScope ?? ""}`;
   const currentBisScope = React.useRef<string | null>(bisScope);
   currentBisScope.current = bisScope;
   const bisSendPending = React.useRef(false);
   const [bisBackgroundSyncCount, setBisBackgroundSyncCount] = React.useState(0);
-  const bisReferences = useBisDiaryReferences(siteId, constructionBisEnabled);
+  const bisReferences = useBisDiaryReferences(siteId, constructionBisEnabled, bisConnectionScope);
   const bisMaterialOptions = constructionBisEnabled
     ? bisSendOptions.materials.data ?? [] : legacyBisMaterialOptions;
   const galleryAttachmentOptions = constructionBisEnabled
@@ -2370,6 +2375,12 @@ export default function SiteDiaryCalendar({
     });
   }, [rows, fimaDiary]);
 
+  const [sourceRow, setSourceRow] = React.useState<DiaryRow | null>(null);
+  const sourceTrigger = React.useRef<HTMLButtonElement | null>(null);
+  const showSource = (row: DiaryRow, button: HTMLButtonElement) => {
+    sourceTrigger.current = button;
+    setSourceRow(row);
+  };
   const sourcePopoverClassName =
     "w-[calc(100vw-1.5rem)] max-w-lg max-h-[70vh] overflow-y-auto break-words text-xs leading-relaxed sm:text-sm";
 
@@ -3541,6 +3552,13 @@ export default function SiteDiaryCalendar({
   return (
     <TooltipProvider>
       <DiaryPhotoUploadProvider>
+      {sourceSidebar ? (
+        <DiarySourceSidebar
+          row={active ? sourceRow : null}
+          onClose={() => setSourceRow(null)}
+          onRestoreFocus={() => sourceTrigger.current?.focus({ preventScroll: true })}
+        />
+      ) : null}
       {active && siteId && !error && (!hasLoadedRowsOnce || imagesPreloading) ? (
         <ProjectOpeningOverlay label={language === "lv" ? "Ielādē būvdarbu žurnālu…" : "Loading construction diary…"} progress={imagesPreloading && pageImagesLoading ? diaryImageProgress : null} />
       ) : null}
@@ -5329,7 +5347,9 @@ export default function SiteDiaryCalendar({
                                     </div>
                                   )}
 
-                                  {r.originalUserComment ||
+                                  {sourceSidebar ? (
+                                    <div className="mt-2"><DiarySourceTrigger row={r} onOpen={(button) => showSource(r, button)} /></div>
+                                  ) : r.originalUserComment ||
                                   r.originalAudioUrl || r.sectionMapping ? (
                                     <div className="mt-2">
                                       <Popover>
@@ -6009,7 +6029,7 @@ export default function SiteDiaryCalendar({
                                   >
                                     {showDayPlan || clientDiary || fitDiaryTable ? <PlanTableColumns hideBisStatus={fimaDiary} trailingFields={trailingFields} fields={dayTableHeads} bisEnabled={bisUiEnabled} showPlan={showDayPlan} columnWeights={fitDiaryTable ? {
                                       ...Object.fromEntries(dayTableHeads.map((field) => [field, getCellWidthByKey(field, defaultMap)])),
-                                      FimaReviewStatus: 220, FimaConfidence: 100, FimaMaterials: 500, FimaExamples: 260, select: 52, createdAt: 80, "man-hours": 75, cost: 80, bis: 140, status: 140, action: 80, source: 60,
+                                      FimaReviewStatus: 220, FimaConfidence: 100, FimaMaterials: 500, FimaExamples: 260, select: 52, createdAt: 80, "man-hours": 75, cost: 80, bis: 140, status: 140, action: 80, source: sourceSidebar ? 132 : 60,
                                       "plan-Works": getCellWidthByKey("Works", defaultMap), "plan-Amounts": 125,
                                       ...(fimaDiary ? fimaDiaryColumnWeights : {}),
                                     } : undefined} /> : null}
@@ -6617,7 +6637,9 @@ export default function SiteDiaryCalendar({
                                             className="align-top px-3 py-3 text-center"
                                             style={{ width: 60 }}
                                           >
-                                            {row.originalUserComment ||
+                                            {sourceSidebar ? (
+                                              <DiarySourceTrigger row={row} onOpen={(button) => showSource(group.rows[i] ?? row, button)} />
+                                            ) : row.originalUserComment ||
                                             row.originalAudioUrl || row.sectionMapping ? (
                                               <Popover>
                                                 <PopoverTrigger asChild>

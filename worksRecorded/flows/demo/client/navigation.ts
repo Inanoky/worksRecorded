@@ -5,8 +5,10 @@ export const viewNames = [
 	"diary",
 	"visual",
 	"forma2",
+	"spending",
 	"hours",
 	"warehouse",
+	"settings",
 ] as const;
 export type ViewName = (typeof viewNames)[number];
 const listeners = new Set<() => void>();
@@ -42,7 +44,7 @@ export function useView() {
 }
 export function usePathname() {
 	const view = useView();
-	return `/dashboard/sites/${DEMO_SITE_ID}/${{ bis: "dashboard", diary: "siteDiary", visual: "izpildshemas", forma2: "analytics", hours: "timesheets", warehouse: "BIS" }[view]}`;
+	return `/dashboard/sites/${DEMO_SITE_ID}/${{ bis: "dashboard", diary: "siteDiary", visual: "izpildshemas", forma2: "analytics", spending: "spending", hours: "timesheets", warehouse: "BIS", settings: "settings" }[view]}`;
 }
 export function useParams() {
 	return { siteId: DEMO_SITE_ID, locale: "lv" };
@@ -57,15 +59,19 @@ export function useRouter() {
 		},
 		push(href: string) {
 			navigate(
-				href.includes("izpildshemas")
-					? "visual"
-					: href.includes("analytics")
-						? "forma2"
-						: href.includes("timesheets")
-							? "hours"
-							: href.endsWith("/BIS")
-								? "warehouse"
-								: "bis",
+				href.includes("/settings")
+					? "settings"
+					: href.includes("izpildshemas")
+						? "visual"
+						: href.includes("/spending")
+							? "spending"
+							: href.includes("analytics")
+								? "forma2"
+								: href.includes("timesheets")
+									? "hours"
+									: href.endsWith("/BIS")
+										? "warehouse"
+										: "bis",
 			);
 		},
 		replace(href: string) {

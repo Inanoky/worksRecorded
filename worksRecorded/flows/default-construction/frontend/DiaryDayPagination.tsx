@@ -51,7 +51,7 @@ export function DiaryDayPagination({
 					? `Dienas ${first}–${last} no ${totalCount}${totalRecords === undefined ? "" : ` · ${totalRecords} ieraksti`}`
 					: `Days ${first}–${last} of ${totalCount}${totalRecords === undefined ? "" : ` · ${totalRecords} records`}`}
 			</span>
-			<div className="flex items-center gap-2">
+			<div className="flex min-w-0 flex-wrap items-center gap-2">
 				{remainingFirstPage > 0 ? (
 					<Button
 						type="button"

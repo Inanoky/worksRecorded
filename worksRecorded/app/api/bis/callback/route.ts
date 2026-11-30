@@ -1,4 +1,6 @@
 import { cookies } from "next/headers";
+import { DEMO_BIS_STATE_PREFIX, finishDemoBisOAuth } from "@/flows/demo/server/bis-oauth";
+import { isSuperUserId } from "@/lib/utils/super-user";
 import { NextRequest, NextResponse } from "next/server";
 import { getKindeServerSession } from "@kinde-oss/kinde-auth-nextjs/server";
 import { exchangeBisAuthorizationCode, upsertUserBisToken } from "@/server/actions/BIS/service";
@@ -12,6 +14,9 @@ function resolveBisCookieDomain(hostname: string) {
 export async function GET(request: NextRequest) {
   const { getUser } = getKindeServerSession();
   const user = await getUser();
+  if (request.nextUrl.searchParams.get("state")?.startsWith(DEMO_BIS_STATE_PREFIX)) {
+    return finishDemoBisOAuth(request, isSuperUserId(user?.id) ? user?.id : undefined);
+  }
 
   if (!user) {
     return NextResponse.redirect(new URL("/api/auth/login", request.nextUrl.origin));

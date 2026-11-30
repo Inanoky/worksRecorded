@@ -13,9 +13,10 @@ import type {
 	BisMaterialOption,
 	BisResponsiblePersonOption,
 } from "@/lib/bis/diary-send-options";
+import { DEMO_BIS_TEST_ORIGIN as TEST_BIS_ORIGIN } from "../bis-settings";
 import fixture from "../client/fixture.json";
+import { fetchDemoBis } from "./bis-transport";
 
-export const TEST_BIS_ORIGIN = "https://test.bis.gov.lv";
 const cases = "/bisp/api/portal/bis_cases";
 const measures =
 	"/bisp/api/portal/classifiers?filter[typ_eq]=character_measures";
@@ -104,13 +105,7 @@ type SendWork = Extract<
 	{ operation: "send" }
 >;
 
-export async function configuredDemoBis() {
-	const caseId = numericId.safeParse(process.env.OZOLU_BIS_CASE_ID);
-	const round = numericId.safeParse(process.env.OZOLU_BIS_ROUND_ID);
-	const token = process.env.OZOLU_BIS_ACCESS_TOKEN?.trim();
-	if (!caseId.success || !round.success || !token) return null;
-	const casePath = `${cases}/${caseId.data}`;
-	const logbook = `${casePath}/logbook/`;
+export function testBisPortal(token: string) {
 	async function request(
 		path: string,
 		method = "GET",
@@ -122,11 +117,8 @@ export async function configuredDemoBis() {
 			!target.pathname.startsWith("/bisp/api/portal/")
 		)
 			throw new DemoBisError("Nederīga testa BIS adrese.", 502);
-		const response = await fetch(target, {
+		const response = await fetchDemoBis(target, {
 			method,
-			cache: "no-store",
-			redirect: "error",
-			signal: AbortSignal.timeout(15_000),
 			headers: {
 				Authorization: `Bearer ${token}`,
 				Accept: "application/vnd.api+json",
@@ -176,24 +168,88 @@ export async function configuredDemoBis() {
 		}
 		return rows;
 	}
-	const verified = await list(
+	return { request, list };
+}
+
+export async function listTestHouseCases(
+	transport: ReturnType<typeof testBisPortal>,
+) {
+	const configuredId = process.env.OZOLU_BIS_CASE_ID?.trim();
+	const rows = await transport.list(
 		`${cases}?filter[bis_case_name_cont]=Test%20House`,
 	);
-	if (
-		!verified.some(
-			(item) =>
-				String(item.id) === caseId.data &&
-				String(item.attributes?.bis_case_name ?? "")
-					.trim()
-					.toLowerCase() === "test house",
+	return rows.flatMap((row) => {
+		const id = String(row.id);
+		const attrs = row.attributes;
+		const name = String(attrs?.bis_case_name ?? "").trim();
+		if (
+			!numericId.safeParse(id).success ||
+			name.toLowerCase() !== "test house" ||
+			(configuredId && id !== configuredId)
 		)
-	)
-		throw new DemoBisError("Testa BIS lieta Test House nav pieejama.", 403);
-	const rounds = await list(`${casePath}/construction_rounds`);
-	if (!rounds.some((item) => String(item.id) === round.data))
-		throw new DemoBisError("Test House būvdarbu kārta nav pieejama.", 403);
-	return { caseId: caseId.data, round: round.data, logbook, request, list };
+			return [];
+		return [
+			{
+				id,
+				caseNumber:
+					attrs?.bis_case_number == null ? null : String(attrs.bis_case_number),
+				constructionName: name,
+				stageName: attrs?.stage_name == null ? null : String(attrs.stage_name),
+			},
+		];
+	});
 }
+
+export async function listTestHouseRounds(
+	transport: ReturnType<typeof testBisPortal>,
+	caseId: string,
+) {
+	const id = numericId.parse(caseId);
+	const rows = await transport.list(`${cases}/${id}/construction_rounds`);
+	return rows.flatMap((row) => {
+		const id = String(row.id);
+		if (!numericId.safeParse(id).success) return [];
+		const attrs = row.attributes;
+		const name = attrs?.name == null ? null : String(attrs.name);
+		const status = attrs?.status == null ? null : String(attrs.status);
+		const number =
+			attrs?.round_number == null ? NaN : Number(attrs.round_number);
+		const roundNumber = Number.isFinite(number) ? number : null;
+		const label = `${roundNumber === null ? "" : `${roundNumber}. `}${name || `Kārta ${id}`}${status ? ` (${status})` : ""}`;
+		return [{ id, name, status, roundNumber, label }];
+	});
+}
+
+export async function configuredDemoBis(configuration?: {
+	accessToken: string;
+	caseId?: string;
+	roundId?: string;
+}) {
+	const caseId = numericId.safeParse(
+		configuration ? configuration.caseId : process.env.OZOLU_BIS_CASE_ID,
+	);
+	const round = numericId.safeParse(
+		configuration ? configuration.roundId : process.env.OZOLU_BIS_ROUND_ID,
+	);
+	const token = configuration
+		? configuration.accessToken
+		: process.env.OZOLU_BIS_ACCESS_TOKEN?.trim();
+	if (!caseId.success || !round.success || !token) return null;
+	const transport = testBisPortal(token);
+	const available = await listTestHouseCases(transport);
+	if (!available.some((item) => item.id === caseId.data))
+		throw new DemoBisError("Testa BIS lieta Test House nav pieejama.", 403);
+	const rounds = await listTestHouseRounds(transport, caseId.data);
+	if (!rounds.some((item) => item.id === round.data))
+		throw new DemoBisError("Test House būvdarbu kārta nav pieejama.", 403);
+	return {
+		caseId: caseId.data,
+		round: round.data,
+		logbook: `${cases}/${caseId.data}/logbook/`,
+		...transport,
+	};
+}
+
 type Client = NonNullable<DemoBisClient>;
 
 async function referenceOptions(client: Client) {

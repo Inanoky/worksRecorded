@@ -14,6 +14,7 @@ import {
 	DEMO_SITE_ID,
 } from "../constants";
 import fixture from "./fixture.json";
+import voiceMessages from "./voice-messages.json";
 
 type LocalRecord = Record<string, any>;
 export type LocalData = {
@@ -33,11 +34,16 @@ const storageKey = "worksrecorded:ozolu:client:v4";
 const PHOTOS_PER_PAGE = 30;
 const LABOR_HOURLY_RATE = 12.5;
 const listeners = new Set<() => void>();
+const sampleVoiceByRecord: Readonly<Record<string, string>> = voiceMessages;
 let data = hydrate(structuredClone(fixture) as LocalData);
 let restored = false;
 const diaries = new Map<boolean, any>();
 function hydrate(value: LocalData) {
 	value.snapshot.forma2.data.siteName = DEMO_PROJECT_NAME;
+	for (const row of value.snapshot.diary.rows) {
+		const sample = sampleVoiceByRecord[row.id];
+		if (!row.originalAudioUrl && sample) row.originalAudioUrl = sample;
+	}
 	for (const item of value.snapshot.drawings) {
 		for (const contact of item.planning.contacts) {
 			if (contact.id === "ozolu-contact") contact.id = "member:ozolu-user";

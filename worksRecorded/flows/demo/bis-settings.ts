@@ -1,0 +1,18 @@
+import type {
+	BisCaseOption,
+	BisConstructionRoundOption,
+} from "@/server/actions/BIS/service";
+
+export const DEMO_SETTINGS_PATH = "/demo#settings";
+export const DEMO_BIS_TEST_ORIGIN = "https://test.bis.gov.lv";
+
+export type DemoBisSettings = {
+	access: "signed-out" | "forbidden" | "admin";
+	canAuthorize: boolean;
+	connected: boolean;
+	selectedCase: BisCaseOption | null;
+	selectedRound: BisConstructionRoundOption | null;
+	cases: BisCaseOption[];
+	rounds: BisConstructionRoundOption[];
+	message?: string;
+};

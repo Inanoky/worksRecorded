@@ -20,6 +20,7 @@ type BisConnectionTutorialDialogProps = {
   description: string;
   continueLabel?: string;
   openInNewTab?: boolean;
+  nativeNavigation?: boolean;
 };
 
 export function BisConnectionTutorialDialog({
@@ -29,10 +30,13 @@ export function BisConnectionTutorialDialog({
   description,
   continueLabel = "Continue",
   openInNewTab = false,
+  nativeNavigation = false,
 }: BisConnectionTutorialDialogProps) {
   const [tutorialImageSrc, setTutorialImageSrc] = useState(
     "/frontend/pages/Settings/ExplanationBisConnection.png"
   );
+
+  const ConnectLink = nativeNavigation ? "a" : Link;
 
   return (
     <Dialog>
@@ -60,13 +64,13 @@ export function BisConnectionTutorialDialog({
 
         <DialogFooter>
           <Button asChild>
-            <Link
+            <ConnectLink
               href={connectHref}
               target={openInNewTab ? "_blank" : undefined}
               rel={openInNewTab ? "noreferrer" : undefined}
             >
               {continueLabel}
-            </Link>
+            </ConnectLink>
           </Button>
         </DialogFooter>
       </DialogContent>

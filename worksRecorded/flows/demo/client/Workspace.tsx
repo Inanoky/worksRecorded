@@ -2,12 +2,21 @@
 import {
 	BookOpen,
 	ChartNoAxesCombined,
+	ChartSpline,
 	ClipboardList,
 	Clock3,
 	Layers,
 	Package,
+	Settings2,
 } from "lucide-react";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import { Toaster } from "sonner";
 import { WorkspaceView } from "@/components/projects/WorkspaceActivity";
 import {
@@ -20,6 +29,7 @@ import SiteDiary from "@/components/sitediary/SiteDiaryList";
 import { FrontendTable } from "@/components/timesheets/FrontendTable";
 import { Button } from "@/components/ui/button";
 import { DefaultConstructionForma2View } from "@/flows/default-construction/frontend/DefaultConstructionForma2View";
+import { DefaultConstructionSpendingPreview } from "@/flows/default-construction/frontend/DefaultConstructionSpendingPreview";
 import { DiarySaveProvider } from "@/flows/default-construction/frontend/DiarySaveProvider";
 import { Forma2RefreshContext } from "@/flows/default-construction/frontend/forma2-client-refresh";
 import VisualView from "@/flows/default-construction/visual/VisualView";
@@ -30,7 +40,9 @@ import {
 } from "../constants";
 import { demoBisAvailable } from "./bis";
 import { navigate, useView, type ViewName } from "./navigation";
+import { OzoluProjectSettings } from "./OzoluProjectSettings";
 import { OzoluWarehouse } from "./OzoluWarehouse";
+import { ozoluSpendingInput } from "./spending";
 import {
 	getData,
 	getDiarySnapshot,
@@ -45,8 +57,10 @@ const tabs = [
 	{ view: "diary", label: "Būvdarbu žurnāls", Icon: ClipboardList },
 	{ view: "visual", label: "Izpildshēmas", Icon: Layers },
 	{ view: "forma2", label: "Forma 2", Icon: ChartNoAxesCombined },
+	{ view: "spending", label: "Finanšu analītika", Icon: ChartSpline },
 	{ view: "hours", label: "Darba laika uzskaites lapas", Icon: Clock3 },
 	{ view: "warehouse", label: "Noliktava", Icon: Package },
+	{ view: "settings", label: "Projekta iestatījumi", Icon: Settings2 },
 ] as const;
 const projects = [
 	{
@@ -55,18 +69,38 @@ const projects = [
 		organizationId: DEMO_ORGANIZATION_ID,
 	},
 ];
+function OzoluSpending() {
+	const data = useSyncExternalStore(subscribe, getData, getData);
+	const input = useMemo(() => ozoluSpendingInput(data), [data]);
+	return (
+		<DefaultConstructionSpendingPreview {...input} as="div" demonstration />
+	);
+}
+
 export default function OzoluWorkspace() {
 	const data = useSyncExternalStore(subscribe, getData, getData);
 	const workPositionCodes = useMemo(() => getWorkPositionCodes(data), [data]);
 	const active = useView();
-	const [bisEnabled, setBisEnabled] = useState(false);
-	useEffect(() => {
+	const [bisScope, setBisScope] = useState<string | null>(null);
+	const bisStatusRequest = useRef<AbortController | null>(null);
+	const refreshBisStatus = useCallback(() => {
+		bisStatusRequest.current?.abort();
 		const controller = new AbortController();
+		bisStatusRequest.current = controller;
 		void demoBisAvailable(controller.signal)
-			.then(setBisEnabled)
+			.then((scope) => {
+				if (!controller.signal.aborted) setBisScope(scope);
+			})
 			.catch(() => {});
-		return () => controller.abort();
 	}, []);
+	useEffect(() => {
+		refreshBisStatus();
+		window.addEventListener("focus", refreshBisStatus);
+		return () => {
+			window.removeEventListener("focus", refreshBisStatus);
+			bisStatusRequest.current?.abort();
+		};
+	}, [refreshBisStatus]);
 	const [openedViews, setOpenedViews] = useState<ReadonlySet<ViewName>>(
 		() => new Set([active]),
 	);
@@ -139,9 +173,15 @@ export default function OzoluWorkspace() {
 											<SiteDiary
 												siteId={DEMO_SITE_ID}
 												organizationLanguage="lv"
-												bisEnabled={view === "diary" && bisEnabled}
-												constructionBisTools={view === "diary" && bisEnabled}
+												bisEnabled={view === "diary" && Boolean(bisScope)}
+												constructionBisTools={
+													view === "diary" && Boolean(bisScope)
+												}
 												bisActCreation={false}
+												bisConnectionScope={
+													view === "diary" ? (bisScope ?? undefined) : undefined
+												}
+												sourceSidebar
 												limeniClientDiary
 												batchEditing
 												workPositionCodes={
@@ -168,6 +208,7 @@ export default function OzoluWorkspace() {
 												/>
 											</Forma2RefreshContext.Provider>
 										) : null}
+										{view === "spending" ? <OzoluSpending /> : null}
 										{view === "hours" ? (
 											<SiteSchemaProvider
 												siteId={DEMO_SITE_ID}
@@ -187,6 +228,9 @@ export default function OzoluWorkspace() {
 													organizationLanguage="lv"
 												/>
 											</SiteSchemaProvider>
+										) : null}
+										{view === "settings" ? (
+											<OzoluProjectSettings onChange={refreshBisStatus} />
 										) : null}
 										{view === "warehouse" ? (
 											<OzoluWarehouse data={data} />

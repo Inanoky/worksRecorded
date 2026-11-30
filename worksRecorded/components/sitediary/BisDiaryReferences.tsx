@@ -16,9 +16,10 @@ import type { BisDiaryReferences } from "@/lib/bis/diary-references";
 export function useBisDiaryReferences(
 	siteId: string | null | undefined,
 	enabled: boolean,
+	connectionScope = "",
 ) {
 	const identity = useProjectCacheScope();
-	const key = `${identity}:${siteId}:${enabled}`;
+	const key = `${identity}:${siteId}:${enabled}:${connectionScope}`;
 	const currentKey = useRef(key);
 	currentKey.current = key;
 	const [state, setState] = useState<{

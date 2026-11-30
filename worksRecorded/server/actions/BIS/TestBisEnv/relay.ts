@@ -340,12 +340,12 @@ export function getBisRelayBaseUrl() {
   return relayUrl.replace(/\/+$/, "");
 }
 
-export async function bisFetch(baseUrl: string, url: string, init?: RequestInit) {
+export async function bisFetch(baseUrl: string, url: string, init?: RequestInit, { logPayload = true } = {}) {
   const requestId = crypto.randomUUID();
   const startedAt = Date.now();
   const relayed = shouldUseBisRelay(baseUrl);
 
-  if (shouldLogVerboseBisApi()) {
+  if (logPayload && shouldLogVerboseBisApi()) {
     console.log("[BIS API] Request", JSON.stringify({
       requestId,
       ...createBisRequestLogPayload(url, init),
@@ -360,7 +360,7 @@ export async function bisFetch(baseUrl: string, url: string, init?: RequestInit)
     } catch (error) {
       logBisFetchPerf({ requestId, url, init, startedAt, relayed, error });
 
-      if (shouldLogVerboseBisApi()) {
+      if (logPayload && shouldLogVerboseBisApi()) {
         console.error("[BIS API] Network error", JSON.stringify({
           requestId,
           durationMs: Date.now() - startedAt,
@@ -372,7 +372,7 @@ export async function bisFetch(baseUrl: string, url: string, init?: RequestInit)
     }
 
     logBisFetchPerf({ requestId, url, init, startedAt, relayed, response });
-    await logBisResponse(requestId, response, startedAt);
+    if (logPayload) await logBisResponse(requestId, response, startedAt);
     return response;
   }
 
@@ -394,7 +394,7 @@ export async function bisFetch(baseUrl: string, url: string, init?: RequestInit)
   } catch (error) {
     logBisFetchPerf({ requestId, url, init, startedAt, relayed, error });
 
-    if (shouldLogVerboseBisApi()) {
+    if (logPayload && shouldLogVerboseBisApi()) {
       console.error("[BIS API] Network error", JSON.stringify({
         requestId,
         relayUrl: relayUrl.toString(),
@@ -407,6 +407,6 @@ export async function bisFetch(baseUrl: string, url: string, init?: RequestInit)
   }
 
   logBisFetchPerf({ requestId, url, init, startedAt, relayed, response });
-  await logBisResponse(requestId, response, startedAt);
+  if (logPayload) await logBisResponse(requestId, response, startedAt);
   return response;
 }

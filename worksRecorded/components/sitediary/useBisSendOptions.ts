@@ -8,9 +8,10 @@ function useBisOption<K extends keyof BisSendOptions>(
 	siteId: string | null | undefined,
 	enabled: boolean,
 	kind: K,
+	connectionScope: string,
 ) {
 	const identity = useProjectCacheScope();
-	const key = `${identity}:${siteId}:${enabled}`;
+	const key = `${identity}:${siteId}:${enabled}:${connectionScope}`;
 	const currentKey = useRef(key);
 	currentKey.current = key;
 	const pending = useRef<{
@@ -90,10 +91,26 @@ function useBisOption<K extends keyof BisSendOptions>(
 export function useBisSendOptions(
 	siteId: string | null | undefined,
 	enabled: boolean,
+	connectionScope = "",
 ) {
-	const materials = useBisOption(siteId, enabled, "materials");
-	const attachments = useBisOption(siteId, enabled, "attachments");
-	const measurements = useBisOption(siteId, enabled, "measurements");
-	const responsiblePeople = useBisOption(siteId, enabled, "responsiblePeople");
+	const materials = useBisOption(siteId, enabled, "materials", connectionScope);
+	const attachments = useBisOption(
+		siteId,
+		enabled,
+		"attachments",
+		connectionScope,
+	);
+	const measurements = useBisOption(
+		siteId,
+		enabled,
+		"measurements",
+		connectionScope,
+	);
+	const responsiblePeople = useBisOption(
+		siteId,
+		enabled,
+		"responsiblePeople",
+		connectionScope,
+	);
 	return { materials, attachments, measurements, responsiblePeople };
 }

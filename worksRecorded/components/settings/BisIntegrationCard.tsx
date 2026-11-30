@@ -41,6 +41,7 @@ export function BisIntegrationCard({
   manualAuthorizeHref,
   useHostedAuthorization,
   showManualAuthorizationInput,
+  hostedConnection,
 }: {
   organizationLanguage?: string | null;
   siteId: string;
@@ -64,9 +65,17 @@ export function BisIntegrationCard({
   manualAuthorizeHref: string;
   useHostedAuthorization: boolean;
   showManualAuthorizationInput: boolean;
+  hostedConnection?: {
+    href: string;
+    description: string;
+    emptyCases: string;
+    disconnect: (formData: FormData) => Promise<void>;
+    assignCase: (formData: FormData) => Promise<void>;
+    selectRound: (formData: FormData) => Promise<void>;
+  };
 }) {
   const t = getSiteSettingsMessages(normalizeOrganizationLanguage(organizationLanguage));
-  const hostedAuthorizeHref = `/api/bis/connect?siteId=${encodeURIComponent(siteId)}&returnTo=${encodeURIComponent(`/dashboard/sites/${siteId}/settings`)}`;
+  const hostedAuthorizeHref = hostedConnection?.href ?? `/api/bis/connect?siteId=${encodeURIComponent(siteId)}&returnTo=${encodeURIComponent(`/dashboard/sites/${siteId}/settings`)}`;
   const refresh = useContext(SettingsRefreshContext);
   const afterSave = (action: (formData: FormData) => Promise<void>) =>
     refresh ? async (formData: FormData) => {
@@ -82,7 +91,7 @@ export function BisIntegrationCard({
       <CardHeader>
         <CardTitle>{t.bisIntegration}</CardTitle>
         <CardDescription>
-          {t.bisDescription}
+          {hostedConnection?.description ?? t.bisDescription}
         </CardDescription>
       </CardHeader>
 
@@ -111,16 +120,17 @@ export function BisIntegrationCard({
                     title={t.bisTutorialTitle}
                     description={t.bisTutorialDescription}
                     continueLabel={t.continue}
+                    nativeNavigation={Boolean(hostedConnection)}
                   />
 
-                  <div className="max-w-2xl rounded-md border bg-muted/30 p-3 text-xs text-muted-foreground">
+                  {!hostedConnection ? <div className="max-w-2xl rounded-md border bg-muted/30 p-3 text-xs text-muted-foreground">
                     <p className="font-medium text-foreground">Hosted BIS connection</p>
                     <ol className="mt-2 list-decimal space-y-1 pl-4">
                       <li>Click <span className="font-medium text-foreground">Connect BIS</span>.</li>
                       <li>Complete BIS authorization and consent.</li>
                       <li>BIS redirects back to WorksRecorded callback route, and the app exchanges the authorization code automatically.</li>
                     </ol>
-                  </div>
+                  </div> : null}
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -176,7 +186,7 @@ export function BisIntegrationCard({
                 </div>
               )
             ) : (
-              <form action={afterSave(disconnectBisAction)}>
+              <form action={afterSave(hostedConnection?.disconnect ?? disconnectBisAction)}>
                 <input type="hidden" name="siteId" value={siteId} />
                 <SubmitButton text={t.disconnectBis} variant="destructive" className="w-fit" />
               </form>
@@ -207,7 +217,7 @@ export function BisIntegrationCard({
           ) : isConnected ? (
             availableCases.length > 0 ? (
               <form
-                action={afterSave(assignBisCaseToSiteAction)}
+                action={afterSave(hostedConnection?.assignCase ?? assignBisCaseToSiteAction)}
                 className="mt-3 space-y-3"
               >
                 <input type="hidden" name="siteId" value={siteId} />
@@ -232,7 +242,7 @@ export function BisIntegrationCard({
               </form>
             ) : (
               <p className="mt-2 text-sm text-muted-foreground">
-                {t.noCases}
+                {hostedConnection?.emptyCases ?? t.noCases}
               </p>
             )
           ) : (
@@ -245,9 +255,10 @@ export function BisIntegrationCard({
             <div className="mt-5 border-t pt-4">
               <div className="text-sm font-medium">{t.constructionRound}</div>
               {availableConstructionRounds.length > 0 ? (
-                <form action={afterSave(setBisConstructionRoundForSiteAction)} className="mt-3 space-y-3">
+                <form action={afterSave(hostedConnection?.selectRound ?? setBisConstructionRoundForSiteAction)} className="mt-3 space-y-3">
                   <input type="hidden" name="siteId" value={siteId} />
                   <select
+                    key={selectedConstructionRound.id ?? "unselected"}
                     name="bisConstructionRoundId"
                     className="w-full rounded-md border bg-background px-3 py-2 text-sm"
                     defaultValue={selectedConstructionRound.id ?? ""}
