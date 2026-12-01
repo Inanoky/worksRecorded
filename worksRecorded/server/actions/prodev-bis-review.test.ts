@@ -50,7 +50,7 @@ beforeEach(() => {
 	database.transaction.mockImplementation((run) =>
 		run({
 			$queryRaw: database.query,
-			sitediaryrecords: { update: database.update },
+			$executeRaw: database.update,
 		}),
 	);
 });
@@ -85,10 +85,11 @@ it("records the reviewer and the transition, retaining other metadata and ignori
 			},
 		],
 	});
-	expect(database.update).toHaveBeenCalledWith({
-		where: { id: scope.recordId },
-		data: { evalMetadata: { priorMetadata: true, prodevBisReview: saved } },
-	});
+	const [sql, payload] = database.update.mock.calls[0];
+	expect(sql.join("?")).toContain('THEN member."evalMetadata"');
+	expect(JSON.parse(payload)).toEqual([
+		{ recordId: scope.recordId, state: saved },
+	]);
 	database.query.mockResolvedValue([
 		{ id: scope.recordId, evalMetadata: { prodevBisReview: saved } },
 	]);
@@ -140,20 +141,27 @@ it.each(["ready_for_approval", "coordinate_with_prodev"] as const)(
 				},
 			},
 		]);
-		expect(database.update).toHaveBeenCalledTimes(2);
-		expect(database.update).toHaveBeenCalledWith({
-			where: { id: siblingId },
-			data: {
-				evalMetadata: {
-					prodevDailySplit: original,
-					prodevBisReview: expect.objectContaining({
-						status,
-					}),
-				},
-			},
-		});
+		expect(database.update).toHaveBeenCalledTimes(1);
+		expect(JSON.parse(database.update.mock.calls[0][1])).toMatchObject([
+			{ recordId: siblingId, state: { status, version: 5 } },
+			{ recordId: scope.recordId, state: { status, version: 1 } },
+		]);
 	},
 );
+
+it("saves all twenty split rows in one write", async () => {
+	const group = Array.from({ length: 20 }, (_, index) => ({
+		id: index === 0 ? scope.recordId : `sibling-${index}`,
+		evalMetadata: {
+			prodevDailySplit: { originalDiaryRecordId: scope.recordId },
+		},
+	}));
+	database.query.mockResolvedValue(group);
+	const saved = await saveProdevBisReview(change);
+	expect(saved).toHaveLength(20);
+	expect(database.update).toHaveBeenCalledTimes(1);
+	expect(JSON.parse(database.update.mock.calls[0][1])).toEqual(saved);
+});
 
 it("rejects other organizations and other status values", async () => {
 	jest

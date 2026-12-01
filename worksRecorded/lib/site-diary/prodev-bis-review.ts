@@ -39,6 +39,15 @@ export const defaultProdevBisReview: ProdevBisReview = {
 	history: [],
 };
 
+export function readProdevBisReviewGroupId(metadata: unknown) {
+	const groupId = (
+		metadata as {
+			prodevDailySplit?: { originalDiaryRecordId?: unknown };
+		} | null
+	)?.prodevDailySplit?.originalDiaryRecordId;
+	return typeof groupId === "string" && groupId ? groupId : undefined;
+}
+
 export function readProdevBisReview(metadata: unknown) {
 	const value = (metadata as { prodevBisReview?: unknown } | null)
 		?.prodevBisReview;

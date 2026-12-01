@@ -89,47 +89,58 @@ export async function saveProdevBisReview(args: z.input<typeof mutation>) {
 		[actor?.firstName, actor?.lastName].filter(Boolean).join(" ") ||
 		actor?.email ||
 		user.id;
-	return prisma.$transaction(async (tx) => {
-		const rows = await tx.$queryRaw<ReviewRow[]>(reviewGroupQuery(where, true));
-		const updates = toUpdates(rows);
-		const selected = updates.find((update) => update.recordId === where.id);
-		if (!selected) throw new Error("Ieraksts nav pieejams šajā projektā.");
-		if (selected.state.history.some((event) => event.id === input.requestId))
-			return updates;
+	return prisma.$transaction(
+		async (tx) => {
+			const rows = await tx.$queryRaw<ReviewRow[]>(
+				reviewGroupQuery(where, true),
+			);
+			const updates = toUpdates(rows);
+			const selected = updates.find((update) => update.recordId === where.id);
+			if (!selected) throw new Error("Ieraksts nav pieejams šajā projektā.");
+			if (selected.state.history.some((event) => event.id === input.requestId))
+				return updates;
 
-		const change = {
-			id: input.requestId,
-			to: input.status,
-			actorId: user.id,
-			actorName,
-			at: new Date().toISOString(),
-		};
-		const selectedNext = changeProdevBisReview(selected.state, {
-			...change,
-			expectedVersion: input.expectedVersion,
-		});
-		for (const [index, row] of rows.entries()) {
-			const current = updates[index].state;
-			const next =
-				row.id === selected.recordId
-					? selectedNext
-					: changeProdevBisReview(current, {
-							...change,
-							expectedVersion: current.version,
-						});
-			if (next === current) continue;
-
-			const stored = row.evalMetadata;
-			const metadata =
-				stored && typeof stored === "object" && !Array.isArray(stored)
-					? stored
-					: {};
-			await tx.sitediaryrecords.update({
-				where: { id: row.id },
-				data: { evalMetadata: { ...metadata, prodevBisReview: next } },
+			const change = {
+				id: input.requestId,
+				to: input.status,
+				actorId: user.id,
+				actorName,
+				at: new Date().toISOString(),
+			};
+			const selectedNext = changeProdevBisReview(selected.state, {
+				...change,
+				expectedVersion: input.expectedVersion,
 			});
-			updates[index].state = next;
-		}
-		return updates;
-	});
+			const changed: ProdevBisReviewUpdate[] = [];
+			for (const update of updates) {
+				const current = update.state;
+				const next =
+					update.recordId === selected.recordId
+						? selectedNext
+						: changeProdevBisReview(current, {
+								...change,
+								expectedVersion: current.version,
+							});
+				if (next === current) continue;
+
+				update.state = next;
+				changed.push(update);
+			}
+			if (changed.length > 0) {
+				await tx.$executeRaw`
+				UPDATE public.sitediaryrecords AS member
+				SET "evalMetadata" = jsonb_set(
+					CASE WHEN jsonb_typeof(member."evalMetadata") = 'object'
+						THEN member."evalMetadata" ELSE '{}'::jsonb END,
+					'{prodevBisReview}', review.state
+				)
+				FROM jsonb_to_recordset(${JSON.stringify(changed)}::jsonb)
+					AS review("recordId" text, state jsonb)
+				WHERE member.id = review."recordId"
+			`;
+			}
+			return updates;
+		},
+		{ timeout: 15_000 },
+	);
 }

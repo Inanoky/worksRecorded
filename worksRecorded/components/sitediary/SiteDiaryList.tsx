@@ -43,6 +43,7 @@ import { patchProject } from "@/flows/default-construction/visual/project-sync";
 import type { ProdevBisReview, ProdevBisReviewUpdate } from "@/lib/site-diary/prodev-bis-review";
 import { getProdevBisWorkUrl, type ProdevBisWorkLink, type ProdevMaterialDraftLink } from "@/lib/site-diary/prodev-bis-work-link";
 import { ProdevBisReviewBadge } from "./ProdevBisReviewBadge";
+import { useProdevBisReview } from "./useProdevBisReview";
 import { useDiarySaveQueue } from "@/flows/default-construction/frontend/DiarySaveProvider";
 
 import {
@@ -280,6 +281,7 @@ type DiaryRow = {
   BISId?: string | null;
   bisStatus?: string | null;
   prodevBisReview?: ProdevBisReview;
+  prodevBisReviewGroupId?: string;
   prodevBisWorkLink?: ProdevBisWorkLink;
   prodevMaterialDeliveryDraft?: ProdevMaterialDraftLink;
   [key: string]: any;
@@ -939,6 +941,18 @@ export default function SiteDiaryCalendar({
       ...snapshot,
       diary: { ...snapshot.diary, rows: snapshot.diary.rows.map(update) },
     }));
+  };
+  const { pendingFor, selectStatus } = useProdevBisReview(updateProdevBisReview);
+  const renderProdevBisReview = (row: DiaryRow) => {
+    if (!siteId || !row.id || row.prodevMaterialDeliveryDraft) return null;
+    const target = { siteId, recordId: row.id, groupId: row.prodevBisReviewGroupId, state: row.prodevBisReview };
+    return (
+      <ProdevBisReviewBadge
+        state={target.state}
+        pending={pendingFor(target)}
+        onSelect={(status) => void selectStatus(target, status)}
+      />
+    );
   };
   const linkedFimaSearch = React.useRef<string | null>(null);
   React.useEffect(() => {
@@ -4979,7 +4993,7 @@ export default function SiteDiaryCalendar({
                                   ) : null}
                                   {prodevBisReview && siteId && r.id && !r.prodevMaterialDeliveryDraft ? (
                                     <div className="mt-2">
-                                      <ProdevBisReviewBadge siteId={siteId} recordId={r.id} state={r.prodevBisReview} onChange={updateProdevBisReview} />
+                                      {renderProdevBisReview(r)}
                                     </div>
                                   ) : null}
                                   {fimaDiary && r.id ? <dl className="mt-3 grid grid-cols-2 gap-3 text-xs">{(["Works", "Works_Custom_1", "Location", "Date", "Works_Custom_2", "Amounts", "Units"] as FimaInlineField[]).map(field => <div key={field} className="min-w-0"><dt className="text-muted-foreground">{({ Works: "Darba apraksts", Works_Custom_1: "BIS apraksts", Location: "Balsti", Date: "Datums", Works_Custom_2: "Maiņa", Amounts: "Apjoms", Units: "Mērvienība" })[field]}</dt><dd><FimaInlineCell siteId={siteId!} recordId={r.id!} field={field} value={r[field]} onSaved={updateFimaField} /></dd></div>)}</dl> : null}
@@ -6785,7 +6799,7 @@ export default function SiteDiaryCalendar({
                                           {fimaDiary ? <TableCell className="align-top px-3 py-3"><FimaDiaryCell field="FimaConfidence" siteId={siteId!} row={group.rows[i] ?? row} onChange={updateFimaCollaboration} /></TableCell> : null}
                                           {prodevBisReview ? (
                                             <TableCell className="align-top px-3 py-3">
-                                              {siteId && row.id && !row.prodevMaterialDeliveryDraft ? <ProdevBisReviewBadge siteId={siteId} recordId={row.id} state={row.prodevBisReview} onChange={updateProdevBisReview} /> : null}
+                                              {renderProdevBisReview(row)}
                                             </TableCell>
                                           ) : null}
                                         </TableRow>
