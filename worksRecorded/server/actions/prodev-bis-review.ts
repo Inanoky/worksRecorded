@@ -1,12 +1,13 @@
 "use server";
 
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { isProdevOrganization } from "@/lib/branding/prodev";
 import { getAuthorizedProjectSite } from "@/lib/projects/authorized-project-site";
 import {
 	changeProdevBisReview,
 	defaultProdevBisReview,
+	type ProdevBisReviewUpdate,
 	prodevBisReviewStatusSchema,
 	readProdevBisReview,
 } from "@/lib/site-diary/prodev-bis-review";
@@ -39,14 +40,42 @@ async function authorizedScope(input: z.infer<typeof scope>) {
 	};
 }
 
+type ReviewScope = Awaited<ReturnType<typeof authorizedScope>>["where"];
+type ReviewRow = { id: string; evalMetadata: Prisma.JsonValue };
+
+function reviewGroupQuery(where: ReviewScope, lock = false) {
+	return Prisma.sql`
+		WITH selected AS (
+			SELECT COALESCE(NULLIF("evalMetadata" #>> '{prodevDailySplit,originalDiaryRecordId}', ''), id) AS job
+			FROM public.sitediaryrecords
+			WHERE id = ${where.id} AND "siteId" = ${where.siteId}
+				AND "organizationId" = ${where.organizationId} AND "archivedAt" IS NULL
+		)
+		SELECT member.id, member."evalMetadata"
+		FROM public.sitediaryrecords AS member
+		JOIN selected ON selected.job =
+			COALESCE(NULLIF(member."evalMetadata" #>> '{prodevDailySplit,originalDiaryRecordId}', ''), member.id)
+		WHERE member."siteId" = ${where.siteId}
+			AND member."organizationId" = ${where.organizationId}
+			AND member."archivedAt" IS NULL
+		ORDER BY member.id
+		${lock ? Prisma.sql`FOR UPDATE OF member` : Prisma.empty}
+	`;
+}
+
+function toUpdates(rows: ReviewRow[]): ProdevBisReviewUpdate[] {
+	return rows.map((row) => ({
+		recordId: row.id,
+		state: readProdevBisReview(row.evalMetadata) ?? defaultProdevBisReview,
+	}));
+}
+
 export async function getProdevBisReview(args: z.input<typeof scope>) {
 	const { where } = await authorizedScope(scope.parse(args));
-	const record = await prisma.sitediaryrecords.findFirst({
-		where,
-		select: { evalMetadata: true },
-	});
-	if (!record) throw new Error("Ieraksts nav pieejams šajā projektā.");
-	return readProdevBisReview(record.evalMetadata) ?? defaultProdevBisReview;
+	const rows = await prisma.$queryRaw<ReviewRow[]>(reviewGroupQuery(where));
+	if (!rows.some((row) => row.id === where.id))
+		throw new Error("Ieraksts nav pieejams šajā projektā.");
+	return toUpdates(rows);
 }
 
 export async function saveProdevBisReview(args: z.input<typeof mutation>) {
@@ -61,33 +90,46 @@ export async function saveProdevBisReview(args: z.input<typeof mutation>) {
 		actor?.email ||
 		user.id;
 	return prisma.$transaction(async (tx) => {
-		const rows = await tx.$queryRaw<{ evalMetadata: Prisma.JsonValue }[]>`
-			SELECT "evalMetadata" FROM public.sitediaryrecords
-			WHERE id = ${where.id} AND "siteId" = ${where.siteId}
-				AND "organizationId" = ${where.organizationId} AND "archivedAt" IS NULL
-			FOR UPDATE
-		`;
-		if (rows.length !== 1)
-			throw new Error("Ieraksts nav pieejams šajā projektā.");
-		const stored = rows[0].evalMetadata;
-		const metadata =
-			stored && typeof stored === "object" && !Array.isArray(stored)
-				? stored
-				: {};
-		const current = readProdevBisReview(metadata) ?? defaultProdevBisReview;
-		const next = changeProdevBisReview(current, {
+		const rows = await tx.$queryRaw<ReviewRow[]>(reviewGroupQuery(where, true));
+		const updates = toUpdates(rows);
+		const selected = updates.find((update) => update.recordId === where.id);
+		if (!selected) throw new Error("Ieraksts nav pieejams šajā projektā.");
+		if (selected.state.history.some((event) => event.id === input.requestId))
+			return updates;
+
+		const change = {
 			id: input.requestId,
 			to: input.status,
-			expectedVersion: input.expectedVersion,
 			actorId: user.id,
 			actorName,
 			at: new Date().toISOString(),
+		};
+		const selectedNext = changeProdevBisReview(selected.state, {
+			...change,
+			expectedVersion: input.expectedVersion,
 		});
-		if (current !== next)
+		for (const [index, row] of rows.entries()) {
+			const current = updates[index].state;
+			const next =
+				row.id === selected.recordId
+					? selectedNext
+					: changeProdevBisReview(current, {
+							...change,
+							expectedVersion: current.version,
+						});
+			if (next === current) continue;
+
+			const stored = row.evalMetadata;
+			const metadata =
+				stored && typeof stored === "object" && !Array.isArray(stored)
+					? stored
+					: {};
 			await tx.sitediaryrecords.update({
-				where: { id: where.id },
+				where: { id: row.id },
 				data: { evalMetadata: { ...metadata, prodevBisReview: next } },
 			});
-		return next;
+			updates[index].state = next;
+		}
+		return updates;
 	});
 }

@@ -1,6 +1,23 @@
 import { getBisWorkDescription } from "./work-description";
 
 describe("configured BIS work description", () => {
+	it("uses ProDev Darbi and removes only the estimate heading", () => {
+		const config = { otherSettings: { prodevBisReview: true } };
+		expect(
+			getBisWorkDescription(
+				{
+					Works:
+						"2.5 Pagrabstāva pārsegumi - Pagraba griestu izlīdzināšana 2-10mm (20%)",
+					Comments: "Sakret BAK un dienas apjoma aplēse",
+				},
+				config,
+			),
+		).toBe("Pagraba griestu izlīdzināšana 2-10mm (20%)");
+		expect(getBisWorkDescription({ Works: "2.5 m caurules" }, config)).toBe(
+			"2.5 m caurules",
+		);
+	});
+
 	it("uses the BIS work column without adding KUCE source notes", () => {
 		expect(
 			getBisWorkDescription(

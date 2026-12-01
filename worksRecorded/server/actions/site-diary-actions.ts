@@ -49,9 +49,13 @@ import {
   normalizeActualQuantityForStorage,
   parseDefaultConstructionQuantity,
 } from "@/flows/default-construction/lib/quantity-plan-actual";
+import { getProdevBisWorkDescription } from "@/lib/bis/work-description";
 import { isProdevOrganization } from "@/lib/branding/prodev";
 import { readProdevBisReview } from "@/lib/site-diary/prodev-bis-review";
-import { readProdevBisWorkLink } from "@/lib/site-diary/prodev-bis-work-link";
+import {
+  readProdevBisWorkLink,
+  readProdevMaterialDeliveryDraft,
+} from "@/lib/site-diary/prodev-bis-work-link";
 import {
   createDefaultConstructionDiaryUnitResolver,
   setDefaultConstructionWorkDropdownOptions,
@@ -3623,7 +3627,11 @@ export async function sendSiteDiaryRecordToBis(
   if (!diaryRecord) {
     throw new Error("Site diary record not found");
   }
-  if (isProdevOrganization(diaryRecord.Site?.organization?.name)) {
+  const isProdev = isProdevOrganization(diaryRecord.Site?.organization?.name);
+  if (isProdev) {
+    if (readProdevMaterialDeliveryDraft(diaryRecord.evalMetadata)) {
+      throw new Error("Materiālu piegādes melnraksts ir pieejams Noliktavā.");
+    }
     if (readProdevBisWorkLink(diaryRecord.evalMetadata)) {
       throw new Error("Šis darbs jau ir piesaistīts BIS ierakstam.");
     }
@@ -3675,6 +3683,18 @@ export async function sendSiteDiaryRecordToBis(
     throw new Error("Pirms sūtīšanas uz BIS norādiet daudzumu izvēlētajā mērvienībā.");
   }
   const descriptionOverride = options?.worksDescription?.trim().slice(0, 200);
+  const workDescription = isProdev
+    ? getProdevBisWorkDescription(diaryRecord.Works).slice(0, 200)
+    : (
+        descriptionOverride ||
+        diaryRecord.Comments ||
+        ""
+      )
+        .trim()
+        .replace(/^(?:Works|Comments)\s*:\s*/i, "");
+  if (isProdev && !workDescription) {
+    throw new Error("Pirms sūtīšanas uz BIS aizpildiet darba aprakstu kolonnā “Darbi”.");
+  }
 
   const bisWeather = await getBisWeatherSummaryForSiteDay(
     recordSite.siteId,
@@ -3733,14 +3753,6 @@ export async function sendSiteDiaryRecordToBis(
       },
     }));
 
-  const commentsDescription = (
-    descriptionOverride ||
-    diaryRecord.Comments ||
-    ""
-  )
-    .trim()
-    .replace(/^(?:Works|Comments)\s*:\s*/i, "");
-
   console.log("[BIS submit] prepared detail attributes", {
     recordId,
     detailAttributes,
@@ -3778,7 +3790,7 @@ export async function sendSiteDiaryRecordToBis(
         responsible_person_type:
           resolvedResponsiblePerson.responsiblePersonType,
         description:
-          commentsDescription || "Site diary entry sent from worksRecorded",
+          workDescription || "Site diary entry sent from worksRecorded",
       },
       relationships,
     },

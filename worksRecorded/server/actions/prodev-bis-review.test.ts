@@ -3,7 +3,6 @@ import { requireUser } from "@/lib/utils/requireUser";
 import { getProdevBisReview, saveProdevBisReview } from "./prodev-bis-review";
 
 const database = {
-	findFirst: jest.fn(),
 	query: jest.fn(),
 	update: jest.fn(),
 	transaction: jest.fn(),
@@ -11,9 +10,7 @@ const database = {
 };
 jest.mock("@/lib/utils/db", () => ({
 	prisma: {
-		sitediaryrecords: {
-			findFirst: (...args: unknown[]) => database.findFirst(...args),
-		},
+		$queryRaw: (...args: unknown[]) => database.query(...args),
 		user: { findUnique: (...args: unknown[]) => database.actor(...args) },
 		$transaction: (...args: unknown[]) => database.transaction(...args),
 	},
@@ -47,8 +44,9 @@ beforeEach(() => {
 		firstName: "Testa",
 		lastName: "Lietotājs",
 	});
-	database.findFirst.mockResolvedValue({ evalMetadata: null });
-	database.query.mockResolvedValue([{ evalMetadata: { priorMetadata: true } }]);
+	database.query.mockResolvedValue([
+		{ id: scope.recordId, evalMetadata: { priorMetadata: true } },
+	]);
 	database.transaction.mockImplementation((run) =>
 		run({
 			$queryRaw: database.query,
@@ -58,25 +56,21 @@ beforeEach(() => {
 });
 
 it("defaults to Nesūtīt for old records", async () => {
-	await expect(getProdevBisReview(scope)).resolves.toEqual({
-		version: 0,
-		status: "do_not_send",
-		history: [],
-	});
-	expect(database.findFirst).toHaveBeenCalledWith(
+	await expect(getProdevBisReview(scope)).resolves.toEqual([
+		{
+			recordId: scope.recordId,
+			state: { version: 0, status: "do_not_send", history: [] },
+		},
+	]);
+	expect(database.query).toHaveBeenCalledWith(
 		expect.objectContaining({
-			where: {
-				id: scope.recordId,
-				siteId: scope.siteId,
-				organizationId: "org",
-				archivedAt: null,
-			},
+			values: [scope.recordId, scope.siteId, "org", scope.siteId, "org"],
 		}),
 	);
 });
 
 it("records the reviewer and the transition, retaining other metadata and ignoring retries", async () => {
-	const saved = await saveProdevBisReview(change);
+	const [{ state: saved }] = await saveProdevBisReview(change);
 	expect(saved).toMatchObject({
 		status: "send_to_bis",
 		version: 1,
@@ -96,9 +90,11 @@ it("records the reviewer and the transition, retaining other metadata and ignori
 		data: { evalMetadata: { priorMetadata: true, prodevBisReview: saved } },
 	});
 	database.query.mockResolvedValue([
-		{ evalMetadata: { prodevBisReview: saved } },
+		{ id: scope.recordId, evalMetadata: { prodevBisReview: saved } },
 	]);
-	expect(await saveProdevBisReview(change)).toEqual(saved);
+	expect(await saveProdevBisReview(change)).toEqual([
+		{ recordId: scope.recordId, state: saved },
+	]);
 	expect(database.update).toHaveBeenCalledTimes(1);
 	await expect(
 		saveProdevBisReview({
@@ -107,6 +103,53 @@ it("records the reviewer and the transition, retaining other metadata and ignori
 			status: "do_not_send",
 		}),
 	).rejects.toThrow("ir mainīta");
+});
+
+it("marks every active sibling ready for approval while keeping its history and version", async () => {
+	const siblingId = "307f5d01-e733-4300-8ca1-6b59ab847e8b";
+	const original = { originalDiaryRecordId: scope.recordId };
+	database.query.mockResolvedValue([
+		{
+			id: siblingId,
+			evalMetadata: {
+				prodevDailySplit: original,
+				prodevBisReview: { version: 4, status: "send_to_bis", history: [] },
+			},
+		},
+		{ id: scope.recordId, evalMetadata: { prodevDailySplit: original } },
+	]);
+	await expect(
+		saveProdevBisReview({ ...change, status: "ready_for_approval" }),
+	).resolves.toMatchObject([
+		{
+			recordId: siblingId,
+			state: {
+				status: "ready_for_approval",
+				version: 5,
+				history: [{ from: "send_to_bis" }],
+			},
+		},
+		{
+			recordId: scope.recordId,
+			state: {
+				status: "ready_for_approval",
+				version: 1,
+				history: [{ from: "do_not_send" }],
+			},
+		},
+	]);
+	expect(database.update).toHaveBeenCalledTimes(2);
+	expect(database.update).toHaveBeenCalledWith({
+		where: { id: siblingId },
+		data: {
+			evalMetadata: {
+				prodevDailySplit: original,
+				prodevBisReview: expect.objectContaining({
+					status: "ready_for_approval",
+				}),
+			},
+		},
+	});
 });
 
 it("rejects other organizations and other status values", async () => {

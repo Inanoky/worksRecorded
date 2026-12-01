@@ -203,6 +203,7 @@ export function buildWarehouseMaterialWhere(
     );
     and.push({
       OR: [
+        { id: normalized.search },
         { name: { contains: normalized.search, mode: "insensitive" } },
         { categoryName: { contains: normalized.search, mode: "insensitive" } },
         { measurementUnit: { contains: normalized.search, mode: "insensitive" } },

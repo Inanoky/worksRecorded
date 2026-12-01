@@ -16,6 +16,7 @@ import {
   Search,
   X,
 } from "lucide-react"
+import { useSearchParams } from "next/navigation"
 import * as React from "react"
 import {
   CartesianGrid,
@@ -561,6 +562,7 @@ export default function MaterialsTableClient({
   moveRecordsToProject,
 }: Props) {
   const workspaceActive = useWorkspaceActive()
+  const linkedMaterialId = useSearchParams()?.get("materialId")
   const invoiceNumberListId = React.useId()
   const supplierNameListId = React.useId()
   const language = normalizeOrganizationLanguage(organizationLanguage)
@@ -592,7 +594,7 @@ export default function MaterialsTableClient({
   const [configurations, setConfigurations] = React.useState<MaterialCategory[]>(materialConfigurations)
   const [measures, setMeasures] = React.useState<Array<{ id: string; name: string }>>(materialMeasures)
   const [types, setTypes] = React.useState<Array<{ id: string; name: string }>>(materialTypes)
-  const [search, setSearch] = React.useState("")
+  const [search, setSearch] = React.useState(() => linkedMaterialId?.slice(0, 36) ?? "")
   const [invoiceNumber, setInvoiceNumber] = React.useState("")
   const [invoiceNumberOptions, setInvoiceNumberOptions] = React.useState(() =>
     getInvoiceNumberOptions(materials),

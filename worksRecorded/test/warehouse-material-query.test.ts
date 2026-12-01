@@ -131,6 +131,16 @@ describe("warehouse material query", () => {
 		});
 	});
 
+	it("resolves a linked warehouse material ID within the selected site", () => {
+		const id = "4a226842-d925-4512-9fd8-4efb9465d615";
+		expect(buildWarehouseMaterialWhere("site-1", { search: id })).toMatchObject({
+			AND: [
+				{ siteId: "site-1" },
+				{ OR: expect.arrayContaining([{ id }]) },
+			],
+		});
+	});
+
 	it("matches mapped OLP, OLC, and OLS invoices when searching for Optimera", () => {
 		const where = buildWarehouseMaterialWhere("site-1", {
 			search: "Optimera",

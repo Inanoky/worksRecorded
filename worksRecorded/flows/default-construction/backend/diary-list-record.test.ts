@@ -72,6 +72,9 @@ it("keeps split diary rows linked to the same BIS work without making them BIS e
 		recordId: "8061037",
 		number: "10",
 		status: "draft",
+		materialDrafts: [
+			{ id: "4a226842-d925-4512-9fd8-4efb9465d615", label: "PAROC CGL 150 mm" },
+		],
 	};
 	const rows = ["first-day", "second-day"].map((id) =>
 		mapConstructionDiaryListRecord({
@@ -118,4 +121,23 @@ it("passes measured section provenance to the journal without exposing the priva
 	});
 	expect(result.sectionMapping).not.toHaveProperty("originalRecord");
 	expect(result).not.toHaveProperty("evalMetadata");
+});
+
+it("keeps a material delivery draft linked to Noliktava with a blank quantity", () => {
+	const draft = {
+		id: "4a226842-d925-4512-9fd8-4efb9465d615",
+		label: "PAROC CGL 150 mm",
+	};
+	expect(
+		mapConstructionDiaryListRecord({
+			id: "delivery",
+			Works: "Materiālu piegāde — PAROC CGL 150 mm (melnraksts)",
+			Amounts: null,
+			evalMetadata: { prodevMaterialDeliveryDraft: draft },
+		}),
+	).toMatchObject({
+		Amounts: "",
+		BISId: null,
+		prodevMaterialDeliveryDraft: draft,
+	});
 });

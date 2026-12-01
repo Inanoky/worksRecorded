@@ -16,7 +16,9 @@ import {
 } from "@/lib/site-diary/prodev-bis-review";
 import {
 	type ProdevBisWorkLink,
+	type ProdevMaterialDraftLink,
 	readProdevBisWorkLink,
+	readProdevMaterialDeliveryDraft,
 } from "@/lib/site-diary/prodev-bis-work-link";
 import { readSectionMappingSource } from "../lib/section-mapping-source";
 import type { DefaultConstructionCostRecord } from "../lib/site-diary-productivity-settings";
@@ -38,6 +40,7 @@ export type ConstructionDiaryListRow = ReturnType<
 	fimaCollaboration?: FimaCollaboration;
 	prodevBisReview?: ProdevBisReview;
 	prodevBisWorkLink?: ProdevBisWorkLink;
+	prodevMaterialDeliveryDraft?: ProdevMaterialDraftLink;
 	beginSalaryAllocation?: DefaultConstructionCostRecord["beginSalaryAllocation"];
 	sectionMapping?: ReturnType<typeof readSectionMappingSource>;
 };
@@ -49,10 +52,12 @@ export function mapConstructionDiaryListRecord(
 	const fimaBisRecords = readFimaBisRecordLinks(rec.evalMetadata, rec.BISId);
 	const prodevBisReview = readProdevBisReview(rec.evalMetadata);
 	const prodevBisWorkLink = readProdevBisWorkLink(rec.evalMetadata);
+	const prodevMaterialDeliveryDraft = readProdevMaterialDeliveryDraft(rec.evalMetadata);
 	return {
 		...mapCommonDiaryListRecord(rec),
 		...(prodevBisReview ? { prodevBisReview } : {}),
 		...(prodevBisWorkLink ? { prodevBisWorkLink } : {}),
+		...(prodevMaterialDeliveryDraft ? { prodevMaterialDeliveryDraft } : {}),
 		sectionMapping: readSectionMappingSource(rec.evalMetadata),
 		...(cost
 			? {

@@ -107,7 +107,7 @@ function matchesQuery(
 		const prefixMatch = getInvoicePrefixesForSupplierSearch(search).some(
 			(prefix) => lower(row.invoiceNr).startsWith(prefix.toLocaleLowerCase()),
 		);
-		if (!searchable && !prefixMatch) return false;
+		if (!searchable && !prefixMatch && lower(row.id) !== search) return false;
 	}
 
 	if (

@@ -3,11 +3,13 @@ import { z } from "zod";
 export const prodevBisReviewLabels = {
 	do_not_send: "Nesūtīt",
 	send_to_bis: "Sūtīt uz BIS",
+	ready_for_approval: "Sūtīt uz apstiprināšanu",
 } as const;
 
 export const prodevBisReviewStatusSchema = z.enum([
 	"do_not_send",
 	"send_to_bis",
+	"ready_for_approval",
 ]);
 export type ProdevBisReviewStatus = z.infer<typeof prodevBisReviewStatusSchema>;
 const eventSchema = z.object({
@@ -24,6 +26,10 @@ const reviewSchema = z.object({
 	history: z.array(eventSchema),
 });
 export type ProdevBisReview = z.infer<typeof reviewSchema>;
+export type ProdevBisReviewUpdate = {
+	recordId: string;
+	state: ProdevBisReview;
+};
 
 export const defaultProdevBisReview: ProdevBisReview = {
 	version: 0,

@@ -6,6 +6,7 @@ import {
 	defaultProdevBisReview,
 	type ProdevBisReview,
 	type ProdevBisReviewStatus,
+	type ProdevBisReviewUpdate,
 	prodevBisReviewLabels,
 } from "@/lib/site-diary/prodev-bis-review";
 import {
@@ -18,6 +19,7 @@ import { DiaryStatusSelect } from "./FimaStatusSelect";
 const tones = {
 	do_not_send: "border-red-200 bg-red-50 text-red-700",
 	send_to_bis: "border-[#B8E0C6] bg-[#ECF8F0] text-[#159447]",
+	ready_for_approval: "border-violet-200 bg-violet-50 text-violet-700",
 };
 
 export function ProdevBisReviewBadge({
@@ -29,7 +31,7 @@ export function ProdevBisReviewBadge({
 	siteId: string;
 	recordId: string;
 	state?: ProdevBisReview;
-	onChange: (recordId: string, state: ProdevBisReview) => void;
+	onChange: (updates: ProdevBisReviewUpdate[]) => void;
 }) {
 	const [pending, setPending] = useState<ProdevBisReviewStatus | null>(null);
 	const change = async (status: ProdevBisReviewStatus) => {
@@ -43,11 +45,11 @@ export function ProdevBisReviewBadge({
 				status,
 				expectedVersion: state.version,
 			});
-			onChange(recordId, confirmed);
+			onChange(confirmed);
 		} catch {
 			toast.error("Neizdevās saglabāt BIS atzīmi. Mēģiniet vēlreiz.");
 			try {
-				onChange(recordId, await getProdevBisReview({ siteId, recordId }));
+				onChange(await getProdevBisReview({ siteId, recordId }));
 			} catch {}
 		} finally {
 			setPending(null);

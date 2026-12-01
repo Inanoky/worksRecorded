@@ -232,6 +232,8 @@ describe("BIS estimate quantity units", () => {
 			siteId: "site-1",
 			Amounts: 100,
 			Units: "cm",
+			Works: "3.1 Cokols - Esošās apmales demontāža",
+			Comments: "Avota piezīmes",
 			Site: { organization: { name: "ProDev" } },
 		};
 		siteDiaryFindUniqueMock.mockResolvedValue(record);
@@ -241,8 +243,15 @@ describe("BIS estimate quantity units", () => {
 			...record,
 			evalMetadata: { prodevBisReview: { status: "send_to_bis", version: 1, history: [] } },
 		});
-		await sendSiteDiaryRecordToBis("record-1", options);
+		await sendSiteDiaryRecordToBis("record-1", {
+			...options,
+			worksDescription: "Avota piezīmes",
+		});
 		expect(bisFetch).toHaveBeenCalledTimes(1);
+		expect(
+			JSON.parse(jest.mocked(bisFetch).mock.calls[0][2]!.body as string).data
+				.attributes.description,
+		).toBe("Esošās apmales demontāža");
 	});
 	test("prevents a ProDev daily row linked to a draft from exporting a duplicate", async () => {
 		siteDiaryFindUniqueMock.mockResolvedValue({

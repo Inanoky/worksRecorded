@@ -40,8 +40,8 @@ import { formatLimeniDiaryHours } from "@/flows/default-construction/lib/diary-h
 import { useDiaryRevalidation } from "@/flows/default-construction/frontend/useDiaryRevalidation";
 import { mergeDiaryEditChanges, type DiaryEditChanges } from "@/flows/default-construction/lib/diary-edit";
 import { patchProject } from "@/flows/default-construction/visual/project-sync";
-import type { ProdevBisReview } from "@/lib/site-diary/prodev-bis-review";
-import { getProdevBisWorkUrl, type ProdevBisWorkLink } from "@/lib/site-diary/prodev-bis-work-link";
+import type { ProdevBisReview, ProdevBisReviewUpdate } from "@/lib/site-diary/prodev-bis-review";
+import { getProdevBisWorkUrl, type ProdevBisWorkLink, type ProdevMaterialDraftLink } from "@/lib/site-diary/prodev-bis-work-link";
 import { ProdevBisReviewBadge } from "./ProdevBisReviewBadge";
 import { useDiarySaveQueue } from "@/flows/default-construction/frontend/DiarySaveProvider";
 
@@ -281,6 +281,7 @@ type DiaryRow = {
   bisStatus?: string | null;
   prodevBisReview?: ProdevBisReview;
   prodevBisWorkLink?: ProdevBisWorkLink;
+  prodevMaterialDeliveryDraft?: ProdevMaterialDraftLink;
   [key: string]: any;
 };
 
@@ -914,18 +915,25 @@ export default function SiteDiaryCalendar({
     ProdevBisStatus: 12.5,
     ProdevBisRecord: 8.5,
     source: 4.9,
-    ProdevBisReview: 10.4,
+    ProdevBisReview: 12.7,
   } : undefined;
   const canSendToBis = (row: DiaryRow) =>
-    !prodevBisReview || (!row.prodevBisWorkLink && row.prodevBisReview?.status === "send_to_bis");
+    !prodevBisReview || (
+      !row.prodevBisWorkLink &&
+      !row.prodevMaterialDeliveryDraft &&
+      row.prodevBisReview?.status === "send_to_bis"
+    );
   const trailingFields = fimaDiary
     ? ["FimaReviewStatus", "FimaConfidence"]
     : prodevBisReview ? ["ProdevBisReview"] : undefined;
-  const updateProdevBisReview = (id: string, state: ProdevBisReview) => {
-    const update = <T extends { id?: string | null; prodevBisReview?: ProdevBisReview }>(row: T): T =>
-      row.id === id && (row.prodevBisReview?.version ?? 0) <= state.version
+  const updateProdevBisReview = (updates: ProdevBisReviewUpdate[]) => {
+    const byId = new Map(updates.map(({ recordId, state }) => [recordId, state]));
+    const update = <T extends { id?: string | null; prodevBisReview?: ProdevBisReview }>(row: T): T => {
+      const state = row.id ? byId.get(row.id) : undefined;
+      return state && (row.prodevBisReview?.version ?? 0) <= state.version
         ? { ...row, prodevBisReview: state }
         : row;
+    };
     setRows((previous) => previous.map(update));
     if (siteId) patchProject(siteId, (snapshot) => ({
       ...snapshot,
@@ -1349,7 +1357,7 @@ export default function SiteDiaryCalendar({
     );
     if (Object.hasOwn(patch, "Amounts"))
       setBisSubmitAmount(String(patch.Amounts ?? ""));
-    if (patch.Comments !== undefined) {
+    if (!prodevBisReview && patch.Comments !== undefined) {
       bisSubmitWorksRef.current = patch.Comments.slice(0, 200);
       setBisInputResetKey((value) => value + 1);
     }
@@ -3533,21 +3541,40 @@ export default function SiteDiaryCalendar({
     return <FimaBisState status={status} language={language} />;
   };
 
+  const renderProdevMaterialDraftLink = (draft: ProdevMaterialDraftLink) =>
+    siteId ? (
+      <a
+        key={draft.id}
+        href={`/dashboard/sites/${siteId}/BIS?materialId=${draft.id}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="block rounded px-1 text-xs leading-snug text-blue-700 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"
+      >
+        {draft.label}
+      </a>
+    ) : null;
+
   const renderProdevBisRecord = (row: DiaryRow) => {
+    if (row.prodevMaterialDeliveryDraft) {
+      return renderProdevMaterialDraftLink(row.prodevMaterialDeliveryDraft);
+    }
     const link = row.prodevBisWorkLink;
     const className = "inline-flex min-h-8 items-center justify-center gap-1 whitespace-nowrap rounded px-1 text-xs font-medium text-blue-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600";
     if (link) {
       return (
-        <a
-          href={getProdevBisWorkUrl(link)}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={className}
-          aria-label={`${t.openInBis} · Nr. ${link.number}`}
-        >
-          Nr. {link.number}
-          <ExternalLink aria-hidden="true" className="h-3 w-3 shrink-0" />
-        </a>
+        <>
+          <a
+            href={getProdevBisWorkUrl(link)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={className}
+            aria-label={`${t.openInBis} · Nr. ${link.number}`}
+          >
+            Nr. {link.number}
+            <ExternalLink aria-hidden="true" className="h-3 w-3 shrink-0" />
+          </a>
+          {link.materialDrafts?.map(renderProdevMaterialDraftLink)}
+        </>
       );
     }
     if (row.id && row.BISId) {
@@ -4947,10 +4974,10 @@ export default function SiteDiaryCalendar({
                                   {prodevBisReview ? (
                                     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
                                       {renderProdevBisStatus(r)}
-                                      {r.prodevBisWorkLink || r.BISId ? renderProdevBisRecord(r) : null}
+                                      {r.prodevBisWorkLink || r.prodevMaterialDeliveryDraft || r.BISId ? renderProdevBisRecord(r) : null}
                                     </div>
                                   ) : null}
-                                  {prodevBisReview && siteId && r.id ? (
+                                  {prodevBisReview && siteId && r.id && !r.prodevMaterialDeliveryDraft ? (
                                     <div className="mt-2">
                                       <ProdevBisReviewBadge siteId={siteId} recordId={r.id} state={r.prodevBisReview} onChange={updateProdevBisReview} />
                                     </div>
@@ -5235,7 +5262,7 @@ export default function SiteDiaryCalendar({
                                   {!isZtcSite && defaultMap?.otherSettings?.inlineDiaryPhotos ? (
                                     <div className="mt-2"><DiaryRecordPhotos photos={r.Photos} language={language} /></div>
                                   ) : null}
-                                  {bisUiEnabled && !(prodevBisReview && r.prodevBisWorkLink) ? (
+                                  {bisUiEnabled && !(prodevBisReview && (r.prodevBisWorkLink || r.prodevMaterialDeliveryDraft)) ? (
                                     <div className="mt-2 flex flex-wrap gap-2">
                                       {(() => {
                                         const approvalStatus = r.id
@@ -6493,7 +6520,7 @@ export default function SiteDiaryCalendar({
                                               {(() => {
                                                 const originalRow =
                                                   group.rows[i] ?? row;
-                                                if (prodevBisReview && originalRow.prodevBisWorkLink) return "—";
+                                                if (prodevBisReview && (originalRow.prodevBisWorkLink || originalRow.prodevMaterialDeliveryDraft)) return "—";
                                                 const approvalStatus = row.id
                                                   ? bisApprovalStatusByRowId[
                                                       row.id
@@ -6758,7 +6785,7 @@ export default function SiteDiaryCalendar({
                                           {fimaDiary ? <TableCell className="align-top px-3 py-3"><FimaDiaryCell field="FimaConfidence" siteId={siteId!} row={group.rows[i] ?? row} onChange={updateFimaCollaboration} /></TableCell> : null}
                                           {prodevBisReview ? (
                                             <TableCell className="align-top px-3 py-3">
-                                              {siteId && row.id ? <ProdevBisReviewBadge siteId={siteId} recordId={row.id} state={row.prodevBisReview} onChange={updateProdevBisReview} /> : null}
+                                              {siteId && row.id && !row.prodevMaterialDeliveryDraft ? <ProdevBisReviewBadge siteId={siteId} recordId={row.id} state={row.prodevBisReview} onChange={updateProdevBisReview} /> : null}
                                             </TableCell>
                                           ) : null}
                                         </TableRow>
@@ -7047,6 +7074,7 @@ export default function SiteDiaryCalendar({
                             }}
                             placeholder="Describe works sent to BIS"
                             rows={3}
+                            readOnly={prodevBisReview}
                             maxLength={200}
                             className="min-h-[84px]"
                           />

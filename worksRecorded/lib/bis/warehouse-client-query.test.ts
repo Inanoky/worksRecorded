@@ -91,6 +91,21 @@ it("filters, sorts and paginates the complete client snapshot", () => {
 	]);
 });
 
+it("finds a linked material by ID even when another draft has the same name", () => {
+	const target = {
+		...rows[0],
+		id: "4a226842-d925-4512-9fd8-4efb9465d615",
+		quantity: null,
+	};
+	expect(
+		queryClientWarehouseMaterials(
+			[rows[0], target],
+			{ search: target.id },
+			{ showSpendInsights: false },
+		).rows,
+	).toEqual([target]);
+});
+
 it("sorts Forma 2 positions locally and keeps unassigned rows last", () => {
 	const result = queryClientWarehouseMaterials(
 		rows,

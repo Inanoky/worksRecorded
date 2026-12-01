@@ -2,10 +2,27 @@ type DescriptionRow = {
 	[key: string]: unknown;
 };
 
+export function getProdevBisWorkDescription(works: unknown) {
+	return String(works ?? "")
+		.trim()
+		.replace(/^(?:Darbi|Works)\s*:\s*/i, "")
+		.replace(/^\d+(?:\.\d+)+\.?[ \t]+[^\r\n]+?[ \t]+[-–—][ \t]+/, "")
+		.trim();
+}
+
 export function getBisWorkDescription(
 	row: DescriptionRow,
-	config: { otherSettings?: { bisWorkDescriptionField?: unknown } },
+	config: {
+		otherSettings?: {
+			bisWorkDescriptionField?: unknown;
+			prodevBisReview?: boolean;
+		};
+	},
 ) {
+	if (config.otherSettings?.prodevBisReview) {
+		return getProdevBisWorkDescription(row.Works);
+	}
+
 	const configured = config.otherSettings?.bisWorkDescriptionField;
 	const field =
 		typeof configured === "string" &&
