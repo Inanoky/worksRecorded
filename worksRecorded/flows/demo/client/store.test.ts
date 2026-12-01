@@ -158,13 +158,39 @@ it("answers project reads locally and rejects external service calls without fet
 	const fetch = jest.fn();
 	Object.assign(globalThis, { fetch });
 	const response = await store.localFetch(`/api/sites/${DEMO_SITE_ID}/visual`);
-	expect((await response.json()).drawings).toHaveLength(2);
+	const index = await response.json();
+	expect(index.drawings).toHaveLength(3);
+	expect(index.locations[0]).toBe("4. stāvs");
+	expect(index.drawings[0]).toMatchObject({
+		location: "4. stāvs",
+		name: "BK-04 · 4. stāva pārseguma plāns.pdf",
+	});
+	const drawingId = index.drawings[0].id;
+	const drawing = await (
+		await store.localFetch(`/api/sites/${DEMO_SITE_ID}/visual/${drawingId}`)
+	).json();
+	expect(drawing.state).toMatchObject({ pageScales: { "1": 100 }, marks: [] });
 	await expect(
 		invoke("", "sendSiteDiaryRecordToBis", ["record"]),
 	).rejects.toThrow("Ieraksts nav atrasts.");
 	const remote = await store.localFetch("/api/sites/another-project/visual");
 	expect(remote.status).toBe(501);
 	expect(fetch).not.toHaveBeenCalled();
+});
+
+it("adds the fourth-floor drawing to saved demo data without resetting edits", () => {
+	store.saveLocal((draft) => {
+		const drawingId = draft.snapshot.index.drawings.shift().id;
+		draft.snapshot.index.locations.shift();
+		draft.snapshot.drawings.pop();
+		draft.documents = draft.documents.filter((item) => item.id !== drawingId);
+		draft.snapshot.diary.rows[0].Comments = "Saglabāta piezīme";
+	});
+	store.restoreData();
+	const restored = store.getData();
+	expect(restored.snapshot.diary.rows[0].Comments).toBe("Saglabāta piezīme");
+	expect(restored.snapshot.index.drawings[0].location).toBe("4. stāvs");
+	expect(restored.snapshot.drawings).toHaveLength(3);
 });
 
 it("returns both pages of gallery photos in the format the gallery expects", async () => {

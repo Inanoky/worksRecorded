@@ -7,6 +7,7 @@ import {
 	suggestForma2Position,
 } from "@/flows/default-construction/lib/forma2-analytics";
 import { resolveVisualWorkLayer } from "@/flows/default-construction/visual/layer-settings";
+import type { VisualDrawing } from "@/flows/default-construction/visual/model";
 import { compareVisualPlanProgress } from "@/flows/default-construction/visual/planning-model";
 import {
 	DEMO_ORGANIZATION_ID,
@@ -33,6 +34,25 @@ export type LocalData = {
 const storageKey = "worksrecorded:ozolu:client:v4";
 const PHOTOS_PER_PAGE = 30;
 const LABOR_HOURLY_RATE = 12.5;
+const slabDrawing: VisualDrawing = {
+	id: "643350a5-718b-4290-bc91-af9bd9dd7318",
+	name: "BK-04 · 4. stāva pārseguma plāns.pdf",
+	createdAt: "2026-11-08T17:05:12.516Z",
+	state: {
+		version: 1,
+		location: "4. stāvs",
+		status: "complete",
+		pageCount: 1,
+		pageScales: { "1": 100 },
+		processed: 0,
+		evidence: [],
+		marks: [],
+		unlocated: [],
+		error: null,
+		lockedAt: null,
+		attempts: [],
+	},
+};
 const listeners = new Set<() => void>();
 const sampleVoiceByRecord: Readonly<Record<string, string>> = voiceMessages;
 let data = hydrate(structuredClone(fixture) as LocalData);
@@ -40,6 +60,23 @@ let restored = false;
 const diaries = new Map<boolean, any>();
 function hydrate(value: LocalData) {
 	value.snapshot.forma2.data.siteName = DEMO_PROJECT_NAME;
+	if (!value.documents.some((document) => document.id === slabDrawing.id)) {
+		const { id, name, createdAt, state } = slabDrawing;
+		const { location, status } = state;
+		const { drawings, index } = value.snapshot;
+		const planning =
+			drawings[0]?.planning ?? fixture.snapshot.drawings[0].planning;
+		index.locations = [
+			location,
+			...index.locations.filter((item: string) => item !== location),
+		];
+		index.drawings.unshift({ id, name, createdAt, location, status });
+		drawings.push({
+			drawing: structuredClone(slabDrawing),
+			planning: { ...structuredClone(planning), location, plans: [] },
+		});
+		value.documents.push({ id, url: "/demo/ozolu-bk-04.pdf" });
+	}
 	for (const row of value.snapshot.diary.rows) {
 		const sample = sampleVoiceByRecord[row.id];
 		if (!row.originalAudioUrl && sample) row.originalAudioUrl = sample;
