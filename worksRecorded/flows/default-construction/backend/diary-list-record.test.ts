@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { getProdevBisWorkUrl } from "@/lib/site-diary/prodev-bis-work-link";
 import { createDefaultConstructionRecordCostCalculator } from "../lib/site-diary-productivity-settings";
 import {
 	constructionDiaryListSelect,
@@ -63,6 +64,30 @@ it("keeps normal construction and Limeni records readable without FIMA metadata"
 		hasFimaBisReferences: false,
 	});
 	expect(mapConstructionDiaryListRecord({}).fimaCollaboration).toBeUndefined();
+});
+
+it("keeps split diary rows linked to the same BIS work without making them BIS exports", () => {
+	const prodevBisWorkLink = {
+		caseId: "853517",
+		recordId: "8061037",
+		number: "10",
+		status: "draft",
+	};
+	const rows = ["first-day", "second-day"].map((id) =>
+		mapConstructionDiaryListRecord({
+			id,
+			BISId: null,
+			evalMetadata: { prodevBisWorkLink },
+		}),
+	);
+	expect(rows).toHaveLength(2);
+	for (const row of rows) {
+		expect(row.BISId).toBeNull();
+		expect(row.prodevBisWorkLink).toEqual(prodevBisWorkLink);
+		expect(getProdevBisWorkUrl(row.prodevBisWorkLink!)).toBe(
+			"https://bis.gov.lv/bisp/lv/portal/logbooks/performed_works/8061037/edit",
+		);
+	}
 });
 
 it("passes measured section provenance to the journal without exposing the private audit", () => {

@@ -41,6 +41,7 @@ import { useDiaryRevalidation } from "@/flows/default-construction/frontend/useD
 import { mergeDiaryEditChanges, type DiaryEditChanges } from "@/flows/default-construction/lib/diary-edit";
 import { patchProject } from "@/flows/default-construction/visual/project-sync";
 import type { ProdevBisReview } from "@/lib/site-diary/prodev-bis-review";
+import { getProdevBisWorkUrl, type ProdevBisWorkLink } from "@/lib/site-diary/prodev-bis-work-link";
 import { ProdevBisReviewBadge } from "./ProdevBisReviewBadge";
 import { useDiarySaveQueue } from "@/flows/default-construction/frontend/DiarySaveProvider";
 
@@ -279,6 +280,7 @@ type DiaryRow = {
   BISId?: string | null;
   bisStatus?: string | null;
   prodevBisReview?: ProdevBisReview;
+  prodevBisWorkLink?: ProdevBisWorkLink;
   [key: string]: any;
 };
 
@@ -899,7 +901,9 @@ export default function SiteDiaryCalendar({
   const fimaPanelRow = rows.find((row) => row.id === fimaRecordId) ?? (fimaRecordId ? fimaSelectedRow : null);
   const fimaDiary = !isZtcFlow && configSiteId === siteId && defaultMap?.otherSettings?.fimaCollaboration === true;
   const prodevBisReview = !isZtcFlow && configSiteId === siteId && defaultMap?.otherSettings?.prodevBisReview === true;
-  const canSendToBis = (row: DiaryRow) => !prodevBisReview || row.prodevBisReview?.status === "send_to_bis";
+  const prodevBisColumns = prodevBisReview ? ["ProdevBisStatus", "ProdevBisRecord"] : undefined;
+  const canSendToBis = (row: DiaryRow) =>
+    !prodevBisReview || (!row.prodevBisWorkLink && row.prodevBisReview?.status === "send_to_bis");
   const trailingFields = fimaDiary
     ? ["FimaReviewStatus", "FimaConfidence"]
     : prodevBisReview ? ["ProdevBisReview"] : undefined;
@@ -3507,6 +3511,42 @@ export default function SiteDiaryCalendar({
       toast.error(e?.message ?? toastMessages.failedOpenRecordInBis);
     }
   };
+  const renderProdevBisStatus = (row: DiaryRow) => {
+    const status = row.prodevBisWorkLink?.status
+      ?? (row.id ? bisApprovalStatusByRowId[row.id] : undefined)
+      ?? row.bisStatus
+      ?? (row.BISId ? "draft" : null);
+    return <FimaBisState status={status} language={language} />;
+  };
+
+  const renderProdevBisRecord = (row: DiaryRow) => {
+    const link = row.prodevBisWorkLink;
+    const className = "inline-flex min-h-8 items-center justify-center gap-1 whitespace-nowrap rounded px-1 text-xs font-medium text-blue-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600";
+    if (link) {
+      return (
+        <a
+          href={getProdevBisWorkUrl(link)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={className}
+          aria-label={`${t.openInBis} · Nr. ${link.number}`}
+        >
+          Nr. {link.number}
+          <ExternalLink aria-hidden="true" className="h-3 w-3 shrink-0" />
+        </a>
+      );
+    }
+    if (row.id && row.BISId) {
+      return (
+        <button type="button" className={className} onClick={() => handleOpenRecordInBis(row)}>
+          {t.openInBis}
+          <ExternalLink aria-hidden="true" className="h-3 w-3 shrink-0" />
+        </button>
+      );
+    }
+    return <span className="text-muted-foreground">—</span>;
+  };
+
   const handleDownloadPdf = async (groupKey: string, date: Date) => {
     if (!siteId) return;
 
@@ -4890,6 +4930,12 @@ export default function SiteDiaryCalendar({
                                       })()}
                                     </span>
                                   </div>
+                                  {prodevBisReview ? (
+                                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                                      {renderProdevBisStatus(r)}
+                                      {r.prodevBisWorkLink || r.BISId ? renderProdevBisRecord(r) : null}
+                                    </div>
+                                  ) : null}
                                   {prodevBisReview && siteId && r.id ? (
                                     <div className="mt-2">
                                       <ProdevBisReviewBadge siteId={siteId} recordId={r.id} state={r.prodevBisReview} onChange={updateProdevBisReview} />
@@ -5175,7 +5221,7 @@ export default function SiteDiaryCalendar({
                                   {!isZtcSite && defaultMap?.otherSettings?.inlineDiaryPhotos ? (
                                     <div className="mt-2"><DiaryRecordPhotos photos={r.Photos} language={language} /></div>
                                   ) : null}
-                                  {bisUiEnabled ? (
+                                  {bisUiEnabled && !(prodevBisReview && r.prodevBisWorkLink) ? (
                                     <div className="mt-2 flex flex-wrap gap-2">
                                       {(() => {
                                         const approvalStatus = r.id
@@ -5389,7 +5435,7 @@ export default function SiteDiaryCalendar({
                             <div
                               className={cn(
                                 showDayPlan || clientDiary || fitDiaryTable ? "hidden min-w-0 xl:block" : "hidden overflow-x-auto lg:block",
-                                clientDiary && "max-w-full [&>[data-slot=table-container]]:overflow-visible",
+                                clientDiary && !prodevBisReview && "max-w-full [&>[data-slot=table-container]]:overflow-visible",
                                 isMediaOnlyGroup && "lg:hidden",
                               )}
                             >
@@ -6025,12 +6071,13 @@ export default function SiteDiaryCalendar({
 
                                 return (
                                   <Table
-                                    className={cn("table-fixed text-xs", showDayPlan || clientDiary || fitDiaryTable ? "w-full min-w-0 [&_th]:!w-auto [&_td]:!w-auto [&_th]:!px-1.5 [&_td]:!px-1.5 [&_th]:!whitespace-normal [&_td]:!whitespace-normal [&_th]:[overflow-wrap:anywhere] [&_td]:[overflow-wrap:anywhere] [&_button]:max-w-full" : isZtcSite ? "min-w-[1180px] sm:text-sm" : "min-w-[985px] sm:text-sm", fimaDiary && fimaDiaryTableClassName, fitDiaryTable && !fimaDiary && "[&_button:not([data-slot=checkbox])]:whitespace-normal [&_button:not([data-slot=checkbox])]:break-words [&_button:not([data-slot=checkbox])]:h-auto [&_button:not([data-slot=checkbox])]:min-h-8 [&_button:not([data-slot=checkbox])]:px-1")}
+                                    className={cn("table-fixed text-xs", showDayPlan || clientDiary || fitDiaryTable ? "w-full min-w-0 [&_th]:!w-auto [&_td]:!w-auto [&_th]:!px-1.5 [&_td]:!px-1.5 [&_th]:!whitespace-normal [&_td]:!whitespace-normal [&_th]:[overflow-wrap:anywhere] [&_td]:[overflow-wrap:anywhere] [&_button]:max-w-full" : isZtcSite ? "min-w-[1180px] sm:text-sm" : "min-w-[985px] sm:text-sm", fimaDiary && fimaDiaryTableClassName, prodevBisReview && "!min-w-[1120px]", fitDiaryTable && !fimaDiary && "[&_button:not([data-slot=checkbox])]:whitespace-normal [&_button:not([data-slot=checkbox])]:break-words [&_button:not([data-slot=checkbox])]:h-auto [&_button:not([data-slot=checkbox])]:min-h-8 [&_button:not([data-slot=checkbox])]:px-1")}
                                   >
-                                    {showDayPlan || clientDiary || fitDiaryTable ? <PlanTableColumns hideBisStatus={fimaDiary} trailingFields={trailingFields} fields={dayTableHeads} bisEnabled={bisUiEnabled} showPlan={showDayPlan} columnWeights={fitDiaryTable ? {
+                                    {showDayPlan || clientDiary || fitDiaryTable ? <PlanTableColumns hideBisStatus={fimaDiary || prodevBisReview} afterActionFields={prodevBisColumns} trailingFields={trailingFields} fields={dayTableHeads} bisEnabled={bisUiEnabled} showPlan={showDayPlan} columnWeights={fitDiaryTable ? {
                                       ...Object.fromEntries(dayTableHeads.map((field) => [field, getCellWidthByKey(field, defaultMap)])),
                                       FimaReviewStatus: 220, FimaConfidence: 100, FimaMaterials: 500, FimaExamples: 260, select: 52, createdAt: 80, "man-hours": 75, cost: 80, bis: 140, status: 140, action: 80, source: sourceSidebar ? 132 : 60,
                                       "plan-Works": getCellWidthByKey("Works", defaultMap), "plan-Amounts": 125,
+                                      ProdevBisStatus: 132, ProdevBisRecord: 92, ProdevBisReview: 138,
                                       ...(fimaDiary ? fimaDiaryColumnWeights : {}),
                                     } : undefined} /> : null}
                                     {/* HEADER */}
@@ -6145,7 +6192,7 @@ export default function SiteDiaryCalendar({
                                             {fimaDiary ? "Statuss" : "BIS"}
                                           </TableHead>
                                         ) : null}
-                                        {bisUiEnabled && !fimaDiary ? (
+                                        {bisUiEnabled && !fimaDiary && !prodevBisReview ? (
                                           <TableHead
                                             className="text-center"
                                             style={{ width: 140 }}
@@ -6160,6 +6207,16 @@ export default function SiteDiaryCalendar({
                                         >
                                           {t.action}
                                         </TableHead>
+                                        {prodevBisReview ? (
+                                          <>
+                                            <TableHead className="text-center" style={{ width: 140 }}>
+                                              {t.bisStatusColumn}
+                                            </TableHead>
+                                            <TableHead className="text-center" style={{ width: 96 }}>
+                                              {t.bisRecordColumn}
+                                            </TableHead>
+                                          </>
+                                        ) : null}
 
                                         <TableHead
                                           className="text-center"
@@ -6422,6 +6479,7 @@ export default function SiteDiaryCalendar({
                                               {(() => {
                                                 const originalRow =
                                                   group.rows[i] ?? row;
+                                                if (prodevBisReview && originalRow.prodevBisWorkLink) return "—";
                                                 const approvalStatus = row.id
                                                   ? bisApprovalStatusByRowId[
                                                       row.id
@@ -6514,7 +6572,7 @@ export default function SiteDiaryCalendar({
                                             </TableCell>
                                           ) : null}
 
-                                          {bisUiEnabled ? (
+                                          {bisUiEnabled && !prodevBisReview ? (
                                             <TableCell
                                               className="align-middle px-3 py-3 text-center"
                                               style={{ width: 140 }}
@@ -6632,6 +6690,18 @@ export default function SiteDiaryCalendar({
                                               </DropdownMenuContent>
                                             </DropdownMenu>
                                           </TableCell>
+                                          {prodevBisReview ? (
+                                            <>
+                                              <TableCell className="align-middle text-center">
+                                                <div className="flex justify-center">
+                                                  {renderProdevBisStatus(group.rows[i] ?? row)}
+                                                </div>
+                                              </TableCell>
+                                              <TableCell className="align-middle text-center">
+                                                {renderProdevBisRecord(group.rows[i] ?? row)}
+                                              </TableCell>
+                                            </>
+                                          ) : null}
 
                                           <TableCell
                                             className="align-top px-3 py-3 text-center"
@@ -6679,7 +6749,7 @@ export default function SiteDiaryCalendar({
                                           ) : null}
                                         </TableRow>
                                       ))}
-                                      {unmatchedPlans.map((row) => <PlanOnlyRow hideBisStatus={fimaDiary} trailingFields={trailingFields} key={row.key} row={row} fields={dayTableHeads} bisEnabled={bisUiEnabled} getAlignment={(field) => getSiteListTextAlignmentByKey(field, defaultMap)} />)}
+                                      {unmatchedPlans.map((row) => <PlanOnlyRow hideBisStatus={fimaDiary || prodevBisReview} afterActionFields={prodevBisColumns} trailingFields={trailingFields} key={row.key} row={row} fields={dayTableHeads} bisEnabled={bisUiEnabled} getAlignment={(field) => getSiteListTextAlignmentByKey(field, defaultMap)} />)}
                                     </TableBody>
                                   </Table>
                                 );

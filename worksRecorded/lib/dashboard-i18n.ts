@@ -82,6 +82,8 @@ type SiteDiaryListMessages = {
   bisApproved: string;
   bisPending: string;
   bisDraft: string;
+  bisStatusColumn: string;
+  bisRecordColumn: string;
   bisDeleted: string;
   sentToBis: string;
   sending: string;
@@ -758,6 +760,8 @@ const SITE_DIARY_LIST_MESSAGES: Record<OrganizationLanguage, SiteDiaryListMessag
     bisApproved: "BIS approved",
     bisPending: "BIS pending",
     bisDraft: "BIS draft",
+    bisStatusColumn: "BIS status",
+    bisRecordColumn: "BIS record",
     bisDeleted: "BIS deleted",
     sentToBis: "Sent to BIS",
     sending: "Sending...",
@@ -881,6 +885,8 @@ const SITE_DIARY_LIST_MESSAGES: Record<OrganizationLanguage, SiteDiaryListMessag
     bisApproved: "BIS apstiprināts",
     bisPending: "BIS gaida apstiprinājumu",
     bisDraft: "BIS melnraksts",
+    bisStatusColumn: "BIS statuss",
+    bisRecordColumn: "BIS ieraksts",
     bisDeleted: "BIS dzēsts",
     sentToBis: "Nosūtīts uz BIS",
     sending: "Sūta...",

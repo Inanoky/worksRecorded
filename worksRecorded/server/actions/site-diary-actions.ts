@@ -51,6 +51,7 @@ import {
 } from "@/flows/default-construction/lib/quantity-plan-actual";
 import { isProdevOrganization } from "@/lib/branding/prodev";
 import { readProdevBisReview } from "@/lib/site-diary/prodev-bis-review";
+import { readProdevBisWorkLink } from "@/lib/site-diary/prodev-bis-work-link";
 import {
   createDefaultConstructionDiaryUnitResolver,
   setDefaultConstructionWorkDropdownOptions,
@@ -3622,11 +3623,13 @@ export async function sendSiteDiaryRecordToBis(
   if (!diaryRecord) {
     throw new Error("Site diary record not found");
   }
-  if (
-    isProdevOrganization(diaryRecord.Site?.organization?.name) &&
-    (diaryRecord.archivedAt || readProdevBisReview(diaryRecord.evalMetadata)?.status !== "send_to_bis")
-  ) {
-    throw new Error("Pirms nosūtīšanas izvēlieties atzīmi “Sūtīt uz BIS”.");
+  if (isProdevOrganization(diaryRecord.Site?.organization?.name)) {
+    if (readProdevBisWorkLink(diaryRecord.evalMetadata)) {
+      throw new Error("Šis darbs jau ir piesaistīts BIS ierakstam.");
+    }
+    if (diaryRecord.archivedAt || readProdevBisReview(diaryRecord.evalMetadata)?.status !== "send_to_bis") {
+      throw new Error("Pirms nosūtīšanas izvēlieties atzīmi “Sūtīt uz BIS”.");
+    }
   }
 
   const references =
