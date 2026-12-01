@@ -19,6 +19,7 @@ import { DiaryStatusSelect } from "./FimaStatusSelect";
 const tones = {
 	do_not_send: "border-red-200 bg-red-50 text-red-700",
 	send_to_bis: "border-[#B8E0C6] bg-[#ECF8F0] text-[#159447]",
+	coordinate_with_prodev: "border-amber-200 bg-amber-50 text-amber-700",
 	ready_for_approval: "border-violet-200 bg-violet-50 text-violet-700",
 };
 

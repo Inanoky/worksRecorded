@@ -105,52 +105,55 @@ it("records the reviewer and the transition, retaining other metadata and ignori
 	).rejects.toThrow("ir mainīta");
 });
 
-it("marks every active sibling ready for approval while keeping its history and version", async () => {
-	const siblingId = "307f5d01-e733-4300-8ca1-6b59ab847e8b";
-	const original = { originalDiaryRecordId: scope.recordId };
-	database.query.mockResolvedValue([
-		{
-			id: siblingId,
-			evalMetadata: {
-				prodevDailySplit: original,
-				prodevBisReview: { version: 4, status: "send_to_bis", history: [] },
+it.each(["ready_for_approval", "coordinate_with_prodev"] as const)(
+	"marks every active sibling %s while keeping its history and version",
+	async (status) => {
+		const siblingId = "307f5d01-e733-4300-8ca1-6b59ab847e8b";
+		const original = { originalDiaryRecordId: scope.recordId };
+		database.query.mockResolvedValue([
+			{
+				id: siblingId,
+				evalMetadata: {
+					prodevDailySplit: original,
+					prodevBisReview: { version: 4, status: "send_to_bis", history: [] },
+				},
 			},
-		},
-		{ id: scope.recordId, evalMetadata: { prodevDailySplit: original } },
-	]);
-	await expect(
-		saveProdevBisReview({ ...change, status: "ready_for_approval" }),
-	).resolves.toMatchObject([
-		{
-			recordId: siblingId,
-			state: {
-				status: "ready_for_approval",
-				version: 5,
-				history: [{ from: "send_to_bis" }],
+			{ id: scope.recordId, evalMetadata: { prodevDailySplit: original } },
+		]);
+		await expect(
+			saveProdevBisReview({ ...change, status }),
+		).resolves.toMatchObject([
+			{
+				recordId: siblingId,
+				state: {
+					status,
+					version: 5,
+					history: [{ from: "send_to_bis" }],
+				},
 			},
-		},
-		{
-			recordId: scope.recordId,
-			state: {
-				status: "ready_for_approval",
-				version: 1,
-				history: [{ from: "do_not_send" }],
+			{
+				recordId: scope.recordId,
+				state: {
+					status,
+					version: 1,
+					history: [{ from: "do_not_send" }],
+				},
 			},
-		},
-	]);
-	expect(database.update).toHaveBeenCalledTimes(2);
-	expect(database.update).toHaveBeenCalledWith({
-		where: { id: siblingId },
-		data: {
-			evalMetadata: {
-				prodevDailySplit: original,
-				prodevBisReview: expect.objectContaining({
-					status: "ready_for_approval",
-				}),
+		]);
+		expect(database.update).toHaveBeenCalledTimes(2);
+		expect(database.update).toHaveBeenCalledWith({
+			where: { id: siblingId },
+			data: {
+				evalMetadata: {
+					prodevDailySplit: original,
+					prodevBisReview: expect.objectContaining({
+						status,
+					}),
+				},
 			},
-		},
-	});
-});
+		});
+	},
+);
 
 it("rejects other organizations and other status values", async () => {
 	jest

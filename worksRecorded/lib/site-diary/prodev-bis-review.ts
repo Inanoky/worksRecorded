@@ -3,12 +3,14 @@ import { z } from "zod";
 export const prodevBisReviewLabels = {
 	do_not_send: "Nesūtīt",
 	send_to_bis: "Sūtīt uz BIS",
+	coordinate_with_prodev: "Saskaņot ar ProDev",
 	ready_for_approval: "Sūtīt uz apstiprināšanu",
 } as const;
 
 export const prodevBisReviewStatusSchema = z.enum([
 	"do_not_send",
 	"send_to_bis",
+	"coordinate_with_prodev",
 	"ready_for_approval",
 ]);
 export type ProdevBisReviewStatus = z.infer<typeof prodevBisReviewStatusSchema>;
