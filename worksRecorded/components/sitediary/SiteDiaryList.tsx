@@ -902,6 +902,20 @@ export default function SiteDiaryCalendar({
   const fimaDiary = !isZtcFlow && configSiteId === siteId && defaultMap?.otherSettings?.fimaCollaboration === true;
   const prodevBisReview = !isZtcFlow && configSiteId === siteId && defaultMap?.otherSettings?.prodevBisReview === true;
   const prodevBisColumns = prodevBisReview ? ["ProdevBisStatus", "ProdevBisRecord"] : undefined;
+  const prodevBisColumnWeights = prodevBisReview ? {
+    Location: 7,
+    Units: 4.4,
+    WorkersInvolved: 6,
+    TimeInvolved: 5.8,
+    "man-hours": 7.6,
+    cost: 6.3,
+    Comments: 14,
+    action: 5.5,
+    ProdevBisStatus: 12.5,
+    ProdevBisRecord: 8.5,
+    source: 4.9,
+    ProdevBisReview: 10.4,
+  } : undefined;
   const canSendToBis = (row: DiaryRow) =>
     !prodevBisReview || (!row.prodevBisWorkLink && row.prodevBisReview?.status === "send_to_bis");
   const trailingFields = fimaDiary
@@ -6071,15 +6085,15 @@ export default function SiteDiaryCalendar({
 
                                 return (
                                   <Table
-                                    className={cn("table-fixed text-xs", showDayPlan || clientDiary || fitDiaryTable ? "w-full min-w-0 [&_th]:!w-auto [&_td]:!w-auto [&_th]:!px-1.5 [&_td]:!px-1.5 [&_th]:!whitespace-normal [&_td]:!whitespace-normal [&_th]:[overflow-wrap:anywhere] [&_td]:[overflow-wrap:anywhere] [&_button]:max-w-full" : isZtcSite ? "min-w-[1180px] sm:text-sm" : "min-w-[985px] sm:text-sm", fimaDiary && fimaDiaryTableClassName, prodevBisReview && "!min-w-[1120px]", fitDiaryTable && !fimaDiary && "[&_button:not([data-slot=checkbox])]:whitespace-normal [&_button:not([data-slot=checkbox])]:break-words [&_button:not([data-slot=checkbox])]:h-auto [&_button:not([data-slot=checkbox])]:min-h-8 [&_button:not([data-slot=checkbox])]:px-1")}
+                                    className={cn("table-fixed text-xs", showDayPlan || clientDiary || fitDiaryTable || prodevBisReview ? "w-full min-w-0 [&_th]:!w-auto [&_td]:!w-auto [&_th]:!px-1.5 [&_td]:!px-1.5 [&_th]:!whitespace-normal [&_td]:!whitespace-normal [&_th]:[overflow-wrap:anywhere] [&_td]:[overflow-wrap:anywhere] [&_button]:max-w-full" : isZtcSite ? "min-w-[1180px] sm:text-sm" : "min-w-[985px] sm:text-sm", fimaDiary && fimaDiaryTableClassName, prodevBisReview && "!min-w-[1120px]", fitDiaryTable && !fimaDiary && "[&_button:not([data-slot=checkbox])]:whitespace-normal [&_button:not([data-slot=checkbox])]:break-words [&_button:not([data-slot=checkbox])]:h-auto [&_button:not([data-slot=checkbox])]:min-h-8 [&_button:not([data-slot=checkbox])]:px-1")}
                                   >
-                                    {showDayPlan || clientDiary || fitDiaryTable ? <PlanTableColumns hideBisStatus={fimaDiary || prodevBisReview} afterActionFields={prodevBisColumns} trailingFields={trailingFields} fields={dayTableHeads} bisEnabled={bisUiEnabled} showPlan={showDayPlan} columnWeights={fitDiaryTable ? {
+                                    {showDayPlan || clientDiary || fitDiaryTable || prodevBisReview ? <PlanTableColumns hideBisStatus={fimaDiary || prodevBisReview} afterActionFields={prodevBisColumns} trailingFields={trailingFields} fields={dayTableHeads} bisEnabled={bisUiEnabled} showPlan={showDayPlan} columnWeights={fitDiaryTable ? {
                                       ...Object.fromEntries(dayTableHeads.map((field) => [field, getCellWidthByKey(field, defaultMap)])),
                                       FimaReviewStatus: 220, FimaConfidence: 100, FimaMaterials: 500, FimaExamples: 260, select: 52, createdAt: 80, "man-hours": 75, cost: 80, bis: 140, status: 140, action: 80, source: sourceSidebar ? 132 : 60,
                                       "plan-Works": getCellWidthByKey("Works", defaultMap), "plan-Amounts": 125,
                                       ProdevBisStatus: 132, ProdevBisRecord: 92, ProdevBisReview: 138,
                                       ...(fimaDiary ? fimaDiaryColumnWeights : {}),
-                                    } : undefined} /> : null}
+                                    } : prodevBisColumnWeights} /> : null}
                                     {/* HEADER */}
                                     <TableHeader>
                                       <TableRow>
@@ -6692,12 +6706,12 @@ export default function SiteDiaryCalendar({
                                           </TableCell>
                                           {prodevBisReview ? (
                                             <>
-                                              <TableCell className="align-middle text-center">
+                                              <TableCell className="align-top py-3 text-center">
                                                 <div className="flex justify-center">
                                                   {renderProdevBisStatus(group.rows[i] ?? row)}
                                                 </div>
                                               </TableCell>
-                                              <TableCell className="align-middle text-center">
+                                              <TableCell className="align-top py-3 text-center">
                                                 {renderProdevBisRecord(group.rows[i] ?? row)}
                                               </TableCell>
                                             </>
