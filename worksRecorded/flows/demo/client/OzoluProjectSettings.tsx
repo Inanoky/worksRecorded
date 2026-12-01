@@ -138,9 +138,9 @@ export function OzoluProjectSettings({ onChange }: { onChange: () => void }) {
 						<output className="block text-sm text-muted-foreground">
 							{message ||
 								(settings?.access === "signed-out"
-									? "Pierakstieties kā WorksRecorded administrators, lai pieslēgtu testa BIS."
+									? "Pierakstieties ar pilnvaroto WorksRecorded kontu, lai pieslēgtu testa BIS."
 									: settings?.access === "forbidden"
-										? "Testa BIS iestatījumus var mainīt WorksRecorded administrators."
+										? "Šim WorksRecorded kontam nav piekļuves Ozolu testa BIS."
 										: settings
 											? "Testa BIS autorizācija pašlaik nav pieejama."
 											: "Ielādē BIS iestatījumus…")}

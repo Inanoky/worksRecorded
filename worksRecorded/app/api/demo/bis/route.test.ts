@@ -7,14 +7,12 @@ jest.mock("@kinde-oss/kinde-auth-nextjs/server", () => ({
 		getUser: async () => (mockUser ? { id: mockUser } : null),
 	}),
 }));
-jest.mock("@/lib/utils/super-user", () => ({
-	isSuperUserId: (id: string | null) => id === "demo-admin",
-}));
 
 const base = "https://test.bis.gov.lv";
 const origin = "http://localhost:3000";
 const url = `${origin}/api/demo/bis`;
 const fixtureEnv = {
+	OZOLU_BIS_OWNER_USER_ID: "demo-admin",
 	OZOLU_BIS_ACCESS_TOKEN: "fake-test-token",
 	OZOLU_BIS_CASE_ID: "100",
 	OZOLU_BIS_ROUND_ID: "200",

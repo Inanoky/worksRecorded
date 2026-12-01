@@ -10,7 +10,6 @@ import {
 import { getKindeServerSession } from "@kinde-oss/kinde-auth-nextjs/server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { isSuperUserId } from "@/lib/utils/super-user";
 import { DEMO_BIS_TEST_ORIGIN, DEMO_SETTINGS_PATH } from "../bis-settings";
 import { fetchDemoBis } from "./bis-transport";
 
@@ -32,10 +31,15 @@ export type DemoBisConnection = z.infer<typeof connectionSchema>;
 
 export const demoPrivateHeaders = { "Cache-Control": "private, no-store" };
 
+function isDemoBisOwner(userId: string | null | undefined) {
+	const owner = process.env.OZOLU_BIS_OWNER_USER_ID?.trim();
+	return Boolean(owner && userId === owner);
+}
+
 export async function demoBisAccess() {
 	const user = await getKindeServerSession().getUser();
 	if (!user) return { access: "signed-out" as const };
-	if (!isSuperUserId(user.id)) return { access: "forbidden" as const };
+	if (!isDemoBisOwner(user.id)) return { access: "forbidden" as const };
 	return { access: "admin" as const, userId: user.id };
 }
 
@@ -281,6 +285,7 @@ export async function finishDemoBisOAuth(
 	const config = demoBisOAuthConfig(url.origin);
 	if (
 		!userId ||
+		!isDemoBisOwner(userId) ||
 		!config ||
 		!state?.startsWith(DEMO_BIS_STATE_PREFIX) ||
 		!code ||

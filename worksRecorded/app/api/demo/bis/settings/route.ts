@@ -27,7 +27,7 @@ const update = z.discriminatedUnion("operation", [
 const json = (body: unknown, status = 200) =>
 	NextResponse.json(body, { status, headers: demoPrivateHeaders });
 const denied = () =>
-	json({ error: "Nepieciešama administratora piekļuve." }, 403);
+	json({ error: "Nepieciešama piekļuve Ozolu testa BIS." }, 403);
 
 export async function GET(request: Request) {
 	const session = await demoBisAccess();

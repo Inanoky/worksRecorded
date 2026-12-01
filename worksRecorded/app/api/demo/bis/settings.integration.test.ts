@@ -11,9 +11,6 @@ jest.mock("@kinde-oss/kinde-auth-nextjs/server", () => ({
 		getUser: async () => (mockUser ? { id: mockUser } : null),
 	}),
 }));
-jest.mock("@/lib/utils/super-user", () => ({
-	isSuperUserId: (id: string | null) => id === "test-admin",
-}));
 const mockUpsert = jest.fn();
 jest.mock("@/server/actions/BIS/service", () => ({
 	upsertUserBisToken: (...args: unknown[]) => mockUpsert(...args),
@@ -34,6 +31,8 @@ let upstream: jest.Mock;
 beforeEach(() => {
 	process.env = {
 		...originalEnv,
+		OZOLU_BIS_OWNER_USER_ID: "test-owner",
+		SUPERADMIN: "other-superuser",
 		BIS_BASE_URL: "https://test.bis.gov.lv",
 		BIS_CLIENT_ID: "test-client",
 		BIS_CLIENT_SECRET: "test-client-secret",
@@ -47,7 +46,7 @@ beforeEach(() => {
 	delete process.env.OZOLU_BIS_ACCESS_TOKEN;
 	delete process.env.BIS_TEST_ENV_RELAY_URL;
 	delete process.env.BIS_TEST_ENV_RELAY_SECRET;
-	mockUser = "test-admin";
+	mockUser = "test-owner";
 	mockUpsert.mockReset();
 	upstream = jest.fn();
 	globalThis.fetch = upstream;
@@ -177,17 +176,30 @@ it("rejects an OAuth callback with missing state cookie and leaves production to
 	expect(mockUpsert).not.toHaveBeenCalled();
 });
 
-it("requires an administrator and keeps production BIS credentials separate", async () => {
+it("requires the configured WorksRecorded account even for other superusers", async () => {
 	mockUser = null;
 	const loggedOut = await connect(request(`${api}/connect`));
 	expect(loggedOut.headers.get("location")).toContain("/api/auth/login?");
-	mockUser = "ordinary-user";
+	mockUser = "other-superuser";
 	const forbidden = await settings(request(`${api}/settings`));
 	expect(await forbidden.json()).toMatchObject({
 		access: "forbidden",
 		canAuthorize: false,
 	});
-	mockUser = "test-admin";
+	const rejected = await update(saveRequest({ operation: "disconnect" }));
+	expect(rejected.status).toBe(403);
+	const blockedDiary = await status(request(api));
+	expect(await blockedDiary.json()).toEqual({ enabled: false });
+	const blockedCallback = await callback(
+		request(
+			`${origin}/api/bis/callback?state=ozolu-other&code=auth-code`,
+			"ozolu_bis_oauth=other-superuser%3Aozolu-other",
+		),
+	);
+	expect(blockedCallback.headers.get("location")).toBe(
+		`${origin}/demo?bis=error#settings`,
+	);
+	mockUser = "test-owner";
 	process.env.BIS_BASE_URL = "https://bis.gov.lv";
 	const unavailable = await connect(request(`${api}/connect`));
 	expect(unavailable.headers.get("location")).toBe(
