@@ -14,13 +14,15 @@ import { DEMO_SETTINGS_PATH, type DemoBisSettings } from "../bis-settings";
 import { DEMO_SITE_ID } from "../constants";
 
 const endpoint = "/api/demo/bis/settings";
-const description =
+const testDescription =
 	"Pieslēdziet BIS testa vidi un izvēlieties Test House būvdarbu kārtu Ozolu izmēģinājuma žurnālam.";
+const productionDescription =
+	"Pieslēdziet BIS un izvēlieties būvniecības lietu un būvdarbu kārtu. Ozolu parauga ieraksti paliek WorksRecorded.";
 const oauthMessages: Record<string, string> = {
 	connected:
-		"Testa BIS konts ir pieslēgts. Izvēlieties Test House lietu un būvdarbu kārtu.",
-	error: "Neizdevās pieslēgt testa BIS. Mēģiniet vēlreiz.",
-	unavailable: "Testa BIS autorizācija pašlaik nav pieejama.",
+		"BIS konts ir pieslēgts. Izvēlieties būvniecības lietu un būvdarbu kārtu.",
+	error: "Neizdevās pieslēgt BIS. Mēģiniet vēlreiz.",
+	unavailable: "BIS autorizācija pašlaik nav pieejama.",
 };
 
 async function loadSettings(signal?: AbortSignal): Promise<DemoBisSettings> {
@@ -28,8 +30,7 @@ async function loadSettings(signal?: AbortSignal): Promise<DemoBisSettings> {
 		cache: "no-store",
 		signal,
 	});
-	if (!response.ok)
-		throw new Error("Neizdevās ielādēt testa BIS iestatījumus.");
+	if (!response.ok) throw new Error("Neizdevās ielādēt BIS iestatījumus.");
 	return response.json();
 }
 
@@ -43,6 +44,7 @@ export function OzoluProjectSettings({ onChange }: { onChange: () => void }) {
 		if (status && Object.hasOwn(oauthMessages, status)) {
 			setMessage(oauthMessages[status]);
 			url.searchParams.delete("bis");
+			url.searchParams.delete("message");
 			window.history.replaceState(window.history.state, "", url);
 		}
 		void loadSettings(controller.signal)
@@ -76,9 +78,7 @@ export function OzoluProjectSettings({ onChange }: { onChange: () => void }) {
 			});
 			if (!response.ok) {
 				const result = await response.json();
-				throw new Error(
-					result.error ?? "Neizdevās saglabāt testa BIS iestatījumus.",
-				);
+				throw new Error(result.error ?? "Neizdevās saglabāt BIS iestatījumus.");
 			}
 			onChange();
 			setSettings(await loadSettings());
@@ -86,12 +86,14 @@ export function OzoluProjectSettings({ onChange }: { onChange: () => void }) {
 			setMessage(
 				error instanceof Error
 					? error.message
-					: "Neizdevās saglabāt testa BIS iestatījumus.",
+					: "Neizdevās saglabāt BIS iestatījumus.",
 			);
 		}
 	};
 	const selectedCase = settings?.selectedCase;
 	const selectedRound = settings?.selectedRound;
+	const description =
+		settings?.environment === "test" ? testDescription : productionDescription;
 	return (
 		<div className="mx-auto max-w-5xl">
 			<h1 className="mb-4 text-2xl font-semibold">Projekta iestatījumi</h1>
@@ -122,7 +124,10 @@ export function OzoluProjectSettings({ onChange }: { onChange: () => void }) {
 					hostedConnection={{
 						href: "/api/demo/bis/connect",
 						description,
-						emptyCases: "Šim BIS testa kontam nav pieejama Test House lieta.",
+						emptyCases:
+							settings.environment === "test"
+								? "Šim BIS testa kontam nav pieejama Test House lieta."
+								: "Šim BIS kontam nav pieejamu būvniecības lietu.",
 						disconnect: (data) => save("disconnect", data),
 						assignCase: (data) => save("selectCase", data),
 						selectRound: (data) => save("selectRound", data),
@@ -138,11 +143,11 @@ export function OzoluProjectSettings({ onChange }: { onChange: () => void }) {
 						<output className="block text-sm text-muted-foreground">
 							{message ||
 								(settings?.access === "signed-out"
-									? "Pierakstieties ar pilnvaroto WorksRecorded kontu, lai pieslēgtu testa BIS."
+									? "Pierakstieties ar pilnvaroto WorksRecorded kontu, lai pieslēgtu BIS."
 									: settings?.access === "forbidden"
-										? "Šim WorksRecorded kontam nav piekļuves Ozolu testa BIS."
+										? "Šim WorksRecorded kontam nav piekļuves Ozolu BIS integrācijai."
 										: settings
-											? "Testa BIS autorizācija pašlaik nav pieejama."
+											? "BIS autorizācija pašlaik nav pieejama."
 											: "Ielādē BIS iestatījumus…")}
 						</output>
 						{settings?.access === "signed-out" ? (

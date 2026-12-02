@@ -8,6 +8,7 @@ export const DEMO_BIS_TEST_ORIGIN = "https://test.bis.gov.lv";
 
 export type DemoBisSettings = {
 	access: "signed-out" | "forbidden" | "admin";
+	environment: "production" | "test";
 	canAuthorize: boolean;
 	connected: boolean;
 	selectedCase: BisCaseOption | null;

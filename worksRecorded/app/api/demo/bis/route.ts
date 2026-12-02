@@ -13,6 +13,7 @@ import {
 	demoPrivateHeaders,
 	readDemoBisConnection,
 	refreshDemoBisConnection,
+	usesProductionDemoBis,
 	writeDemoBisConnection,
 } from "@/flows/demo/server/bis-oauth";
 
@@ -20,7 +21,7 @@ export const maxDuration = 60;
 const json = (body: unknown, status = 200) =>
 	NextResponse.json(body, { status, headers: demoPrivateHeaders });
 const unavailable = () =>
-	json({ error: "Ozolu testa BIS savienojums nav pieejams." }, 403);
+	json({ error: "Ozolu BIS žurnāla savienojums nav pieejams." }, 403);
 const disabled = () => json({ enabled: false });
 
 function failure(error: unknown) {
@@ -45,6 +46,7 @@ function readConnection(request: Request, userId: string) {
 
 export async function GET(request: Request) {
 	const kind = new URL(request.url).searchParams.get("kind");
+	if (usesProductionDemoBis()) return kind ? unavailable() : disabled();
 	try {
 		const session = await demoBisAccess();
 		if (session.access !== "admin") return kind ? unavailable() : disabled();
@@ -93,6 +95,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+	if (usesProductionDemoBis()) return unavailable();
 	if (request.headers.get("origin") !== new URL(request.url).origin)
 		return unavailable();
 	try {

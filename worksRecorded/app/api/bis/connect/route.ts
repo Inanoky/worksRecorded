@@ -1,9 +1,15 @@
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 import { getKindeServerSession } from "@kinde-oss/kinde-auth-nextjs/server";
+import { DEMO_SETTINGS_PATH } from "@/flows/demo/bis-settings";
 import {
-  getBisAuthorizeUrl,
-} from "@/server/actions/BIS/service";
+  demoPrivateHeaders,
+  demoSettingsUrl,
+  isDemoBisOwner,
+  usesProductionDemoBis,
+} from "@/flows/demo/server/bis-oauth";
+import { canAuthorizeProductionDemoBis } from "@/flows/demo/server/production-bis";
+import { getBisAuthorizeUrl } from "@/server/actions/BIS/service";
 
 function resolveBisCookieDomain(hostname: string) {
   return hostname === "worksrecorded.com" || hostname.endsWith(".worksrecorded.com")
@@ -23,6 +29,15 @@ export async function GET(request: NextRequest) {
   const returnTo =
     request.nextUrl.searchParams.get("returnTo") ||
     (siteId ? `/dashboard/sites/${siteId}/settings` : "/dashboard/settings");
+  const demo = returnTo === DEMO_SETTINGS_PATH;
+  if (
+    demo &&
+    (!isDemoBisOwner(user.id) || !usesProductionDemoBis() || !canAuthorizeProductionDemoBis())
+  ) {
+    return NextResponse.redirect(demoSettingsUrl(request.nextUrl.origin, "unavailable"), {
+      headers: demoPrivateHeaders,
+    });
+  }
 
   const state = crypto.randomUUID();
   const cookieStore = await cookies();
@@ -45,5 +60,8 @@ export async function GET(request: NextRequest) {
     maxAge: 60 * 10,
   });
 
-  return NextResponse.redirect(getBisAuthorizeUrl(state));
+  return NextResponse.redirect(
+    getBisAuthorizeUrl(state),
+    demo ? { headers: demoPrivateHeaders } : undefined,
+  );
 }

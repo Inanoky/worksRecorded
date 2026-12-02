@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { DEMO_SETTINGS_PATH } from "@/flows/demo/bis-settings";
 import {
 	demoBisAccess,
 	demoBisLoginUrl,
@@ -6,7 +7,13 @@ import {
 	demoPrivateHeaders,
 	demoSettingsUrl,
 	startDemoBisOAuth,
+	usesProductionDemoBis,
 } from "@/flows/demo/server/bis-oauth";
+import {
+	canAuthorizeProductionDemoBis,
+	setProductionDemoBisSelection,
+} from "@/flows/demo/server/production-bis";
+import { ensureUserBisAccessToken } from "@/server/actions/BIS/service";
 
 export async function GET(request: Request) {
 	const { origin } = new URL(request.url);
@@ -15,8 +22,29 @@ export async function GET(request: Request) {
 		return NextResponse.redirect(new URL(demoBisLoginUrl(), origin), {
 			headers: demoPrivateHeaders,
 		});
-	const config = demoBisOAuthConfig(origin);
-	if (session.access !== "admin" || !config)
+	if (session.access !== "admin")
+		return NextResponse.redirect(demoSettingsUrl(origin, "unavailable"), {
+			headers: demoPrivateHeaders,
+		});
+	const production = usesProductionDemoBis();
+	if (production && canAuthorizeProductionDemoBis()) {
+		const token = await ensureUserBisAccessToken(session.userId).catch(
+			() => null,
+		);
+		if (token?.accessToken)
+			return setProductionDemoBisSelection(
+				NextResponse.redirect(demoSettingsUrl(origin, "connected"), {
+					headers: demoPrivateHeaders,
+				}),
+				request,
+				{ userId: session.userId },
+			);
+		const connect = new URL("/api/bis/connect", origin);
+		connect.searchParams.set("returnTo", DEMO_SETTINGS_PATH);
+		return NextResponse.redirect(connect, { headers: demoPrivateHeaders });
+	}
+	const config = production ? null : demoBisOAuthConfig(origin);
+	if (!config)
 		return NextResponse.redirect(demoSettingsUrl(origin, "unavailable"), {
 			headers: demoPrivateHeaders,
 		});

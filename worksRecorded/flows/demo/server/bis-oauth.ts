@@ -31,9 +31,13 @@ export type DemoBisConnection = z.infer<typeof connectionSchema>;
 
 export const demoPrivateHeaders = { "Cache-Control": "private, no-store" };
 
-function isDemoBisOwner(userId: string | null | undefined) {
+export function isDemoBisOwner(userId: string | null | undefined) {
 	const owner = process.env.OZOLU_BIS_OWNER_USER_ID?.trim();
 	return Boolean(owner && userId === owner);
+}
+
+export function usesProductionDemoBis() {
+	return process.env.BIS_BASE_URL?.replace(/\/+$/, "") === "https://bis.gov.lv";
 }
 
 export async function demoBisAccess() {
@@ -92,7 +96,7 @@ export function demoBisLoginUrl() {
 	return `/api/auth/login?post_login_redirect_url=${encodeURIComponent(DEMO_SETTINGS_PATH)}`;
 }
 
-function readCookie(request: Request, name: string) {
+export function readCookie(request: Request, name: string) {
 	const value = request.headers
 		.get("cookie")
 		?.split(";")
@@ -107,7 +111,7 @@ function readCookie(request: Request, name: string) {
 	}
 }
 
-function cookieOptions(request: Request, maxAge: number) {
+export function cookieOptions(request: Request, maxAge: number) {
 	return {
 		httpOnly: true,
 		sameSite: "lax" as const,
@@ -286,6 +290,7 @@ export async function finishDemoBisOAuth(
 	if (
 		!userId ||
 		!isDemoBisOwner(userId) ||
+		usesProductionDemoBis() ||
 		!config ||
 		!state?.startsWith(DEMO_BIS_STATE_PREFIX) ||
 		!code ||

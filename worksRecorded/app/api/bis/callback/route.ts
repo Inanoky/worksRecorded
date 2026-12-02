@@ -1,5 +1,13 @@
 import { cookies } from "next/headers";
-import { DEMO_BIS_STATE_PREFIX, finishDemoBisOAuth } from "@/flows/demo/server/bis-oauth";
+import { DEMO_SETTINGS_PATH } from "@/flows/demo/bis-settings";
+import {
+  DEMO_BIS_STATE_PREFIX,
+  demoPrivateHeaders,
+  finishDemoBisOAuth,
+  isDemoBisOwner,
+  usesProductionDemoBis,
+} from "@/flows/demo/server/bis-oauth";
+import { setProductionDemoBisSelection } from "@/flows/demo/server/production-bis";
 import { NextRequest, NextResponse } from "next/server";
 import { getKindeServerSession } from "@kinde-oss/kinde-auth-nextjs/server";
 import { exchangeBisAuthorizationCode, upsertUserBisToken } from "@/server/actions/BIS/service";
@@ -42,17 +50,23 @@ export async function GET(request: NextRequest) {
   });
 
   const redirectUrl = new URL(returnTo, request.nextUrl.origin);
+  const demo = returnTo === DEMO_SETTINGS_PATH;
+  const redirectOptions = demo ? { headers: demoPrivateHeaders } : undefined;
+  if (demo && (!isDemoBisOwner(user.id) || !usesProductionDemoBis())) {
+    redirectUrl.searchParams.set("bis", "unavailable");
+    return NextResponse.redirect(redirectUrl, redirectOptions);
+  }
 
   if (error) {
     redirectUrl.searchParams.set("bis", "error");
     redirectUrl.searchParams.set("message", error);
-    return NextResponse.redirect(redirectUrl);
+    return NextResponse.redirect(redirectUrl, redirectOptions);
   }
 
   if (!savedState || !state || savedState !== `${user.id}:${state}` || !code) {
     redirectUrl.searchParams.set("bis", "error");
     redirectUrl.searchParams.set("message", "invalid-state");
-    return NextResponse.redirect(redirectUrl);
+    return NextResponse.redirect(redirectUrl, redirectOptions);
   }
 
   try {
@@ -60,13 +74,21 @@ export async function GET(request: NextRequest) {
     await upsertUserBisToken(user.id, tokens.access_token, tokens.refresh_token);
 
     redirectUrl.searchParams.set("bis", "connected");
-    return NextResponse.redirect(redirectUrl);
+    const response = NextResponse.redirect(redirectUrl, redirectOptions);
+    if (demo) {
+      return setProductionDemoBisSelection(
+        response,
+        request,
+        { userId: user.id },
+      );
+    }
+    return response;
   } catch (cause) {
     redirectUrl.searchParams.set("bis", "error");
     redirectUrl.searchParams.set(
       "message",
-      cause instanceof Error ? cause.message : "token-exchange-failed",
+      !demo && cause instanceof Error ? cause.message : "token-exchange-failed",
     );
-    return NextResponse.redirect(redirectUrl);
+    return NextResponse.redirect(redirectUrl, redirectOptions);
   }
 }

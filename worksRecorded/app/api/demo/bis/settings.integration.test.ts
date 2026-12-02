@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { NextRequest } from "next/server";
 import { GET as callback } from "@/app/api/bis/callback/route";
+import { GET as hostedConnect } from "@/app/api/bis/connect/route";
 import { GET as connect } from "./connect/route";
 import { POST as diaryPost, GET as status } from "./route";
 import { GET as settings, POST as update } from "./settings/route";
@@ -12,8 +13,28 @@ jest.mock("@kinde-oss/kinde-auth-nextjs/server", () => ({
 	}),
 }));
 const mockUpsert = jest.fn();
+const mockEnsureToken = jest.fn();
+const mockExchange = jest.fn();
+const mockListCases = jest.fn();
+const mockListRounds = jest.fn();
+const mockCookies = new Map<string, { value: string }>();
+jest.mock("next/headers", () => ({
+	cookies: async () => ({
+		get: (name: string) => mockCookies.get(name),
+		set: (name: string, value: string) => mockCookies.set(name, { value }),
+		delete: ({ name }: { name: string }) => mockCookies.delete(name),
+	}),
+}));
 jest.mock("@/server/actions/BIS/service", () => ({
 	upsertUserBisToken: (...args: unknown[]) => mockUpsert(...args),
+	ensureUserBisAccessToken: (...args: unknown[]) => mockEnsureToken(...args),
+	exchangeBisAuthorizationCode: (...args: unknown[]) => mockExchange(...args),
+	fetchBisAvailableCases: (...args: unknown[]) => mockListCases(...args),
+	fetchBisCaseConstructionRounds: (...args: unknown[]) =>
+		mockListRounds(...args),
+	isBisHostedAuthorizationEnabled: () => Boolean(process.env.BIS_REDIRECT_URI),
+	getBisAuthorizeUrl: (state: string) =>
+		`https://bis.gov.lv/bisp/api/auth/oauth2.0/authorize?state=${state}`,
 }));
 
 const origin = "https://www.worksrecorded.com";
@@ -47,7 +68,12 @@ beforeEach(() => {
 	delete process.env.BIS_TEST_ENV_RELAY_URL;
 	delete process.env.BIS_TEST_ENV_RELAY_SECRET;
 	mockUser = "test-owner";
+	mockCookies.clear();
 	mockUpsert.mockReset();
+	mockEnsureToken.mockReset().mockResolvedValue(null);
+	mockExchange.mockReset();
+	mockListCases.mockReset();
+	mockListRounds.mockReset();
 	upstream = jest.fn();
 	globalThis.fetch = upstream;
 });
@@ -201,9 +227,121 @@ it("requires the configured WorksRecorded account even for other superusers", as
 	);
 	mockUser = "test-owner";
 	process.env.BIS_BASE_URL = "https://bis.gov.lv";
+	delete process.env.BIS_CLIENT_SECRET;
 	const unavailable = await connect(request(`${api}/connect`));
 	expect(unavailable.headers.get("location")).toBe(
 		`${origin}/demo?bis=unavailable#settings`,
 	);
+	expect(upstream).not.toHaveBeenCalled();
+});
+
+it("uses the standard production BIS callback for the demo owner", async () => {
+	process.env.BIS_BASE_URL = "https://bis.gov.lv";
+	const start = await connect(request(`${api}/connect`));
+	const hostedUrl = start.headers.get("location") ?? "";
+	expect(new URL(hostedUrl).pathname).toBe("/api/bis/connect");
+	expect(new URL(hostedUrl).searchParams.get("returnTo")).toBe(
+		"/demo#settings",
+	);
+	const auth = await hostedConnect(request(hostedUrl));
+	const authorization = new URL(auth.headers.get("location") ?? "");
+	expect(authorization.origin).toBe("https://bis.gov.lv");
+	const state = authorization.searchParams.get("state");
+	expect(state).toBeTruthy();
+	const returnUrl = `${origin}/api/bis/callback?state=${state}&code=live-code`;
+	mockExchange.mockResolvedValue({
+		access_token: "live-access",
+		refresh_token: "live-refresh",
+	});
+	const savedCookies = [...mockCookies];
+	mockUser = "other-superuser";
+	expect(
+		(await hostedConnect(request(hostedUrl))).headers.get("location"),
+	).toBe(`${origin}/demo?bis=unavailable#settings`);
+	expect((await callback(request(returnUrl))).headers.get("location")).toBe(
+		`${origin}/demo?bis=unavailable#settings`,
+	);
+	expect(mockExchange).not.toHaveBeenCalled();
+
+	mockUser = "test-owner";
+	for (const [name, value] of savedCookies) mockCookies.set(name, value);
+	const connected = await callback(request(returnUrl));
+	expect(connected.headers.get("location")).toBe(
+		`${origin}/demo?bis=connected#settings`,
+	);
+	expect(connected.headers.get("set-cookie")).toMatch(
+		/ozolu_bis_live_selection=.*HttpOnly/,
+	);
+	expect(connected.headers.get("set-cookie")).not.toMatch(
+		/live-access|live-refresh/,
+	);
+	expect(mockExchange).toHaveBeenCalledWith("live-code");
+	expect(mockUpsert).toHaveBeenCalledWith(
+		"test-owner",
+		"live-access",
+		"live-refresh",
+	);
+});
+
+it("uses the existing production connection for case selection and keeps the sample diary local", async () => {
+	process.env.BIS_BASE_URL = "https://bis.gov.lv/";
+	mockEnsureToken.mockResolvedValue({ accessToken: "live-access" });
+	mockListCases.mockResolvedValue([
+		{ id: "301", constructionName: "Authorized case" },
+	]);
+	mockListRounds.mockResolvedValue([{ id: "401", name: "Authorized round" }]);
+	const initial = await settings(request(`${api}/settings`));
+	expect(await initial.json()).toMatchObject({
+		environment: "production",
+		connected: false,
+	});
+	expect(mockEnsureToken).not.toHaveBeenCalled();
+	const started = await connect(request(`${api}/connect`));
+	let cookie = started.headers.get("set-cookie")?.split(";")[0] ?? "";
+	expect(cookie).toContain("ozolu_bis_live_selection=");
+	const connected = await settings(request(`${api}/settings`, cookie));
+	expect(await connected.json()).toMatchObject({
+		connected: true,
+		cases: [{ id: "301" }],
+	});
+	expect(
+		(await update(saveRequest({ operation: "selectCase", id: "999" }, cookie)))
+			.status,
+	).toBe(422);
+	const selected = await update(
+		saveRequest({ operation: "selectCase", id: "301" }, cookie),
+	);
+	cookie = selected.headers.get("set-cookie")?.split(";")[0] ?? "";
+	const savedRound = await update(
+		saveRequest({ operation: "selectRound", id: "401" }, cookie),
+	);
+	cookie = savedRound.headers.get("set-cookie")?.split(";")[0] ?? "";
+	const saved = await settings(request(`${api}/settings`, cookie));
+	expect(await saved.json()).toMatchObject({
+		selectedCase: { id: "301" },
+		selectedRound: { id: "401" },
+	});
+	expect(mockListRounds).toHaveBeenCalledWith("live-access", "301");
+	expect(await (await status(request(api, cookie))).json()).toEqual({
+		enabled: false,
+	});
+	expect(
+		(
+			await diaryPost(
+				new Request(api, {
+					method: "POST",
+					headers: { Origin: origin, Cookie: cookie },
+				}),
+			)
+		).status,
+	).toBe(403);
+	const disconnected = await update(
+		saveRequest({ operation: "disconnect" }, cookie),
+	);
+	expect(disconnected.headers.get("set-cookie")).toMatch(
+		/ozolu_bis_live_selection=;.*Max-Age=0/i,
+	);
+	expect(mockExchange).not.toHaveBeenCalled();
+	expect(mockUpsert).not.toHaveBeenCalled();
 	expect(upstream).not.toHaveBeenCalled();
 });
