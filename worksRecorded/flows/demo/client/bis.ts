@@ -5,6 +5,7 @@ import type {
 import {
 	DEMO_BIS_PRODUCTION_ORIGIN,
 	DEMO_BIS_TEST_ORIGIN,
+	type DemoCopiedWork,
 	isProductionDemoBisScope,
 } from "../bis-settings";
 import { readDemoBisLink } from "./bis-links";
@@ -16,7 +17,11 @@ const isFixturePhoto = (path: string) =>
 type DiaryLink = { id: string; BISId: string };
 let activeScope: string | null = null;
 
-export type DemoBisStatus = { scope: string; destination?: string };
+export type DemoBisStatus = {
+	scope: string;
+	destination?: string;
+	copiedWorks?: DemoCopiedWork[];
+};
 
 export async function demoBisAvailable(signal: AbortSignal) {
 	const response = await globalThis.fetch(route, { signal, cache: "no-store" });
@@ -33,6 +38,9 @@ export async function demoBisAvailable(signal: AbortSignal) {
 					typeof status.destination === "string"
 						? status.destination
 						: undefined,
+				copiedWorks: Array.isArray(status.copiedWorks)
+					? status.copiedWorks
+					: undefined,
 			}
 		: null;
 }

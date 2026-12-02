@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { DEMO_BIS_PRODUCTION_ORIGIN } from "@/flows/demo/bis-settings";
 import {
 	configuredDemoBis,
 	configuredProductionDemoBis,
@@ -18,6 +19,7 @@ import {
 	usesProductionDemoBis,
 	writeDemoBisConnection,
 } from "@/flows/demo/server/bis-oauth";
+import { getDemoCopiedWorks } from "@/flows/demo/server/copied-works";
 
 export const maxDuration = 60;
 const json = (body: unknown, status = 200) =>
@@ -92,6 +94,10 @@ export async function GET(request: Request) {
 			!kind,
 		);
 		if (!kind) {
+			const copiedWorks =
+				client?.origin === DEMO_BIS_PRODUCTION_ORIGIN
+					? await getDemoCopiedWorks(client.caseId).catch(() => undefined)
+					: undefined;
 			const response = client
 				? json({
 						enabled: true,
@@ -99,6 +105,7 @@ export async function GET(request: Request) {
 						...("destination" in client
 							? { destination: client.destination }
 							: {}),
+						...(copiedWorks?.length ? { copiedWorks } : {}),
 					})
 				: disabled();
 			return persistRefresh?.(response) ?? response;

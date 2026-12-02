@@ -15,12 +15,14 @@ jest.mock("@kinde-oss/kinde-auth-nextjs/server", () => ({
 const mockEnsureToken = jest.fn();
 const mockListCases = jest.fn();
 const mockListRounds = jest.fn();
+const mockSiteBisConfig = jest.fn();
 const mockLock = jest.fn();
 jest.mock("@/server/actions/BIS/service", () => ({
 	ensureUserBisAccessToken: (...args: unknown[]) => mockEnsureToken(...args),
 	fetchBisAvailableCases: (...args: unknown[]) => mockListCases(...args),
 	fetchBisCaseConstructionRounds: (...args: unknown[]) =>
 		mockListRounds(...args),
+	getSiteBisConfig: (...args: unknown[]) => mockSiteBisConfig(...args),
 }));
 jest.mock("@/lib/utils/db", () => ({
 	prisma: {
@@ -52,6 +54,7 @@ beforeEach(() => {
 		.mockReset()
 		.mockResolvedValue([{ id: "100", constructionName: "Project" }]);
 	mockListRounds.mockReset().mockResolvedValue([{ id: "200", label: "Round" }]);
+	mockSiteBisConfig.mockReset().mockResolvedValue(null);
 	mockLock.mockReset().mockResolvedValue([{ locked: true }]);
 });
 

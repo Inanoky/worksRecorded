@@ -41,6 +41,7 @@ import {
 } from "../constants";
 import { type DemoBisStatus, demoBisAvailable } from "./bis";
 import { navigate, useView, type ViewName } from "./navigation";
+import { OzoluCopiedWorks } from "./OzoluCopiedWorks";
 import { OzoluProjectSettings } from "./OzoluProjectSettings";
 import { OzoluWarehouse } from "./OzoluWarehouse";
 import { ozoluSpendingInput } from "./spending";
@@ -95,7 +96,14 @@ export default function OzoluWorkspace() {
 			.then((connection) => {
 				if (!controller.signal.aborted) setBisConnection(connection);
 			})
-			.catch(() => {});
+			.catch(() => {
+				if (!controller.signal.aborted)
+					setBisConnection((current) =>
+						current?.copiedWorks
+							? { ...current, copiedWorks: undefined }
+							: current,
+					);
+			});
 	}, []);
 	useEffect(() => {
 		refreshBisStatus();
@@ -173,6 +181,9 @@ export default function OzoluWorkspace() {
 									aria-label={label}
 								>
 									<WorkspaceView active={active === view || view === "visual"}>
+										{view === "diary" && bisConnection?.copiedWorks?.length ? (
+											<OzoluCopiedWorks records={bisConnection.copiedWorks} />
+										) : null}
 										{view === "bis" || view === "diary" ? (
 											<SiteDiary
 												siteId={DEMO_SITE_ID}

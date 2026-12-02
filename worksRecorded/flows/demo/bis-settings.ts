@@ -11,6 +11,17 @@ export function isProductionDemoBisScope(scope: string | null) {
 	return scope?.startsWith("production:") ?? false;
 }
 
+export type DemoCopiedWork = {
+	id: string;
+	date: string;
+	work: string;
+	location: string | null;
+	quantity: number | null;
+	unit: string | null;
+	description: string | null;
+	bisId: string;
+};
+
 export type DemoBisSettings = {
 	access: "signed-out" | "forbidden" | "admin";
 	environment: "production" | "test";

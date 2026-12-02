@@ -2,6 +2,7 @@
 import { NextRequest } from "next/server";
 import { GET as callback } from "@/app/api/bis/callback/route";
 import { GET as hostedConnect } from "@/app/api/bis/connect/route";
+import { DEMO_SITE_ID } from "@/flows/demo/constants";
 import { GET as connect } from "./connect/route";
 import { POST as diaryPost, GET as status } from "./route";
 import { GET as settings, POST as update } from "./settings/route";
@@ -17,6 +18,8 @@ const mockEnsureToken = jest.fn();
 const mockExchange = jest.fn();
 const mockListCases = jest.fn();
 const mockListRounds = jest.fn();
+const mockSiteBisConfig = jest.fn();
+const mockCopies = jest.fn();
 const mockCookies = new Map<string, { value: string }>();
 jest.mock("next/headers", () => ({
 	cookies: async () => ({
@@ -32,9 +35,15 @@ jest.mock("@/server/actions/BIS/service", () => ({
 	fetchBisAvailableCases: (...args: unknown[]) => mockListCases(...args),
 	fetchBisCaseConstructionRounds: (...args: unknown[]) =>
 		mockListRounds(...args),
+	getSiteBisConfig: (...args: unknown[]) => mockSiteBisConfig(...args),
 	isBisHostedAuthorizationEnabled: () => Boolean(process.env.BIS_REDIRECT_URI),
 	getBisAuthorizeUrl: (state: string) =>
 		`https://bis.gov.lv/bisp/api/auth/oauth2.0/authorize?state=${state}`,
+}));
+jest.mock("@/lib/utils/db", () => ({
+	prisma: {
+		sitediaryrecords: { findMany: (...args: unknown[]) => mockCopies(...args) },
+	},
 }));
 
 const origin = "https://www.worksrecorded.com";
@@ -74,6 +83,8 @@ beforeEach(() => {
 	mockExchange.mockReset();
 	mockListCases.mockReset();
 	mockListRounds.mockReset();
+	mockSiteBisConfig.mockReset().mockResolvedValue(null);
+	mockCopies.mockReset().mockResolvedValue([]);
 	upstream = jest.fn();
 	globalThis.fetch = upstream;
 });
@@ -398,4 +409,69 @@ it("uses the case-wide journal only after BIS confirms there are no rounds", asy
 		enabled: false,
 	});
 	expect(upstream).not.toHaveBeenCalled();
+});
+
+it("uses the project's saved case and returns its copied BIS records only to the owner", async () => {
+	process.env.BIS_BASE_URL = "https://bis.gov.lv/";
+	mockEnsureToken.mockResolvedValue({ accessToken: "live-access" });
+	mockSiteBisConfig.mockResolvedValue({ bisCaseId: "301" });
+	mockListCases.mockResolvedValue([
+		{ id: "301", constructionName: "Linked case" },
+	]);
+	mockListRounds.mockResolvedValue([]);
+	mockCopies.mockResolvedValue([
+		{
+			id: "copied-row",
+			Date: new Date("2026-11-30T12:00:00Z"),
+			Works: "Ceiling insulation",
+			Location: "Basement",
+			Amounts: 10,
+			Units: "m2",
+			Comments: "Example copied description",
+			evalMetadata: {
+				ozoluStirnuCopy: {
+					caseId: "301",
+					recordId: "456",
+					sourceId: "private-source-id",
+				},
+			},
+		},
+	]);
+	const cookie = `ozolu_bis_live_selection=${encodeURIComponent(JSON.stringify({ userId: "test-owner", caseId: "777", roundId: "888" }))}`;
+	mockUser = null;
+	expect(await (await status(request(api, cookie))).json()).toEqual({
+		enabled: false,
+	});
+	mockUser = "different-user";
+	expect(await (await status(request(api, cookie))).json()).toEqual({
+		enabled: false,
+	});
+	expect(mockCopies).not.toHaveBeenCalled();
+
+	mockUser = "test-owner";
+	expect(await (await status(request(api, cookie))).json()).toMatchObject({
+		enabled: true,
+		scope: "production:301:case",
+		copiedWorks: [
+			{
+				id: "copied-row",
+				date: "2026-11-30T12:00:00.000Z",
+				work: "Ceiling insulation",
+				location: "Basement",
+				quantity: 10,
+				unit: "m2",
+				description: "Example copied description",
+				bisId: "456",
+			},
+		],
+	});
+	expect(mockCopies).toHaveBeenCalledWith(
+		expect.objectContaining({
+			where: expect.objectContaining({
+				siteId: DEMO_SITE_ID,
+				evalMetadata: { path: ["ozoluStirnuCopy", "caseId"], equals: "301" },
+			}),
+			take: 5,
+		}),
+	);
 });

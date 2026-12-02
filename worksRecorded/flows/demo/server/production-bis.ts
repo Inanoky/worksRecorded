@@ -6,8 +6,10 @@ import {
 	ensureUserBisAccessToken,
 	fetchBisAvailableCases,
 	fetchBisCaseConstructionRounds,
+	getSiteBisConfig,
 	isBisHostedAuthorizationEnabled,
 } from "@/server/actions/BIS/service";
+import { DEMO_SITE_ID } from "../constants";
 import { cookieOptions, readCookie } from "./bis-oauth";
 
 export const demoBisSelectionId = z.string().regex(/^[1-9]\d{0,14}$/);
@@ -55,12 +57,21 @@ export async function getProductionDemoBisConnection(
 		return null;
 	}
 	if (selection.userId !== userId) return null;
-	const token = (await ensureUserBisAccessToken(userId))?.accessToken;
+	const [authorization, project] = await Promise.all([
+		ensureUserBisAccessToken(userId),
+		getSiteBisConfig(DEMO_SITE_ID),
+	]);
+	const token = authorization?.accessToken;
 	if (!token) return null;
+	const caseId = project?.bisCaseId ?? selection.caseId;
+	const roundId =
+		(selection.caseId === caseId ? selection.roundId : undefined) ??
+		project?.bisConstructionRoundId ??
+		undefined;
 	return {
 		accessToken: token,
-		caseId: selection.caseId,
-		roundId: selection.roundId,
+		caseId,
+		roundId,
 		listCases: () => fetchBisAvailableCases(token),
 		listRounds: (caseId: string) =>
 			fetchBisCaseConstructionRounds(token, caseId),
