@@ -319,6 +319,7 @@ type WarehouseUiMessages = {
   uploadedDate: string;
   action: string;
   sendToBis: string;
+  sendingToBis: string;
   openInBis: string;
   statusWorksRecorded: string;
   statusBisDraft: string;
@@ -608,6 +609,7 @@ type ToastMessages = {
   missingSelectedRecordId: string;
   selectResponsiblePerson: string;
   siteDiarySentToBis: string;
+  bisRecordIdUnconfirmed: string;
   failedSendSiteDiaryToBis: string;
   recordNotSentToBisYet: string;
   bisUrlUnavailable: string;
@@ -1170,6 +1172,7 @@ const WAREHOUSE_UI_MESSAGES: Record<OrganizationLanguage, WarehouseUiMessages> =
     uploadedDate: "Uploaded",
     action: "Action",
     sendToBis: "Send to BIS",
+    sendingToBis: "Sending…",
     openInBis: "Open in BIS",
     statusWorksRecorded: "WorksRecorded",
     statusBisDraft: "BIS draft",
@@ -1324,6 +1327,7 @@ const WAREHOUSE_UI_MESSAGES: Record<OrganizationLanguage, WarehouseUiMessages> =
     uploadedDate: "Augšupielādēts",
     action: "Darbība",
     sendToBis: "Sūtīt uz BIS",
+    sendingToBis: "Sūta…",
     openInBis: "Atvērt BIS",
     statusWorksRecorded: "WorksRecorded",
     statusBisDraft: "BIS melnraksts",
@@ -1850,6 +1854,7 @@ const TOAST_MESSAGES: Record<OrganizationLanguage, ToastMessages> = {
     missingSelectedRecordId: "Missing selected record id.",
     selectResponsiblePerson: "Please select a responsible person for BIS submission.",
     siteDiarySentToBis: "Site diary record sent to BIS.",
+    bisRecordIdUnconfirmed: "BIS did not confirm the record number. Check the BIS journal before trying again.",
     failedSendSiteDiaryToBis: "Failed to send site diary record to BIS.",
     recordNotSentToBisYet: "This record has not been sent to BIS yet.",
     bisUrlUnavailable: "BIS URL is not available for this record.",
@@ -1873,7 +1878,7 @@ const TOAST_MESSAGES: Record<OrganizationLanguage, ToastMessages> = {
     quantityRange: (max) => `Quantity must be a number between 0 and ${max}.`,
     costRange: (max) => `Cost must be a number between 0 and ${max}.`,
     unitsMax: (max) => `Units must be ${max} characters or fewer.`,
-    materialConfirmedAndSent: "Material confirmed and sent to BIS",
+    materialConfirmedAndSent: "Material record sent to BIS.",
     materialUpdated: "Material updated",
     failedSaveMaterial: "Failed to save material",
     recordsDeleted: (count) => (count === 1 ? "Record deleted" : `${count} records deleted`),
@@ -1953,6 +1958,7 @@ const TOAST_MESSAGES: Record<OrganizationLanguage, ToastMessages> = {
     missingSelectedRecordId: "Trūkst atlasītā ieraksta ID.",
     selectResponsiblePerson: "Lūdzu, atlasiet atbildīgo personu nosūtīšanai uz BIS.",
     siteDiarySentToBis: "Būvdarbu žurnāla ieraksts nosūtīts uz BIS.",
+    bisRecordIdUnconfirmed: "BIS neapstiprināja ieraksta numuru. Pirms atkārtotas sūtīšanas pārbaudiet BIS žurnālu.",
     failedSendSiteDiaryToBis: "Neizdevās nosūtīt būvdarbu žurnāla ierakstu uz BIS.",
     recordNotSentToBisYet: "Šis ieraksts vēl nav nosūtīts uz BIS.",
     bisUrlUnavailable: "Šim ierakstam BIS saite nav pieejama.",
@@ -1976,7 +1982,7 @@ const TOAST_MESSAGES: Record<OrganizationLanguage, ToastMessages> = {
     quantityRange: (max) => `Daudzumam jābūt skaitlim no 0 līdz ${max}.`,
     costRange: (max) => `Izmaksām jābūt skaitlim no 0 līdz ${max}.`,
     unitsMax: (max) => `Mērvienībai jābūt līdz ${max} rakstzīmēm.`,
-    materialConfirmedAndSent: "Materiāls apstiprināts un nosūtīts uz BIS",
+    materialConfirmedAndSent: "Materiāla ieraksts nosūtīts uz BIS.",
     materialUpdated: "Materiāls atjaunināts",
     failedSaveMaterial: "Neizdevās saglabāt materiālu",
     recordsDeleted: (count) => (count === 1 ? "Ieraksts dzēsts" : `Dzēsti ${count} ieraksti`),

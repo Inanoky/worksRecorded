@@ -2958,7 +2958,7 @@ export default function SiteDiaryCalendar({
   // Call server action and download PDF
 
   const openBisPicker = async (row: DiaryRow) => {
-    if (!bisUiEnabled || !canSendToBis(row)) {
+    if (bisSendPending.current || !bisUiEnabled || !canSendToBis(row)) {
       return;
     }
 
@@ -3417,11 +3417,13 @@ export default function SiteDiaryCalendar({
       }
     }
 
+    const recordId = selectedRowForBis.id;
     try {
       bisSendPending.current = true;
-      setBisSendingRowId(selectedRowForBis.id);
+      setBisSendingRowId(recordId);
+      setBisPickerOpen(false);
 
-      const result = await sendSiteDiaryRecordToBis(selectedRowForBis.id, {
+      const result = await sendSiteDiaryRecordToBis(recordId, {
         projectDocumentIds: bisProjectDocumentIds,
         estimatePositionId: bisEstimatePositionId || null,
         materials: selectedMaterials,
@@ -3439,21 +3441,20 @@ export default function SiteDiaryCalendar({
         responsiblePersonType: selectedResponsiblePerson.responsiblePersonType,
       });
 
+      if (!result.bisId) {
+        throw new Error(toastMessages.bisRecordIdUnconfirmed);
+      }
+      toast.success(toastMessages.siteDiarySentToBis);
+      if (currentBisScope.current !== bisScope) return;
+      const bisStatus = String(result.response?.data?.attributes?.status ?? (constructionBisEnabled ? "sent" : "draft"));
+      const confirmed = { id: recordId, BISId: result.bisId, bisStatus };
+      setRows(current => current.map(row =>
+        row.id === recordId ? { ...row, ...confirmed } : row,
+      ));
+      setBisApprovalStatusByRowId(current => ({ ...current, [recordId]: bisStatus }));
+      setBisSentRowIds(current => new Set(current).add(recordId));
+
       if (constructionBisEnabled && siteId) {
-        if (!result.bisId) {
-          throw new Error("BIS neapstiprināja ieraksta numuru. Pirms atkārtotas sūtīšanas pārbaudiet BIS žurnālu.");
-        }
-        if (currentBisScope.current !== bisScope) return;
-        const recordId = selectedRowForBis.id;
-        const bisStatus = String(result.response?.data?.attributes?.status ?? "sent");
-        const confirmed = { id: recordId, BISId: result.bisId, bisStatus };
-        setRows(current => current.map(row =>
-          row.id === recordId ? { ...row, ...confirmed } : row,
-        ));
-        setBisApprovalStatusByRowId(current => ({ ...current, [recordId]: bisStatus }));
-        setBisSentRowIds(current => new Set(current).add(recordId));
-        setBisPickerOpen(false);
-        toast.success(toastMessages.siteDiarySentToBis);
         const baseline = fimaCurrentRows.current.filter(row => row.id).map(row => ({
           id: row.id!, BISId: row.BISId ?? null, bisStatus: row.bisStatus ?? null,
         }));
@@ -3508,29 +3509,20 @@ export default function SiteDiaryCalendar({
         return;
       }
 
-      const bisStatus = selectedRowForBis.id
-        ? bisApprovalStatusByRowId[selectedRowForBis.id]
-        : null;
-      if (selectedRowForBis.id && !bisStatus) {
-        setBisApprovalStatusByRowId((prev) => ({
-          ...prev,
-          [selectedRowForBis.id as string]: "draft",
-        }));
-      }
-      setBisSentRowIds((prev) =>
-        new Set(prev).add(selectedRowForBis.id as string),
-      );
       if (fimaDiary && siteId) {
         try {
-          const state = await refreshFimaBisMaterials({ siteId, recordId: selectedRowForBis.id });
-          updateFimaCollaboration(selectedRowForBis.id, state);
+          const state = await refreshFimaBisMaterials({ siteId, recordId });
+          if (currentBisScope.current !== bisScope) return;
+          updateFimaCollaboration(recordId, state);
         } catch {
           toast.info("Ieraksts izveidots BIS. Materiālu sarakstu var atjaunot kolonnā ‘Materiāli’.");
         }
       }
-      await refreshRowsWithBisSync({ invalidateCache: isZtcSite });
-      setBisPickerOpen(false);
-      toast.success(toastMessages.siteDiarySentToBis);
+      try {
+        if (currentBisScope.current === bisScope) await refreshRowsWithBisSync({ invalidateCache: isZtcSite });
+      } catch {
+        if (currentBisScope.current === bisScope) toast.info(toastMessages.failedSyncBisRecords);
+      }
     } catch (e: any) {
       toast.error(e?.message ?? toastMessages.failedSendSiteDiaryToBis);
     } finally {
@@ -5316,7 +5308,7 @@ export default function SiteDiaryCalendar({
                                               )}
                                               disabled={
                                                 !r.id ||
-                                                bisSendingRowId === r.id ||
+                                                bisSendingRowId !== null ||
                                                 isSent ||
                                                 !canSendToBis(r)
                                               }
@@ -5959,8 +5951,7 @@ export default function SiteDiaryCalendar({
                                                       className="h-8 bg-green-600 text-white hover:bg-green-700"
                                                       disabled={
                                                         !row.id ||
-                                                        bisSendingRowId ===
-                                                          row.id
+                                                        bisSendingRowId !== null
                                                       }
                                                       onClick={() =>
                                                         openBisPicker(row)
@@ -6576,8 +6567,7 @@ export default function SiteDiaryCalendar({
                                                       disabled={
                                                         !row.id ||
                                                         !canSendToBis(originalRow) ||
-                                                        bisSendingRowId ===
-                                                          row.id
+                                                        bisSendingRowId !== null
                                                       }
                                                       title={!canSendToBis(originalRow) ? "Izvēlieties atzīmi “Sūtīt uz BIS”." : undefined}
                                                       onClick={() =>

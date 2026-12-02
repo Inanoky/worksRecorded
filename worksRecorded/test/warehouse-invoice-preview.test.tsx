@@ -1,4 +1,5 @@
 import {
+	act,
 	fireEvent,
 	render,
 	screen,
@@ -6,6 +7,7 @@ import {
 	within,
 } from "@testing-library/react";
 import type { ComponentProps } from "react";
+import { toast } from "sonner";
 import MaterialsTableClient from "@/app/dashboard/sites/[siteId]/BIS/Components/materials-table-client";
 import { WorkspaceActivityContext } from "@/components/projects/WorkspaceActivity";
 
@@ -608,3 +610,73 @@ it("allows retrying a failed material page without getting stuck on the requeste
 	expect(await screen.findByText("Retried page")).toBeInTheDocument();
 	expect(fetchPage).toHaveBeenCalledTimes(2);
 });
+
+it.each([true, false])(
+	"closes confirmation before BIS responds (confirmed: %s)",
+	async (confirmed) => {
+		const input = props();
+		input.organizationLanguage = "lv";
+		input.bisEnabled = true;
+		input.bisSendOnly = true;
+		input.materials = [
+			{
+				...materials[0],
+				categoryId: "10",
+				categoryName: "Concrete",
+				measurementUnitId: "12",
+			},
+		];
+		input.exportMaterials = jest.fn(async () => [
+			{ ...input.materials[0], BISId: "80", bisStatus: "draft" },
+		]);
+		let resolveSend!: (response: object) => void;
+		input.sendToBis = jest.fn(
+			() =>
+				new Promise((resolve) => {
+					resolveSend = resolve;
+				}),
+		);
+		const success = jest.spyOn(toast, "success").mockImplementation(() => 1);
+		const error = jest.spyOn(toast, "error").mockImplementation(() => 2);
+		const consoleError = jest
+			.spyOn(console, "error")
+			.mockImplementation(() => {});
+		try {
+			render(<MaterialsTableClient {...input} />);
+			fireEvent.click(screen.getByRole("button", { name: "Sūtīt uz BIS" }));
+			const dialog = screen.getByRole("dialog");
+			fireEvent.click(
+				within(dialog).getByRole("button", { name: "Apstiprināt un sūtīt" }),
+			);
+			expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+			expect(screen.getByRole("button", { name: "Sūta…" })).toBeDisabled();
+			await waitFor(() => expect(input.sendToBis).toHaveBeenCalledTimes(1));
+			expect(success).not.toHaveBeenCalled();
+
+			await act(async () =>
+				resolveSend(confirmed ? { data: { id: "80" } } : { data: null }),
+			);
+			if (confirmed) {
+				expect(success).toHaveBeenCalledWith(
+					"Materiāla ieraksts nosūtīts uz BIS.",
+				);
+				expect(error).not.toHaveBeenCalled();
+				expect(
+					screen.queryByRole("button", { name: "Sūtīt uz BIS" }),
+				).not.toBeInTheDocument();
+			} else {
+				expect(success).not.toHaveBeenCalled();
+				expect(error).toHaveBeenCalledWith(
+					expect.stringContaining("BIS neapstiprināja ieraksta numuru"),
+				);
+				expect(
+					screen.getByRole("button", { name: "Sūtīt uz BIS" }),
+				).toBeEnabled();
+			}
+		} finally {
+			success.mockRestore();
+			error.mockRestore();
+			consoleError.mockRestore();
+		}
+	},
+);

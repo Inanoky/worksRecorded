@@ -644,6 +644,7 @@ export default function MaterialsTableClient({
   const [editModalOpen, setEditModalOpen] = React.useState(false)
   const [editModalMode, setEditModalMode] = React.useState<"edit" | "confirm-send">("edit")
   const [editSaveLoading, setEditSaveLoading] = React.useState(false)
+  const editSavePending = React.useRef(false)
   const [applyDatesToSourcePhotoPositions, setApplyDatesToSourcePhotoPositions] = React.useState(false)
   const [sourcePhotoPositionCount, setSourcePhotoPositionCount] = React.useState<number | null>(null)
   const [includeDeliveryNotePhoto, setIncludeDeliveryNotePhoto] = React.useState(true)
@@ -669,6 +670,7 @@ export default function MaterialsTableClient({
     declarationAttachment: DraftMaterialAttachment[]
     agreementAttachment: DraftMaterialAttachment[]
   } | null>(null)
+  const sendingBisRecordId = editSaveLoading && editModalMode === "confirm-send" ? editDraft?.id : null
 
   const bisConfigurations = React.useMemo(
     () => configurations.filter((configuration) => configuration.source !== "organization_template"),
@@ -1025,25 +1027,27 @@ export default function MaterialsTableClient({
     materialDate?: Date | null,
   ) => {
     const result = await sendToBis(siteId, recordId, quantity, categoryId, sourcePhoto, materialName, materialDate)
+    if (result?.errors?.length) {
+      throw new Error(String(result.errors[0]?.detail || toastMessages.failedSendToBis))
+    }
     const bisId = result?.data?.id
+    if (!bisId) {
+      throw new Error(toastMessages.bisRecordIdUnconfirmed)
+    }
     const bisStatus = result?.data?.attributes?.status ?? "draft"
 
-    if (bisId) {
-      setRows((current) =>
-        current.map((row) =>
-          row.id === recordId
-            ? {
-                ...row,
-                BISId: String(bisId),
-                bisStatus: String(bisStatus),
-                bisApprovers: [],
-              }
-            : row,
-        ),
-      )
-    }
-
-    return result
+    setRows((current) =>
+      current.map((row) =>
+        row.id === recordId
+          ? {
+              ...row,
+              BISId: String(bisId),
+              bisStatus: String(bisStatus),
+              bisApprovers: [],
+            }
+          : row,
+      ),
+    )
   }
 
   const openApproverDialog = async (row: MaterialRow) => {
@@ -1128,7 +1132,15 @@ export default function MaterialsTableClient({
     )
   }
 
+  const closeEditModal = () => {
+    setEditModalOpen(false)
+    editRecordIdRef.current = null
+    setSourcePhotoPositionCount(null)
+    setApplyDatesToSourcePhotoPositions(false)
+  }
+
   const openEditModal = (row: MaterialRow, mode: "edit" | "confirm-send" = "edit") => {
+    if (editSavePending.current) return
     editRecordIdRef.current = row.id
     editNameRef.current = row.name ?? ""
     editQuantityRef.current = row.quantity == null ? "" : String(row.quantity)
@@ -1185,11 +1197,9 @@ export default function MaterialsTableClient({
     })
 
   const saveEditModal = async () => {
-    if (editSaveLoading) return
-    if (!editDraft) return
+    if (editSavePending.current || !editDraft) return
 
-    setEditSaveLoading(true)
-
+    const confirmingSend = editModalMode === "confirm-send"
     const trimmedName = editNameRef.current.trim()
     const trimmedMeasurementUnit = editUnitRef.current.trim()
     const quantity = editQuantityRef.current.trim() === "" ? null : Number(editQuantityRef.current)
@@ -1197,31 +1207,26 @@ export default function MaterialsTableClient({
 
     if (trimmedName.length === 0) {
       toast.error(toastMessages.materialNameRequired)
-      setEditSaveLoading(false)
       return
     }
 
     if (trimmedName.length > MAX_MATERIAL_NAME_LENGTH) {
       toast.error(toastMessages.materialNameMax(MAX_MATERIAL_NAME_LENGTH))
-      setEditSaveLoading(false)
       return
     }
 
     if (quantity !== null && (Number.isNaN(quantity) || quantity <= 0 || quantity > MAX_QUANTITY)) {
       toast.error(toastMessages.quantityRange(MAX_QUANTITY))
-      setEditSaveLoading(false)
       return
     }
 
     if (cost !== null && (Number.isNaN(cost) || cost < 0 || cost > MAX_COST)) {
       toast.error(toastMessages.costRange(MAX_COST))
-      setEditSaveLoading(false)
       return
     }
 
     if (trimmedMeasurementUnit.length > MAX_MEASUREMENT_UNIT_LENGTH) {
       toast.error(toastMessages.unitsMax(MAX_MEASUREMENT_UNIT_LENGTH))
-      setEditSaveLoading(false)
       return
     }
 
@@ -1236,17 +1241,19 @@ export default function MaterialsTableClient({
     const savedDeclarationAttachment = editDraft.declarationAttachment.map(({ id: _id, ...rest }) => rest)
     const savedAgreementAttachment = editDraft.agreementAttachment.map(({ id: _id, ...rest }) => rest)
 
-    if ((editModalMode === "confirm-send" || sentBisId) && !hasValidDraftConfiguration) {
+    if ((confirmingSend || sentBisId) && !hasValidDraftConfiguration) {
       toast.error(t.selectConfiguration)
-      setEditSaveLoading(false)
       return
     }
 
-    if ((editModalMode === "confirm-send" || sentBisId) && quantity == null) {
+    if ((confirmingSend || sentBisId) && quantity == null) {
       toast.error(toastMessages.fieldRequired(t.qty))
-      setEditSaveLoading(false)
       return
     }
+
+    editSavePending.current = true
+    setEditSaveLoading(true)
+    if (confirmingSend) closeEditModal()
 
     try {
       await updateMaterialDetails(editDraft.id, {
@@ -1287,19 +1294,6 @@ export default function MaterialsTableClient({
         })
       }
 
-      if (editModalMode === "confirm-send" && hasValidDraftConfiguration && quantity != null && !Number.isNaN(quantity)) {
-        const sendResult = await handleSendToBis(
-          editDraft.id,
-          quantity,
-          editDraft.categoryId!,
-          includeDeliveryNotePhoto ? modalSourcePhoto ?? undefined : undefined,
-          trimmedName,
-          editDraft.materialDate,
-        )
-        if (sendResult?.errors) {
-          throw new Error(String(sendResult.errors?.[0]?.detail || "Failed to send to BIS"))
-        }
-      }
       if (sentBisId && hasValidDraftConfiguration && quantity != null && !Number.isNaN(quantity)) {
         await updateSentRecordInBis(siteId, sentBisId, {
           quantity,
@@ -1334,22 +1328,30 @@ export default function MaterialsTableClient({
             : row,
         ),
       )
-      setEditModalOpen(false)
-      editRecordIdRef.current = null
-      setSourcePhotoPositionCount(null)
-      setApplyDatesToSourcePhotoPositions(false)
-      toast.success(
-        relatedPhotoUpdatedCount > 1
-          ? t.relatedPhotoDatesUpdated(relatedPhotoUpdatedCount)
-          : editModalMode === "confirm-send"
-            ? toastMessages.materialConfirmedAndSent
+      if (confirmingSend && quantity != null && editDraft.categoryId) {
+        await handleSendToBis(
+          editDraft.id,
+          quantity,
+          editDraft.categoryId,
+          includeDeliveryNotePhoto ? modalSourcePhoto ?? undefined : undefined,
+          trimmedName,
+          editDraft.materialDate,
+        )
+        toast.success(toastMessages.materialConfirmedAndSent)
+      } else {
+        closeEditModal()
+        toast.success(
+          relatedPhotoUpdatedCount > 1
+            ? t.relatedPhotoDatesUpdated(relatedPhotoUpdatedCount)
             : toastMessages.materialUpdated,
-      )
+        )
+      }
       void loadWarehousePage()
     } catch (error) {
       console.error(error)
-      toast.error(toastMessages.failedSaveMaterial)
+      toast.error(confirmingSend && error instanceof Error ? error.message : toastMessages.failedSaveMaterial)
     } finally {
+      editSavePending.current = false
       setEditSaveLoading(false)
     }
   }
@@ -2872,10 +2874,15 @@ export default function MaterialsTableClient({
                               <Button
                                 size="sm"
                                 onClick={() => openEditModal(r, "confirm-send")}
-                                disabled={!hasValidConfiguration}
+                                disabled={!hasValidConfiguration || editSaveLoading}
                                 title={!hasValidConfiguration ? t.selectConfiguration : ""}
                               >
-                                {t.sendToBis}
+                                {sendingBisRecordId === r.id ? (
+                                  <>
+                                    <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                                    {t.sendingToBis}
+                                  </>
+                                ) : t.sendToBis}
                               </Button>
                             ) : showBisControls && !bisSendOnly && !isApproved && !isAwaitingApproval ? (
                               <Button
@@ -2920,7 +2927,7 @@ export default function MaterialsTableClient({
                                 >
                                   {copyingRecordId === r.id ? t.copying : t.copy}
                                 </DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => openEditModal(r)}>
+                                <DropdownMenuItem onClick={() => openEditModal(r)} disabled={editSaveLoading}>
                                   {t.edit}
                                 </DropdownMenuItem>
                               </DropdownMenuContent>
@@ -3117,14 +3124,7 @@ export default function MaterialsTableClient({
 
       <Dialog
         open={editModalOpen}
-        onOpenChange={(open) => {
-          setEditModalOpen(open)
-          if (!open) {
-            editRecordIdRef.current = null
-            setSourcePhotoPositionCount(null)
-            setApplyDatesToSourcePhotoPositions(false)
-          }
-        }}
+        onOpenChange={(open) => { if (!open) closeEditModal() }}
       >
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
           <DialogHeader>
@@ -3416,7 +3416,7 @@ export default function MaterialsTableClient({
             </div>
           ) : null}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setEditModalOpen(false)} disabled={editSaveLoading}>
+            <Button variant="outline" onClick={closeEditModal} disabled={editSaveLoading}>
               {t.cancel}
             </Button>
             <Button onClick={saveEditModal} disabled={editSaveLoading} aria-busy={editSaveLoading}>
