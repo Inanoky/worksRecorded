@@ -205,6 +205,8 @@ type Props = {
   organizationLanguage?: string | null
   showSpendInsights: boolean
   bisEnabled: boolean
+  bisSendOnly?: boolean
+  bisSendDestination?: string
   bisBaseUrl: string
   materials: MaterialRow[]
   isDefaultConstructionFlow: boolean
@@ -528,6 +530,8 @@ export default function MaterialsTableClient({
   siteId,
   organizationLanguage,
   bisEnabled,
+  bisSendOnly = false,
+  bisSendDestination,
   bisBaseUrl,
   materials,
   isDefaultConstructionFlow,
@@ -1043,7 +1047,7 @@ export default function MaterialsTableClient({
   }
 
   const openApproverDialog = async (row: MaterialRow) => {
-    if (!row.BISId) return
+    if (bisSendOnly || !row.BISId) return
 
     const approvers = await getPossibleApprovers(siteId, row.BISId)
     setPossibleApprovers(approvers)
@@ -1222,6 +1226,7 @@ export default function MaterialsTableClient({
     }
 
     const existingRow = rows.find((row) => row.id === editDraft.id)
+    const sentBisId = bisSendOnly ? null : existingRow?.BISId
     const nextInvoiceDate = editInvoiceDateRef.current
       ? new Date(`${editInvoiceDateRef.current}T00:00:00`)
       : null
@@ -1231,13 +1236,13 @@ export default function MaterialsTableClient({
     const savedDeclarationAttachment = editDraft.declarationAttachment.map(({ id: _id, ...rest }) => rest)
     const savedAgreementAttachment = editDraft.agreementAttachment.map(({ id: _id, ...rest }) => rest)
 
-    if ((editModalMode === "confirm-send" || existingRow?.BISId) && !hasValidDraftConfiguration) {
+    if ((editModalMode === "confirm-send" || sentBisId) && !hasValidDraftConfiguration) {
       toast.error(t.selectConfiguration)
       setEditSaveLoading(false)
       return
     }
 
-    if ((editModalMode === "confirm-send" || existingRow?.BISId) && quantity == null) {
+    if ((editModalMode === "confirm-send" || sentBisId) && quantity == null) {
       toast.error(toastMessages.fieldRequired(t.qty))
       setEditSaveLoading(false)
       return
@@ -1295,8 +1300,8 @@ export default function MaterialsTableClient({
           throw new Error(String(sendResult.errors?.[0]?.detail || "Failed to send to BIS"))
         }
       }
-      if (existingRow?.BISId && hasValidDraftConfiguration && quantity != null && !Number.isNaN(quantity)) {
-        await updateSentRecordInBis(siteId, existingRow.BISId, {
+      if (sentBisId && hasValidDraftConfiguration && quantity != null && !Number.isNaN(quantity)) {
+        await updateSentRecordInBis(siteId, sentBisId, {
           quantity,
           constructionMaterialId: editDraft.categoryId!,
           materialName: trimmedName,
@@ -2748,6 +2753,7 @@ export default function MaterialsTableClient({
                             recordId={r.id}
                             value={hasValidConfiguration ? r.categoryId : null}
                             disabled={isSent}
+                            allowCreate={!bisSendOnly}
                             onSave={handleConfigChange}
                             onCreate={handleCreateMaterialConfiguration}
                             categories={bisConfigurations}
@@ -2871,7 +2877,7 @@ export default function MaterialsTableClient({
                               >
                                 {t.sendToBis}
                               </Button>
-                            ) : showBisControls && !isApproved && !isAwaitingApproval ? (
+                            ) : showBisControls && !bisSendOnly && !isApproved && !isAwaitingApproval ? (
                               <Button
                                 size="sm"
                                 onClick={() => openApproverDialog(r)}
@@ -2879,7 +2885,7 @@ export default function MaterialsTableClient({
                               >
                                 {t.sendForApproval}
                               </Button>
-                            ) : showBisControls ? (
+                            ) : showBisControls && !bisSendOnly ? (
                               <Button
                                 size="sm"
                                 disabled
@@ -3125,6 +3131,9 @@ export default function MaterialsTableClient({
             <DialogTitle>{editModalMode === "confirm-send" ? "Apstiprināt" : t.editMaterial}</DialogTitle>
             <DialogDescription>
               {editModalMode === "confirm-send" ? "Pirms sūtīšanas uz BIS pārskatiet materiāla datus un pielikumus." : "Update material details and attachments."}
+              {editModalMode === "confirm-send" && bisSendDestination ? (
+                <span className="mt-1 block font-medium text-foreground">BIS · {bisSendDestination}</span>
+              ) : null}
             </DialogDescription>
           </DialogHeader>
           {editDraft ? (
@@ -3162,6 +3171,7 @@ export default function MaterialsTableClient({
                     recordId={editDraft.id}
                     value={editDraft.categoryId && editDraft.categoryId !== NO_MATCH_VALUE ? editDraft.categoryId : null}
                     onSave={handleEditDraftConfigChange}
+                    allowCreate={!bisSendOnly}
                     onCreate={handleCreateMaterialConfiguration}
                     categories={bisConfigurations}
                     organizationTemplates={organizationTemplateConfigurations}
@@ -3291,10 +3301,10 @@ export default function MaterialsTableClient({
                         disabled={!modalSourcePhoto}
                         onCheckedChange={(value) => setIncludeDeliveryNotePhoto(Boolean(value))}
                       />
-                      Pievienot pavadzīmes fotoattēlu
+                      {bisSendOnly ? "Pievienot piegādes dokumentu" : "Pievienot pavadzīmes fotoattēlu"}
                     </label>
                   ) : null}
-                  <div className="space-y-4">
+                  {!bisSendOnly ? <div className="space-y-4">
                       <div className="space-y-2 rounded-lg border bg-background p-3">
                         <div className="text-xs font-medium text-muted-foreground">Pielikums</div>
                         <div className="flex flex-wrap gap-2">
@@ -3400,7 +3410,7 @@ export default function MaterialsTableClient({
                           ))}
                         </div>
                       </div>
-                    </div>
+                    </div> : null}
                 </>
               ) : null}
             </div>

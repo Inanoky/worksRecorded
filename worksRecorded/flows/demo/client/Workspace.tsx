@@ -33,12 +33,13 @@ import { DefaultConstructionSpendingPreview } from "@/flows/default-construction
 import { DiarySaveProvider } from "@/flows/default-construction/frontend/DiarySaveProvider";
 import { Forma2RefreshContext } from "@/flows/default-construction/frontend/forma2-client-refresh";
 import VisualView from "@/flows/default-construction/visual/VisualView";
+import { isProductionDemoBisScope } from "../bis-settings";
 import {
 	DEMO_ORGANIZATION_ID,
 	DEMO_PROJECT_NAME,
 	DEMO_SITE_ID,
 } from "../constants";
-import { demoBisAvailable } from "./bis";
+import { type DemoBisStatus, demoBisAvailable } from "./bis";
 import { navigate, useView, type ViewName } from "./navigation";
 import { OzoluProjectSettings } from "./OzoluProjectSettings";
 import { OzoluWarehouse } from "./OzoluWarehouse";
@@ -81,15 +82,18 @@ export default function OzoluWorkspace() {
 	const data = useSyncExternalStore(subscribe, getData, getData);
 	const workPositionCodes = useMemo(() => getWorkPositionCodes(data), [data]);
 	const active = useView();
-	const [bisScope, setBisScope] = useState<string | null>(null);
+	const [bisConnection, setBisConnection] = useState<DemoBisStatus | null>(
+		null,
+	);
+	const bisScope = bisConnection?.scope ?? null;
 	const bisStatusRequest = useRef<AbortController | null>(null);
 	const refreshBisStatus = useCallback(() => {
 		bisStatusRequest.current?.abort();
 		const controller = new AbortController();
 		bisStatusRequest.current = controller;
 		void demoBisAvailable(controller.signal)
-			.then((scope) => {
-				if (!controller.signal.aborted) setBisScope(scope);
+			.then((connection) => {
+				if (!controller.signal.aborted) setBisConnection(connection);
 			})
 			.catch(() => {});
 	}, []);
@@ -178,6 +182,12 @@ export default function OzoluWorkspace() {
 													view === "diary" && Boolean(bisScope)
 												}
 												bisActCreation={false}
+												bisApprovalEnabled={!isProductionDemoBisScope(bisScope)}
+												bisSendDestination={
+													view === "diary"
+														? bisConnection?.destination
+														: undefined
+												}
 												bisConnectionScope={
 													view === "diary" ? (bisScope ?? undefined) : undefined
 												}
@@ -187,7 +197,10 @@ export default function OzoluWorkspace() {
 												workPositionCodes={
 													view === "diary" ? workPositionCodes : undefined
 												}
-												initialLimeniProject={getDiarySnapshot(view === "bis")}
+												initialLimeniProject={getDiarySnapshot(
+													view === "bis",
+													bisScope,
+												)}
 												active={active === view}
 											/>
 										) : null}
@@ -233,7 +246,7 @@ export default function OzoluWorkspace() {
 											<OzoluProjectSettings onChange={refreshBisStatus} />
 										) : null}
 										{view === "warehouse" ? (
-											<OzoluWarehouse data={data} />
+											<OzoluWarehouse data={data} connection={bisConnection} />
 										) : null}
 									</WorkspaceView>
 								</section>

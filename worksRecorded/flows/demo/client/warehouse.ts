@@ -7,14 +7,20 @@ import {
 	type Forma2Position,
 	normalizeForma2MaterialRuleName,
 } from "@/flows/default-construction/lib/forma2-analytics";
+import type { BisDiaryLink } from "@/lib/bis/diary-send-options";
 import { manualMaterialSchema } from "@/lib/bis/manual-material";
 import { queryClientWarehouseMaterials } from "@/lib/bis/warehouse-client-query";
 import { DEMO_SITE_ID } from "../constants";
+import { demoBisRequest } from "./bis";
 import { getData, type LocalData, saveLocal } from "./store";
 import sample from "./warehouse-sample.json";
 
 type WarehouseProps = ComponentProps<typeof MaterialsTableClient>;
 type MaterialRow = WarehouseProps["materials"][number];
+type MaterialBisState = Pick<
+	MaterialRow,
+	"categoryId" | "categoryName" | "measurementUnitId" | "BISId" | "bisStatus"
+>;
 type MaterialSource = Forma2ActualSource & {
 	warehouse?: {
 		invoiceDate?: string | null;
@@ -22,6 +28,7 @@ type MaterialSource = Forma2ActualSource & {
 		importBatchId?: string;
 		declarationAttachment?: MaterialRow["declarationAttachment"];
 		agreementAttachment?: MaterialRow["agreementAttachment"];
+		bisByScope?: Record<string, Partial<MaterialBisState>>;
 	};
 };
 
@@ -57,7 +64,10 @@ export function warehousePositions(data = getData()) {
 	);
 }
 
-export function warehouseRows(data = getData()): MaterialRow[] {
+export function warehouseRows(
+	data = getData(),
+	bisScope?: string,
+): MaterialRow[] {
 	const { sources, allocations } = clientCosts(data);
 	const assignments = new Map(
 		allocations
@@ -67,6 +77,7 @@ export function warehouseRows(data = getData()): MaterialRow[] {
 	return sources.flatMap((source) => {
 		if (source.type !== "material") return [];
 		const assigned = assignments.get(source.id);
+		const bis = bisScope ? source.warehouse?.bisByScope?.[bisScope] : undefined;
 		const splitIds = assigned?.split?.parts.map((part) => part.positionId);
 		return [
 			{
@@ -75,9 +86,9 @@ export function warehouseRows(data = getData()): MaterialRow[] {
 				quantity: source.quantity,
 				cost: source.actualCost,
 				measurementUnit: source.unit || null,
-				categoryId: null,
-				categoryName: null,
-				measurementUnitId: null,
+				categoryId: bis?.categoryId ?? null,
+				categoryName: bis?.categoryName ?? null,
+				measurementUnitId: bis?.measurementUnitId ?? null,
 				invoiceNr: source.invoiceNumber ?? null,
 				invoiceDate: asDate(
 					source.warehouse?.invoiceDate === undefined
@@ -94,8 +105,8 @@ export function warehouseRows(data = getData()): MaterialRow[] {
 				agreementAttachment: source.warehouse?.agreementAttachment,
 				createdAt:
 					asDate(source.warehouse?.createdAt ?? source.date) ?? new Date(0),
-				BISId: null,
-				bisStatus: null,
+				BISId: bis?.BISId ?? null,
+				bisStatus: bis?.bisStatus ?? null,
 				bisApprovers: [],
 				forma2PositionId:
 					splitIds?.[0] ??
@@ -209,6 +220,7 @@ export const warehouseTableActions = {
 				warehouse: {
 					...original.warehouse,
 					createdAt: new Date().toISOString(),
+					bisByScope: undefined,
 				},
 			});
 		});
@@ -265,6 +277,158 @@ export const warehouseTableActions = {
 	| "attachCertificate"
 	| "moveRecordsToProject"
 >;
+
+export type WarehouseBisOptions = Pick<
+	WarehouseProps,
+	"materialConfigurations" | "materialMeasures" | "materialTypes"
+>;
+
+export async function loadWarehouseBisOptions(
+	scope: string,
+	signal?: AbortSignal,
+): Promise<WarehouseBisOptions> {
+	const response = await globalThis.fetch("/api/demo/bis/warehouse", {
+		headers: { "x-ozolu-bis-scope": scope },
+		cache: "no-store",
+		signal,
+	});
+	const data = await response.json();
+	if (!response.ok)
+		throw new Error(
+			data.error ?? "Neizdevās ielādēt BIS materiālu konfigurācijas.",
+		);
+	return data;
+}
+
+function saveMaterialBisState(
+	source: MaterialSource,
+	scope: string,
+	fields: Partial<MaterialBisState>,
+) {
+	source.warehouse ??= {};
+	source.warehouse.bisByScope ??= {};
+	source.warehouse.bisByScope[scope] = {
+		...source.warehouse.bisByScope[scope],
+		...fields,
+	};
+}
+
+const deliveryDate = new Intl.DateTimeFormat("sv-SE", {
+	timeZone: "Europe/Riga",
+	year: "numeric",
+	month: "2-digit",
+	day: "2-digit",
+});
+
+export function warehouseBisTableActions(
+	scope: string,
+): Pick<
+	WarehouseProps,
+	| "exportMaterials"
+	| "sendToBis"
+	| "syncBisRecords"
+	| "updateMaterialConfiguration"
+> {
+	return {
+		exportMaterials: async (_siteId, query) =>
+			queryClientWarehouseMaterials(warehouseRows(getData(), scope), query, {
+				showSpendInsights: false,
+				forma2Positions: warehousePositions(),
+			}).allRows,
+		updateMaterialConfiguration: async (id, config) =>
+			updateMaterial(id, (source) => {
+				saveMaterialBisState(source, scope, {
+					categoryId: config.categoryId,
+					categoryName: config.categoryName || null,
+					measurementUnitId: config.measurementUnitId || null,
+				});
+				if (config.measurementUnit) source.unit = config.measurementUnit;
+			}),
+		sendToBis: async (
+			siteId,
+			id,
+			quantity,
+			categoryId,
+			document,
+			name,
+			date,
+		) => {
+			if (siteId !== DEMO_SITE_ID)
+				throw new Error("Noliktavas projekts nav pieejams.");
+			const source = findMaterial(getData(), id);
+			const existing = source.warehouse?.bisByScope?.[scope];
+			if (existing?.BISId)
+				return {
+					data: {
+						id: existing.BISId,
+						attributes: { status: existing.bisStatus },
+					},
+				};
+			const result = await demoBisRequest(
+				{
+					operation: "send",
+					id,
+					quantity,
+					categoryId,
+					document,
+					name: name ?? source.label,
+					eventDate: deliveryDate.format(date ?? new Date()),
+				},
+				scope,
+				"/warehouse",
+			);
+			const bisId = result.data?.id;
+			if (!bisId)
+				throw new Error("BIS neapstiprināja materiāla ieraksta numuru.");
+			updateMaterial(id, (row) =>
+				saveMaterialBisState(row, scope, {
+					BISId: bisId,
+					bisStatus: result.data.attributes?.status ?? "draft",
+				}),
+			);
+			return result;
+		},
+		syncBisRecords: async () => {
+			const links = warehouseRows(getData(), scope).flatMap((row) =>
+				row.BISId ? [{ id: row.id, BISId: row.BISId }] : [],
+			);
+			const optionsRequest = loadWarehouseBisOptions(scope);
+			const sync = async () => {
+				const records: BisDiaryLink[] = [];
+				for (let start = 0; start < links.length; start += 20) {
+					const result = await demoBisRequest(
+						{ operation: "sync", links: links.slice(start, start + 20) },
+						scope,
+						"/warehouse",
+					);
+					records.push(...result.records);
+				}
+				return records;
+			};
+			const [options, records] = await Promise.all([optionsRequest, sync()]);
+			if (records.length) {
+				const updates = new Map(records.map((row) => [row.id, row]));
+				const previous = new Map(links.map((row) => [row.id, row.BISId]));
+				saveLocal((draft) => {
+					for (const source of clientCosts(draft).sources) {
+						const update = updates.get(source.id);
+						if (
+							source.type === "material" &&
+							update &&
+							source.warehouse?.bisByScope?.[scope]?.BISId ===
+								previous.get(source.id)
+						)
+							saveMaterialBisState(source, scope, {
+								BISId: update.BISId,
+								bisStatus: update.bisStatus,
+							});
+					}
+				});
+			}
+			return { ...options, rows: warehouseRows(getData(), scope) };
+		},
+	};
+}
 
 function addMaterial(draft: LocalData, source: MaterialSource) {
 	const costs = clientCosts(draft);

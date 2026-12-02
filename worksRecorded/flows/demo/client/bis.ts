@@ -2,6 +2,12 @@ import type {
 	BisDiaryLink,
 	GalleryAttachmentOption,
 } from "@/lib/bis/diary-send-options";
+import {
+	DEMO_BIS_PRODUCTION_ORIGIN,
+	DEMO_BIS_TEST_ORIGIN,
+	isProductionDemoBisScope,
+} from "../bis-settings";
+import { readDemoBisLink } from "./bis-links";
 import { getData, saveLocal } from "./store";
 
 const route = "/api/demo/bis";
@@ -9,6 +15,8 @@ const isFixturePhoto = (path: string) =>
 	/^\/demo\/[\w-]+\.(webp|jpg)$/.test(path);
 type DiaryLink = { id: string; BISId: string };
 let activeScope: string | null = null;
+
+export type DemoBisStatus = { scope: string; destination?: string };
 
 export async function demoBisAvailable(signal: AbortSignal) {
 	const response = await globalThis.fetch(route, { signal, cache: "no-store" });
@@ -18,7 +26,15 @@ export async function demoBisAvailable(signal: AbortSignal) {
 			? status.scope
 			: null;
 	if (!signal.aborted) activeScope = scope;
-	return scope;
+	return scope
+		? {
+				scope,
+				destination:
+					typeof status.destination === "string"
+						? status.destination
+						: undefined,
+			}
+		: null;
 }
 
 export function demoBisPhotos(): GalleryAttachmentOption[] {
@@ -40,48 +56,66 @@ export function loadDemoBisOptions(query: string, signal?: AbortSignal | null) {
 	});
 }
 
-export async function demoBisRequest(body: object) {
-	const scope = activeScope;
-	if (!scope) throw new Error("Test House nav pieslēgts.");
-	const response = await globalThis.fetch(route, {
+export async function demoBisRequest(
+	body: object,
+	scope = activeScope,
+	path: "" | "/warehouse" = "",
+) {
+	if (!scope) throw new Error("BIS žurnāls nav pieslēgts.");
+	const response = await globalThis.fetch(`${route}${path}`, {
 		method: "POST",
 		headers: { "Content-Type": "application/json", "x-ozolu-bis-scope": scope },
 		body: JSON.stringify(body),
 	});
 	const result = await response.json();
 	if (!response.ok)
-		throw new Error(result.error ?? "Testa BIS pieprasījums neizdevās.");
-	return "operation" in body && body.operation === "send"
+		throw new Error(result.error ?? "BIS pieprasījums neizdevās.");
+	return "operation" in body &&
+		(body.operation === "send" || body.operation === "approve")
 		? { ...result, scope }
 		: result;
 }
 
-function linkedRecords(): DiaryLink[] {
+function linkedRecords(scope: string | null): DiaryLink[] {
 	return getData().snapshot.diary.rows.flatMap(
-		(row: Record<string, unknown>) =>
-			typeof row.id === "string" &&
-			typeof row.BISId === "string" &&
-			row.demoBisLinked === true &&
-			activeScope !== null &&
-			(row.demoBisScope == null || row.demoBisScope === activeScope)
-				? [{ id: row.id, BISId: row.BISId }]
-				: [],
+		(row: Parameters<typeof readDemoBisLink>[0] & { id: string }) => {
+			const link = readDemoBisLink(row, scope);
+			return link?.BISId ? [{ id: row.id, BISId: link.BISId }] : [];
+		},
 	);
 }
 
+export function hasDemoBisLink(row: Parameters<typeof readDemoBisLink>[0]) {
+	return Boolean(readDemoBisLink(row, activeScope)?.BISId);
+}
+
 export function demoBisRecordLink(id: string) {
-	const link = linkedRecords().find((row) => row.id === id);
-	if (!link) throw new Error("Ieraksts nav piesaistīts Test House žurnālam.");
+	const link = linkedRecords(activeScope).find((row) => row.id === id);
+	if (!link)
+		throw new Error("Ieraksts nav piesaistīts izvēlētajam BIS žurnālam.");
 	return link;
 }
 
-export async function syncDemoBisRecords(links = linkedRecords()) {
+export function demoBisRecordUrl(id: string) {
+	const { BISId } = demoBisRecordLink(id);
+	const origin = isProductionDemoBisScope(activeScope)
+		? DEMO_BIS_PRODUCTION_ORIGIN
+		: DEMO_BIS_TEST_ORIGIN;
+	return `${origin}/bisp/lv/portal/logbooks/performed_works/${encodeURIComponent(BISId)}/edit`;
+}
+
+export async function syncDemoBisRecords(links = linkedRecords(activeScope)) {
+	const scope = activeScope;
+	if (!scope || !links.length) return [];
 	const records: BisDiaryLink[] = [];
 	for (let start = 0; start < links.length; start += 20) {
-		const batch = await demoBisRequest({
-			operation: "sync",
-			links: links.slice(start, start + 20),
-		});
+		const batch = await demoBisRequest(
+			{
+				operation: "sync",
+				links: links.slice(start, start + 20),
+			},
+			scope,
+		);
 		records.push(...batch.records);
 	}
 	if (records.length) {
@@ -92,12 +126,12 @@ export async function syncDemoBisRecords(links = linkedRecords()) {
 				const updated = updates.get(row.id);
 				if (
 					updated &&
-					row.BISId === previous.get(row.id) &&
-					row.demoBisLinked === true
+					readDemoBisLink(row, scope)?.BISId === previous.get(row.id)
 				) {
-					Object.assign(row, updated, {
-						demoBisLinked: Boolean(updated.BISId),
-					});
+					row.demoBisLinks = {
+						...row.demoBisLinks,
+						[scope]: { BISId: updated.BISId, bisStatus: updated.bisStatus },
+					};
 				}
 			}
 		});

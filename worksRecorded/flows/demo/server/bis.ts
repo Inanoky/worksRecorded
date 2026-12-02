@@ -13,16 +13,21 @@ import type {
 	BisMaterialOption,
 	BisResponsiblePersonOption,
 } from "@/lib/bis/diary-send-options";
-import { DEMO_BIS_TEST_ORIGIN as TEST_BIS_ORIGIN } from "../bis-settings";
+import { prisma } from "@/lib/utils/db";
+import {
+	DEMO_BIS_PRODUCTION_ORIGIN as PRODUCTION_BIS_ORIGIN,
+	DEMO_BIS_TEST_ORIGIN as TEST_BIS_ORIGIN,
+} from "../bis-settings";
 import fixture from "../client/fixture.json";
 import { fetchDemoBis } from "./bis-transport";
+import { getProductionDemoBisConnection } from "./production-bis";
 
 const cases = "/bisp/api/portal/bis_cases";
 const measures =
 	"/bisp/api/portal/classifiers?filter[typ_eq]=character_measures";
 const fixturePhotos = new Set(fixture.photos.map((photo) => photo.fileUrl));
 const numericId = z.string().regex(/^[1-9]\d{0,14}$/);
-const date = z
+export const demoBisEventDate = z
 	.string()
 	.regex(/^\d{4}-\d{2}-\d{2}$/)
 	.refine((value) => {
@@ -31,8 +36,8 @@ const date = z
 			Number.isFinite(+parsed) && parsed.toISOString().slice(0, 10) === value
 		);
 	});
-const rowId = z.string().regex(/^[a-zA-Z0-9-]{1,80}$/);
-const link = z.object({ id: rowId, BISId: numericId }).strict();
+export const demoBisRowId = z.string().regex(/^[a-zA-Z0-9-]{1,80}$/);
+const link = z.object({ id: demoBisRowId, BISId: numericId }).strict();
 const approver = z
 	.object({
 		memberId: numericId,
@@ -44,9 +49,9 @@ export const demoBisOperation = z.discriminatedUnion("operation", [
 	z
 		.object({
 			operation: z.literal("send"),
-			id: rowId,
-			eventDate: date,
-			eventDateTo: date.nullish(),
+			id: demoBisRowId,
+			eventDate: demoBisEventDate,
+			eventDateTo: demoBisEventDate.nullish(),
 			description: z.string().trim().min(1).max(2000),
 			employees: z.number().int().positive().max(1000),
 			amount: z.number().finite().positive(),
@@ -93,31 +98,33 @@ export class DemoBisError extends Error {
 	}
 }
 
-type BisRow = {
+export type BisRow = {
 	id: string;
 	attributes?: Record<string, any>;
 	relationships?: Record<string, any>;
 };
 type BisResponse = { data: unknown; links?: { next?: string } };
-type DemoBisClient = Awaited<ReturnType<typeof configuredDemoBis>>;
+type BisOrigin = typeof TEST_BIS_ORIGIN | typeof PRODUCTION_BIS_ORIGIN;
 type SendWork = Extract<
 	z.infer<typeof demoBisOperation>,
 	{ operation: "send" }
 >;
 
-export function testBisPortal(token: string) {
+function demoBisPortal(token: string, origin: BisOrigin, signal?: AbortSignal) {
 	async function request(
 		path: string,
 		method = "GET",
 		data?: unknown,
 	): Promise<BisResponse> {
-		const target = new URL(path, TEST_BIS_ORIGIN);
+		const target = new URL(path, origin);
 		if (
-			target.origin !== TEST_BIS_ORIGIN ||
+			target.origin !== origin ||
+			target.username ||
+			target.password ||
 			!target.pathname.startsWith("/bisp/api/portal/")
 		)
-			throw new DemoBisError("Nederīga testa BIS adrese.", 502);
-		const response = await fetchDemoBis(target, {
+			throw new DemoBisError("Nederīga BIS adrese.", 502);
+		const options: RequestInit = {
 			method,
 			headers: {
 				Authorization: `Bearer ${token}`,
@@ -132,16 +139,26 @@ export function testBisPortal(token: string) {
 					: data === undefined
 						? undefined
 						: JSON.stringify(data),
-		});
+		};
+		const timeout = AbortSignal.timeout(15_000);
+		const response =
+			origin === TEST_BIS_ORIGIN
+				? await fetchDemoBis(target, options)
+				: await fetch(target, {
+						...options,
+						cache: "no-store",
+						redirect: "error",
+						signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+					});
 		if (!response.ok)
 			throw new DemoBisError(
-				`Testa BIS pieprasījums neizdevās (${response.status}).`,
+				`BIS pieprasījums neizdevās (${response.status}).`,
 				response.status,
 			);
 		if (response.status === 204) return { data: null };
 		return response.json().catch(() => {
 			throw new DemoBisError(
-				"Testa BIS neatgrieza derīgu atbildi. Pirms darbības atkārtošanas pārbaudiet testa žurnālu.",
+				"BIS neatgrieza derīgu atbildi. Pirms darbības atkārtošanas pārbaudiet BIS žurnālu.",
 				502,
 			);
 		});
@@ -149,7 +166,7 @@ export function testBisPortal(token: string) {
 	async function list(path: string) {
 		const rows: BisRow[] = [];
 		const seen = new Set<string>();
-		const first = new URL(path, TEST_BIS_ORIGIN);
+		const first = new URL(path, origin);
 		let next: URL | null = first;
 		while (next) {
 			if (
@@ -158,17 +175,21 @@ export function testBisPortal(token: string) {
 				seen.has(next.href) ||
 				seen.size >= 25
 			)
-				throw new DemoBisError("Testa BIS saraksta lapošana neizdevās.", 502);
+				throw new DemoBisError("BIS saraksta lapošana neizdevās.", 502);
 			seen.add(next.href);
 			const page = await request(next.href);
 			if (!Array.isArray(page.data))
-				throw new DemoBisError("Nederīga testa BIS saraksta atbilde.", 502);
+				throw new DemoBisError("Nederīga BIS saraksta atbilde.", 502);
 			rows.push(...page.data);
 			next = page.links?.next ? new URL(page.links.next, first) : null;
 		}
 		return rows;
 	}
 	return { request, list };
+}
+
+export function testBisPortal(token: string) {
+	return demoBisPortal(token, TEST_BIS_ORIGIN);
 }
 
 export async function listTestHouseCases(
@@ -243,6 +264,7 @@ export async function configuredDemoBis(configuration?: {
 	if (!rounds.some((item) => item.id === round.data))
 		throw new DemoBisError("Test House būvdarbu kārta nav pieejama.", 403);
 	return {
+		origin: TEST_BIS_ORIGIN as BisOrigin,
 		caseId: caseId.data,
 		round: round.data,
 		logbook: `${cases}/${caseId.data}/logbook/`,
@@ -250,7 +272,52 @@ export async function configuredDemoBis(configuration?: {
 	};
 }
 
-type Client = NonNullable<DemoBisClient>;
+export type DemoBisClient = NonNullable<
+	Awaited<ReturnType<typeof configuredDemoBis>>
+>;
+type Client = DemoBisClient;
+
+export async function configuredProductionDemoBis(
+	request: Request,
+	userId: string,
+	signal?: AbortSignal,
+) {
+	const connection = await getProductionDemoBisConnection(request, userId);
+	if (!connection?.caseId || !connection.roundId) return null;
+	const { accessToken, caseId, roundId } = connection;
+	const [available, rounds] = await Promise.all([
+		connection.listCases(),
+		connection.listRounds(caseId),
+	]);
+	const selected = available.find((item) => item.id === caseId);
+	const round = rounds.find((item) => item.id === roundId);
+	if (!selected || !round)
+		throw new DemoBisError(
+			"BIS lieta vai būvdarbu kārta vairs nav pieejama.",
+			403,
+		);
+	return {
+		origin: PRODUCTION_BIS_ORIGIN as BisOrigin,
+		caseId,
+		round: roundId,
+		logbook: `${cases}/${caseId}/logbook/`,
+		destination: [
+			selected.caseNumber ?? caseId,
+			selected.constructionName,
+			round.label,
+		]
+			.filter(Boolean)
+			.join(" · "),
+		...demoBisPortal(accessToken, PRODUCTION_BIS_ORIGIN, signal),
+	};
+}
+
+export function demoDiaryScope(client: Client) {
+	const scope = `${client.caseId}:${client.round}`;
+	return client.origin === PRODUCTION_BIS_ORIGIN
+		? `production:${scope}`
+		: scope;
+}
 
 async function referenceOptions(client: Client) {
 	const [drawings, estimates, measurements] = await Promise.all([
@@ -259,7 +326,7 @@ async function referenceOptions(client: Client) {
 		client.list(measures),
 	]);
 	return mapBisDiaryReferences(
-		`ozolu:${client.caseId}:${client.round}`,
+		`ozolu:${demoDiaryScope(client)}`,
 		client.round,
 		drawings,
 		estimates,
@@ -322,11 +389,11 @@ async function materialOptions(client: Client): Promise<BisMaterialOption[]> {
 				const detailLink = row.relationships?.detail?.links?.related;
 				const detailUrl =
 					typeof detailLink === "string"
-						? new URL(detailLink, TEST_BIS_ORIGIN)
+						? new URL(detailLink, client.origin)
 						: null;
 				const detail =
 					(attrs.quantity == null || attrs.construction_material_id == null) &&
-					detailUrl?.origin === TEST_BIS_ORIGIN &&
+					detailUrl?.origin === client.origin &&
 					detailUrl.pathname.startsWith(client.logbook) &&
 					detailUrl.pathname.endsWith("/detail")
 						? ((await client.request(detailUrl.href)).data as BisRow | null)
@@ -411,11 +478,17 @@ async function ownWork(client: Client, value: z.infer<typeof link>) {
 		!String(row.attributes?.description ?? "").startsWith(marker(value.id)) ||
 		String(row.attributes?.case_construction_round_id ?? "") !== client.round
 	)
-		throw new DemoBisError("Ieraksts nepieder Ozolu testa žurnālam.", 403);
+		throw new DemoBisError("Ieraksts nepieder Ozolu žurnālam.", 403);
 	return row;
 }
 
-async function uploadFixturePhoto(client: Client, path: string) {
+export async function uploadDemoBisAsset(
+	client: Client,
+	path: string,
+	attachmentPath:
+		| "performed_work_attachments"
+		| "received_construction_product_attachments",
+) {
 	const fileName = basename(path);
 	const content = await readFile(
 		join(process.cwd(), "public", "demo", fileName),
@@ -424,21 +497,21 @@ async function uploadFixturePhoto(client: Client, path: string) {
 	form.append(
 		"upload[file]",
 		new Blob([new Uint8Array(content)], {
-			type: fileName.endsWith(".webp") ? "image/webp" : "image/jpeg",
+			type: fileName.endsWith(".pdf")
+				? "application/pdf"
+				: fileName.endsWith(".webp")
+					? "image/webp"
+					: "image/jpeg",
 		}),
 		fileName,
 	);
 	form.append("upload[obj_id]", crypto.randomUUID());
 	const upload = (
-		await client.request(
-			`${client.logbook}performed_work_attachments`,
-			"POST",
-			form,
-		)
+		await client.request(`${client.logbook}${attachmentPath}`, "POST", form)
 	).data as BisRow | null;
 	const uuid = upload?.attributes?.temp_uuid;
 	if (typeof uuid !== "string" || !uuid)
-		throw new DemoBisError("Testa BIS neapstiprināja foto augšupielādi.", 502);
+		throw new DemoBisError("BIS neapstiprināja pielikuma augšupielādi.", 502);
 	return { type: "shared_attachments", uuid };
 }
 
@@ -459,7 +532,9 @@ async function sendWork(client: Client, value: SendWork) {
 				person.responsiblePersonType === value.responsiblePersonType,
 		)
 	)
-		throw new DemoBisError("Atbildīgā persona nav pieejama Test House lietā.");
+		throw new DemoBisError(
+			"Atbildīgā persona nav pieejama izvēlētajā BIS lietā.",
+		);
 	if (
 		new Set(value.materials.map((item) => item.constructionMaterialId)).size !==
 			value.materials.length ||
@@ -493,7 +568,9 @@ async function sendWork(client: Client, value: SendWork) {
 		throw new DemoBisError("Norādiet daudzumu izvēlētajā BIS mērvienībā.");
 	const attachments = [];
 	for (const path of new Set(value.attachments))
-		attachments.push(await uploadFixturePhoto(client, path));
+		attachments.push(
+			await uploadDemoBisAsset(client, path, "performed_work_attachments"),
+		);
 	const eventTime = new Intl.DateTimeFormat("lv", {
 		timeZone: "Europe/Riga",
 		hour: "2-digit",
@@ -546,10 +623,14 @@ async function sendWork(client: Client, value: SendWork) {
 		},
 	);
 	const row = response.data as BisRow | null;
+	return sentWork(row);
+}
+
+function sentWork(row: BisRow | null) {
 	const id = String(row?.id ?? "");
 	if (!numericId.safeParse(id).success)
 		throw new DemoBisError(
-			"BIS neapstiprināja ieraksta numuru. Pirms atkārtotas sūtīšanas pārbaudiet testa žurnālu.",
+			"BIS neapstiprināja ieraksta numuru. Pirms atkārtotas sūtīšanas pārbaudiet BIS žurnālu.",
 			502,
 		);
 	return {
@@ -557,6 +638,43 @@ async function sendWork(client: Client, value: SendWork) {
 		bisId: id,
 		response: { data: { id, attributes: { status: remoteStatus(row) } } },
 	};
+}
+
+export function withProductionDemoBisSend<T>(
+	client: Client,
+	key: string,
+	send: () => Promise<T>,
+) {
+	return prisma.$transaction(
+		async (transaction) => {
+			const [lock] = await transaction.$queryRaw<{ locked: boolean }[]>`
+				SELECT pg_try_advisory_xact_lock(hashtext(${`ozolu-bis:${demoDiaryScope(client)}`}), hashtext(${key})) AS locked
+		`;
+			if (!lock?.locked)
+				throw new DemoBisError("Šis ieraksts jau tiek sūtīts uz BIS.", 409);
+			return send();
+		},
+		{ maxWait: 2000, timeout: 45_000 },
+	);
+}
+
+async function sendProductionWork(client: Client, value: SendWork) {
+	return withProductionDemoBisSend(client, value.id, async () => {
+		const search = new URLSearchParams({
+			"search[case_construction_round_id]": client.round,
+			"search[description]": marker(value.id).trim(),
+		});
+		const registered = await client.list(
+			`${client.logbook}performed_works?${search}`,
+		);
+		const existing = registered.find(
+			(row) =>
+				String(row.attributes?.case_construction_round_id ?? "") ===
+					client.round &&
+				String(row.attributes?.description ?? "").startsWith(marker(value.id)),
+		);
+		return existing ? sentWork(existing) : sendWork(client, value);
+	});
 }
 
 async function approverOptions(client: Client, bisId: string) {
@@ -582,7 +700,10 @@ export async function runDemoBisOperation(
 	client: Client,
 	value: z.infer<typeof demoBisOperation>,
 ) {
-	if (value.operation === "send") return sendWork(client, value);
+	if (value.operation === "send")
+		return client.origin === PRODUCTION_BIS_ORIGIN
+			? sendProductionWork(client, value)
+			: sendWork(client, value);
 	if (value.operation === "sync") {
 		const records: BisDiaryLink[] = [];
 		for (let start = 0; start < value.links.length; start += 5) {

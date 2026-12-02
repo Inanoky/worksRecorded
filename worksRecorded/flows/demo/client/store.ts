@@ -14,6 +14,7 @@ import {
 	DEMO_PROJECT_NAME,
 	DEMO_SITE_ID,
 } from "../constants";
+import { readDemoBisLink } from "./bis-links";
 import fixture from "./fixture.json";
 import voiceMessages from "./voice-messages.json";
 
@@ -57,7 +58,7 @@ const listeners = new Set<() => void>();
 const sampleVoiceByRecord: Readonly<Record<string, string>> = voiceMessages;
 let data = hydrate(structuredClone(fixture) as LocalData);
 let restored = false;
-const diaries = new Map<boolean, any>();
+const diaries = new Map<string, any>();
 function hydrate(value: LocalData) {
 	value.snapshot.forma2.data.siteName = DEMO_PROJECT_NAME;
 	if (!value.documents.some((document) => document.id === slabDrawing.id)) {
@@ -299,8 +300,10 @@ function synchronize(next: LocalData) {
 		}));
 	}
 }
-export function getDiarySnapshot(bis: boolean) {
-	if (diaries.has(bis)) return diaries.get(bis);
+export function getDiarySnapshot(bis: boolean, bisScope: string | null = null) {
+	const scope = bis ? null : bisScope;
+	const key = bis ? "bis" : `diary:${scope ?? ""}`;
+	if (diaries.has(key)) return diaries.get(key);
 	const workUnits = new Map<string, string>(
 		data.snapshot.forma2.data.clientCosts.positions
 			.filter((position: LocalRecord) => position.kind === "work")
@@ -345,8 +348,30 @@ export function getDiarySnapshot(bis: boolean) {
 					},
 				},
 			});
-	const snapshot = { ...data.snapshot, config };
-	diaries.set(bis, snapshot);
+	const rawRows = data.snapshot.diary.rows as LocalRecord[];
+	let diary = data.snapshot.diary;
+	if (scope || rawRows.some((row) => row.demoBisLinked)) {
+		diary = {
+			...diary,
+			rows: rawRows.map((row) => {
+				const link = readDemoBisLink(row, scope);
+				return link || row.demoBisLinked
+					? {
+							...row,
+							BISId: link?.BISId ?? null,
+							bisStatus: link?.bisStatus ?? null,
+						}
+					: row;
+			}),
+		};
+	}
+	const snapshot = {
+		...data.snapshot,
+		config,
+		diary,
+		version: `${data.snapshot.version}:${key}`,
+	};
+	diaries.set(key, snapshot);
 	return snapshot;
 }
 

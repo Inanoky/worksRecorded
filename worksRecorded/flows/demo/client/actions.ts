@@ -21,7 +21,9 @@ import { DEMO_PROJECT_NAME, DEMO_SITE_ID } from "../constants";
 import {
 	demoBisPhotos,
 	demoBisRecordLink,
+	demoBisRecordUrl,
 	demoBisRequest,
+	hasDemoBisLink,
 	syncDemoBisRecords,
 } from "./bis";
 import { getData, type LocalData, saveLocal } from "./store";
@@ -80,6 +82,7 @@ function cloneRecord(input: LocalRecord) {
 		bisStatus: null,
 		demoBisLinked: false,
 		demoBisScope: null,
+		demoBisLinks: undefined,
 		id: crypto.randomUUID(),
 		createdAt: new Date(),
 		fimaNumber: Math.max(0, ...rows().map((row) => row.fimaNumber ?? 0)) + 1,
@@ -453,7 +456,7 @@ const handlers: Record<string, Handler> = {
 	getAllPhotos: () => getData().photos,
 	sendSiteDiaryRecordToBis: async (id: string, options: LocalRecord) => {
 		const row = record(id);
-		if (row.BISId) throw new Error("Ieraksts jau nosūtīts uz testa BIS.");
+		if (hasDemoBisLink(row)) throw new Error("Ieraksts jau nosūtīts uz BIS.");
 		const result = await demoBisRequest({
 			operation: "send",
 			id,
@@ -476,10 +479,13 @@ const handlers: Record<string, Handler> = {
 			),
 		});
 		changeRecord(id, {
-			BISId: result.bisId,
-			bisStatus: result.response.data.attributes.status,
-			demoBisLinked: true,
-			demoBisScope: result.scope,
+			demoBisLinks: {
+				...record(id).demoBisLinks,
+				[result.scope]: {
+					BISId: result.bisId,
+					bisStatus: result.response.data.attributes.status,
+				},
+			},
 		});
 		return result;
 	},
@@ -499,11 +505,15 @@ const handlers: Record<string, Handler> = {
 			link,
 			approvers,
 		});
-		changeRecord(id, { bisStatus: result.status });
+		changeRecord(id, {
+			demoBisLinks: {
+				...record(id).demoBisLinks,
+				[result.scope]: { BISId: link.BISId, bisStatus: result.status },
+			},
+		});
 		return result;
 	},
-	getSiteDiaryRecordBisUrl: (id: string) =>
-		`https://test.bis.gov.lv/bisp/lv/portal/logbooks/performed_works/${encodeURIComponent(demoBisRecordLink(id).BISId)}/edit`,
+	getSiteDiaryRecordBisUrl: demoBisRecordUrl,
 	syncDeletedSiteDiaryBisRecords: async () => {
 		const records = await syncDemoBisRecords();
 		const clearedRecordIds = records

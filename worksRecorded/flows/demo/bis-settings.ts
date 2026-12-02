@@ -5,6 +5,11 @@ import type {
 
 export const DEMO_SETTINGS_PATH = "/demo#settings";
 export const DEMO_BIS_TEST_ORIGIN = "https://test.bis.gov.lv";
+export const DEMO_BIS_PRODUCTION_ORIGIN = "https://bis.gov.lv";
+
+export function isProductionDemoBisScope(scope: string | null) {
+	return scope?.startsWith("production:") ?? false;
+}
 
 export type DemoBisSettings = {
 	access: "signed-out" | "forbidden" | "admin";

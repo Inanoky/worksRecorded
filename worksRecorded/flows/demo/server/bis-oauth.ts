@@ -10,7 +10,11 @@ import {
 import { getKindeServerSession } from "@kinde-oss/kinde-auth-nextjs/server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { DEMO_BIS_TEST_ORIGIN, DEMO_SETTINGS_PATH } from "../bis-settings";
+import {
+	DEMO_BIS_PRODUCTION_ORIGIN,
+	DEMO_BIS_TEST_ORIGIN,
+	DEMO_SETTINGS_PATH,
+} from "../bis-settings";
 import { fetchDemoBis } from "./bis-transport";
 
 export const DEMO_BIS_STATE_PREFIX = "ozolu-";
@@ -37,7 +41,9 @@ export function isDemoBisOwner(userId: string | null | undefined) {
 }
 
 export function usesProductionDemoBis() {
-	return process.env.BIS_BASE_URL?.replace(/\/+$/, "") === "https://bis.gov.lv";
+	return (
+		process.env.BIS_BASE_URL?.replace(/\/+$/, "") === DEMO_BIS_PRODUCTION_ORIGIN
+	);
 }
 
 export async function demoBisAccess() {

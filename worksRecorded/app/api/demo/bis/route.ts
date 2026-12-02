@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import {
 	configuredDemoBis,
+	configuredProductionDemoBis,
 	DemoBisError,
 	demoBisLoaders,
 	demoBisOperation,
+	demoDiaryScope,
 	runDemoBisOperation,
 } from "@/flows/demo/server/bis";
 import {
@@ -28,62 +30,87 @@ function failure(error: unknown) {
 	return error instanceof DemoBisError
 		? json(
 				{ error: error.message },
-				error.status === 422 ? 422 : error.status === 401 ? 401 : 502,
+				[401, 403, 409, 422].includes(error.status) ? error.status : 502,
 			)
 		: json(
 				{
 					error:
-						"Testa BIS darbību neizdevās apstiprināt. Pārbaudiet testa žurnālu pirms atkārtošanas.",
+						"BIS darbību neizdevās apstiprināt. Pārbaudiet BIS žurnālu pirms atkārtošanas.",
 				},
 				502,
 			);
 }
 
-function readConnection(request: Request, userId: string) {
+async function loadDiaryConnection(
+	request: Request,
+	userId: string,
+	refresh = false,
+	signal?: AbortSignal,
+) {
+	if (usesProductionDemoBis()) {
+		return {
+			client: await configuredProductionDemoBis(request, userId, signal),
+			requiresScope: true,
+		};
+	}
 	const config = demoBisOAuthConfig(new URL(request.url).origin);
-	return { config, connection: readDemoBisConnection(request, userId, config) };
+	const connection = readDemoBisConnection(request, userId, config);
+	const current =
+		refresh && connection && config && demoBisNeedsRefresh(connection)
+			? await refreshDemoBisConnection(config, connection)
+			: connection;
+	const client =
+		current || !config
+			? await configuredDemoBis(current ?? undefined).catch(
+					(error: unknown) => {
+						if (!refresh) throw error;
+						return null;
+					},
+				)
+			: null;
+	return {
+		client,
+		requiresScope: Boolean(connection),
+		persistRefresh:
+			config && current && current !== connection
+				? (response: NextResponse) =>
+						writeDemoBisConnection(response, request, config, current)
+				: undefined,
+	};
 }
 
 export async function GET(request: Request) {
 	const kind = new URL(request.url).searchParams.get("kind");
-	if (usesProductionDemoBis()) return kind ? unavailable() : disabled();
 	try {
 		const session = await demoBisAccess();
 		if (session.access !== "admin") return kind ? unavailable() : disabled();
 		if (kind && !Object.hasOwn(demoBisLoaders, kind))
-			return json({ error: "Nezināms testa BIS saraksts." }, 400);
-		const { config, connection } = readConnection(request, session.userId);
-		const current =
-			!kind && connection && config && demoBisNeedsRefresh(connection)
-				? await refreshDemoBisConnection(config, connection)
-				: connection;
+			return json({ error: "Nezināms BIS saraksts." }, 400);
+		const { client, persistRefresh } = await loadDiaryConnection(
+			request,
+			session.userId,
+			!kind,
+		);
 		if (!kind) {
-			let response: NextResponse;
-			try {
-				const client =
-					current || !config
-						? await configuredDemoBis(current ?? undefined)
-						: null;
-				response = client
-					? json({ enabled: true, scope: `${client.caseId}:${client.round}` })
-					: disabled();
-			} catch {
-				response = disabled();
-			}
-			return config && current && current !== connection
-				? writeDemoBisConnection(response, request, config, current)
-				: response;
+			const response = client
+				? json({
+						enabled: true,
+						scope: demoDiaryScope(client),
+						...("destination" in client
+							? { destination: client.destination }
+							: {}),
+					})
+				: disabled();
+			return persistRefresh?.(response) ?? response;
 		}
-		const client =
-			current || !config ? await configuredDemoBis(current ?? undefined) : null;
 		if (!client) return unavailable();
+		const scoped = request.headers.get("x-ozolu-bis-scope");
 		if (
-			request.headers.get("x-ozolu-bis-scope") &&
-			request.headers.get("x-ozolu-bis-scope") !==
-				`${client.caseId}:${client.round}`
+			(usesProductionDemoBis() || scoped) &&
+			scoped !== demoDiaryScope(client)
 		)
 			return json(
-				{ error: "Test House iestatījumi ir mainīti. Atjaunojiet žurnālu." },
+				{ error: "BIS iestatījumi ir mainīti. Atjaunojiet žurnālu." },
 				409,
 			);
 		return json({
@@ -95,7 +122,6 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-	if (usesProductionDemoBis()) return unavailable();
 	if (request.headers.get("origin") !== new URL(request.url).origin)
 		return unavailable();
 	try {
@@ -106,24 +132,30 @@ export async function POST(request: Request) {
 			return json({ error: "Pieprasījums ir pārāk liels." }, 413);
 		const parsed = demoBisOperation.safeParse(JSON.parse(body));
 		if (!parsed.success)
-			return json({ error: "Pārbaudiet testa BIS pieprasījuma datus." }, 400);
-		const { config, connection } = readConnection(request, session.userId);
-		const client =
-			connection || !config
-				? await configuredDemoBis(connection ?? undefined)
-				: null;
+			return json({ error: "Pārbaudiet BIS pieprasījuma datus." }, 400);
+		if (
+			usesProductionDemoBis() &&
+			parsed.data.operation !== "send" &&
+			parsed.data.operation !== "sync"
+		)
+			return unavailable();
+		const { client, requiresScope } = await loadDiaryConnection(
+			request,
+			session.userId,
+			false,
+			AbortSignal.timeout(42_000),
+		);
 		if (!client) return unavailable();
 		const scoped = request.headers.get("x-ozolu-bis-scope");
-		const scope = `${client.caseId}:${client.round}`;
-		if ((connection || scoped) && scoped !== scope)
+		if ((requiresScope || scoped) && scoped !== demoDiaryScope(client))
 			return json(
-				{ error: "Test House iestatījumi ir mainīti. Atjaunojiet žurnālu." },
+				{ error: "BIS iestatījumi ir mainīti. Atjaunojiet žurnālu." },
 				409,
 			);
 		return json(await runDemoBisOperation(client, parsed.data));
 	} catch (error) {
 		return error instanceof SyntaxError
-			? json({ error: "Nederīgs testa BIS pieprasījums." }, 400)
+			? json({ error: "Nederīgs BIS pieprasījums." }, 400)
 			: failure(error);
 	}
 }

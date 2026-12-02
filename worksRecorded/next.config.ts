@@ -15,6 +15,11 @@ const nextConfig: NextConfig = {
 	serverExternalPackages: ["@napi-rs/canvas", "pdfjs-dist", "@embedpdf/pdfium"],
 	outputFileTracingIncludes: {
 		"/api/demo/bis": ["./public/demo/*.webp", "./public/demo/*.jpg"],
+		"/api/demo/bis/warehouse": [
+			"./public/demo/material-invoice-*.pdf",
+			"./public/demo/ozolu-parauga-rekins.pdf",
+			"./public/demo/ozolu-materialu-papildpiegade.pdf",
+		],
 		"/api/uploadthing": [
 			"./node_modules/@embedpdf/pdfium/dist/pdfium.wasm",
 			"./node_modules/pdfjs-dist/standard_fonts/**",

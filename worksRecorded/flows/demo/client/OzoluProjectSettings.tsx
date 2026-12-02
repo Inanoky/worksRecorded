@@ -17,7 +17,7 @@ const endpoint = "/api/demo/bis/settings";
 const testDescription =
 	"Pieslēdziet BIS testa vidi un izvēlieties Test House būvdarbu kārtu Ozolu izmēģinājuma žurnālam.";
 const productionDescription =
-	"Pieslēdziet BIS un izvēlieties būvniecības lietu un būvdarbu kārtu. Ozolu parauga ieraksti paliek WorksRecorded.";
+	"Pieslēdziet BIS un izvēlieties būvniecības lietu un būvdarbu kārtu, uz kuru sūtīt žurnāla ierakstus.";
 const oauthMessages: Record<string, string> = {
 	connected:
 		"BIS konts ir pieslēgts. Izvēlieties būvniecības lietu un būvdarbu kārtu.",

@@ -715,7 +715,9 @@ export default function SiteDiaryCalendar({
   bisEnabled = true,
   constructionBisTools = false,
   bisActCreation = true,
+  bisApprovalEnabled = true,
   bisConnectionScope,
+  bisSendDestination,
   sourceSidebar = false,
   organizationLanguage,
   isZtcFlow = false,
@@ -734,7 +736,9 @@ export default function SiteDiaryCalendar({
   bisEnabled?: boolean;
   constructionBisTools?: boolean;
   bisActCreation?: boolean;
+  bisApprovalEnabled?: boolean;
   bisConnectionScope?: string;
+  bisSendDestination?: string;
   sourceSidebar?: boolean;
   organizationLanguage?: string | null;
   isZtcFlow?: boolean;
@@ -1319,6 +1323,10 @@ export default function SiteDiaryCalendar({
       currentBisScope.current = null;
     };
   }, [bisScope]);
+  React.useEffect(() => {
+    setBisSentRowIds(new Set());
+    setBisApprovalStatusByRowId({});
+  }, [bisConnectionScope]);
   React.useEffect(() => {
     if (!constructionBisEnabled || !bisSendOptions.measurements.data) return;
     const options = bisSendOptions.measurements.data;
@@ -3161,6 +3169,7 @@ export default function SiteDiaryCalendar({
   }, [galleryAttachmentPage, galleryTotalPages]);
 
   const openApprovalDialog = async (row: DiaryRow) => {
+    if (!bisApprovalEnabled) return;
     if (!row.id || !row.BISId) {
       toast.error(toastMessages.sendSiteDiaryToBisFirst);
       return;
@@ -5326,7 +5335,7 @@ export default function SiteDiaryCalendar({
                                               )}
                                             </Button>
 
-                                            {isSent ? (
+                                            {isSent && bisApprovalEnabled ? (
                                               <Button
                                                 size="sm"
                                                 variant="outline"
@@ -5967,7 +5976,7 @@ export default function SiteDiaryCalendar({
                                                         t.sendToBis
                                                       )}
                                                     </Button>
-                                                  ) : (
+                                                  ) : bisApprovalEnabled ? (
                                                     <Button
                                                       size="sm"
                                                       variant="outline"
@@ -5999,6 +6008,8 @@ export default function SiteDiaryCalendar({
                                                         t.sendForApproval
                                                       )}
                                                     </Button>
+                                                  ) : (
+                                                    <span className="text-sm text-muted-foreground">{t.sentToBis}</span>
                                                   )}
                                                 </TableCell>
                                               ) : null}
@@ -6588,6 +6599,10 @@ export default function SiteDiaryCalendar({
                                                   );
                                                 }
 
+                                                if (!bisApprovalEnabled) {
+                                                  return <span className="text-sm text-muted-foreground">{t.sentToBis}</span>;
+                                                }
+
                                                 return (
                                                   <Button
                                                     size="sm"
@@ -6931,6 +6946,9 @@ export default function SiteDiaryCalendar({
                 <DialogTitle>{t.selectBisMaterialsDialogTitle}</DialogTitle>
                 <DialogDescription className="text-xs text-muted-foreground">
                   {t.selectBisMaterialsDialogDescription}
+                  {bisSendDestination ? (
+                    <span className="mt-1 block font-medium text-foreground">BIS · {bisSendDestination}</span>
+                  ) : null}
                 </DialogDescription>
               </DialogHeader>
 

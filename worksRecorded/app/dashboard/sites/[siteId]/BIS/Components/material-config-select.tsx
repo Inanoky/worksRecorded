@@ -127,6 +127,7 @@ export default function MaterialConfigSelect({
   recordId,
   value,
   disabled,
+  allowCreate = true,
   onSave,
   onCreate,
   categories,
@@ -140,6 +141,7 @@ export default function MaterialConfigSelect({
   recordId: string
   value?: string | null
   disabled?: boolean
+  allowCreate?: boolean
   onSave: (
     recordId: string,
     config: {
@@ -323,7 +325,7 @@ export default function MaterialConfigSelect({
             />
           </div>
           <SelectItem value={NO_MATCH_VALUE}>{messages.noConfiguration}</SelectItem>
-          <SelectItem value={CREATE_VALUE}>{messages.createConfigurationOption}</SelectItem>
+          {allowCreate ? <SelectItem value={CREATE_VALUE}>{messages.createConfigurationOption}</SelectItem> : null}
 
           {filteredCategories.map((config) => (
             <SelectItem key={config.id} value={config.id}>

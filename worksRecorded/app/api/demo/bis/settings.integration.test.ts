@@ -283,13 +283,15 @@ it("uses the standard production BIS callback for the demo owner", async () => {
 	);
 });
 
-it("uses the existing production connection for case selection and keeps the sample diary local", async () => {
+it("enables production sending after case and round selection without sending a record", async () => {
 	process.env.BIS_BASE_URL = "https://bis.gov.lv/";
 	mockEnsureToken.mockResolvedValue({ accessToken: "live-access" });
 	mockListCases.mockResolvedValue([
 		{ id: "301", constructionName: "Authorized case" },
 	]);
-	mockListRounds.mockResolvedValue([{ id: "401", name: "Authorized round" }]);
+	mockListRounds.mockResolvedValue([
+		{ id: "401", name: "Authorized round", label: "Authorized round" },
+	]);
 	const initial = await settings(request(`${api}/settings`));
 	expect(await initial.json()).toMatchObject({
 		environment: "production",
@@ -312,6 +314,9 @@ it("uses the existing production connection for case selection and keeps the sam
 		saveRequest({ operation: "selectCase", id: "301" }, cookie),
 	);
 	cookie = selected.headers.get("set-cookie")?.split(";")[0] ?? "";
+	expect(await (await status(request(api, cookie))).json()).toEqual({
+		enabled: false,
+	});
 	const savedRound = await update(
 		saveRequest({ operation: "selectRound", id: "401" }, cookie),
 	);
@@ -323,7 +328,9 @@ it("uses the existing production connection for case selection and keeps the sam
 	});
 	expect(mockListRounds).toHaveBeenCalledWith("live-access", "301");
 	expect(await (await status(request(api, cookie))).json()).toEqual({
-		enabled: false,
+		enabled: true,
+		scope: "production:301:401",
+		destination: "301 · Authorized case · Authorized round",
 	});
 	expect(
 		(
@@ -331,6 +338,11 @@ it("uses the existing production connection for case selection and keeps the sam
 				new Request(api, {
 					method: "POST",
 					headers: { Origin: origin, Cookie: cookie },
+					body: JSON.stringify({
+						operation: "approve",
+						link: { id: "row", BISId: "123" },
+						approvers: [{ memberId: "10", memberType: "Person", level: 1 }],
+					}),
 				}),
 			)
 		).status,

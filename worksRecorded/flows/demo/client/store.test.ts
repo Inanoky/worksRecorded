@@ -193,6 +193,39 @@ it("adds the fourth-floor drawing to saved demo data without resetting edits", (
 	expect(restored.snapshot.drawings).toHaveLength(3);
 });
 
+it("keeps a sent BIS record linked only to the selected case and round", async () => {
+	const { demoBisAvailable } = await import("./bis");
+	const scope = "production:301:401";
+	const row = store.getDiarySnapshot(false).diary.rows[0];
+	const fetch = jest
+		.fn()
+		.mockResolvedValueOnce(Response.json({ enabled: true, scope }))
+		.mockResolvedValueOnce(
+			Response.json({
+				bisId: "750",
+				response: { data: { attributes: { status: "draft" } } },
+			}),
+		);
+	Object.assign(globalThis, { fetch });
+	await demoBisAvailable(new AbortController().signal);
+	await invoke("", "sendSiteDiaryRecordToBis", [
+		row.id,
+		{ amount: 12, measurement: "12" },
+	]);
+	expect(fetch.mock.calls[1][1].headers["x-ozolu-bis-scope"]).toBe(scope);
+	expect(store.getDiarySnapshot(false, scope).diary.rows[0]).toMatchObject({
+		BISId: "750",
+		bisStatus: "draft",
+	});
+	expect(
+		store.getDiarySnapshot(false, "production:301:402").diary.rows[0].BISId,
+	).toBeNull();
+	expect(store.getDiarySnapshot(true).diary.rows[0].BISId).toBeNull();
+	expect(await invoke("", "getSiteDiaryRecordBisUrl", [row.id])).toBe(
+		"https://bis.gov.lv/bisp/lv/portal/logbooks/performed_works/750/edit",
+	);
+});
+
 it("returns both pages of gallery photos in the format the gallery expects", async () => {
 	const endpoint = `/api/sites/${DEMO_SITE_ID}/photos`;
 	const first = await (await store.localFetch(`${endpoint}?page=1`)).json();
@@ -311,6 +344,50 @@ it("uses the same material record in the warehouse and Forma 2", async () => {
 		warehouseRows().find((row) => row.id === material.id)?.forma2PositionId,
 	).toBeNull();
 	expect(getPosition().actualMaterialCost).toBe(previous - material.cost);
+});
+
+it("keeps warehouse BIS configuration and receipt status with the selected scope", async () => {
+	const { warehouseRows, warehouseBisTableActions } = await import(
+		"./warehouse"
+	);
+	const row = warehouseRows()[0];
+	const scope = "production:301:401";
+	const actions = warehouseBisTableActions(scope);
+	const fetch = jest
+		.fn()
+		.mockResolvedValueOnce(
+			Response.json({ data: { id: "880", attributes: { status: "draft" } } }),
+		);
+	Object.assign(globalThis, { fetch });
+	await actions.updateMaterialConfiguration(row.id, {
+		categoryId: "10",
+		categoryName: "Betons",
+		measurementUnitId: "12",
+		measurementUnit: "m3",
+	});
+	await actions.sendToBis(
+		DEMO_SITE_ID,
+		row.id,
+		2,
+		"10",
+		row.sourcePhoto ?? undefined,
+		"Betons",
+		new Date("2026-11-20T10:00:00Z"),
+	);
+	expect(fetch).toHaveBeenCalledWith(
+		"/api/demo/bis/warehouse",
+		expect.objectContaining({
+			headers: expect.objectContaining({ "x-ozolu-bis-scope": scope }),
+		}),
+	);
+	expect(warehouseRows(store.getData(), scope)[0]).toMatchObject({
+		BISId: "880",
+		bisStatus: "draft",
+		categoryId: "10",
+	});
+	expect(warehouseRows(store.getData(), "production:301:402")[0]).toMatchObject(
+		{ BISId: null, categoryId: null },
+	);
 });
 
 it("imports the provided sample once and keeps its invoice group together", async () => {

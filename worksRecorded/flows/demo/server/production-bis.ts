@@ -58,6 +58,7 @@ export async function getProductionDemoBisConnection(
 	const token = (await ensureUserBisAccessToken(userId))?.accessToken;
 	if (!token) return null;
 	return {
+		accessToken: token,
 		caseId: selection.caseId,
 		roundId: selection.roundId,
 		listCases: () => fetchBisAvailableCases(token),
