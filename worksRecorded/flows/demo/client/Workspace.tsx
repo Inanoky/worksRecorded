@@ -33,7 +33,10 @@ import { DefaultConstructionSpendingPreview } from "@/flows/default-construction
 import { DiarySaveProvider } from "@/flows/default-construction/frontend/DiarySaveProvider";
 import { Forma2RefreshContext } from "@/flows/default-construction/frontend/forma2-client-refresh";
 import VisualView from "@/flows/default-construction/visual/VisualView";
-import { isProductionDemoBisScope } from "../bis-settings";
+import {
+	DEMO_BIS_PRODUCTION_ORIGIN,
+	isProductionDemoBisScope,
+} from "../bis-settings";
 import {
 	DEMO_ORGANIZATION_ID,
 	DEMO_PROJECT_NAME,
@@ -41,7 +44,6 @@ import {
 } from "../constants";
 import { type DemoBisStatus, demoBisAvailable } from "./bis";
 import { navigate, useView, type ViewName } from "./navigation";
-import { OzoluCopiedWorks } from "./OzoluCopiedWorks";
 import { OzoluProjectSettings } from "./OzoluProjectSettings";
 import { OzoluWarehouse } from "./OzoluWarehouse";
 import { ozoluSpendingInput } from "./spending";
@@ -87,6 +89,24 @@ export default function OzoluWorkspace() {
 		null,
 	);
 	const bisScope = bisConnection?.scope ?? null;
+	const linkedBisRows = useMemo(
+		() =>
+			bisConnection?.copiedWorks?.map((record) => ({
+				id: record.id,
+				Date: record.date,
+				Location: record.location,
+				Works: record.work,
+				Amounts: record.quantity,
+				Units: record.unit,
+				Comments: record.description,
+				WorkersInvolved: record.workers,
+				TimeInvolved: record.hours,
+				BISId: record.bisId,
+				bisStatus: record.bisStatus,
+				externalBisRecordUrl: `${DEMO_BIS_PRODUCTION_ORIGIN}/bisp/lv/portal/logbooks/performed_works/${encodeURIComponent(record.bisId)}/edit`,
+			})),
+		[bisConnection?.copiedWorks],
+	);
 	const bisStatusRequest = useRef<AbortController | null>(null);
 	const refreshBisStatus = useCallback(() => {
 		bisStatusRequest.current?.abort();
@@ -181,9 +201,6 @@ export default function OzoluWorkspace() {
 									aria-label={label}
 								>
 									<WorkspaceView active={active === view || view === "visual"}>
-										{view === "diary" && bisConnection?.copiedWorks?.length ? (
-											<OzoluCopiedWorks records={bisConnection.copiedWorks} />
-										) : null}
 										{view === "bis" || view === "diary" ? (
 											<SiteDiary
 												siteId={DEMO_SITE_ID}
@@ -201,6 +218,9 @@ export default function OzoluWorkspace() {
 												}
 												bisConnectionScope={
 													view === "diary" ? (bisScope ?? undefined) : undefined
+												}
+												linkedBisRows={
+													view === "diary" ? linkedBisRows : undefined
 												}
 												sourceSidebar
 												limeniClientDiary

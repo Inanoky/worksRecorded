@@ -280,6 +280,7 @@ type DiaryRow = {
 
   BISId?: string | null;
   bisStatus?: string | null;
+  externalBisRecordUrl?: string;
   prodevBisReview?: ProdevBisReview;
   prodevBisReviewGroupId?: string;
   prodevBisWorkLink?: ProdevBisWorkLink;
@@ -718,6 +719,7 @@ export default function SiteDiaryCalendar({
   bisApprovalEnabled = true,
   bisConnectionScope,
   bisSendDestination,
+  linkedBisRows,
   sourceSidebar = false,
   organizationLanguage,
   isZtcFlow = false,
@@ -739,6 +741,7 @@ export default function SiteDiaryCalendar({
   bisApprovalEnabled?: boolean;
   bisConnectionScope?: string;
   bisSendDestination?: string;
+  linkedBisRows?: readonly (DiaryRow & { id: string; externalBisRecordUrl: string; BISId: string })[];
   sourceSidebar?: boolean;
   organizationLanguage?: string | null;
   isZtcFlow?: boolean;
@@ -840,7 +843,11 @@ export default function SiteDiaryCalendar({
   const [confirmedRows, setRows] = React.useState<DiaryRow[]>([]);
   const { queue: diarySaveQueue, snapshot: diarySaveSnapshot } = useDiarySaveQueue(siteId, batchEditing && !isZtcFlow);
   const projectedRows = React.useMemo(() => diarySaveQueue ? diarySaveQueue.project(confirmedRows) : confirmedRows, [confirmedRows, diarySaveQueue, diarySaveSnapshot.items]);
-  const rows = isZtcFlow && ztcRowsScope.current !== ztcWorkspace.key ? EMPTY_ZTC_ROWS : projectedRows;
+  const diaryRows = React.useMemo(
+    () => linkedBisRows?.length ? [...projectedRows, ...linkedBisRows] : projectedRows,
+    [projectedRows, linkedBisRows],
+  );
+  const rows = isZtcFlow && ztcRowsScope.current !== ztcWorkspace.key ? EMPTY_ZTC_ROWS : diaryRows;
   const [serverMediaOnlyDays, setMediaOnlyDays] = React.useState<
     MediaOnlyDaySummary[]
   >([]);
@@ -1557,7 +1564,7 @@ export default function SiteDiaryCalendar({
       return;
     }
     if (clientDiary) {
-      const cachedRows = limeniProjectSeed.current?.diary.rows ?? rows;
+      const cachedRows = linkedBisRows?.length ? rows : limeniProjectSeed.current?.diary.rows ?? rows;
       setFilledDays([...new Set(cachedRows.flatMap(row => {
         const date = row.Date ? new Date(row.Date) : null;
         return date && date.getFullYear() === currentYear && date.getMonth() === currentMonth ? [date.getDate()] : [];
@@ -1581,7 +1588,7 @@ export default function SiteDiaryCalendar({
       month: currentMonth,
       flowId: siteDiaryFlowId,
     }).then(setFilledDays);
-  }, [siteId, currentMonth, currentYear, siteDiaryFlowId, viewMode, fimaClientData, isZtcSite, ztcWorkspace.data,clientDiary,rows,initialLimeniProject]);
+  }, [siteId, currentMonth, currentYear, siteDiaryFlowId, viewMode, fimaClientData, isZtcSite, ztcWorkspace.data,clientDiary,rows,initialLimeniProject,linkedBisRows]);
 
   const fimaFilterKey = JSON.stringify({
     dateFrom: dateFrom ? toLocalDateKey(dateFrom) : null,
@@ -2389,6 +2396,7 @@ export default function SiteDiaryCalendar({
     () =>
       keywordMatchedDayGroups.flatMap((group) =>
         group.rows
+          .filter((row) => !row.externalBisRecordUrl)
           .map((row) => row.id)
           .filter((id): id is string => Boolean(id)),
       ),
@@ -2742,6 +2750,7 @@ export default function SiteDiaryCalendar({
     const cachedRows = rows.filter((row) => {
       const rowDate = new Date(row.Date);
       return (
+        !row.externalBisRecordUrl &&
         !Number.isNaN(rowDate.getTime()) && toLocalDateKey(rowDate) === dateKey
       );
     });
@@ -2758,7 +2767,7 @@ export default function SiteDiaryCalendar({
   };
 
   const openRecordDialog = (row: DiaryRow, fallbackDate: Date) => {
-    if (!row.id) return;
+    if (!row.id || row.externalBisRecordUrl) return;
     const rowDate = new Date(row.Date);
     const date = Number.isNaN(rowDate.getTime()) ? fallbackDate : rowDate;
 
@@ -3548,6 +3557,14 @@ export default function SiteDiaryCalendar({
       toast.error(e?.message ?? toastMessages.failedOpenRecordInBis);
     }
   };
+  const renderExternalBisRecord = (href: string) => (
+    <Button asChild size="sm" variant="outline" className="h-8">
+      <a href={href} target="_blank" rel="noopener noreferrer">
+        {t.openInBis}
+        <ExternalLink aria-hidden="true" className="h-3 w-3" />
+      </a>
+    </Button>
+  );
   const renderProdevBisStatus = (row: DiaryRow) => {
     const status = row.prodevBisWorkLink?.status
       ?? (row.id ? bisApprovalStatusByRowId[row.id] : undefined)
@@ -4910,7 +4927,7 @@ export default function SiteDiaryCalendar({
                                         ) ?? undefined)
                                   }
                                 >
-                                  {r.id ? (
+                                  {r.id && !r.externalBisRecordUrl ? (
                                     <div className="mb-2 flex items-center justify-end gap-2">
                                       {fimaDiary ? <FimaOpenRecordButton onOpen={(trigger) => openFimaRecord(r, trigger)} /> : null}
                                       <Checkbox
@@ -5279,7 +5296,7 @@ export default function SiteDiaryCalendar({
                                   ) : null}
                                   {bisUiEnabled && !(prodevBisReview && (r.prodevBisWorkLink || r.prodevMaterialDeliveryDraft)) ? (
                                     <div className="mt-2 flex flex-wrap gap-2">
-                                      {(() => {
+                                      {r.externalBisRecordUrl ? renderExternalBisRecord(r.externalBisRecordUrl) : (() => {
                                         const approvalStatus = r.id
                                           ? bisApprovalStatusByRowId[r.id]
                                           : null;
@@ -5379,7 +5396,7 @@ export default function SiteDiaryCalendar({
                                         )}
                                       </Badge>
 
-                                      <DropdownMenu>
+                                      {!r.externalBisRecordUrl ? <DropdownMenu>
                                         <DropdownMenuTrigger asChild>
                                           <Button
                                             size="sm"
@@ -5432,9 +5449,9 @@ export default function SiteDiaryCalendar({
                                             {t.openInBis}
                                           </DropdownMenuItem>
                                         </DropdownMenuContent>
-                                      </DropdownMenu>
+                                      </DropdownMenu> : null}
                                     </div>
-                                  ) : (
+                                  ) : !r.externalBisRecordUrl ? (
                                     <div className="mt-2">
                                       <Button
                                         size="sm"
@@ -5447,9 +5464,9 @@ export default function SiteDiaryCalendar({
                                         {t.copyToDate}
                                       </Button>
                                     </div>
-                                  )}
+                                  ) : null}
 
-                                  {sourceSidebar ? (
+                                  {r.externalBisRecordUrl ? null : sourceSidebar ? (
                                     <div className="mt-2"><DiarySourceTrigger row={r} onOpen={(button) => showSource(r, button)} /></div>
                                   ) : r.originalUserComment ||
                                   r.originalAudioUrl || r.sectionMapping ? (
@@ -5497,6 +5514,7 @@ export default function SiteDiaryCalendar({
                             >
                               {(() => {
                                 const dayRecordIds = group.rows
+                                  .filter((row) => !row.externalBisRecordUrl)
                                   .map((r) => r.id)
                                   .filter((id): id is string => Boolean(id));
                                 const selectedDayCount = dayRecordIds.filter(
@@ -6146,6 +6164,7 @@ export default function SiteDiaryCalendar({
                                         >
                                           <Checkbox
                                             checked={allDaySelected}
+                                            disabled={!dayRecordIds.length}
                                             onCheckedChange={(checked) =>
                                               handleToggleSelectForDay(
                                                 dayRecordIds,
@@ -6313,7 +6332,7 @@ export default function SiteDiaryCalendar({
                                             className="align-top px-3 py-3 text-center"
                                             style={{ width: 52 }}
                                           >
-                                            {row.id ? (
+                                            {row.id && !row.externalBisRecordUrl ? (
                                               <Checkbox
                                                 checked={selectedRecordIds.has(
                                                   row.id,
@@ -6536,6 +6555,7 @@ export default function SiteDiaryCalendar({
                                               {(() => {
                                                 const originalRow =
                                                   group.rows[i] ?? row;
+                                                if (originalRow.externalBisRecordUrl) return renderExternalBisRecord(originalRow.externalBisRecordUrl);
                                                 if (prodevBisReview && (originalRow.prodevBisWorkLink || originalRow.prodevMaterialDeliveryDraft)) return "—";
                                                 const approvalStatus = row.id
                                                   ? bisApprovalStatusByRowId[
@@ -6677,7 +6697,7 @@ export default function SiteDiaryCalendar({
                                             style={{ width: 100 }}
                                           >
                                             {fimaDiary ? <div className="mb-1"><FimaOpenRecordButton disabled={!row.id} onOpen={(trigger) => openFimaRecord(group.rows[i] ?? row, trigger)} /></div> : null}
-                                            <DropdownMenu>
+                                            {!row.externalBisRecordUrl ? <DropdownMenu>
                                               <DropdownMenuTrigger asChild>
                                                 <Button
                                                   size="icon"
@@ -6748,7 +6768,7 @@ export default function SiteDiaryCalendar({
                                                   </DropdownMenuItem>
                                                 ) : null}
                                               </DropdownMenuContent>
-                                            </DropdownMenu>
+                                            </DropdownMenu> : null}
                                           </TableCell>
                                           {prodevBisReview ? (
                                             <>
@@ -6767,7 +6787,7 @@ export default function SiteDiaryCalendar({
                                             className="align-top px-3 py-3 text-center"
                                             style={{ width: 60 }}
                                           >
-                                            {sourceSidebar ? (
+                                            {row.externalBisRecordUrl ? null : sourceSidebar ? (
                                               <DiarySourceTrigger row={row} onOpen={(button) => showSource(group.rows[i] ?? row, button)} />
                                             ) : row.originalUserComment ||
                                             row.originalAudioUrl || row.sectionMapping ? (

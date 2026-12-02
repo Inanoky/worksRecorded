@@ -20,6 +20,9 @@ export type DemoCopiedWork = {
 	unit: string | null;
 	description: string | null;
 	bisId: string;
+	bisStatus: string;
+	workers: number | null;
+	hours: number | null;
 };
 
 export type DemoBisSettings = {

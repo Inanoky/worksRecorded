@@ -419,24 +419,40 @@ it("uses the project's saved case and returns its copied BIS records only to the
 		{ id: "301", constructionName: "Linked case" },
 	]);
 	mockListRounds.mockResolvedValue([]);
-	mockCopies.mockResolvedValue([
-		{
-			id: "copied-row",
-			Date: new Date("2026-11-30T12:00:00Z"),
-			Works: "Ceiling insulation",
-			Location: "Basement",
-			Amounts: 10,
-			Units: "m2",
-			Comments: "Example copied description",
-			evalMetadata: {
-				ozoluStirnuCopy: {
-					caseId: "301",
-					recordId: "456",
-					sourceId: "private-source-id",
+	mockCopies
+		.mockResolvedValueOnce([
+			{
+				id: "copied-row",
+				Date: new Date("2026-11-30T12:00:00Z"),
+				Works: "Ceiling insulation",
+				Location: "Basement",
+				Amounts: 10,
+				Units: "m2",
+				Comments: "Example copied description",
+				WorkersInvolved: 2,
+				TimeInvolved: 3,
+				evalMetadata: {
+					ozoluStirnuCopy: {
+						caseId: "301",
+						recordId: "456",
+						sourceId: "private-source-id",
+					},
 				},
 			},
-		},
-	]);
+		])
+		.mockResolvedValueOnce([
+			{
+				id: "private-source-id",
+				evalMetadata: {
+					prodevBisWorkLink: {
+						caseId: "301",
+						recordId: "456",
+						number: "1",
+						status: "approving",
+					},
+				},
+			},
+		]);
 	const cookie = `ozolu_bis_live_selection=${encodeURIComponent(JSON.stringify({ userId: "test-owner", caseId: "777", roundId: "888" }))}`;
 	mockUser = null;
 	expect(await (await status(request(api, cookie))).json()).toEqual({
@@ -462,6 +478,9 @@ it("uses the project's saved case and returns its copied BIS records only to the
 				unit: "m2",
 				description: "Example copied description",
 				bisId: "456",
+				bisStatus: "approving",
+				workers: 2,
+				hours: 3,
 			},
 		],
 	});
