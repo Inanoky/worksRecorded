@@ -357,3 +357,45 @@ it("enables production sending after case and round selection without sending a 
 	expect(mockUpsert).not.toHaveBeenCalled();
 	expect(upstream).not.toHaveBeenCalled();
 });
+
+it("uses the case-wide journal only after BIS confirms there are no rounds", async () => {
+	process.env.BIS_BASE_URL = "https://bis.gov.lv/";
+	mockEnsureToken.mockResolvedValue({ accessToken: "live-access" });
+	mockListCases.mockResolvedValue([
+		{ id: "301", constructionName: "Authorized case" },
+	]);
+	const started = await connect(request(`${api}/connect`));
+	const selected = await update(
+		saveRequest(
+			{ operation: "selectCase", id: "301" },
+			started.headers.get("set-cookie")?.split(";")[0],
+		),
+	);
+	expect(selected.status).toBe(200);
+	const cookie = selected.headers.get("set-cookie")?.split(";")[0];
+	mockListRounds.mockRejectedValue(new Error("BIS rounds lookup failed"));
+	expect(await (await status(request(api, cookie))).json()).toEqual({
+		enabled: false,
+	});
+
+	mockListRounds.mockResolvedValue([]);
+	expect(
+		await (await settings(request(`${api}/settings`, cookie))).json(),
+	).toMatchObject({
+		connected: true,
+		selectedCase: { id: "301" },
+		selectedRound: null,
+		rounds: [],
+		message: expect.stringContaining("kopējo žurnālu"),
+	});
+	expect(await (await status(request(api, cookie))).json()).toEqual({
+		enabled: true,
+		scope: "production:301:case",
+		destination: "301 · Authorized case · Kopējais žurnāls",
+	});
+	const staleRoundCookie = `ozolu_bis_live_selection=${encodeURIComponent(JSON.stringify({ userId: "test-owner", caseId: "301", roundId: "401" }))}`;
+	expect(await (await status(request(api, staleRoundCookie))).json()).toEqual({
+		enabled: false,
+	});
+	expect(upstream).not.toHaveBeenCalled();
+});

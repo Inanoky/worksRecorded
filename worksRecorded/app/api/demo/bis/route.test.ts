@@ -55,9 +55,10 @@ beforeEach(() => {
 	mockLock.mockReset().mockResolvedValue([{ locked: true }]);
 });
 
-it("sends once to the production case and round and recovers the BIS ID on retry", async () => {
+it.each(["200", null])("sends diary draft once (round %s)", async (roundId) => {
 	process.env.BIS_BASE_URL = "https://bis.gov.lv";
-	const cookie = `ozolu_bis_live_selection=${encodeURIComponent(JSON.stringify({ userId: "demo-admin", caseId: "100", roundId: "200" }))}`;
+	if (roundId === null) mockListRounds.mockResolvedValue([]);
+	const cookie = `ozolu_bis_live_selection=${encodeURIComponent(JSON.stringify({ userId: "demo-admin", caseId: "100", roundId: roundId ?? undefined }))}`;
 	const body = JSON.stringify({
 		operation: "send",
 		id: "ozolu-live-row",
@@ -77,14 +78,20 @@ it("sends once to the production case and round and recovers the BIS ID on retry
 		POST(
 			new Request(url, {
 				method: "POST",
-				headers: { Origin: origin, Cookie: cookie, "x-ozolu-bis-scope": scope },
+				headers: {
+					Origin: origin,
+					Cookie: cookie,
+					"x-ozolu-bis-scope": scope,
+				},
 				body,
 			}),
 		);
 	let created: object | null = null;
 	upstream.mockImplementation(async (target: URL, init: RequestInit) => {
 		expect(target.origin).toBe("https://bis.gov.lv");
-		expect(init.headers).toMatchObject({ Authorization: "Bearer live-token" });
+		expect(init.headers).toMatchObject({
+			Authorization: "Bearer live-token",
+		});
 		expect(init.redirect).toBe("error");
 		if (target.pathname.endsWith("/available_responsible_persons")) {
 			return Response.json({
@@ -105,7 +112,7 @@ it("sends once to the production case and round and recovers the BIS ID on retry
 		if (init.method === "GET") {
 			expect(
 				target.searchParams.get("search[case_construction_round_id]"),
-			).toBe("200");
+			).toBe(roundId);
 			expect(target.searchParams.get("search[description]")).toBe(
 				"[Ozolu:ozolu-live-row]",
 			);
@@ -114,7 +121,7 @@ it("sends once to the production case and round and recovers the BIS ID on retry
 		expect(init.method).toBe("POST");
 		const payload = JSON.parse(String(init.body));
 		expect(payload.data.attributes).toMatchObject({
-			case_construction_round_id: 200,
+			case_construction_round_id: roundId ? Number(roundId) : null,
 			description: "[Ozolu:ozolu-live-row] Parauga darbs",
 		});
 		expect(payload.data.relationships.detail.data.attributes).toMatchObject({
@@ -129,7 +136,7 @@ it("sends once to the production case and round and recovers the BIS ID on retry
 		};
 		return Response.json({ data: created });
 	});
-	const scope = "production:100:200";
+	const scope = `production:100:${roundId ?? "case"}`;
 	const stale = await submit("100:200");
 	expect(stale.status).toBe(409);
 	expect(upstream).not.toHaveBeenCalled();
@@ -147,25 +154,27 @@ it("sends once to the production case and round and recovers the BIS ID on retry
 	).toHaveLength(1);
 });
 
-it("creates a received-material draft with the selected round configuration and delivery document", async () => {
+it.each(["200", null])("sends receipt (round %s)", async (roundId) => {
 	process.env.BIS_BASE_URL = "https://bis.gov.lv";
-	const cookie = `ozolu_bis_live_selection=${encodeURIComponent(JSON.stringify({ userId: "demo-admin", caseId: "100", roundId: "200" }))}`;
+	if (roundId === null) mockListRounds.mockResolvedValue([]);
+	const cookie = `ozolu_bis_live_selection=${encodeURIComponent(JSON.stringify({ userId: "demo-admin", caseId: "100", roundId: roundId ?? undefined }))}`;
 	const headers = {
 		Origin: origin,
 		Cookie: cookie,
-		"x-ozolu-bis-scope": "production:100:200",
+		"x-ozolu-bis-scope": `production:100:${roundId ?? "case"}`,
 	};
 	const endpoint = `${url}/warehouse`;
+	const bisRoundId = roundId ? Number(roundId) : null;
 	const material = {
 		id: "10",
 		attributes: {
 			material_kind: "Betons",
 			measurement: 12,
-			case_construction_round_id: 200,
+			case_construction_round_id: bisRoundId,
 		},
 	};
 	const attributes = {
-		case_construction_round_id: 200,
+		case_construction_round_id: bisRoundId,
 		event_date: "2026-11-20",
 		status: "draft",
 	};
@@ -181,7 +190,7 @@ it("creates a received-material draft with the selected round configuration and 
 		if (path.endsWith("/construction_materials")) {
 			expect(
 				target.searchParams.get("filter[case_construction_round_id_eq]"),
-			).toBe("200");
+			).toBe(roundId);
 			return Response.json({
 				data: [
 					material,
@@ -209,7 +218,9 @@ it("creates a received-material draft with the selected round configuration and 
 		if (path.endsWith("/received_construction_products/880/detail"))
 			return Response.json({
 				data: {
-					attributes: { identification_number: "[Ozolu:warehouse-row] Betons" },
+					attributes: {
+						identification_number: "[Ozolu:warehouse-row] Betons",
+					},
 				},
 			});
 		expect(path).toBe(
@@ -220,7 +231,10 @@ it("creates a received-material draft with the selected round configuration and 
 		expect(init.method).toBe("POST");
 		expect(JSON.parse(String(init.body)).data).toMatchObject({
 			type: "received_construction_product",
-			attributes: { case_construction_round_id: 200, event_date: "2026-11-20" },
+			attributes: {
+				case_construction_round_id: bisRoundId,
+				event_date: "2026-11-20",
+			},
 			relationships: {
 				detail: {
 					data: {

@@ -17,10 +17,9 @@ const endpoint = "/api/demo/bis/settings";
 const testDescription =
 	"Pieslēdziet BIS testa vidi un izvēlieties Test House būvdarbu kārtu Ozolu izmēģinājuma žurnālam.";
 const productionDescription =
-	"Pieslēdziet BIS un izvēlieties būvniecības lietu un būvdarbu kārtu, uz kuru sūtīt žurnāla ierakstus.";
+	"Pieslēdziet BIS un izvēlieties būvniecības lietu. Ja lieta ir sadalīta kārtās, izvēlieties arī būvniecības kārtu.";
 const oauthMessages: Record<string, string> = {
-	connected:
-		"BIS konts ir pieslēgts. Izvēlieties būvniecības lietu un būvdarbu kārtu.",
+	connected: "BIS konts ir pieslēgts. Izvēlieties būvniecības lietu.",
 	error: "Neizdevās pieslēgt BIS. Mēģiniet vēlreiz.",
 	unavailable: "BIS autorizācija pašlaik nav pieejama.",
 };

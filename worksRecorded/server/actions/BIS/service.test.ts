@@ -23,11 +23,31 @@ jest.mock("./TestBisEnv/relay", () => ({
 }));
 
 import {
+	fetchBisCaseConstructionRounds,
 	getUserBisTokenByUserId,
 	refreshBisAccessToken,
 	upsertUserBisToken,
 } from "./service";
 import { bisFetch } from "./TestBisEnv/relay";
+
+it("distinguishes an empty construction rounds list from a malformed response", async () => {
+	const fetchMock = jest.mocked(bisFetch);
+	const response = (data: object) =>
+		({ ok: true, text: async () => JSON.stringify(data) }) as Response;
+	fetchMock
+		.mockResolvedValueOnce(response({ data: [] }))
+		.mockResolvedValueOnce(response({}))
+		.mockResolvedValueOnce(response({ data: [{}] }));
+	await expect(fetchBisCaseConstructionRounds("token", "100")).resolves.toEqual(
+		[],
+	);
+	await expect(fetchBisCaseConstructionRounds("token", "100")).rejects.toThrow(
+		"invalid list",
+	);
+	await expect(fetchBisCaseConstructionRounds("token", "100")).rejects.toThrow(
+		"invalid round",
+	);
+});
 
 function createRawQueryError({
 	databaseCode = "42P01",

@@ -535,29 +535,30 @@ export async function fetchBisCaseConstructionRounds(
     throw new Error(getJsonApiErrorMessage(json, "Failed to fetch BIS construction rounds"));
   }
 
-  const jsonRecord = isJsonRecord(json) ? json : {};
-  const rows = Array.isArray(jsonRecord.data) ? jsonRecord.data : [];
+  if (!isJsonRecord(json) || !Array.isArray(json.data)) {
+    throw new Error("BIS construction rounds endpoint returned an invalid list.");
+  }
 
-  return rows
-    .map((item) => {
-      if (!isJsonRecord(item)) return null;
-      const id = String(item.id ?? "");
-      const attributes = isJsonRecord(item.attributes) ? item.attributes : {};
-      const name = attributes.name == null ? null : String(attributes.name);
-      const roundNumber = attributes.round_number == null ? null : Number(attributes.round_number);
-      const status = attributes.status == null ? null : String(attributes.status);
-      const numberLabel = Number.isFinite(roundNumber) ? `${roundNumber}. ` : "";
-      const label = `${numberLabel}${name || `Round ${id}`}${status ? ` (${status})` : ""}`;
+  return json.data.map((item) => {
+    if (!isJsonRecord(item) || !/^[1-9]\d*$/.test(String(item.id ?? ""))) {
+      throw new Error("BIS construction rounds endpoint returned an invalid round.");
+    }
+    const id = String(item.id);
+    const attributes = isJsonRecord(item.attributes) ? item.attributes : {};
+    const name = attributes.name == null ? null : String(attributes.name);
+    const roundNumber = attributes.round_number == null ? null : Number(attributes.round_number);
+    const status = attributes.status == null ? null : String(attributes.status);
+    const numberLabel = Number.isFinite(roundNumber) ? `${roundNumber}. ` : "";
+    const label = `${numberLabel}${name || `Round ${id}`}${status ? ` (${status})` : ""}`;
 
-      return {
-        id,
-        name,
-        roundNumber: Number.isFinite(roundNumber) ? roundNumber : null,
-        status,
-        label,
-      };
-    })
-    .filter((item): item is BisConstructionRoundOption => Boolean(item?.id));
+    return {
+      id,
+      name,
+      roundNumber: Number.isFinite(roundNumber) ? roundNumber : null,
+      status,
+      label,
+    };
+  });
 }
 
 export async function exchangeBisAuthorizationCode(code: string) {

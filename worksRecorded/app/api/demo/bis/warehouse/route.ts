@@ -33,7 +33,7 @@ async function connection(request: Request, signal?: AbortSignal) {
 	);
 	if (!client)
 		throw new DemoBisError(
-			"Vispirms pieslēdziet BIS lietu un būvdarbu kārtu.",
+			"Vispirms piesaistiet BIS lietu un izvēlieties kārtu, ja lieta ir sadalīta kārtās.",
 			403,
 		);
 	if (request.headers.get("x-ozolu-bis-scope") !== demoDiaryScope(client))

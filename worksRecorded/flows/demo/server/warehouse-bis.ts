@@ -10,6 +10,7 @@ import {
 	demoBisEventDate,
 	demoBisLoaders,
 	demoBisRowId,
+	matchesDemoBisRound,
 	uploadDemoBisAsset,
 	withProductionDemoBisSend,
 } from "./bis";
@@ -51,14 +52,17 @@ type WarehouseOperation = z.infer<typeof demoWarehouseBisInput>;
 const marker = (id: string) => `[Ozolu:${id}] `;
 
 function configurationsPath(client: DemoBisClient) {
-	return `${client.logbook}construction_materials?filter[case_construction_round_id_eq]=${client.round}`;
+	const path = `${client.logbook}construction_materials`;
+	return client.round
+		? `${path}?filter[case_construction_round_id_eq]=${client.round}`
+		: path;
 }
 
-function validConfiguration(row: BisRow, round: string) {
+function validConfiguration(row: BisRow, round: DemoBisClient["round"]) {
 	return (
 		demoBisSelectionId.safeParse(String(row.id)).success &&
 		(row.attributes?.case_construction_round_id == null ||
-			String(row.attributes.case_construction_round_id) === round)
+			matchesDemoBisRound(row, round))
 	);
 }
 
@@ -117,7 +121,7 @@ async function matchesMaterialReceipt(
 ) {
 	if (
 		!demoBisSelectionId.safeParse(String(row.id)).success ||
-		String(row.attributes?.case_construction_round_id ?? "") !== client.round
+		!matchesDemoBisRound(row, client.round)
 	)
 		return false;
 	const result = await client.request(
@@ -145,8 +149,8 @@ async function sendMaterial(
 			});
 			const candidates = (await client.list(`${endpoint}?${recent}`)).filter(
 				(row) =>
-					String(row.attributes?.case_construction_round_id ?? "") ===
-						client.round && row.attributes?.event_date === value.eventDate,
+					matchesDemoBisRound(row, client.round) &&
+					row.attributes?.event_date === value.eventDate,
 			);
 			for (let start = 0; start < candidates.length; start += 5) {
 				const chunk = candidates.slice(start, start + 5);
@@ -166,7 +170,7 @@ async function sendMaterial(
 				)
 			)
 				throw new DemoBisError(
-					"Izvēlētā materiāla konfigurācija nav pieejama BIS būvdarbu kārtā.",
+					"Izvēlētā materiāla konfigurācija nav pieejama piesaistītajā BIS žurnālā.",
 				);
 			const attachment = value.document
 				? await uploadDemoBisAsset(
@@ -185,7 +189,9 @@ async function sendMaterial(
 				data: {
 					type: "received_construction_product",
 					attributes: {
-						case_construction_round_id: Number(client.round),
+						case_construction_round_id: client.round
+							? Number(client.round)
+							: null,
 						event_date: value.eventDate,
 						event_time_from: eventTime,
 					},

@@ -113,6 +113,9 @@ export async function GET(request: Request) {
 			data.rounds = await connection.listRounds(data.selectedCase.id);
 			data.selectedRound =
 				data.rounds.find((option) => option.id === connection?.roundId) ?? null;
+			if (production && !connection.roundId && data.rounds.length === 0)
+				data.message =
+					"BIS lietai nav būvniecības kārtu. Ierakstus var sūtīt uz lietas kopējo žurnālu.";
 		}
 		if (!production && data.cases.length === 0)
 			data.message = "Test House nav pieejams šim BIS testa kontam.";

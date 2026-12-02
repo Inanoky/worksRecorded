@@ -272,9 +272,10 @@ export async function configuredDemoBis(configuration?: {
 	};
 }
 
-export type DemoBisClient = NonNullable<
-	Awaited<ReturnType<typeof configuredDemoBis>>
->;
+export type DemoBisClient = Omit<
+	NonNullable<Awaited<ReturnType<typeof configuredDemoBis>>>,
+	"round"
+> & { round: string | null };
 type Client = DemoBisClient;
 
 export async function configuredProductionDemoBis(
@@ -283,7 +284,7 @@ export async function configuredProductionDemoBis(
 	signal?: AbortSignal,
 ) {
 	const connection = await getProductionDemoBisConnection(request, userId);
-	if (!connection?.caseId || !connection.roundId) return null;
+	if (!connection?.caseId) return null;
 	const { accessToken, caseId, roundId } = connection;
 	const [available, rounds] = await Promise.all([
 		connection.listCases(),
@@ -291,20 +292,21 @@ export async function configuredProductionDemoBis(
 	]);
 	const selected = available.find((item) => item.id === caseId);
 	const round = rounds.find((item) => item.id === roundId);
-	if (!selected || !round)
+	if (!selected || (roundId && !round))
 		throw new DemoBisError(
 			"BIS lieta vai būvdarbu kārta vairs nav pieejama.",
 			403,
 		);
+	if (!roundId && rounds.length > 0) return null;
 	return {
 		origin: PRODUCTION_BIS_ORIGIN as BisOrigin,
 		caseId,
-		round: roundId,
+		round: roundId ?? null,
 		logbook: `${cases}/${caseId}/logbook/`,
 		destination: [
 			selected.caseNumber ?? caseId,
 			selected.constructionName,
-			round.label,
+			round?.label ?? "Kopējais žurnāls",
 		]
 			.filter(Boolean)
 			.join(" · "),
@@ -313,10 +315,15 @@ export async function configuredProductionDemoBis(
 }
 
 export function demoDiaryScope(client: Client) {
-	const scope = `${client.caseId}:${client.round}`;
+	const scope = `${client.caseId}:${client.round ?? "case"}`;
 	return client.origin === PRODUCTION_BIS_ORIGIN
 		? `production:${scope}`
 		: scope;
+}
+
+export function matchesDemoBisRound(row: BisRow, round: Client["round"]) {
+	const id = row.attributes?.case_construction_round_id;
+	return (id == null ? null : String(id)) === round;
 }
 
 async function referenceOptions(client: Client) {
@@ -360,9 +367,12 @@ async function peopleOptions(
 }
 
 async function materialOptions(client: Client): Promise<BisMaterialOption[]> {
+	const deliveredPath = `${client.logbook}available_received_construction_products`;
 	const [delivered, used, classifiers] = await Promise.all([
 		client.list(
-			`${client.logbook}available_received_construction_products?filter[case_construction_round_id_eq]=${client.round}`,
+			client.round
+				? `${deliveredPath}?filter[case_construction_round_id_eq]=${client.round}`
+				: deliveredPath,
 		),
 		client.list(`${client.logbook}available_used_materials`),
 		client.list(measures),
@@ -476,7 +486,7 @@ async function ownWork(client: Client, value: z.infer<typeof link>) {
 		!row ||
 		String(row.id) !== value.BISId ||
 		!String(row.attributes?.description ?? "").startsWith(marker(value.id)) ||
-		String(row.attributes?.case_construction_round_id ?? "") !== client.round
+		!matchesDemoBisRound(row, client.round)
 	)
 		throw new DemoBisError("Ieraksts nepieder Ozolu žurnālam.", 403);
 	return row;
@@ -588,7 +598,9 @@ async function sendWork(client: Client, value: SendWork) {
 					event_date: value.eventDate,
 					...(value.eventDateTo ? { event_date_to: value.eventDateTo } : {}),
 					event_time_from: eventTime,
-					case_construction_round_id: bisNumericId(client.round),
+					case_construction_round_id: client.round
+						? bisNumericId(client.round)
+						: null,
 					responsible_person_id: value.responsiblePersonId,
 					responsible_person_type: value.responsiblePersonType,
 					description: `${marker(value.id)}${value.description}`.slice(0, 200),
@@ -661,16 +673,16 @@ export function withProductionDemoBisSend<T>(
 async function sendProductionWork(client: Client, value: SendWork) {
 	return withProductionDemoBisSend(client, value.id, async () => {
 		const search = new URLSearchParams({
-			"search[case_construction_round_id]": client.round,
 			"search[description]": marker(value.id).trim(),
 		});
+		if (client.round)
+			search.set("search[case_construction_round_id]", client.round);
 		const registered = await client.list(
 			`${client.logbook}performed_works?${search}`,
 		);
 		const existing = registered.find(
 			(row) =>
-				String(row.attributes?.case_construction_round_id ?? "") ===
-					client.round &&
+				matchesDemoBisRound(row, client.round) &&
 				String(row.attributes?.description ?? "").startsWith(marker(value.id)),
 		);
 		return existing ? sentWork(existing) : sendWork(client, value);
