@@ -1,5 +1,4 @@
 import { Client } from "langsmith/client";
-import type { Run } from "langsmith/schemas";
 import { NextResponse } from "next/server";
 
 import {
@@ -11,6 +10,8 @@ import {
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
+
+type Run = Awaited<ReturnType<Client["runs"]["retrieve"]>>;
 
 const DEFAULT_LOOKBACK_MINUTES = 11;
 const DEFAULT_LIMIT = 50;
@@ -38,7 +39,7 @@ function isAuthorized(request: Request) {
 function getRunMetadata(run: Run): Record<string, unknown> {
 	const metadata = run.extra?.metadata;
 	return metadata && typeof metadata === "object" && !Array.isArray(metadata)
-		? metadata
+		? (metadata as Record<string, unknown>)
 		: {};
 }
 
@@ -55,13 +56,6 @@ function getRunTimeIso(value: unknown) {
 function preview(text: string, maxLength = 500) {
 	if (text.length <= maxLength) return text;
 	return `${text.slice(0, maxLength)}...`;
-}
-
-function buildFilter(sinceIso: string) {
-	const tag = process.env.LANGSMITH_HEARTBEAT_TAG ?? DEFAULT_TAG;
-	const timeFilter = `gt(start_time, "${sinceIso}")`;
-	const cleanTag = tag.trim();
-	return cleanTag ? `and(${timeFilter}, has(tags, "${cleanTag}"))` : timeFilter;
 }
 
 async function notifyWebhook(webhookUrl: string, payload: unknown) {
@@ -111,9 +105,11 @@ export async function GET(request: Request) {
 		"LANGSMITH_HEARTBEAT_LOOKBACK_MINUTES",
 		DEFAULT_LOOKBACK_MINUTES,
 	);
-	const limit = Math.min(
-		getNumberEnv("LANGSMITH_HEARTBEAT_LIMIT", DEFAULT_LIMIT),
-		100,
+	const limit = Math.max(
+		1,
+		Math.floor(
+			Math.min(getNumberEnv("LANGSMITH_HEARTBEAT_LIMIT", DEFAULT_LIMIT), 100),
+		),
 	);
 	const highLatencyMs = getNumberEnv(
 		"LANGSMITH_HEARTBEAT_HIGH_LATENCY_MS",
@@ -127,15 +123,31 @@ export async function GET(request: Request) {
 		apiKey: process.env.LANGSMITH_API_KEY,
 	});
 
+	const project = await client.readProject({ projectName });
+	const tag = (process.env.LANGSMITH_HEARTBEAT_TAG ?? DEFAULT_TAG).trim();
 	const runs: Run[] = [];
-	for await (const run of client.listRuns({
-		projectName,
-		isRoot: true,
-		limit,
-		filter: buildFilter(since.toISOString()),
-		order: "desc",
+	for await (const run of client.runs.query({
+		project_ids: [project.id],
+		is_root: true,
+		min_start_time: since.toISOString(),
+		max_start_time: checkedAt.toISOString(),
+		page_size: limit,
+		filter: tag ? `has(tags, ${JSON.stringify(tag)})` : undefined,
+		selects: [
+			"ID",
+			"TRACE_ID",
+			"NAME",
+			"RUN_TYPE",
+			"START_TIME",
+			"END_TIME",
+			"ERROR",
+			"TAGS",
+			"EXTRA",
+			"OUTPUTS",
+		],
 	})) {
 		runs.push(run);
+		if (runs.length >= limit) break;
 	}
 
 	const deliveries: Array<{
@@ -161,7 +173,7 @@ export async function GET(request: Request) {
 				id: runId,
 				traceId: typeof run.trace_id === "string" ? run.trace_id : null,
 				name: typeof run.name === "string" ? run.name : null,
-				runType: typeof run.run_type === "string" ? run.run_type : null,
+				runType: run.run_type?.toLowerCase() ?? null,
 				flow: getRunFlow(run),
 				startedAt: getRunTimeIso(run.start_time),
 				endedAt: getRunTimeIso(run.end_time),

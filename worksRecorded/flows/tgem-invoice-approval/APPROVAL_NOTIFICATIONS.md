@@ -49,6 +49,15 @@ interruption between database commit and Workflow admission. Each recovery
 handles up to 100 current steps and 100 pending jobs; repeat it for larger
 backlogs. No periodic recovery scan runs in the background.
 
+Local development and production have separate Workflow storage even when they
+share the invoice database. A notification queued locally can therefore have a
+saved database due time while its timer exists only on the development machine.
+Deploying code does not transfer that timer. After a first deployment or a local
+test against the shared database, open organization settings on the production
+site and use **Retry queued notifications** to give its pending jobs a production
+workflow. This keeps the original notification IDs, eligibility checks and
+provider idempotency keys; it never resets approval steps or sent notifications.
+
 Messages are in Latvian and contain an opaque eight-character reference and a
 link to the specific invoice in the approval workspace. They omit supplier,
 project name, invoice number, amounts, bank details, document URLs and attachments.

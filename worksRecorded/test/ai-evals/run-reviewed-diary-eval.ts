@@ -123,6 +123,7 @@ async function main() {
 	const runId = `${projects ? `projects-${projectLabel}` : ocelt ? "ocelt" : oceltScenarios ? "ocelt-scenarios" : productionReplay ? "production" : "reviewed"}-${new Date().toISOString().replace(/[:.]/g, "-")}`;
 	const startedAt = new Date().toISOString();
 	const results: DiaryRunResult[] = [];
+	let tracingProjectId: string | undefined;
 	for (const evalCase of selection.selectedCases) {
 		const corpus = projects?.find((candidate) =>
 			candidate.cases.some((item) => item.id === evalCase.id),
@@ -278,14 +279,20 @@ async function main() {
 			});
 			console.log(`[FAIL] ${evalCase.id}`);
 		}
-		if (tracingClient && langsmithRunId) {
+		if (tracingClient && tracing.project && langsmithRunId) {
 			const result = results[results.length - 1];
 			try {
 				await awaitCallbacks?.();
 				await tracingClient.awaitPendingTraceBatches();
-				result.langsmithUrl = await tracingClient.getRunUrl({
-					runId: langsmithRunId,
+				tracingProjectId ??= (
+					await tracingClient.readProject({ projectName: tracing.project })
+				).id;
+				const { url } = await tracingClient.runs.getURL(langsmithRunId, {
+					project_id: tracingProjectId,
+					trace_id: langsmithRunId,
 				});
+				if (!url) throw new Error("LangSmith did not return a run URL.");
+				result.langsmithUrl = url;
 				console.log(`LangSmith: ${result.langsmithUrl}`);
 			} catch (error) {
 				result.langsmithError =

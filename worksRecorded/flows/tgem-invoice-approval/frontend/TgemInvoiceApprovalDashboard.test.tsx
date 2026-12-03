@@ -288,6 +288,43 @@ function approvalStep(
 	};
 }
 
+function invoiceAwaitingCurrentUser(): TgemDashboardData["invoices"][number] {
+	return {
+		...dashboardData.invoices[0],
+		status: "in_approval",
+		approvalRound: 2,
+		approvalSteps: [
+			approvalStep({
+				id: "old-step",
+				stepOrder: 1,
+				approvalRound: 1,
+				roleKey: "project_review",
+				approverUserId: "user-2",
+				approverName: "Jānis Ozols",
+				status: "current",
+			}),
+			approvalStep({
+				id: "current-step",
+				stepOrder: 1,
+				approvalRound: 2,
+				roleKey: "project_review",
+				approverUserId: "user-1",
+				approverName: "Anna Bērziņa",
+				status: "current",
+			}),
+			approvalStep({
+				id: "next-step",
+				stepOrder: 2,
+				approvalRound: 2,
+				roleKey: "financial_review",
+				approverUserId: "user-2",
+				approverName: "Jānis Ozols",
+				status: "waiting",
+			}),
+		],
+	};
+}
+
 describe("TgemInvoiceApprovalDashboard", () => {
 	beforeEach(() => {
 		jest.clearAllMocks();
@@ -352,6 +389,172 @@ describe("TgemInvoiceApprovalDashboard", () => {
 				replayed: false,
 			},
 		});
+	});
+
+	it.each(
+		(["register", "approval"] as const).flatMap((view) => [
+			{
+				view,
+				language: "lv",
+				label: "Gaida Jūsu apstiprinājumu",
+				status: "Gaida jūs!",
+				generalStatus: "Apstiprināšanā",
+			},
+			{
+				view,
+				language: "en",
+				label: "Waiting for your approval",
+				status: "Needs your approval",
+				generalStatus: "In approval",
+			},
+			{
+				view,
+				language: "ru",
+				label: "Ожидает вашего согласования",
+				status: "Требуется ваше согласование",
+				generalStatus: "На согласовании",
+			},
+		]),
+	)(
+		"marks only actionable current turns in $view view in $language",
+		async ({ view, language, label, status, generalStatus }) => {
+			const mine = invoiceAwaitingCurrentUser();
+			const invoices: TgemDashboardData["invoices"] = [
+				mine,
+				{
+					...mine,
+					id: "future-turn",
+					approvalSteps: mine.approvalSteps.map((step) =>
+						step.approvalRound !== 2
+							? step
+							: {
+									...step,
+									approverUserId:
+										step.status === "current" ? "user-2" : "user-1",
+								},
+					),
+				},
+				{
+					...mine,
+					id: "old-turn",
+					approvalSteps: mine.approvalSteps.map((step) => ({
+						...step,
+						approverUserId: step.approvalRound === 1 ? "user-1" : "user-2",
+					})),
+				},
+				{ ...mine, id: "closed-invoice", status: "approved" },
+				{ ...mine, id: "read-only", permissions: ["invoice.view"] },
+				{ ...mine, id: "no-project", project: null },
+			];
+			jest
+				.mocked(getTgemInvoiceDashboardData)
+				.mockResolvedValue({ ...dashboardData, approvalSetup: null, invoices });
+			render(
+				<TgemInvoiceApprovalDashboard
+					initialView={view}
+					organizationLanguage={language}
+				/>,
+			);
+			const prefix =
+				view === "register" ? "tgem-register-invoice-" : "tgem-invoice-";
+			const currentRow = await screen.findByTestId(`${prefix}${mine.id}`);
+			expect(within(currentRow).getByText(status)).toBeInTheDocument();
+			expect(
+				within(currentRow).getByText(status).closest("[data-slot=badge]"),
+			).toHaveAttribute("title", generalStatus);
+			expect(
+				within(screen.getByTestId(`${prefix}future-turn`)).getByText(
+					generalStatus,
+				),
+			).toBeInTheDocument();
+			for (const invoice of invoices.slice(1))
+				expect(
+					within(screen.getByTestId(`${prefix}${invoice.id}`)).queryByText(
+						status,
+					),
+				).not.toBeInTheDocument();
+			if (view === "register") {
+				expect(currentRow).toHaveAttribute("data-awaiting-approval", "true");
+				expect(within(currentRow).getByText(label)).toHaveClass("sr-only");
+				expect(
+					screen.getByTestId(`tgem-register-mobile-row-${mine.id}`),
+				).toHaveAttribute("data-awaiting-approval", "true");
+				expect(
+					within(
+						screen.getByTestId(`tgem-register-mobile-invoice-${mine.id}`),
+					).getByText(label),
+				).toHaveClass("sr-only");
+				expect(
+					within(
+						screen.getByTestId(`tgem-register-mobile-invoice-${mine.id}`),
+					).getByText(status),
+				).toBeInTheDocument();
+				for (const invoice of invoices.slice(1)) {
+					expect(screen.getByTestId(`${prefix}${invoice.id}`)).toHaveAttribute(
+						"data-awaiting-approval",
+						"false",
+					);
+					expect(
+						screen.getByTestId(`tgem-register-mobile-row-${invoice.id}`),
+					).toHaveAttribute("data-awaiting-approval", "false");
+					expect(
+						within(
+							screen.getByTestId(`tgem-register-mobile-invoice-${invoice.id}`),
+						).queryByText(status),
+					).not.toBeInTheDocument();
+				}
+			} else expect(screen.getAllByText(status)).toHaveLength(2);
+		},
+	);
+
+	it("restores the general status after approval hands the invoice to the next user", async () => {
+		const mine = invoiceAwaitingCurrentUser();
+		jest
+			.mocked(getTgemInvoiceDashboardData)
+			.mockResolvedValueOnce({ ...dashboardData, invoices: [mine] })
+			.mockResolvedValue({
+				...dashboardData,
+				invoices: [
+					{
+						...mine,
+						approvalSteps: mine.approvalSteps.map((step) =>
+							step.approvalRound !== 2
+								? step
+								: {
+										...step,
+										status: step.id === "current-step" ? "approved" : "current",
+									},
+						),
+					},
+				],
+			});
+		render(
+			<TgemInvoiceApprovalDashboard
+				initialView="approval"
+				organizationLanguage="en"
+			/>,
+		);
+		expect(
+			(await screen.findAllByText("Needs your approval")).length,
+		).toBeGreaterThan(0);
+		fireEvent.click(
+			screen.getByRole("button", { name: "Approve and pass forward" }),
+		);
+		await waitFor(() =>
+			expect(mockDecideApproval).toHaveBeenCalledWith({
+				invoiceCaseId: mine.id,
+				decision: "approve",
+				comment: "",
+			}),
+		);
+		await waitFor(() =>
+			expect(screen.queryByText("Needs your approval")).not.toBeInTheDocument(),
+		);
+		expect(
+			within(screen.getByTestId("tgem-invoice-case-1")).getByText(
+				"In approval",
+			),
+		).toBeInTheDocument();
 	});
 
 	it("opens the invoice from an approval notification instead of the first invoice", async () => {
@@ -806,11 +1009,7 @@ describe("TgemInvoiceApprovalDashboard", () => {
 				}),
 		);
 		render(<TgemInvoiceApprovalDashboard organizationLanguage="lv" />);
-		const mobile = await screen.findByTestId(
-			"tgem-register-mobile-invoice-case-1",
-		);
-		const card = mobile.parentElement;
-		if (!card) throw new Error("Expected mobile invoice card");
+		const card = await screen.findByTestId("tgem-register-mobile-row-case-1");
 		expect(within(card).getByRole("checkbox")).toBeInTheDocument();
 		fireEvent.click(
 			within(card).getByRole("button", {
@@ -1613,7 +1812,7 @@ describe("TgemInvoiceApprovalDashboard", () => {
 			screen
 				.getAllByRole("columnheader")
 				.slice(1, 3)
-				.map((header) => header.textContent),
+				.map((header) => header.textContent?.replace(/\s+/g, " ").trim()),
 		).toEqual(["Cost code", "Invoice number"]);
 		expect(
 			screen.getByRole("columnheader", { name: "Price without VAT" }),
@@ -1952,6 +2151,9 @@ describe("TgemInvoiceApprovalDashboard", () => {
 			}),
 		);
 		expect(screen.getByRole("dialog")).toBeInTheDocument();
+		expect(
+			within(screen.getByRole("dialog")).getByText("Needs your approval"),
+		).toBeInTheDocument();
 		expect(screen.getByText("Invoice preview")).toBeInTheDocument();
 		expect(screen.getByTestId("tgem-invoice-project-label")).toHaveClass(
 			"border-tgem-primary/20",

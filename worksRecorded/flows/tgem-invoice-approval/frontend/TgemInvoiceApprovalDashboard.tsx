@@ -89,6 +89,7 @@ import { downloadTgemInvoiceWorkbook } from "@/lib/tgem-invoice-approval/registe
 import {
 	createDefaultTgemInvoiceRegisterFilters,
 	filterTgemInvoiceRegister,
+	getTgemCurrentApprovalStep,
 	getTgemInvoiceRegisterFacets,
 	type TgemInvoiceRegisterFilters as TgemInvoiceRegisterFilterState,
 } from "@/lib/tgem-invoice-approval/register-filtering";
@@ -196,6 +197,8 @@ function getCopy(language?: string | null) {
 			sortDescending: "Kārtot dilstošā secībā",
 			assignedToMe: "Gaida mani",
 			currentApprover: "Pašreizējais apstiprinātājs",
+			awaitingYourApproval: "Gaida Jūsu apstiprinājumu",
+			needsYourApproval: "Gaida jūs!",
 			paymentStatus: "Apmaksas statuss",
 			paid: "Apmaksāts",
 			unpaid: "Nav apmaksāts",
@@ -418,6 +421,8 @@ function getCopy(language?: string | null) {
 			sortDescending: "Сортировать по убыванию",
 			assignedToMe: "Ожидают меня",
 			currentApprover: "Текущий согласующий",
+			awaitingYourApproval: "Ожидает вашего согласования",
+			needsYourApproval: "Требуется ваше согласование",
 			paymentStatus: "Статус оплаты",
 			paid: "Оплачен",
 			unpaid: "Не оплачен",
@@ -640,6 +645,8 @@ function getCopy(language?: string | null) {
 		sortDescending: "Sort descending",
 		assignedToMe: "Waiting for me",
 		currentApprover: "Current approver",
+		awaitingYourApproval: "Waiting for your approval",
+		needsYourApproval: "Needs your approval",
 		paymentStatus: "Payment status",
 		paid: "Paid",
 		unpaid: "Not paid",
@@ -853,6 +860,50 @@ function SplitInvoiceBadge({
 			{invoice.splitKind === "residual"
 				? copy.residualInvoice
 				: copy.splitInvoice}
+		</Badge>
+	);
+}
+
+function isAwaitingYourApproval(
+	invoice: TgemDashboardInvoice,
+	currentUserId: string,
+) {
+	return (
+		invoice.status === "in_approval" &&
+		Boolean(invoice.project) &&
+		invoice.permissions.includes("invoice.approve") &&
+		getTgemCurrentApprovalStep(invoice)?.approverUserId === currentUserId
+	);
+}
+
+const AWAITING_APPROVAL_ROW_CLASS =
+	"bg-tgem-primary/5 shadow-[inset_0_0_0_1px_rgba(33,78,163,0.12),inset_0_0_18px_rgba(33,78,163,0.06)] hover:bg-tgem-primary/[0.08] dark:bg-tgem-primary/10 dark:hover:bg-tgem-primary/15";
+
+function InvoiceStatusBadge({
+	invoice,
+	currentUserId,
+	copy,
+}: {
+	invoice: TgemDashboardInvoice;
+	currentUserId: string;
+	copy: ReturnType<typeof getCopy>;
+}) {
+	const awaitingYourApproval = isAwaitingYourApproval(invoice, currentUserId);
+	const statusLabel = localizedValue(copy.statuses, invoice.status);
+	return (
+		<Badge
+			variant="outline"
+			title={awaitingYourApproval ? statusLabel : undefined}
+			className={`${statusClass(invoice.status)} ${awaitingYourApproval ? "max-w-36 justify-start gap-1 text-left font-semibold whitespace-normal" : ""}`}
+		>
+			{awaitingYourApproval ? (
+				<>
+					<Clock3 aria-hidden="true" className="shrink-0" />
+					<span className="min-w-0 break-words">{copy.needsYourApproval}</span>
+				</>
+			) : (
+				statusLabel
+			)}
 		</Badge>
 	);
 }
@@ -1277,9 +1328,10 @@ function InvoiceRegister({
 		key: string;
 		field?: TgemInvoiceSortField;
 		label: string;
+		wrapHeader?: boolean;
 		className?: string;
 	}[] = [
-		{ key: "costCode", label: copy.costCode },
+		{ key: "costCode", label: copy.costCode, wrapHeader: true },
 		{
 			key: "invoiceNumber",
 			label: copy.invoiceNumber,
@@ -1288,7 +1340,7 @@ function InvoiceRegister({
 		{ key: "project", label: copy.project },
 		{ key: "supplier", field: "supplier", label: copy.supplier },
 		{ key: "invoiceDate", field: "invoiceDate", label: copy.invoiceDate },
-		{ key: "dueDate", field: "dueDate", label: copy.dueDate },
+		{ key: "dueDate", field: "dueDate", label: copy.dueDate, wrapHeader: true },
 		{ key: "subtotal", label: copy.priceWithoutVat, className: "text-right" },
 		{
 			key: "total",
@@ -1462,13 +1514,20 @@ function InvoiceRegister({
 									</TableHead>
 									{columns.map((column) => {
 										const field = column.field;
+										const headerLabel = column.wrapHeader ? (
+											<span className="block leading-tight whitespace-pre-line">
+												{column.label.replace(" ", "\n")}
+											</span>
+										) : (
+											column.label
+										);
 										if (!field) {
 											return (
 												<TableHead
 													key={column.key}
 													className={column.className}
 												>
-													{column.label}
+													{headerLabel}
 												</TableHead>
 											);
 										}
@@ -1496,7 +1555,7 @@ function InvoiceRegister({
 													onClick={() => toggleSort(field)}
 													className={`inline-flex items-center gap-1.5 rounded-sm py-1 text-sm font-medium hover:text-tgem-primary focus-visible:outline-tgem-primary ${active ? "text-tgem-primary" : "text-muted-foreground"}`}
 												>
-													{column.label}
+													{headerLabel}
 													<Icon
 														aria-hidden="true"
 														className="h-3.5 w-3.5 shrink-0"
@@ -1512,12 +1571,22 @@ function InvoiceRegister({
 								{sortedInvoices.map((invoice) => {
 									const { currentStep } = approvalPosition(invoice);
 									const invoiceLabel = invoice.invoiceNumber || invoice.id;
+									const awaitingYourApproval = isAwaitingYourApproval(
+										invoice,
+										currentUserId,
+									);
 
 									return (
 										<TableRow
 											key={invoice.id}
 											data-testid={`tgem-register-invoice-${invoice.id}`}
-											className="group cursor-pointer"
+											data-awaiting-approval={awaitingYourApproval}
+											title={
+												awaitingYourApproval
+													? copy.awaitingYourApproval
+													: undefined
+											}
+											className={`group cursor-pointer ${awaitingYourApproval ? AWAITING_APPROVAL_ROW_CLASS : ""}`}
 											onClick={() => openPreview(invoice.id)}
 										>
 											<TableCell
@@ -1550,6 +1619,11 @@ function InvoiceRegister({
 													>
 														{invoiceLabel}
 													</button>
+													{awaitingYourApproval ? (
+														<span className="sr-only">
+															{copy.awaitingYourApproval}
+														</span>
+													) : null}
 													{invoice.isNewestDuplicateInvoiceNumber ||
 													(invoice.splitKind && invoice.splitGeneration) ? (
 														<div className="flex flex-wrap items-center gap-1">
@@ -1603,12 +1677,11 @@ function InvoiceRegister({
 												)}
 											</TableCell>
 											<TableCell>
-												<Badge
-													variant="outline"
-													className={statusClass(invoice.status)}
-												>
-													{localizedValue(copy.statuses, invoice.status)}
-												</Badge>
+												<InvoiceStatusBadge
+													invoice={invoice}
+													currentUserId={currentUserId}
+													copy={copy}
+												/>
 											</TableCell>
 											<TableCell>
 												<PaymentStatusControl
@@ -1654,9 +1727,21 @@ function InvoiceRegister({
 					<div className="divide-y md:hidden">
 						{sortedInvoices.map((invoice) => {
 							const { currentStep } = approvalPosition(invoice);
+							const awaitingYourApproval = isAwaitingYourApproval(
+								invoice,
+								currentUserId,
+							);
 
 							return (
-								<div key={invoice.id} className="flex items-start gap-2 p-4">
+								<div
+									key={invoice.id}
+									data-testid={`tgem-register-mobile-row-${invoice.id}`}
+									data-awaiting-approval={awaitingYourApproval}
+									title={
+										awaitingYourApproval ? copy.awaitingYourApproval : undefined
+									}
+									className={`flex items-start gap-2 p-4 ${awaitingYourApproval ? AWAITING_APPROVAL_ROW_CLASS : ""}`}
+								>
 									<Checkbox
 										className="mt-1 data-[state=checked]:border-tgem-primary data-[state=checked]:bg-tgem-primary focus-visible:border-tgem-primary focus-visible:ring-tgem-primary/40 dark:data-[state=checked]:bg-tgem-primary"
 										aria-label={`${copy.selectInvoice}: ${invoice.invoiceNumber || invoice.id}`}
@@ -1669,80 +1754,87 @@ function InvoiceRegister({
 											toggleSelection(invoice.id, checked === true)
 										}
 									/>
-									<button
-										key={invoice.id}
-										data-testid={`tgem-register-mobile-invoice-${invoice.id}`}
-										type="button"
-										onClick={() => openPreview(invoice.id)}
-										className="flex min-w-0 flex-1 items-start justify-between gap-3 text-left transition hover:bg-tgem-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tgem-primary/50"
-									>
-										<div className="min-w-0">
-											<div className="mb-1 text-xs text-muted-foreground">
-												{copy.costCode}: {invoice.costCode || "—"}
-											</div>
-											<div className="font-semibold">
-												<span
-													className="block truncate"
-													title={invoice.invoiceNumber || invoice.id}
-												>
-													{invoice.invoiceNumber || invoice.id}
-												</span>
-											</div>
-											{invoice.isNewestDuplicateInvoiceNumber ||
-											(invoice.splitKind && invoice.splitGeneration) ? (
-												<div className="mt-1 flex flex-wrap items-center gap-1">
-													{invoice.isNewestDuplicateInvoiceNumber ? (
-														<NewestDuplicateInvoiceNumberWarning copy={copy} />
-													) : null}
-													<SplitInvoiceBadge invoice={invoice} copy={copy} />
+									<div className="min-w-0 flex-1 space-y-2">
+										<button
+											key={invoice.id}
+											data-testid={`tgem-register-mobile-invoice-${invoice.id}`}
+											type="button"
+											onClick={() => openPreview(invoice.id)}
+											className="flex w-full min-w-0 flex-col items-stretch gap-3 text-left transition hover:bg-tgem-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tgem-primary/50"
+										>
+											<div className="min-w-0">
+												<div className="mb-1 text-xs text-muted-foreground">
+													{copy.costCode}: {invoice.costCode || "—"}
 												</div>
-											) : null}
-											<div className="mt-0.5 truncate text-sm text-muted-foreground">
-												{invoice.supplierName || "—"}
+												<div className="font-semibold">
+													<span
+														className="block truncate"
+														title={invoice.invoiceNumber || invoice.id}
+													>
+														{invoice.invoiceNumber || invoice.id}
+													</span>
+												</div>
+												{awaitingYourApproval ? (
+													<span className="sr-only">
+														{copy.awaitingYourApproval}
+													</span>
+												) : null}
+												{invoice.isNewestDuplicateInvoiceNumber ||
+												(invoice.splitKind && invoice.splitGeneration) ? (
+													<div className="mt-1 flex flex-wrap items-center gap-1">
+														{invoice.isNewestDuplicateInvoiceNumber ? (
+															<NewestDuplicateInvoiceNumberWarning
+																copy={copy}
+															/>
+														) : null}
+														<SplitInvoiceBadge invoice={invoice} copy={copy} />
+													</div>
+												) : null}
+												<div className="mt-0.5 truncate text-sm text-muted-foreground">
+													{invoice.supplierName || "—"}
+												</div>
+												<div className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
+													<Building2 className="h-3 w-3" />
+													{invoice.project?.name || copy.unassigned}
+												</div>
+												<div className="mt-2 text-xs text-muted-foreground">
+													{currentStep?.approverName || copy.noCurrentApprover}
+												</div>
 											</div>
-											<div className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
-												<Building2 className="h-3 w-3" />
-												{invoice.project?.name || copy.unassigned}
+											<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+												<span className="font-semibold tabular-nums">
+													{formatMoney(
+														invoice.total,
+														invoice.currency,
+														organizationLanguage,
+													)}
+												</span>
+												<span className="order-last w-full text-left text-xs text-muted-foreground tabular-nums">
+													{copy.priceWithoutVat}{" "}
+													{formatMoney(
+														invoice.subtotal,
+														invoice.currency,
+														organizationLanguage,
+													)}
+												</span>
+												<InvoiceStatusBadge
+													invoice={invoice}
+													currentUserId={currentUserId}
+													copy={copy}
+												/>
 											</div>
-											<div className="mt-2 text-xs text-muted-foreground">
-												{currentStep?.approverName || copy.noCurrentApprover}
-											</div>
-										</div>
-										<div className="flex shrink-0 flex-col items-end gap-2">
-											<span className="font-semibold tabular-nums">
-												{formatMoney(
-													invoice.total,
-													invoice.currency,
-													organizationLanguage,
-												)}
-											</span>
-											<span className="text-right text-xs text-muted-foreground tabular-nums">
-												{copy.priceWithoutVat}
-												<br />
-												{formatMoney(
-													invoice.subtotal,
-													invoice.currency,
-													organizationLanguage,
-												)}
-											</span>
-											<Badge
-												variant="outline"
-												className={statusClass(invoice.status)}
-											>
-												{localizedValue(copy.statuses, invoice.status)}
-											</Badge>
-										</div>
-									</button>
-									<PaymentStatusControl
-										invoice={invoice}
-										copy={copy}
-										organizationLanguage={organizationLanguage}
-										onChanged={onChanged}
-										compact
-										allowAction={invoice.permissions.includes(
-											"invoice.mark_paid",
-										)}
-									/>
+										</button>
+										<PaymentStatusControl
+											invoice={invoice}
+											copy={copy}
+											organizationLanguage={organizationLanguage}
+											onChanged={onChanged}
+											compact
+											allowAction={invoice.permissions.includes(
+												"invoice.mark_paid",
+											)}
+										/>
+									</div>
 									{invoice.permissions.includes("invoice.archive") ? (
 										<Button
 											variant="ghost"
@@ -1852,6 +1944,7 @@ function InvoiceRegister({
 								) : null}
 								<SplitInvoiceBadge invoice={previewInvoice} copy={copy} />
 							</DialogDescription>
+
 							<DialogClose asChild>
 								<button
 									type="button"
@@ -1878,12 +1971,11 @@ function InvoiceRegister({
 									</div>
 								</div>
 								<div className="flex flex-col items-end gap-2">
-									<Badge
-										variant="outline"
-										className={statusClass(previewInvoice.status)}
-									>
-										{localizedValue(copy.statuses, previewInvoice.status)}
-									</Badge>
+									<InvoiceStatusBadge
+										invoice={previewInvoice}
+										currentUserId={currentUserId}
+										copy={copy}
+									/>
 									<PaymentStatusControl
 										invoice={previewInvoice}
 										copy={copy}
@@ -2716,6 +2808,13 @@ function InvoiceDetails({
 	return (
 		<div className="grid gap-4 xl:grid-cols-[minmax(20rem,0.8fr)_minmax(28rem,1.2fr)]">
 			<div className="space-y-4">
+				{isAwaitingYourApproval(invoice, currentUserId) ? (
+					<InvoiceStatusBadge
+						invoice={invoice}
+						currentUserId={currentUserId}
+						copy={copy}
+					/>
+				) : null}
 				{invoice.packageReviewRequired ? (
 					<div
 						role="alert"
@@ -3273,13 +3372,13 @@ export function TgemInvoiceApprovalDashboard({
 													{invoice.invoiceNumber || invoice.id}
 												</span>
 												<SplitInvoiceBadge invoice={invoice} copy={copy} />
-												<Badge
-													variant="outline"
-													className={statusClass(invoice.status)}
-												>
-													{localizedValue(copy.statuses, invoice.status)}
-												</Badge>
+												<InvoiceStatusBadge
+													invoice={invoice}
+													currentUserId={data.currentUserId}
+													copy={copy}
+												/>
 											</div>
+
 											<div className="mt-1 truncate text-sm text-muted-foreground">
 												{invoice.supplierName || "—"}
 											</div>
