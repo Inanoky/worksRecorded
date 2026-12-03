@@ -351,6 +351,86 @@ describe("save_to_database site diary tool", () => {
 		).toMatchObject({ Amounts: null, Units: null });
 	});
 
+	it.each([
+		["PE100 OD63x3,8 caurule 35.60m.", 35.6, "m", "m"],
+		["PP D200 caurule 31,50 m", 31.5, null, "m"],
+		["Aizbērta tranšeja 90,450 m3", 90.45, "m3", "m3"],
+		["Caurule 35.61 m", 35.6, "m", null],
+		["Caurule 35.60 m", 60, "m", null],
+		["Caurules diametrs 35.60 mm", 35.6, "m", null],
+	] as const)(
+		"validates the full amount and unit for %s",
+		(source, amount, inputUnit, expectedUnit) => {
+			expect(normalizeUnknownNumericFields(
+				{ Works: "Caurule", Amounts: amount, Units: inputUnit },
+				source,
+			)).toMatchObject({
+				Amounts: expectedUnit === null ? null : amount,
+				Units: expectedUnit,
+			});
+		},
+	);
+
+	it.each([
+		["02.12.26 PE100 OD63x3,8 caurule 35.60m", "02-12-2026", 35.6, false],
+		["01.12.2026 PP daudzslāņu kanalizācijas caurule D200, 31,50 m", "01-12-2026", 31.5, true],
+	] as const)(
+		"saves the quantity in the original message through the diary pipeline: %s",
+		async (question, requestedDate, amount, needsRepair) => {
+			getConfigMock.mockResolvedValue({
+				...siteConfig,
+				Works: { ...siteConfig.Works, DropDownOptions: { pipe: "Caurules izbūve" } },
+				Units: { ...siteConfig.Units, DropDownOptions: { m: "m" } },
+			});
+			const approved = {
+				verdict: "accept",
+				reason: "Apjoms atbilst avotam",
+				badSplitSignals: [],
+				repairActions: [],
+				repairInstructions: "",
+				expectedRecordCount: 1,
+			};
+			structuredInvokeMock.mockResolvedValueOnce({
+				records: [{ Activity: "Caurules izbūve", Quantity: needsRepair ? null : amount, Mrv: "m" }],
+			});
+			if (needsRepair) {
+				structuredInvokeMock
+					.mockResolvedValueOnce({
+						parsed: {
+							...approved,
+							verdict: "needs_model_repair",
+							reason: "Trūkst avotā norādītā apjoma",
+							repairInstructions: "Aizpildīt Amounts.",
+							modelRepairTargets: [
+								{ rowIndex: 0, fields: ["Amounts"], allowStructuralChanges: false },
+							],
+						},
+					})
+					.mockResolvedValueOnce({
+						changes: [{
+							rowId: "row-1", field: "Amounts", value: amount,
+							sourceSpans: [question], calculationEvidence: null,
+						}],
+						unresolvedRowIds: [],
+					});
+			}
+			structuredInvokeMock.mockResolvedValueOnce({ parsed: approved });
+			saveSiteDiaryRecordMock.mockResolvedValue({ ok: true, count: 1 });
+
+			const result = await extractAndSaveSiteDiary({ question, requestedDate });
+
+			expect(result).toMatchObject({ ok: true, count: 1 });
+			expect(result.savedAsNote).not.toBe(true);
+			expect(structuredInvokeMock).toHaveBeenCalledTimes(needsRepair ? 4 : 2);
+			expect(saveSiteDiaryRecordMock).toHaveBeenCalledTimes(1);
+			expect(saveSiteDiaryRecordMock.mock.calls[0][0].rows[0]).toMatchObject({
+				Works: "Caurules izbūve",
+				Amounts: amount,
+				Units: "m",
+			});
+		},
+	);
+
 	it("retains a verified calculated volume through normalization", () => {
 		const source =
 			"Iebūvēta caurule 22 metri. Tranšejas rakšana, pozīcija 2.2.11, 3,33 kubikmetri uz tekošo metru.";
@@ -4344,6 +4424,23 @@ describe("replace_last_site_diary_batch correction operation", () => {
 		const [messages] = structuredInvokeMock.mock.calls[0];
 		expect(messages[0].content).toContain("Atsauces datums: 20-06-2026");
 		expect(messages[2].content).not.toContain("Date is :");
+	});
+
+	it("requires the same pending correction to remain active through the write", async () => {
+		getSiteDiaryToolContextMock.mockReturnValue({
+			...trustedContext,
+			originalMessage: "10 gab.",
+			hasPendingCorrection: true,
+		});
+
+		await replaceLastSiteDiaryBatchOperation({ correction: "10 gab.", language: "lv" });
+
+		expect(getSiteDiaryCorrectionTargetMock).toHaveBeenCalledWith(
+			expect.objectContaining({ requirePendingCorrection: true }),
+		);
+		expect(archiveAndReplaceSiteDiaryBatchMock).toHaveBeenCalledWith(
+			expect.objectContaining({ requirePendingCorrection: true, expectedTargetBatchId: "batch-1" }),
+		);
 	});
 
 	it("uses current saved values as the baseline for a spoken follow-up correction", async () => {

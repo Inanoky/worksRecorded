@@ -210,13 +210,39 @@ export function looksLikeStandaloneSiteDiaryReport(message: string) {
   return STANDALONE_REPORT_SIGNAL_PATTERN.test(text) || ACTIVITY_SIGNAL_PATTERN.test(text);
 }
 
+const DIARY_DATE_PREFIX = /^(?:datums\s*:?\s*)?(?:(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})\.?|(\d{4})-(\d{2})-(\d{2}))(?=[\s:—–])/iu;
+const TRAILING_DIARY_MEASUREMENT = /(?<![\d.,])\d+(?:[,.]\d+)?\s*(?:m[²³23]?|kg|tn?|gab|pcs|kompl|set|vietas?)\.?$/iu;
+const QUANTITY_ONLY_LABEL = /^(?:apjoms|daudzums|quantity|amount)(?:\s+(?:ir|is))?[\s:=-]*$/iu;
+
+export function getStandaloneDatedDiaryReportDate(message: string) {
+  const text = message.trim();
+  const date = DIARY_DATE_PREFIX.exec(text);
+  if (!date) return null;
+  const details = text.slice(date[0].length).replace(/^[\s:—–-]+/u, "");
+  const measurement = TRAILING_DIARY_MEASUREMENT.exec(details);
+  if (!measurement || DIARY_DATE_PREFIX.test(details)) return null;
+  const work = details.slice(0, measurement.index).trim();
+  if (!/\p{L}{3}/u.test(work) || QUANTITY_ONLY_LABEL.test(work) ||
+      CORRECTION_ACTION_PATTERN.test(work)) return null;
+  const day = (date[1] ?? date[6]).padStart(2, "0");
+  const month = (date[2] ?? date[5]).padStart(2, "0");
+  const year = date[4] ?? date[3].padStart(4, "0").replace(/^00/u, "20");
+  const iso = `${year}-${month}-${day}`;
+  const parsed = new Date(`${iso}T00:00:00Z`);
+  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== iso)
+    return null;
+  return `${day}-${month}-${year}`;
+}
+
 export function shouldAcceptFastPathCorrectionIntent(
   message: string,
   intentContext: { hasReplyContext: boolean; hasPendingCorrection: boolean },
 ) {
   if (intentContext.hasReplyContext) return true;
   if (hasExplicitSiteDiaryCorrectionIntent(message)) return true;
-  return intentContext.hasPendingCorrection && !looksLikeStandaloneSiteDiaryReport(message);
+  return intentContext.hasPendingCorrection &&
+    !looksLikeStandaloneSiteDiaryReport(message) &&
+    !getStandaloneDatedDiaryReportDate(message);
 }
 
 export function detectReplyLanguage(message: string): SupportedReplyLanguage {

@@ -3,6 +3,7 @@ import {AIMessage, type BaseMessage, HumanMessage, SystemMessage} from "@langcha
 import { type RunnableConfig, RunnableLambda } from "@langchain/core/runnables";
 import {Annotation, END, messagesStateReducer, START, StateGraph } from "@langchain/langgraph";
 import {PostgresSaver} from "@langchain/langgraph-checkpoint-postgres";
+import { ToolNode } from "@langchain/langgraph/prebuilt";
 import { ChatOpenAI } from "@langchain/openai";
 import { systemPromptFunction} from "@/flows/default-construction/backend/site-manager-agent/prompts"
 import {
@@ -48,6 +49,7 @@ import {
     formatDeterministicCorrectionReply,
     formatDeterministicSaveReply,
     getFastPathMode,
+    getStandaloneDatedDiaryReportDate,
     isCorrectionOnlyToolRound,
     isSaveOnlyToolRound,
     isSiteDiaryFastPathCandidate,
@@ -222,15 +224,23 @@ async function talkToWhatsappAgentCore(
     const whatsappMessageId = sourceContext.messageId ?? null;
     const replyToMessageId = sourceContext.replyToMessageId ?? null;
     const pendingCorrection = await getPendingSiteDiaryCorrection({ siteId, userId });
-    const intentContext = {
+    const correctionContext = {
         hasReplyContext: Boolean(replyToMessageId),
         hasPendingCorrection: pendingCorrection?.status === "pending",
+    };
+    const canRouteFastCorrection = shouldAcceptFastPathCorrectionIntent(normalizedQuestion, correctionContext);
+    const intentContext = {
+        ...correctionContext,
+        hasPendingCorrection: correctionContext.hasPendingCorrection && canRouteFastCorrection,
     };
     const userFirstName = userFullName?.trim().split(/\s+/u)[0] ?? null;
     const includeAddressName = shouldSampleUserAddress(whatsappMessageId);
     const sourceComment = userFullName ? `${userFullName} : ${normalizedQuestion}` : normalizedQuestion;
     const fastPathMode = getFastPathMode();
     const fastPathCandidate = isSiteDiaryFastPathCandidate(normalizedQuestion);
+    const reportDate = fastPathCandidate && !canRouteFastCorrection
+        ? getStandaloneDatedDiaryReportDate(normalizedQuestion)
+        : null;
     setSiteManagerExecutionPath("legacy-agent", fastPathMode);
     let legacyFastPathAttempted = false;
     let legacyFastPathOutcome: FastPathOutcome = "skipped";
@@ -335,7 +345,8 @@ async function talkToWhatsappAgentCore(
                 { userId, siteId, originalUserComment: sourceComment, originalMessage: question, hasPendingCorrection: intentContext.hasPendingCorrection },
                 () => extractAndSaveSiteDiary({
                     question: normalizedQuestion,
-                    allowFallback: true,
+                    requestedDate: reportDate ?? undefined,
+                    allowFallback: !reportDate,
                     runnableConfig: parentConfig,
                     fastPathTrace: {
                         fastPathMode: "on",
@@ -401,7 +412,7 @@ async function talkToWhatsappAgentCore(
 
         if (
             fastPathResult?.action === "correct_existing_report" &&
-            !shouldAcceptFastPathCorrectionIntent(normalizedQuestion, intentContext)
+            !canRouteFastCorrection
         ) {
             legacyFastPathOutcome = "fallback";
             legacyFallbackReason = "model-fallback";
@@ -507,6 +518,11 @@ async function talkToWhatsappAgentCore(
         return END;
     };
 
+    const availableTools = reportDate
+        ? tools.filter((tool) => !isCorrectionOnlyToolRound([tool.name]))
+        : tools;
+    const availableToolNode = reportDate ? new ToolNode(availableTools) : toolNode;
+
     const agent = async (state) => {
         const { messages } = state;
         const controlled = prepareControlledModelMessages(messages, {
@@ -530,7 +546,7 @@ async function talkToWhatsappAgentCore(
             modelKwargs: {
                 reasoning: { effort: siteManagerAgentForSiteManagerRouteModelReasoningEffort },
             },
-        }).bindTools(tools);
+        }).bindTools(availableTools);
 
         try {
             const modelStarted = Date.now();
@@ -632,7 +648,7 @@ async function talkToWhatsappAgentCore(
         .addNode("agent", agent)
         .addNode("tools", async (state, config) => {
             markSiteManagerSideEffectsStarted();
-            return toolNode.invoke(state, config);
+            return availableToolNode.invoke(state, config);
         })
         .addNode("save_confirmation", saveConfirmation)
         .addNode("correction_confirmation", correctionConfirmation)

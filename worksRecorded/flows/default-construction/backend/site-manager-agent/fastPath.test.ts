@@ -5,6 +5,7 @@ import {
   formatDeterministicCorrectionReply,
   formatDeterministicSaveReply,
   formatSavedDiaryRecords,
+  getStandaloneDatedDiaryReportDate,
   isCorrectionOnlyToolRound,
   isSaveOnlyToolRound,
   isSiteDiaryFastPathCandidate,
@@ -138,6 +139,32 @@ describe("site-manager fast path", () => {
         hasPendingCorrection: true,
       }),
     ).toBe(false);
+  });
+
+  it.each([
+    ["02.12.26 PEH spiedvadu caurule PE100 35.60m", "02-12-2026"],
+    ["02.12.2026 Tranšejas rakšana 104.87m3", "02-12-2026"],
+    ["01.12.2026 Liekās smilts izvešana 104.87m3", "01-12-2026"],
+    ["01.12.2026 Smilts apbērums 9.43m3", "01-12-2026"],
+    ["01.12.2026 Tranšejas aizbēršana 90.45m3", "01-12-2026"],
+    ["01.12.2026 Krustojumi inženierkomunikācijām 11gab.", "01-12-2026"],
+    ["2026-12-01 — PP daudzslāņu kanalizācijas caurule D200, 31,50m", "01-12-2026"],
+  ])("keeps a standalone dated report out of a pending correction: %s", (message, date) => {
+    expect(getStandaloneDatedDiaryReportDate(message)).toBe(date);
+    expect(shouldAcceptFastPathCorrectionIntent(message, {
+      hasReplyContext: false,
+      hasPendingCorrection: true,
+    })).toBe(false);
+  });
+
+  it.each([
+    "01.12.2026 10 gab.",
+    "01.12.2026 daudzums: 10 gab.",
+    "31.11.2026 Tranšejas rakšana 104.87m3",
+    "10.11.2026 – 13.11.2026 Tranšejas aizbēršana 221.33m3",
+    "01.12.2026 maini daudzumu iepriekšējā ierakstā uz 10 gab.",
+  ])("does not force a new dated report for %s", (message) => {
+    expect(getStandaloneDatedDiaryReportDate(message)).toBeNull();
   });
 
   it("accepts fast-path correction when trusted reply context exists", () => {

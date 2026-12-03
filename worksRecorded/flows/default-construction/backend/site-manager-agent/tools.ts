@@ -63,6 +63,7 @@ import {
 import { groundDiarySourceQuotes } from "./diarySourceQuotes";
 import {
 	detectReplyLanguage,
+	hasExplicitSiteDiaryCorrectionIntent,
 	type SiteDiaryCorrectionResult,
 	type SupportedReplyLanguage,
 	serializeCorrectionToolResult,
@@ -363,18 +364,20 @@ const amountUnitPatternsByFamily: Record<AmountUnitFamily, string> = {
 	lifts: "(?:pacelšana|pacelšanas|lifts)",
 };
 
+const numberEvidenceStart = String.raw`(?<!\d)(?<!\d[,.])`;
+
 function numberEvidencePattern(value: number) {
 	const normalized = String(Math.abs(value));
 	const [integer, decimals] = normalized.split(".");
 	if (!decimals) return `${integer}(?:[,.]0+)?`;
-	return `${integer}[,.]${decimals}`;
+	return `${integer}[,.]${decimals}0*`;
 }
 
 function hasNumberWithUnit(source: string, value: number, unitPattern: string) {
 	if (!Number.isFinite(value)) return false;
 	const numberPattern = numberEvidencePattern(value);
 	return new RegExp(
-		String.raw`(?:^|[^\d])${numberPattern}\s*${unitPattern}(?=$|[^\p{L}\p{N}_])`,
+		String.raw`${numberEvidenceStart}${numberPattern}\s*${unitPattern}(?=$|[^\p{L}\p{N}_])`,
 		"iu",
 	).test(normalizeLatvianNumberEvidence(source));
 }
@@ -383,7 +386,7 @@ function hasNumberEvidence(source: string, value: number) {
 	if (!Number.isFinite(value)) return false;
 	const numberPattern = numberEvidencePattern(value);
 	return new RegExp(
-		String.raw`(?:^|[^\d])${numberPattern}(?![,.]?\d)`,
+		String.raw`${numberEvidenceStart}${numberPattern}(?![,.]?\d)`,
 		"iu",
 	).test(normalizeLatvianNumberEvidence(source));
 }
@@ -699,7 +702,7 @@ function hasImplicitPieceCountEvidence(source: string, value: number) {
 	if (!Number.isFinite(value) || value <= 0) return false;
 	const numberPattern = numberEvidencePattern(value);
 	const pattern = new RegExp(
-		String.raw`(?:^|[^\d])${numberPattern}\s+([\p{L}][\p{L}-]*)(?=$|[^\p{L}\p{N}_-])`,
+		String.raw`${numberEvidenceStart}${numberPattern}\s+([\p{L}][\p{L}-]*)(?=$|[^\p{L}\p{N}_-])`,
 		"giu",
 	);
 	return [...normalizeLatvianNumberEvidence(source).matchAll(pattern)].some(
@@ -2729,11 +2732,17 @@ export async function replaceLastSiteDiaryBatchOperation(args: {
 	}
 
 	try {
-		const target = await getSiteDiaryCorrectionTarget({
+		const pendingOnly =
+			context.hasPendingCorrection === true &&
+			!source.replyToMessageId &&
+			!hasExplicitSiteDiaryCorrectionIntent(context.originalMessage ?? args.correction);
+		const targetContext = {
 			siteId: context.siteId,
 			userId: context.userId,
 			replyToMessageId: source.replyToMessageId,
-		});
+			...(pendingOnly && { requirePendingCorrection: true }),
+		};
+		const target = await getSiteDiaryCorrectionTarget(targetContext);
 		if (!target || !target.records.length) {
 			recordSiteManagerToolCall({
 				name: "replace_last_site_diary_batch",
@@ -2771,13 +2780,13 @@ export async function replaceLastSiteDiaryBatchOperation(args: {
 			validateBeforeReturning: true,
 		});
 		if (!extraction.ok || !extraction.rows?.length) {
-			markSiteManagerSideEffectsStarted();
-			await startSiteDiaryCorrection({
-				siteId: context.siteId,
-				userId: context.userId,
-				messageId: source.messageId,
-				replyToMessageId: source.replyToMessageId,
-			});
+			if (!pendingOnly) {
+				markSiteManagerSideEffectsStarted();
+				await startSiteDiaryCorrection({
+					...targetContext,
+					messageId: source.messageId,
+				});
+			}
 			recordSiteManagerToolCall({
 				name: "replace_last_site_diary_batch",
 				durationMs: Date.now() - started,
@@ -2795,13 +2804,11 @@ export async function replaceLastSiteDiaryBatchOperation(args: {
 		}));
 		markSiteManagerSideEffectsStarted();
 		const result = await archiveAndReplaceSiteDiaryBatch({
-			siteId: context.siteId,
-			userId: context.userId,
+			...targetContext,
 			correctionMessageId: source.messageId,
 			correctionText: args.correction,
 			expectedTargetBatchId: target.batch.id,
 			rows: correctionRows,
-			replyToMessageId: source.replyToMessageId,
 			evalMetadata: runContext?.evalRecordMetadata,
 		});
 		if (!result.ok) {

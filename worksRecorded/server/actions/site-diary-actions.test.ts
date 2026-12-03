@@ -1777,6 +1777,18 @@ describe("getSiteDiaryMediaOnlyDays", () => {
 });
 
 describe("archiveAndReplaceSiteDiaryBatch correction guardrails", () => {
+  const pendingCorrection = (updatedAt = new Date()) => ({
+    id: "pending-1",
+    siteId: "site-1",
+    userId: "user-1",
+    targetBatchId: "batch-1",
+    requestedByMessageId: "wamid.pending",
+    replyToSourceMessageId: null,
+    status: "pending",
+    createdAt: updatedAt,
+    updatedAt,
+  });
+
   const originalRecord = {
     id: "old-1",
     saveBatchId: "batch-1",
@@ -1897,17 +1909,7 @@ describe("archiveAndReplaceSiteDiaryBatch correction guardrails", () => {
   });
 
   it("ignores a pending correction session whose target batch has no active records", async () => {
-    const pending = {
-      id: "pending-1",
-      siteId: "site-1",
-      userId: "user-1",
-      targetBatchId: "batch-1",
-      requestedByMessageId: "wamid.pending",
-      replyToSourceMessageId: null,
-      status: "pending",
-      createdAt: new Date("2026-06-20T00:00:00.000Z"),
-      updatedAt: new Date("2026-06-20T00:00:00.000Z"),
-    };
+    const pending = pendingCorrection();
     correctionSessionFindUniqueMock.mockResolvedValue(pending);
     siteDiaryFindManyMock.mockResolvedValueOnce([]);
 
@@ -1933,8 +1935,7 @@ describe("archiveAndReplaceSiteDiaryBatch correction guardrails", () => {
         userId: "user-1",
         archivedAt: null,
       },
-      select: { id: true },
-      take: 1,
+      select: { BISId: true },
     });
   });
 
@@ -1962,19 +1963,9 @@ describe("archiveAndReplaceSiteDiaryBatch correction guardrails", () => {
   });
 
   it("keeps a pending correction session when its target has active records", async () => {
-    const pending = {
-      id: "pending-1",
-      siteId: "site-1",
-      userId: "user-1",
-      targetBatchId: "batch-1",
-      requestedByMessageId: "wamid.pending",
-      replyToSourceMessageId: null,
-      status: "pending",
-      createdAt: new Date("2026-06-20T00:00:00.000Z"),
-      updatedAt: new Date("2026-06-20T00:00:00.000Z"),
-    };
+    const pending = pendingCorrection();
     correctionSessionFindUniqueMock.mockResolvedValue(pending);
-    siteDiaryFindManyMock.mockResolvedValueOnce([{ id: "old-1" }]);
+    siteDiaryFindManyMock.mockResolvedValueOnce([{ BISId: null }]);
 
     await expect(
       getPendingSiteDiaryCorrection({
@@ -1982,6 +1973,49 @@ describe("archiveAndReplaceSiteDiaryBatch correction guardrails", () => {
         userId: "user-1",
       }),
     ).resolves.toEqual(pending);
+  });
+
+  it("expires a silent correction after fifteen minutes without looking up its target", async () => {
+    correctionSessionFindUniqueMock.mockResolvedValue(
+      pendingCorrection(new Date(Date.now() - 15 * 60 * 1000)),
+    );
+
+    await expect(getPendingSiteDiaryCorrection({
+      siteId: "site-1",
+      userId: "user-1",
+    })).resolves.toBeNull();
+    expect(batchFindFirstMock).not.toHaveBeenCalled();
+    expect(siteDiaryFindManyMock).not.toHaveBeenCalled();
+  });
+
+  it("ignores a fresh pending correction if any active target row is linked to BIS", async () => {
+    correctionSessionFindUniqueMock.mockResolvedValue(pendingCorrection());
+    siteDiaryFindManyMock.mockResolvedValueOnce([{ BISId: null }, { BISId: "bis-1" }]);
+
+    await expect(getPendingSiteDiaryCorrection({
+      siteId: "site-1",
+      userId: "user-1",
+    })).resolves.toBeNull();
+  });
+
+  it("does not retarget a pending-only correction that expires during extraction", async () => {
+    correctionSessionFindUniqueMock.mockResolvedValue(
+      pendingCorrection(new Date(Date.now() - 16 * 60 * 1000)),
+    );
+
+    const result = await archiveAndReplaceSiteDiaryBatch({
+      siteId: "site-1",
+      userId: "user-1",
+      correctionMessageId: "wamid.expired",
+      correctionText: "10 gab.",
+      requirePendingCorrection: true,
+      expectedTargetBatchId: "batch-1",
+      rows: [{ Works: "Concrete pour", Amounts: 10 }],
+    });
+
+    expect(result).toEqual({ ok: false, reason: "no-eligible-batch" });
+    expect(batchFindFirstMock).not.toHaveBeenCalled();
+    expect(transactionMock).not.toHaveBeenCalled();
   });
 
   it("refuses a correction target that no longer belongs to the trusted site and user", async () => {

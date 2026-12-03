@@ -1845,6 +1845,8 @@ export async function updateSiteDiaryRecord({ id, ...fields }) {
   }
 }
 
+const SITE_DIARY_CORRECTION_WINDOW_MS = 15 * 60 * 1000;
+
 export async function getPendingSiteDiaryCorrection(args: {
   siteId: string;
   userId: string;
@@ -1852,7 +1854,11 @@ export async function getPendingSiteDiaryCorrection(args: {
   const pending = await prisma.siteDiaryCorrectionSession.findUnique({
     where: { siteId_userId: { siteId: args.siteId, userId: args.userId } },
   });
-  if (!pending || pending.status !== "pending") return null;
+  if (
+    !pending ||
+    pending.status !== "pending" ||
+    pending.updatedAt.getTime() <= Date.now() - SITE_DIARY_CORRECTION_WINDOW_MS
+  ) return null;
   const batch = await prisma.siteDiarySaveBatch.findFirst({
     where: {
       id: pending.targetBatchId,
@@ -1870,10 +1876,9 @@ export async function getPendingSiteDiaryCorrection(args: {
       userId: args.userId,
       archivedAt: null,
     },
-    select: { id: true },
-    take: 1,
+    select: { BISId: true },
   });
-  return records.length ? pending : null;
+  return records.length && !records.some((record) => record.BISId) ? pending : null;
 }
 
 async function resolveCorrectionBatch(args: {
@@ -1936,8 +1941,10 @@ export async function getSiteDiaryCorrectionTarget(args: {
   siteId: string;
   userId: string;
   replyToMessageId?: string | null;
+  requirePendingCorrection?: boolean;
 }) {
   const pending = await getPendingSiteDiaryCorrection(args);
+  if (args.requirePendingCorrection && !pending) return null;
   const batch =
     pending?.status === "pending"
       ? await prisma.siteDiarySaveBatch.findFirst({
@@ -1970,6 +1977,7 @@ export async function archiveAndReplaceSiteDiaryBatch(args: {
   expectedTargetBatchId?: string;
   rows: Record<string, any>[];
   replyToMessageId?: string | null;
+  requirePendingCorrection?: boolean;
   evalMetadata?: Record<string, unknown>;
 }) {
   const existingAudit = await prisma.siteDiaryCorrectionAudit.findUnique({
