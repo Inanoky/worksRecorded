@@ -79,6 +79,23 @@
 				}
 			]
 		},
+		"connectedFlow": {
+			"headingLead": "Jums jau ir viss,",
+			"headingEnd": "kas vajag",
+			"description": "WhatsApp balss ziņas, fotoattēli un dokumenti kļūst par strukturētiem projekta datiem.",
+			"booking": "Pieteikt tikšanos šodien",
+			"diagram": "Būvlaukuma ziņas nonāk WorksRecorded un kļūst par projekta ierakstiem un pārskatiem.",
+			"source0": "WhatsApp ziņas",
+			"tagline": "Automātiski sagatavo.",
+			"output0": "BIS ieraksti",
+			"output1": "Eksports",
+			"output2": "Algas un izmaksas",
+			"output3": "Izmaksu kontrole",
+			"output4": "Darba uzskaite",
+			"output5": "Finanšu prognoze",
+			"output6": "EDLUS",
+			"output7": "Grāmatvedības programmas"
+		},
 		"whyWorksRecordedSection": {
 			"titlePrefix": "Kāpēc",
 			"titleHighlight": "WorksRecorded?",

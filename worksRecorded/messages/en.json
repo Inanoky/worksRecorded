@@ -79,6 +79,23 @@
 				}
 			]
 		},
+		"connectedFlow": {
+			"headingLead": "From site updates",
+			"headingEnd": "to project control.",
+			"description": "Voice messages, photos and documents from WhatsApp become structured records for your projects.",
+			"booking": "Book a meeting today",
+			"diagram": "Site updates flow into WorksRecorded and become project records and insights.",
+			"source0": "WhatsApp messages",
+			"tagline": "Prepares automatically.",
+			"output0": "BIS entries",
+			"output1": "Exports",
+			"output2": "Payroll and expenses",
+			"output3": "Cost control",
+			"output4": "Time tracking",
+			"output5": "Financial forecast",
+			"output6": "EDLUS",
+			"output7": "Accounting software"
+		},
 		"whyWorksRecordedSection": {
 			"titlePrefix": "Why",
 			"titleHighlight": "WorksRecorded?",

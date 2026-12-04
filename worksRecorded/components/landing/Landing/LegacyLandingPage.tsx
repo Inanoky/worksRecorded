@@ -8,6 +8,7 @@ import {
 	Camera,
 	CircleDollarSign,
 	Lightbulb,
+	type LucideIcon,
 	Mic2,
 	Play,
 	ReceiptText,
@@ -15,18 +16,21 @@ import {
 	TrendingUp,
 	TriangleAlert,
 	Zap,
-	type LucideIcon,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { useState } from "react";
-import HowItWorksDiagram from "@/public/frontend/pages/Home/HowItWorksDiagram.png";
+import { useEffect, useRef, useState } from "react";
 import VideoPosterDashboard from "@/public/frontend/pages/Home/HeroLaptopDashboardDiagram.png";
+import HowItWorksDiagram from "@/public/frontend/pages/Home/HowItWorksDiagram.png";
 import { BudgetOutcomeSection } from "../BudgetOutcomeSection";
 import { Logos } from "../Logos";
+import { ConnectedFlowSection } from "./ConnectedFlowSection";
 import { HeroProductMockup } from "./HeroProductMockup";
-import { WhyWorksRecordedSection } from "./WhyWorksRecordedSection";
+import "./LandingScrollPanels.css";
+import { bindLandingPanelWheel } from "./landingPanelWheel";
+
+const connectedFlowAnchor = "why-worksrecorded";
 
 const workflowInputIcons = [
 	Mic2,
@@ -51,6 +55,7 @@ export default function LegacyLandingPage() {
 	const workflowInputs = t.raw("workflowDiagram.inputs") as string[];
 	const workflowOutputs = t.raw("workflowDiagram.outputs") as string[];
 	const [videoStarted, setVideoStarted] = useState(false);
+	const panelsRef = useRef<HTMLElement>(null);
 	const heroTitleAfterWhatsApp = heroTitle.replace(/^WhatsApp\s*/, "");
 	const calendlyDemoUrl =
 		"https://calendly.com/vjaceslavs-worksrecorded/30min?month=2026-05";
@@ -59,11 +64,18 @@ export default function LegacyLandingPage() {
 			? "https://www.youtube-nocookie.com/embed/i0vXRFjvogA?rel=0&modestbranding=1&playsinline=1"
 			: "https://www.youtube-nocookie.com/embed/-CfwJd-hI4I?rel=0&modestbranding=1&playsinline=1";
 
-	return (
-		<main className="relative overflow-hidden bg-[radial-gradient(circle_at_10%_8%,rgba(8,122,73,0.12),transparent_18%),radial-gradient(circle_at_92%_32%,rgba(23,105,255,0.055),transparent_18%),radial-gradient(circle_at_8%_62%,rgba(8,122,73,0.08),transparent_17%),radial-gradient(circle_at_92%_86%,rgba(8,122,73,0.06),transparent_16%),linear-gradient(180deg,#f7f8f5_0%,#ffffff_48%,#f7f8f5_100%)] text-slate-950 dark:bg-none dark:bg-slate-950 dark:text-white">
-			<section className="relative overflow-hidden">
+	useEffect(() => {
+		const panels = panelsRef.current;
+		if (panels) return bindLandingPanelWheel(panels);
+	}, []);
 
-				<div className="relative mx-auto grid w-full max-w-[1440px] items-center gap-8 px-5 py-12 sm:px-8 sm:py-16 lg:min-h-[650px] lg:grid-cols-[0.9fr_1.1fr] lg:gap-14 lg:px-10 lg:py-12 xl:gap-20 xl:px-14">
+	return (
+		<main
+			ref={panelsRef}
+			className="landing-panels relative overflow-clip border-b border-slate-200/80 bg-[radial-gradient(circle_at_10%_8%,rgba(8,122,73,0.12),transparent_18%),radial-gradient(circle_at_92%_32%,rgba(23,105,255,0.055),transparent_18%),radial-gradient(circle_at_8%_62%,rgba(8,122,73,0.08),transparent_17%),radial-gradient(circle_at_92%_86%,rgba(8,122,73,0.06),transparent_16%),linear-gradient(180deg,#f7f8f5_0%,#ffffff_48%,#f7f8f5_100%)] text-slate-950 dark:border-slate-800 dark:bg-none dark:bg-slate-950 dark:text-white"
+		>
+			<section className="relative overflow-hidden">
+				<div className="relative mx-auto grid w-full max-w-[1440px] items-center gap-8 px-5 py-12 sm:px-8 sm:py-16 lg:min-h-[650px] lg:grid-cols-[0.9fr_1.1fr] lg:gap-14 lg:px-10 lg:pt-6 lg:pb-4 xl:gap-20 xl:px-14">
 					<div className="relative z-10 mx-auto max-w-2xl text-center lg:mx-0 lg:text-left">
 						<h1 className="text-balance text-4xl font-bold leading-[1.06] tracking-[-0.04em] text-slate-950 sm:text-5xl lg:text-[3.75rem] xl:text-[4.25rem] dark:text-white">
 							<span className="inline-flex items-center gap-[0.16em] whitespace-nowrap">
@@ -133,12 +145,13 @@ export default function LegacyLandingPage() {
 						<HeroProductMockup locale={locale} />
 					</div>
 				</div>
+				<Logos />
 			</section>
 
-			<Logos />
+			<ConnectedFlowSection id={connectedFlowAnchor} key={locale} />
 
-			<section className="relative overflow-hidden pb-8 lg:pb-12">
-				<div className="relative mx-auto w-full max-w-7xl px-4 pb-10 lg:px-6 lg:pb-14">
+			<section className="relative overflow-hidden py-8 lg:py-12">
+				<div className="relative mx-auto w-full max-w-7xl px-4 lg:px-6">
 					<div className="relative overflow-hidden rounded-[2rem] border border-white/80 bg-white/90 shadow-2xl shadow-slate-900/10 ring-1 ring-black/5 dark:border-slate-800 dark:bg-slate-900">
 						<div className="pointer-events-none absolute -inset-6 -z-10 rounded-[2.5rem] bg-gradient-to-tr from-emerald-200/50 via-white to-transparent blur-3xl dark:from-emerald-950/40 dark:via-slate-950" />
 
@@ -170,7 +183,10 @@ export default function LegacyLandingPage() {
 									<span className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(8,122,73,0.2),transparent_38%),linear-gradient(to_bottom,rgba(2,6,23,0.18),rgba(2,6,23,0.76))]" />
 									<span className="relative flex flex-col items-center px-6 text-center">
 										<span className="grid size-20 place-items-center rounded-full bg-[#087a49] shadow-2xl shadow-black/35 ring-8 ring-white/10 transition group-hover:scale-105 group-hover:bg-[#066a3f] sm:size-24">
-											<Play className="ml-1 size-9 fill-current sm:size-11" aria-hidden="true" />
+											<Play
+												className="ml-1 size-9 fill-current sm:size-11"
+												aria-hidden="true"
+											/>
 										</span>
 										<span className="mt-6 text-2xl font-bold tracking-[-0.03em] sm:text-4xl">
 											{t("videoTitle")}
@@ -180,52 +196,48 @@ export default function LegacyLandingPage() {
 							)}
 						</div>
 					</div>
-
-					<p className="mt-4 text-center text-xs text-slate-500 dark:text-slate-400">
-						{t("videoCaption")}
-					</p>
 				</div>
 			</section>
 
 			<BudgetOutcomeSection />
 
 			<section className="relative overflow-hidden">
-				<div className="relative mx-auto w-full max-w-[1440px] px-5 py-14 sm:px-8 lg:px-10 lg:py-10 xl:px-14">
-					<div className="max-w-3xl">
-						<h2 className="text-balance text-4xl font-bold leading-[1.06] tracking-[-0.04em] text-slate-950 sm:text-5xl lg:text-[3.75rem] xl:text-[4.25rem] dark:text-white">
-							{t("workflowDiagram.titlePrefix")} {" "}
+				<div className="relative mx-auto w-full max-w-[1440px] px-5 py-6 sm:px-8 lg:flex lg:h-[calc(100dvh_-_var(--landing-header-height,0px))] lg:max-h-[52rem] lg:min-h-min lg:flex-col lg:px-10 xl:px-14">
+					<div className="max-w-3xl shrink-0">
+						<h2 className="text-balance text-4xl font-bold leading-[1.06] tracking-[-0.04em] text-slate-950 sm:text-5xl lg:text-6xl dark:text-white">
+							{t("workflowDiagram.titlePrefix")}{" "}
 							<span className="text-[#087a49] dark:text-emerald-400">
 								{t("workflowDiagram.titleHighlight")}
 							</span>
 						</h2>
-						<p className="mt-5 max-w-2xl text-base leading-7 text-slate-600 sm:text-lg dark:text-slate-300">
+						<p className="mt-3 max-w-2xl text-base leading-6 text-slate-600 sm:text-lg sm:leading-7 dark:text-slate-300">
 							{t("workflowDiagram.description")}
 						</p>
 					</div>
 
-					<div className="mt-8 hidden overflow-hidden rounded-[2rem] border border-slate-200/80 bg-white shadow-2xl shadow-slate-900/10 lg:block dark:border-slate-800 dark:bg-slate-900">
-						<div className="relative aspect-[3.15] overflow-hidden bg-white">
+					<div className="mt-6 overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-xl shadow-slate-900/10 lg:mt-4 lg:flex lg:min-h-min lg:flex-1 lg:flex-col dark:border-slate-800 dark:bg-slate-900">
+						<div className="relative aspect-[3.15] max-h-[30dvh] overflow-hidden bg-white lg:aspect-auto lg:max-h-none lg:min-h-32 lg:flex-1">
 							<Image
 								src={HowItWorksDiagram}
 								alt={t("workflowDiagram.imageAlt")}
-								className="h-auto w-full"
+								fill
+								className="object-cover object-top"
 								sizes="(min-width: 1440px) 1328px, 92vw"
 							/>
 						</div>
 
-						<div className="grid grid-cols-2 border-t border-slate-200/80">
-							<div className="bg-white px-10 py-8">
+						<div className="grid shrink-0 grid-cols-2 border-t border-slate-200/80">
+							<div className="min-w-0 bg-white px-3 py-4 sm:px-6 lg:px-8">
 								<WorkflowRail
 									heading={t("workflowDiagram.inputHeading")}
 									items={workflowInputs}
 									icons={workflowInputIcons}
 									tone="input"
-									compact
 								/>
 							</div>
 
-							<div className="relative border-l border-blue-200/70 bg-[#eef6ff] px-10 py-8">
-								<span className="absolute left-0 top-9 grid size-11 -translate-x-1/2 place-items-center rounded-full bg-[#1769ff] text-white shadow-lg shadow-blue-500/20">
+							<div className="relative min-w-0 border-l border-blue-200/70 bg-[#eef6ff] px-3 py-4 sm:px-6 lg:px-8">
+								<span className="absolute top-0 left-0 grid size-7 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-[#1769ff] text-white shadow-lg shadow-blue-500/20 lg:top-4 lg:size-10 lg:translate-y-0">
 									<ArrowRight className="size-5" aria-hidden="true" />
 								</span>
 								<WorkflowRail
@@ -233,59 +245,12 @@ export default function LegacyLandingPage() {
 									items={workflowOutputs}
 									icons={workflowOutputIcons}
 									tone="output"
-									compact
-								/>
-							</div>
-						</div>
-					</div>
-
-					<div className="mt-8 overflow-hidden rounded-[1.5rem] border border-slate-200/80 bg-white shadow-xl shadow-slate-900/10 lg:hidden dark:border-slate-800 dark:bg-slate-900">
-						<div className="bg-white">
-							<div className="relative aspect-[1.32] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg shadow-slate-900/10">
-								<Image
-									src={HowItWorksDiagram}
-									alt={t("workflowDiagram.imageAlt")}
-									className="absolute left-0 top-0 h-auto w-[200%] max-w-none"
-									sizes="(max-width: 1023px) 200vw, 1px"
-								/>
-							</div>
-							<div className="px-5 py-6 sm:px-7">
-								<WorkflowRail
-									heading={t("workflowDiagram.inputHeading")}
-									items={workflowInputs}
-									icons={workflowInputIcons}
-									tone="input"
-								/>
-							</div>
-						</div>
-
-						<div className="relative border-t border-blue-200/70 bg-[#eef6ff]">
-							<span className="absolute left-1/2 top-0 z-10 grid size-11 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-[#1769ff] text-white shadow-lg shadow-blue-500/20">
-								<ArrowRight className="size-5 rotate-90" aria-hidden="true" />
-							</span>
-							<div className="relative aspect-[1.32] overflow-hidden bg-[#eef6ff]">
-								<Image
-									src={HowItWorksDiagram}
-									alt=""
-									aria-hidden="true"
-									className="absolute right-0 top-0 h-auto w-[200%] max-w-none"
-									sizes="(max-width: 1023px) 200vw, 1px"
-								/>
-							</div>
-							<div className="px-5 py-6 sm:px-7">
-								<WorkflowRail
-									heading={t("workflowDiagram.outputHeading")}
-									items={workflowOutputs}
-									icons={workflowOutputIcons}
-									tone="output"
 								/>
 							</div>
 						</div>
 					</div>
 				</div>
 			</section>
-
-			<WhyWorksRecordedSection />
 		</main>
 	);
 }
@@ -295,56 +260,40 @@ function WorkflowRail({
 	items,
 	icons,
 	tone,
-	compact = false,
 }: {
 	heading: string;
 	items: string[];
 	icons: LucideIcon[];
 	tone: "input" | "output";
-	compact?: boolean;
 }) {
 	const isOutput = tone === "output";
 
 	return (
 		<div>
 			<h3
-				className={`font-semibold tracking-[-0.02em] ${
-					compact ? "text-lg" : "text-xl"
-				} ${isOutput ? "text-blue-900" : "text-[#087a49]"}`}
+				className={`text-sm leading-5 font-semibold tracking-[-0.02em] lg:text-lg lg:leading-7 ${isOutput ? "text-blue-900" : "text-[#087a49]"}`}
 			>
 				{heading}
 			</h3>
-			<ul
-				className={
-					compact
-						? "mt-4 grid grid-cols-5 gap-3"
-						: `mt-3 divide-y ${isOutput ? "divide-blue-200/80" : "divide-emerald-200/80"}`
-				}
-			>
+			<ul className="mt-3 grid gap-2 lg:grid-cols-5 lg:gap-3">
 				{items.map((item, index) => {
 					const Icon = icons[index];
 
 					return (
 						<li
 							key={item}
-							className={`flex items-center gap-3 ${
-								compact
-									? "flex-col items-start gap-2 py-2"
-									: "py-3"
-							}`}
+							className="flex min-w-0 items-start gap-2 lg:flex-col"
 						>
 							<span
-								className={`grid shrink-0 place-items-center rounded-full ${
-									compact ? "size-7" : "size-9"
-								} ${
+								className={`grid size-5 shrink-0 place-items-center rounded-full lg:size-7 ${
 									isOutput
 										? "bg-blue-100 text-blue-700"
 										: "bg-[#e5f5ed] text-[#087a49]"
 								}`}
 							>
-								<Icon className={compact ? "size-3.5" : "size-4"} aria-hidden="true" />
+								<Icon className="size-3.5" aria-hidden="true" />
 							</span>
-							<span className={`${compact ? "text-sm leading-5" : "text-xl leading-6"} font-medium text-slate-800`}>
+							<span className="min-w-0 text-sm leading-5 font-medium text-slate-800 [overflow-wrap:anywhere]">
 								{item}
 							</span>
 						</li>

@@ -80,6 +80,23 @@
 				}
 			]
 		},
+		"connectedFlow": {
+			"headingLead": "От сообщений с объекта",
+			"headingEnd": "до контроля проекта.",
+			"description": "Голосовые сообщения, фотографии и документы из WhatsApp превращаются в структурированные данные проекта.",
+			"booking": "Записаться на встречу сегодня",
+			"diagram": "Сообщения с объекта поступают в WorksRecorded и превращаются в записи и отчёты по проекту.",
+			"source0": "Сообщения WhatsApp",
+			"tagline": "Готовит автоматически.",
+			"output0": "Записи в BIS",
+			"output1": "Экспорт",
+			"output2": "Зарплаты и расходы",
+			"output3": "Контроль затрат",
+			"output4": "Учёт рабочего времени",
+			"output5": "Финансовый прогноз",
+			"output6": "EDLUS",
+			"output7": "Бухгалтерские программы"
+		},
 		"whyWorksRecordedSection": {
 			"titlePrefix": "Почему",
 			"titleHighlight": "WorksRecorded?",

@@ -71,7 +71,7 @@ export function Logos() {
 
 	return (
 		<section className="relative bg-transparent">
-			<div className="mx-auto w-full max-w-[1440px] px-5 pb-20 pt-10 sm:px-8 lg:px-10 lg:pb-28 lg:pt-12 xl:px-14">
+			<div className="mx-auto w-full max-w-[1440px] px-5 pb-6 pt-10 sm:px-8 lg:px-10 lg:pb-8 lg:pt-12 xl:px-14">
 				{/* Logo strip */}
 				<div className="logo-marquee overflow-hidden py-1 [mask-image:linear-gradient(to_right,transparent,black_4%,black_96%,transparent)]">
 					<div className="logo-marquee-track flex w-max items-center gap-6">
@@ -128,9 +128,6 @@ export function Logos() {
 					}
 				`}</style>
 
-				<p className="mt-5 text-center text-xs font-medium leading-5 text-slate-500/80 dark:text-slate-400/80">
-					{t("clientsSubheading")}
-				</p>
 
 				<div className="hidden mt-6 grid grid-cols-1 sm:grid-cols-3 gap-6 text-left">
 					{CLIENTS.map((client) => {

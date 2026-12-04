@@ -1,0 +1,38 @@
+@media (prefers-reduced-motion: no-preference) {
+	html:has(.landing-panels) {
+		--landing-header-height: calc(4rem + 1px);
+		scroll-padding-block-start: var(--landing-header-height);
+	}
+
+	.landing-tactile:has(> .landing-panels) {
+		overflow-x: clip;
+
+		> .landing-page-header {
+			position: sticky;
+			inset-block-start: 0;
+			z-index: 50;
+		}
+	}
+
+	@media (width >= 48rem) {
+		html:has(.landing-panels) {
+			--landing-header-height: calc(4.5rem + 1px);
+		}
+	}
+
+	@media (width >= 48rem) and (hover: hover) and (pointer: fine) {
+		html:has(.landing-panels) {
+			scroll-snap-type: y mandatory;
+		}
+
+		.landing-tactile:has(> .landing-panels) {
+			> .landing-panels > section,
+			> footer {
+				min-block-size: calc(100dvh - var(--landing-header-height));
+				align-content: center;
+				scroll-snap-align: start;
+				scroll-snap-stop: always;
+			}
+		}
+	}
+}
