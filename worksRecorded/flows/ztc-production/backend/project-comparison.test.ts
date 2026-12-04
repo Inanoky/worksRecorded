@@ -135,6 +135,12 @@ it("batch loads only changed workspaces and returns aggregates without raw recor
 	expect(mocks.ztcRecords.findMany).toHaveBeenCalledTimes(1);
 	expect(mocks.ztcRecords.findMany).toHaveBeenCalledWith(
 		expect.objectContaining({
+			orderBy: [
+				{ Date: "desc" },
+				{ Date_Custom_1: "desc" },
+				{ createdAt: "desc" },
+				{ id: "desc" },
+			],
 			where: expect.objectContaining({
 				organizationId: "org",
 				siteId: { in: ["b"] },

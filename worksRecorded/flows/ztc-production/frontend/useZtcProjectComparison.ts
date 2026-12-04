@@ -6,7 +6,10 @@ import { useRetainedViewActive } from "@/components/providers/RetainedView";
 import { PersistentProjectCache } from "@/flows/default-construction/visual/project-persistent-cache";
 import { syncZtcProjectComparison } from "@/flows/ztc-production/backend/actions";
 import { ZtcComparisonResource } from "@/flows/ztc-production/lib/ztc-comparison-resource";
-import type { ZtcComparisonData } from "@/flows/ztc-production/lib/ztc-project-comparison";
+import {
+	ZTC_PROJECT_COMPARISON_VERSION,
+	type ZtcComparisonData,
+} from "@/flows/ztc-production/lib/ztc-project-comparison";
 
 const empty = {
 	data: null,
@@ -24,11 +27,12 @@ export function useZtcProjectComparison() {
 	const resource = useMemo(() => {
 		if (!scope) return null;
 		const cache = new PersistentProjectCache(scope, "ztc-project-comparison");
+		const key = `summary:v${ZTC_PROJECT_COMPARISON_VERSION}`;
 		return new ZtcComparisonResource(
 			scope,
 			{
-				read: () => cache.read<ZtcComparisonData | null>("summary:v1"),
-				write: (data) => cache.write("summary:v1", data),
+				read: () => cache.read<ZtcComparisonData | null>(key),
+				write: (data) => cache.write(key, data),
 			},
 			(known) => syncZtcProjectComparison({ known }),
 		);

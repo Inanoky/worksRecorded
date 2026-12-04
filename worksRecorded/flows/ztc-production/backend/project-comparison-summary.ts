@@ -5,6 +5,7 @@ import {
 import {
 	emptyZtcComparisonTotals,
 	type ZtcComparisonProject,
+	type ZtcComparisonSummary,
 	type ZtcComparisonTask,
 } from "@/flows/ztc-production/lib/ztc-project-comparison";
 import {
@@ -12,6 +13,7 @@ import {
 	type ZtcRateProject,
 } from "@/flows/ztc-production/lib/ztc-rate-resolver";
 import { normalizeZtcRateUnit } from "@/flows/ztc-production/lib/ztc-rate-units";
+import { buildZtcScopeSummary } from "@/flows/ztc-production/lib/ztc-scope-summary";
 import {
 	getZtcPayrollValues,
 	isZtcAdditionalDetailsRow,
@@ -32,12 +34,41 @@ function normalizeUnit(value: unknown) {
 	return unit ? (normalizeZtcRateUnit(unit, "m2") === "st" ? "st" : unit) : "?";
 }
 
+type TaskGroup = {
+	value: Omit<ZtcComparisonTask, "summary">;
+	rows: ZtcDiaryRow[];
+};
+
+type ProjectGroup = {
+	name: string;
+	rows: ZtcDiaryRow[];
+	tasks: Map<string, TaskGroup>;
+	additionalHours: number;
+	additionalPay: number;
+};
+
+function scopeSummary(
+	rows: ZtcDiaryRow[],
+	rates: ZtcRateProject[],
+	projectName: string,
+): ZtcComparisonSummary {
+	const summary = buildZtcScopeSummary(rows, rates, { projectName });
+	if (!summary) throw new Error("Nav norādīts salīdzināmais projekts.");
+	return {
+		elementM2: summary.elementM2,
+		technicalHours: summary.technicalHours,
+		hours: summary.hours,
+		money: summary.money,
+		costPerM2: summary.costPerM2,
+		laborNormTotal: summary.laborNormTotal,
+	};
+}
+
 export function buildZtcProjectComparison(
 	rows: ZtcDiaryRow[],
 	rates: ZtcRateProject[],
 ) {
-	const projects = new Map<string, ZtcComparisonProject>();
-	const tasks = new Map<string, Map<string, ZtcComparisonTask>>();
+	const projects = new Map<string, ProjectGroup>();
 	let unassignedAdditionalHours = 0;
 	for (const row of rows) {
 		if (isZtcQualityRow(row)) continue;
@@ -52,10 +83,17 @@ export function buildZtcProjectComparison(
 		const key = name.toLocaleLowerCase("lv");
 		let project = projects.get(key);
 		if (!project) {
-			project = { key, name, tasks: [], additionalHours: 0, additionalPay: 0 };
+			project = {
+				name,
+				rows: [],
+				tasks: new Map(),
+				additionalHours: 0,
+				additionalPay: 0,
+			};
 			projects.set(key, project);
-			tasks.set(key, new Map());
 		}
+		const summaryRow = { ...row, Location: project.name };
+		project.rows.push(summaryRow);
 		if (additional) {
 			project.additionalHours += Math.max(0, payroll.hours);
 			project.additionalPay += payroll.sum;
@@ -68,19 +106,21 @@ export function buildZtcProjectComparison(
 			"Nenorādīts darbs";
 		const unit = normalizeUnit(row.Units);
 		const taskKey = JSON.stringify([getZtcTaskIdentityKey(taskName), unit]);
-		const projectTasks = tasks.get(key) ?? new Map<string, ZtcComparisonTask>();
-		tasks.set(key, projectTasks);
-		let task = projectTasks.get(taskKey);
-		if (!task) {
-			task = {
-				...emptyZtcComparisonTotals(),
-				key: taskKey,
-				name: taskName,
-				unit,
+		let group = project.tasks.get(taskKey);
+		if (!group) {
+			group = {
+				value: {
+					...emptyZtcComparisonTotals(),
+					key: taskKey,
+					name: taskName,
+					unit,
+				},
+				rows: [],
 			};
-			projectTasks.set(taskKey, task);
-			project.tasks.push(task);
+			project.tasks.set(taskKey, group);
 		}
+		group.rows.push(summaryRow);
+		const task = group.value;
 		const hours = parseZtcPayrollNumber(row.TimeInvolved, Number.NaN);
 		const quantity = parseZtcPayrollNumber(row.Amounts, Number.NaN);
 		const rate = parseZtcPayrollNumber(row.Location_Custom_2, Number.NaN);
@@ -116,9 +156,21 @@ export function buildZtcProjectComparison(
 		}
 	}
 	return {
-		projects: [...projects.values()].sort((a, b) =>
-			a.name.localeCompare(b.name, "lv"),
-		),
+		projects: [...projects.entries()]
+			.map(
+				([key, project]): ZtcComparisonProject => ({
+					key,
+					name: project.name,
+					additionalHours: project.additionalHours,
+					additionalPay: project.additionalPay,
+					summary: scopeSummary(project.rows, rates, project.name),
+					tasks: [...project.tasks.values()].map((group) => ({
+						...group.value,
+						summary: scopeSummary(group.rows, rates, project.name),
+					})),
+				}),
+			)
+			.sort((a, b) => a.name.localeCompare(b.name, "lv")),
 		unassignedAdditionalHours,
 	};
 }

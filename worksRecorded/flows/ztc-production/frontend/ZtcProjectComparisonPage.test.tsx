@@ -2,7 +2,11 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { getNavLinks } from "@/components/dashboard/NavLinks";
 import {
 	emptyZtcComparisonTotals,
+	sumZtcComparisonTasks,
+	ZTC_PROJECT_COMPARISON_VERSION,
+	type ZtcComparisonSummary,
 	type ZtcComparisonTask,
+	type ZtcComparisonTotals,
 } from "@/flows/ztc-production/lib/ztc-project-comparison";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import { ZtcProjectComparisonPage } from "./ZtcProjectComparisonPage";
@@ -22,7 +26,7 @@ function task(
 	key: string,
 	patch: Partial<ZtcComparisonTask> = {},
 ): ZtcComparisonTask {
-	return {
+	const value = {
 		...emptyZtcComparisonTotals(),
 		key,
 		name: key,
@@ -37,6 +41,55 @@ function task(
 		pay: 100,
 		...patch,
 	};
+	return { ...value, summary: summary(value) };
+}
+
+function summary(
+	total: ZtcComparisonTotals,
+	additionalHours = 0,
+	additionalPay = 0,
+): ZtcComparisonSummary {
+	return {
+		elementM2: 20,
+		technicalHours: total.comparedHours,
+		hours: total.hours + additionalHours,
+		money: total.pay + additionalPay,
+		costPerM2: (total.pay + additionalPay) / 20,
+		laborNormTotal: {
+			hours: total.comparedHours,
+			amount: total.quantity,
+			plannedHours: total.comparedRecords ? total.plannedHours : null,
+			hoursDifference: total.comparedRecords
+				? total.comparedHours - total.plannedHours
+				: null,
+			actual: total.comparedRecords ? total.comparedHours / 20 : null,
+			planned: total.comparedRecords ? total.plannedHours / 20 : null,
+			difference: total.comparedRecords
+				? (total.comparedHours - total.plannedHours) / 20
+				: null,
+		},
+	};
+}
+
+function project(
+	key: string,
+	name: string,
+	tasks: ZtcComparisonTask[],
+	additionalHours: number,
+	additionalPay: number,
+) {
+	return {
+		key,
+		name,
+		tasks,
+		additionalHours,
+		additionalPay,
+		summary: summary(
+			sumZtcComparisonTasks(tasks),
+			additionalHours,
+			additionalPay,
+		),
+	};
 }
 function state() {
 	return {
@@ -46,7 +99,7 @@ function state() {
 		error: null,
 		refresh: mockRefresh,
 		data: {
-			version: 1,
+			version: ZTC_PROJECT_COMPARISON_VERSION,
 			scope: "user:org",
 			checkedAt: "2026-11-30T12:00:00Z",
 			sites: [
@@ -56,29 +109,27 @@ function state() {
 					revision: "first",
 					unassignedAdditionalHours: 0,
 					projects: [
-						{
-							key: "a",
-							name: "Projekts A",
-							additionalHours: 4,
-							additionalPay: 20,
-							tasks: [
+						project(
+							"a",
+							"Projekts A",
+							[
 								task("Sienu montāža"),
 								task("Grīdu montāža", { hours: 7, comparedHours: 7 }),
 							],
-						},
-						{
-							key: "b",
-							name: "Projekts B",
-							additionalHours: 2,
-							additionalPay: 10,
-							tasks: [task("Sienu montāža", { hours: 24, comparedHours: 24 })],
-						},
-						{
-							key: "c",
-							name: "Projekts C",
-							additionalHours: 0,
-							additionalPay: 0,
-							tasks: [
+							4,
+							20,
+						),
+						project(
+							"b",
+							"Projekts B",
+							[task("Sienu montāža", { hours: 24, comparedHours: 24 })],
+							2,
+							10,
+						),
+						project(
+							"c",
+							"Projekts C",
+							[
 								task("Grīdu montāža", {
 									comparedRecords: 0,
 									comparedHours: 0,
@@ -86,7 +137,9 @@ function state() {
 									unpricedRecords: 1,
 								}),
 							],
-						},
+							0,
+							0,
+						),
 					],
 				},
 			],
@@ -129,18 +182,72 @@ it("shows Latvian labels and sorts known overruns ahead of missing norms", () =>
 	).getAllByRole("row");
 	expect(rows[1]).toHaveTextContent("Projekts B");
 	expect(rows[3]).toHaveTextContent("Projekts C");
-	expect(within(rows[3]).getByText("0 %")).toBeVisible();
-	expect(rows[3]).toHaveTextContent("Nav visu likmju");
+	expect(within(rows[3]).getAllByText("—")).toHaveLength(3);
 });
 
-it("filters matching work locally and switches to unit pay without another load", () => {
+it("shows the Project Kopsavilkums fields including element area and total area cost", () => {
+	render(<ZtcProjectComparisonPage />);
+	const table = screen.getByRole("table", { name: "Projektu salīdzinājums" });
+	expect(
+		within(table)
+			.getAllByRole("columnheader")
+			.map((cell) => cell.textContent),
+	).toEqual([
+		"Projekts",
+		"Elementu laukums, m²",
+		"Tehniskās stundas",
+		"Plānotās stundas",
+		"Faktiskā izstrāde, st./m²",
+		"Plānotā izstrāde, st./m²",
+		"Kopējās stundas",
+		"Kopējās izmaksas",
+		"Izmaksas uz m²",
+	]);
+	const row = within(table)
+		.getAllByRole("row")
+		.find((row) => row.textContent?.includes("Projekts A"));
+	if (!row) throw new Error("Project row missing");
+	expect(
+		within(row)
+			.getAllByRole("cell")
+			.map((cell) => cell.textContent?.replace(/\u00a0/g, " ")),
+	).toEqual([
+		"Projekts A",
+		"20,00",
+		"19,00",
+		"20,00",
+		"0,95",
+		"1,00",
+		"23,00",
+		"220,00 €",
+		"11,00 €",
+	]);
+});
+
+it("does not substitute work quantity for missing element area", () => {
+	const value = state();
+	value.data.sites[0].projects[0].summary.elementM2 = null;
+	value.data.sites[0].projects[0].summary.costPerM2 = null;
+	mockState.mockReturnValue(value);
+	render(<ZtcProjectComparisonPage />);
+	const table = screen.getByRole("table", { name: "Projektu salīdzinājums" });
+	const row = within(table)
+		.getAllByRole("row")
+		.find((row) => row.textContent?.includes("Projekts A"));
+	if (!row) throw new Error("Project row missing");
+	const cells = within(row).getAllByRole("cell");
+	expect(cells[1]).toHaveTextContent("—");
+	expect(cells[8]).toHaveTextContent("—");
+});
+
+it("filters matching work locally and shows its summary costs without another load", () => {
 	render(<ZtcProjectComparisonPage />);
 	fireEvent.change(screen.getByLabelText("Darbu veids"), {
 		target: { value: "Sienu montāža" },
 	});
 	const table = screen.getByRole("table", { name: "Projektu salīdzinājums" });
 	expect(within(table).queryByText("Projekts C")).not.toBeInTheDocument();
-	expect(within(table).getByText("Darba samaksa / m²")).toBeVisible();
+	expect(within(table).getByText("Izmaksas uz m²")).toBeVisible();
 	expect(within(table).getAllByText(/5,00/)).toHaveLength(2);
 	expect(mockRefresh).not.toHaveBeenCalled();
 	fireEvent.change(screen.getByLabelText("Kārtošana"), {

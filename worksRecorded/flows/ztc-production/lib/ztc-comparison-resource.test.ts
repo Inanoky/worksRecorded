@@ -1,6 +1,7 @@
 import { ZtcComparisonResource } from "./ztc-comparison-resource";
 import {
 	mergeZtcComparisonResult,
+	ZTC_PROJECT_COMPARISON_VERSION,
 	type ZtcComparisonData,
 	type ZtcComparisonResult,
 } from "./ztc-project-comparison";
@@ -13,7 +14,7 @@ const site = (siteId = "a", revision = "first") => ({
 	unassignedAdditionalHours: 0,
 });
 const cached = (): ZtcComparisonData => ({
-	version: 1,
+	version: ZTC_PROJECT_COMPARISON_VERSION,
 	scope: "user:org",
 	sites: [site()],
 	checkedAt: "2026-11-30T12:00:00Z",
@@ -63,6 +64,22 @@ it("replaces changed site summaries and removes deleted sites and projects", () 
 		tasks: [],
 		additionalHours: 0,
 		additionalPay: 0,
+		summary: {
+			elementM2: null,
+			technicalHours: 0,
+			hours: 0,
+			money: 0,
+			costPerM2: null,
+			laborNormTotal: {
+				hours: 0,
+				amount: 0,
+				plannedHours: null,
+				hoursDifference: null,
+				actual: null,
+				planned: null,
+				difference: null,
+			},
+		},
 	});
 	data.sites.push(site("b"));
 	const result = update({
@@ -114,6 +131,24 @@ it("does not hydrate another user's cache", async () => {
 	);
 	await resource.hydrate();
 	expect(resource.getSnapshot().data).toBeNull();
+});
+
+it("reloads legacy cached summaries that lack the Project Kopsavilkums fields", async () => {
+	const legacy = JSON.parse(JSON.stringify(cached()));
+	legacy.version = 1;
+	const load = jest.fn(async () => update({ changedSites: [site()] }));
+	const resource = new ZtcComparisonResource(
+		"user:org",
+		{ read: async () => legacy, write: async () => {} },
+		load,
+	);
+	await resource.hydrate();
+	expect(resource.getSnapshot().data).toBeNull();
+	await resource.refresh();
+	expect(load).toHaveBeenCalledWith({});
+	expect(resource.getSnapshot().data?.version).toBe(
+		ZTC_PROJECT_COMPARISON_VERSION,
+	);
 });
 
 it("ignores a late response after the resource is released", async () => {

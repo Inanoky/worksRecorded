@@ -1,5 +1,6 @@
 import {
 	mergeZtcComparisonResult,
+	ZTC_PROJECT_COMPARISON_VERSION,
 	type ZtcComparisonData,
 	type ZtcComparisonResult,
 } from "./ztc-project-comparison";
@@ -64,7 +65,7 @@ export class ZtcComparisonResource {
 				)
 					return;
 				if (
-					data?.version === 1 &&
+					data?.version === ZTC_PROJECT_COMPARISON_VERSION &&
 					data.scope === this.scope &&
 					Array.isArray(data.sites)
 				)

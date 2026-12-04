@@ -4,6 +4,7 @@ import {
 	sumZtcComparisonTasks,
 } from "@/flows/ztc-production/lib/ztc-project-comparison";
 import type { ZtcRateProject } from "@/flows/ztc-production/lib/ztc-rate-resolver";
+import { buildZtcScopeSummary } from "@/flows/ztc-production/lib/ztc-scope-summary";
 import type { ZtcDiaryRow } from "@/flows/ztc-production/lib/ztc-site-diary-utils";
 import { buildZtcProjectComparison } from "./project-comparison-summary";
 
@@ -135,5 +136,93 @@ it("does not invent a percentage when a configured norm is zero", () => {
 	expect(getZtcComparisonMetrics(task)).toMatchObject({
 		variance: null,
 		difference: 12,
+	});
+});
+
+it("matches Project Kopsavilkums and counts element area once across multiple records", () => {
+	const drawing = (elementName: string, totalAreaM2: number) =>
+		JSON.stringify({
+			type: "ztc_drawing_context",
+			elements: [
+				{ elementName, totalAreaM2, works: [{ name: "Sienu montāža" }] },
+			],
+		});
+	const rows = [
+		row({
+			Amounts: 100,
+			TimeInvolved: 12,
+			Comments_Custom_2: drawing("E1", 100),
+		}),
+		row({
+			Amounts: 100,
+			TimeInvolved: 6,
+			Comments_Custom_2: drawing("E1", 100),
+		}),
+		row({ Amounts: 50, TimeInvolved: 4, Comments_Custom_2: drawing("E2", 50) }),
+		row({
+			Works: "Papildu darbs",
+			Works_Custom_1: "Papilddarbi",
+			Units: "st",
+			TimeInvolved: 3,
+			Location_Custom_2: "10",
+		}),
+	];
+	const result = buildZtcProjectComparison(rows, rates).projects[0];
+	expect(
+		buildZtcScopeSummary(rows, rates, { projectName: "Projekts A" }),
+	).toMatchObject(result.summary);
+	expect(result.summary).toMatchObject({
+		elementM2: 150,
+		technicalHours: 22,
+		hours: 25,
+		money: 1280,
+		costPerM2: 8.53,
+		laborNormTotal: { plannedHours: 125, actual: 0.1467, planned: 0.8333 },
+	});
+});
+
+it("leaves project area and area cost unknown when only recorded work quantities exist", () => {
+	const result = buildZtcProjectComparison([row()], rates).projects[0];
+	expect(result.summary).toMatchObject({
+		elementM2: null,
+		costPerM2: null,
+		hours: 12,
+		money: 100,
+	});
+});
+
+it("recomputes area cost when drawing area or recorded costs change", () => {
+	const drawing = (area: number) =>
+		JSON.stringify({
+			type: "ztc_drawing_context",
+			elements: [{ elementName: "E1", totalAreaM2: area }],
+		});
+	const first = buildZtcProjectComparison(
+		[row({ Comments_Custom_2: drawing(100) })],
+		rates,
+	).projects[0];
+	const next = buildZtcProjectComparison(
+		[row({ Comments_Custom_2: drawing(200), Location_Custom_2: "8" })],
+		rates,
+	).projects[0];
+	expect(first.summary).toMatchObject({ elementM2: 100, costPerM2: 1 });
+	expect(next.summary).toMatchObject({ elementM2: 200, costPerM2: 0.8 });
+});
+
+it("uses the newest drawing area when ordered project records contain older copies", () => {
+	const drawing = (area: number) =>
+		JSON.stringify({
+			type: "ztc_drawing_context",
+			elements: [{ elementName: "E1", totalAreaM2: area }],
+		});
+	const rows = [
+		row({ Date: "2026-12-04", Comments_Custom_2: drawing(200) }),
+		row({ Date: "2026-11-30", Comments_Custom_2: drawing(100) }),
+	];
+	const result = buildZtcProjectComparison(rows, rates).projects[0];
+	expect(result.summary).toMatchObject({
+		elementM2: 200,
+		money: 200,
+		costPerM2: 1,
 	});
 });

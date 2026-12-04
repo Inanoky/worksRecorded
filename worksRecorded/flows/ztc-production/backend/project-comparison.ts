@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import defaultConfig from "@/components/sitediary/configs/ZTC/siteDiaryRecordsMap.json";
-import type { ZtcComparisonResult } from "@/flows/ztc-production/lib/ztc-project-comparison";
+import {
+	ZTC_PROJECT_COMPARISON_VERSION,
+	type ZtcComparisonResult,
+} from "@/flows/ztc-production/lib/ztc-project-comparison";
 import type { ZtcRateProject } from "@/flows/ztc-production/lib/ztc-rate-resolver";
 import {
 	buildZtcNotCancelledWhere,
@@ -30,7 +33,7 @@ export async function getZtcComparisonContext() {
 }
 
 const formatVersion = createHash("sha256")
-	.update(JSON.stringify([1, defaultConfig]))
+	.update(JSON.stringify([ZTC_PROJECT_COMPARISON_VERSION, defaultConfig]))
 	.digest("hex");
 
 export async function loadZtcProjectComparison(
@@ -52,7 +55,7 @@ export async function loadZtcProjectComparison(
 		? await db.$queryRaw<{ siteId: string; revision: string }[]>(Prisma.sql`
     WITH records AS (
       SELECT r."siteId", md5(string_agg(md5(jsonb_build_array(
-        r.id, r."Location", r."Location_Custom_1", r."Location_Custom_2",
+        r.id, r."Date", r."Date_Custom_1", r."createdAt", r."Location", r."Location_Custom_1", r."Location_Custom_2",
         r."Works", r."Works_Custom_1", r."Works_Custom_2", r."Units",
         r."Amounts", r."WorkersInvolved", r."TimeInvolved", r."Comments_Custom_2"
       )::text), '' ORDER BY r.id)) AS revision
@@ -90,6 +93,12 @@ export async function loadZtcProjectComparison(
 						NOT: [{ Date: null }, { Works: null }, { Works: "" }],
 						AND: [buildZtcNotCancelledWhere()],
 					},
+					orderBy: [
+						{ Date: "desc" },
+						{ Date_Custom_1: "desc" },
+						{ createdAt: "desc" },
+						{ id: "desc" },
+					],
 					select: {
 						siteId: true,
 						Date: true,

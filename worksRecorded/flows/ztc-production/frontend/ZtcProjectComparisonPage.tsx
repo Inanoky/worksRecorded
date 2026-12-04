@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/table";
 import {
 	getZtcComparisonMetrics,
-	sumZtcComparisonTasks,
+	type ZtcComparisonSummary,
 	type ZtcComparisonTotals,
 } from "@/flows/ztc-production/lib/ztc-project-comparison";
 import { cn } from "@/lib/utils/utils";
@@ -25,6 +25,16 @@ const currency = new Intl.NumberFormat("lv-LV", {
 	style: "currency",
 	currency: "EUR",
 });
+const summaryNumbers = new Intl.NumberFormat("lv-LV", {
+	minimumFractionDigits: 2,
+	maximumFractionDigits: 2,
+});
+const laborNumbers = new Intl.NumberFormat("lv-LV", {
+	minimumFractionDigits: 2,
+	maximumFractionDigits: 4,
+});
+const summaryValue = (value: number | null, format = summaryNumbers) =>
+	value == null ? "—" : format.format(value);
 const unitLabel = (unit: string) =>
 	unit === "m2" ? "m²" : unit === "m3" ? "m³" : unit;
 const signed = (value: number) =>
@@ -61,6 +71,53 @@ function Coverage({ total }: { total: ZtcComparisonTotals }) {
 			{coverage == null ? "—" : `${numbers.format(coverage)} %`}
 		</span>
 	);
+}
+
+function SummaryCells({ summary }: { summary: ZtcComparisonSummary }) {
+	const difference = summary.laborNormTotal.hoursDifference;
+	const tone =
+		difference == null
+			? ""
+			: difference > 0
+				? "text-amber-800 dark:text-amber-300"
+				: "text-emerald-800 dark:text-emerald-300";
+	return (
+		<>
+			<TableCell className="text-right tabular-nums">
+				{summaryValue(summary.elementM2)}
+			</TableCell>
+			<TableCell className={cn("text-right tabular-nums", tone)}>
+				{summaryValue(summary.technicalHours)}
+			</TableCell>
+			<TableCell className="text-right tabular-nums">
+				{summaryValue(summary.laborNormTotal.plannedHours)}
+			</TableCell>
+			<TableCell className={cn("text-right tabular-nums", tone)}>
+				{summaryValue(summary.laborNormTotal.actual, laborNumbers)}
+			</TableCell>
+			<TableCell className="text-right tabular-nums">
+				{summaryValue(summary.laborNormTotal.planned, laborNumbers)}
+			</TableCell>
+			<TableCell className="text-right tabular-nums">
+				{summaryValue(summary.hours)}
+			</TableCell>
+			<TableCell className="text-right tabular-nums">
+				{summaryValue(summary.money, currency)}
+			</TableCell>
+			<TableCell className="text-right tabular-nums">
+				{summaryValue(summary.costPerM2, currency)}
+			</TableCell>
+		</>
+	);
+}
+
+function summaryVariance(summary: ZtcComparisonSummary) {
+	const norm = summary.laborNormTotal;
+	return norm.plannedHours != null &&
+		norm.plannedHours > 0 &&
+		norm.hoursDifference != null
+		? norm.hoursDifference / norm.plannedHours
+		: null;
 }
 
 export function ZtcProjectComparisonPage() {
@@ -100,7 +157,7 @@ export function ZtcProjectComparisonPage() {
 						siteName: site.name,
 						selectionKey: JSON.stringify([site.siteId, project.key]),
 						tasks,
-						total: sumZtcComparisonTasks(tasks),
+						summary: taskKey ? tasks[0].summary : project.summary,
 					},
 				];
 			}),
@@ -109,10 +166,11 @@ export function ZtcProjectComparisonPage() {
 			if (sort === "name") return a.name.localeCompare(b.name, "lv");
 			if (sort === "hours")
 				return (
-					b.total.hours - a.total.hours || a.name.localeCompare(b.name, "lv")
+					b.summary.hours - a.summary.hours ||
+					a.name.localeCompare(b.name, "lv")
 				);
-			const av = getZtcComparisonMetrics(a.total).variance;
-			const bv = getZtcComparisonMetrics(b.total).variance;
+			const av = summaryVariance(a.summary);
+			const bv = summaryVariance(b.summary);
 			return av == null
 				? bv == null
 					? a.name.localeCompare(b.name, "lv")
@@ -224,88 +282,54 @@ export function ZtcProjectComparisonPage() {
 								<TableHeader>
 									<TableRow>
 										<TableHead>Projekts</TableHead>
-										<TableHead className="text-right">Stundas kopā</TableHead>
-										<TableHead className="text-right">
-											Faktiskās / normas st.
-										</TableHead>
-										<TableHead className="text-right">
-											Novirze no normas
-										</TableHead>
-										<TableHead className="text-right">
-											{activeTask
-												? `Darba samaksa / ${unitLabel(activeTask.unit)}`
-												: "Darba samaksa"}
-										</TableHead>
-										<TableHead className="text-right">
-											{activeTask ? "Apjoms" : "Papildu darbi, st."}
-										</TableHead>
-										<TableHead className="text-right">
-											Salīdzinātās stundas, %
-										</TableHead>
+										{[
+											"Elementu laukums, m²",
+											"Tehniskās stundas",
+											"Plānotās stundas",
+											"Faktiskā izstrāde, st./m²",
+											"Plānotā izstrāde, st./m²",
+											"Kopējās stundas",
+											"Kopējās izmaksas",
+											"Izmaksas uz m²",
+										].map((label) => (
+											<TableHead
+												key={label}
+												className="whitespace-normal text-right"
+											>
+												{label}
+											</TableHead>
+										))}
 									</TableRow>
 								</TableHeader>
 								<TableBody>
-									{projects.map((project) => {
-										const metrics = getZtcComparisonMetrics(project.total);
-										return (
-											<TableRow
-												key={project.selectionKey}
-												data-state={
-													selected?.selectionKey === project.selectionKey
-														? "selected"
-														: undefined
-												}
-											>
-												<TableCell className="max-w-xs whitespace-normal">
-													<button
-														type="button"
-														className="text-left font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-														aria-pressed={
-															selected?.selectionKey === project.selectionKey
-														}
-														aria-controls={breakdownId}
-														onClick={() => setSelectedKey(project.selectionKey)}
-													>
-														{project.name}
-														{data.sites.length > 1
-															? ` · ${project.siteName}`
-															: ""}
-													</button>
-												</TableCell>
-												<TableCell className="text-right tabular-nums">
-													{numbers.format(project.total.hours)}
-												</TableCell>
-												<TableCell className="text-right tabular-nums">
-													{project.total.comparedRecords
-														? `${numbers.format(project.total.comparedHours)} / ${numbers.format(project.total.plannedHours)}`
-														: "—"}
-												</TableCell>
-												<TableCell className="text-right">
-													<Variance total={project.total} />
-												</TableCell>
-												<TableCell className="text-right tabular-nums">
-													{project.total.unpricedRecords > 0
-														? "Nav visu likmju"
-														: activeTask
-															? metrics.payPerUnit == null
-																? "—"
-																: currency.format(metrics.payPerUnit)
-															: project.total.records ===
-																	project.total.unpricedRecords
-																? "—"
-																: currency.format(project.total.pay)}
-												</TableCell>
-												<TableCell className="text-right tabular-nums">
-													{activeTask
-														? `${numbers.format(project.total.quantity)} ${unitLabel(activeTask.unit)}`
-														: numbers.format(project.additionalHours)}
-												</TableCell>
-												<TableCell className="text-right">
-													<Coverage total={project.total} />
-												</TableCell>
-											</TableRow>
-										);
-									})}
+									{projects.map((project) => (
+										<TableRow
+											key={project.selectionKey}
+											data-state={
+												selected?.selectionKey === project.selectionKey
+													? "selected"
+													: undefined
+											}
+										>
+											<TableCell className="max-w-xs whitespace-normal">
+												<button
+													type="button"
+													className="text-left font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+													aria-pressed={
+														selected?.selectionKey === project.selectionKey
+													}
+													aria-controls={breakdownId}
+													onClick={() => setSelectedKey(project.selectionKey)}
+												>
+													{project.name}
+													{data.sites.length > 1
+														? ` · ${project.siteName}`
+														: ""}
+												</button>
+											</TableCell>
+											<SummaryCells summary={project.summary} />
+										</TableRow>
+									))}
 								</TableBody>
 							</Table>
 							{selected ? (
