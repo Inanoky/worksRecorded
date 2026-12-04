@@ -53,6 +53,10 @@ import { resolveAdvancedProductionWorkflowContextForSite } from "@/lib/productio
 import { prisma } from "@/lib/utils/db";
 import { requireUser } from "@/lib/utils/requireUser";
 import { orgCheck } from "@/server/actions/shared-actions";
+import {
+  getZtcComparisonContext,
+  loadZtcProjectComparison,
+} from "./project-comparison";
 import { loadZtcSiteConfiguration, saveZtcSiteConfiguration } from "./site-configuration";
 import { loadZtcSyncMetadata, loadZtcWorkspaceSync } from "./workspace-sync";
 
@@ -1138,6 +1142,23 @@ export async function getZtcWorkspaceActivity(args: {
     if (error instanceof ZtcAccessError) return { status: "denied" };
     throw error;
   }
+}
+
+export async function syncZtcProjectComparison(
+  args: { known?: Record<string, string> } = {},
+) {
+  const context = await getZtcComparisonContext();
+  if (!context) return { status: "denied" as const };
+  return prisma.$transaction(
+    (tx) =>
+      loadZtcProjectComparison(
+        tx,
+        context,
+        args.known,
+        getDefaultTaskRatesFromConfig,
+      ),
+    { isolationLevel: "RepeatableRead", timeout: 30000 },
+  );
 }
 
 export async function syncZtcWorkspace(args: {

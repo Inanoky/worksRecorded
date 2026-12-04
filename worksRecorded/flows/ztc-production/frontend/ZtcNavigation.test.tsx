@@ -116,8 +116,24 @@ jest.mock("next/dynamic", () => ({
 				) {
 					return <ZtcProjectChooser {...props} />;
 				}
-			: MockProject,
+			: loader.toString().includes("ZtcProjectComparisonPage")
+				? MockComparison
+				: MockProject,
 }));
+
+function MockComparison() {
+	const [filter, setFilter] = useState("");
+	return (
+		<div>
+			<h2>Projektu salīdzinājums</h2>
+			<input
+				aria-label="Comparison filter"
+				value={filter}
+				onChange={(event) => setFilter(event.target.value)}
+			/>
+		</div>
+	);
+}
 
 function MockProject({ siteId }: { siteId: string }) {
 	const workspace = useZtcWorkspaceData(siteId, true);
@@ -185,6 +201,9 @@ function app(userId = "user", children: ReactNode = "Server route") {
 			>
 				<DashboardSettingsLink href="/dashboard/sites">
 					Choose project
+				</DashboardSettingsLink>
+				<DashboardSettingsLink href="/dashboard/project-comparison">
+					Compare projects
 				</DashboardSettingsLink>
 				<FimaProjectNavigationLink href={href("a")}>
 					Project menu
@@ -392,4 +411,28 @@ it("hides an open project dialog on Back and restores its draft on Forward", asy
 	expect(screen.getByRole("textbox", { name: "Dialog draft" })).toHaveValue(
 		"9.50",
 	);
+});
+it("retains the separate comparison page when navigating to a project and back", async () => {
+	render(app());
+	fireEvent.mouseEnter(screen.getByText("Compare projects"));
+	expect(mockPrefetch).not.toHaveBeenCalled();
+	fireEvent.click(screen.getByText("Compare projects"));
+	expect(window.location.pathname).toBe("/dashboard/project-comparison");
+	expect(
+		screen.getByRole("heading", { name: "Projektu salīdzinājums" }),
+	).toBeVisible();
+	expect(screen.getByText("Your Sites")).not.toBeVisible();
+	fireEvent.change(screen.getByRole("textbox", { name: "Comparison filter" }), {
+		target: { value: "Sienas" },
+	});
+	fireEvent.click(screen.getByText("Project menu"));
+	expect(
+		screen.getByRole("textbox", { name: "Comparison filter", hidden: true }),
+	).not.toBeVisible();
+	fireEvent.click(screen.getByText("Compare projects"));
+	expect(
+		screen.getByRole("textbox", { name: "Comparison filter" }),
+	).toHaveValue("Sienas");
+	expect(mockRefresh).not.toHaveBeenCalled();
+	expect(mockPrefetch).not.toHaveBeenCalled();
 });

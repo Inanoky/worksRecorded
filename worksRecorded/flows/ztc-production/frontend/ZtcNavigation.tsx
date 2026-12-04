@@ -14,6 +14,7 @@ import {
 } from "react";
 import { useProject } from "@/components/providers/ProjectProvider";
 import { RetainedView } from "@/components/providers/RetainedView";
+import { ZTC_PROJECT_COMPARISON_PATH } from "@/flows/ztc-production/lib/ztc-project-comparison";
 import {
 	ZtcNavigationContext,
 	type ZtcNavigationProject,
@@ -27,6 +28,11 @@ const ProjectChooser = dynamic(() =>
 const ProjectView = dynamic(() =>
 	import("./ZtcNavigationProject").then(
 		(module) => module.ZtcNavigationProject,
+	),
+);
+const ProjectComparison = dynamic(() =>
+	import("./ZtcProjectComparisonPage").then(
+		(module) => module.ZtcProjectComparisonPage,
 	),
 );
 const Views = createContext<{
@@ -222,10 +228,15 @@ function RetainedViews({
 	const pathname = usePathname();
 	const target = ztcNavigationTarget(pathname, projects);
 	const [visited, setVisited] = useState<string[]>([]);
+	const comparisonActive = pathname === ZTC_PROJECT_COMPARISON_PATH;
+	const [comparisonVisited, setComparisonVisited] = useState(comparisonActive);
 	const siteId = target?.siteId;
 	const retained = projects.filter(
 		(item) => visited.includes(item.id) || item.id === siteId,
 	);
+	useEffect(() => {
+		if (comparisonActive) setComparisonVisited(true);
+	}, [comparisonActive]);
 	useEffect(() => {
 		if (siteId)
 			setVisited((previous) =>
@@ -234,9 +245,14 @@ function RetainedViews({
 	}, [siteId]);
 	return (
 		<>
-			<RetainedView active={Boolean(target && !siteId)}>
+			<RetainedView active={Boolean(target && !siteId && !comparisonActive)}>
 				<ProjectChooser projects={projects} language={language} />
 			</RetainedView>
+			{comparisonActive || comparisonVisited ? (
+				<RetainedView active={comparisonActive}>
+					<ProjectComparison />
+				</RetainedView>
+			) : null}
 			{retained.map((item) => (
 				<RetainedView key={item.id} active={siteId === item.id}>
 					<ProjectView siteId={item.id} organizationLanguage={language} />

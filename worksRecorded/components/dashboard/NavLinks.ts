@@ -66,6 +66,15 @@ export function getNavLinks(
 		...(isTgem
 			? []
 			: [{ name: t.projects, href: "/dashboard/sites", icon: HardHat }]),
+		...(options?.flowModuleKey === FLOW_MODULE_KEYS.ZTC_PRODUCTION
+			? [
+					{
+						name: "Projektu salīdzinājums",
+						href: "/dashboard/project-comparison",
+						icon: ChartNoAxesCombined,
+					},
+				]
+			: []),
 		...(showMaterialConsumption
 			? [
 					{

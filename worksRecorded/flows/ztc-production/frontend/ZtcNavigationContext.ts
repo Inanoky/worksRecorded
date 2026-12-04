@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext } from "react";
+import { ZTC_PROJECT_COMPARISON_PATH } from "@/flows/ztc-production/lib/ztc-project-comparison";
 
 export type ZtcNavigationProject = {
 	id: string;
@@ -25,6 +26,7 @@ export function ztcNavigationTarget(
 	href: string,
 	projects: readonly ZtcNavigationProject[],
 ) {
+	if (href === ZTC_PROJECT_COMPARISON_PATH) return { href, siteId: null };
 	if (href === "/dashboard" || href === "/dashboard/sites")
 		return { href: "/dashboard", siteId: null };
 	const match = /^\/dashboard\/sites\/([^/]+)\/dashboard$/.exec(href);
