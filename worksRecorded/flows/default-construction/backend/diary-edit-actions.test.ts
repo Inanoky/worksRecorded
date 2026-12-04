@@ -37,6 +37,7 @@ function row(id = hashId) {
 		WorkersInvolved: 2,
 		TimeInvolved: 5,
 		Photos: ["original-photo"],
+		evalMetadata: null as Record<string, unknown> | null,
 		User: null,
 		Worker: null,
 	};
@@ -63,12 +64,18 @@ beforeEach(() => {
 		.mocked(prisma.site.findUnique)
 		.mockResolvedValue({ siteDiaryRecordsMap: {} } as never);
 	jest.mocked(syncDiaryEditAssignments).mockResolvedValue(undefined);
-	tx.sitediaryrecords.findMany.mockImplementation(async ({ where }) =>
-		[...stored.values()].filter(
-			(record) =>
-				where.id.in.includes(record.id) &&
-				(!where.siteId || record.siteId === where.siteId),
-		),
+	tx.sitediaryrecords.findMany.mockImplementation(async ({ where, select }) =>
+		[...stored.values()]
+			.filter(
+				(record) =>
+					where.id.in.includes(record.id) &&
+					(!where.siteId || record.siteId === where.siteId),
+			)
+			.map((record) =>
+				Object.fromEntries(
+					Object.entries(record).filter(([field]) => select[field]),
+				),
+			),
 	);
 	tx.sitediaryrecords.updateMany.mockImplementation(async ({ where, data }) => {
 		const old = stored.get(where.id);
@@ -110,53 +117,90 @@ it("saves a comment delta without remapping Forma 2 or overwriting hours and pho
 		TimeInvolved: 5,
 		Amounts: 10,
 		Photos: ["original-photo"],
+		evalMetadata: {
+			diaryHumanEdit: {
+				editedByUserId: "user",
+				fields: ["Comments"],
+				work: null,
+			},
+		},
 	});
 	expect(saved.rows[0]).toMatchObject({
 		id: hashId,
 		Comments: "Edited",
 		TimeInvolved: "5",
 	});
+	expect(saved.rows[0]).not.toHaveProperty("evalMetadata");
 });
 
-it("clears incompatible plan and fact in the same guarded update and retains the reported values in comments", async () => {
-	stored.set(
-		hashId,
-		Object.assign(row(), { Units: "m2", Comments_Custom_1: "8" }),
-	);
-	jest.mocked(prisma.site.findUnique).mockResolvedValue({
-		siteDiaryRecordsMap: {
-			Works: { DropDownOptions: { Concrete: "Concrete" } },
-			otherSettings: {
-				defaultConstructionQuantityPlanActual: { enabled: true },
-				defaultConstructionProductivity: {
-					works: [{ work: "Concrete", unit: "m3" }],
+it.each([false, true])(
+	"clears incompatible quantities without crediting derived fields to the editor (client patch: %s)",
+	async (hasClientPatch) => {
+		stored.set(
+			hashId,
+			Object.assign(row(), { Units: "m2", Comments_Custom_1: "8" }),
+		);
+		jest.mocked(prisma.site.findUnique).mockResolvedValue({
+			siteDiaryRecordsMap: {
+				Works: { DropDownOptions: { Concrete: "Concrete" } },
+				otherSettings: {
+					defaultConstructionQuantityPlanActual: { enabled: true },
+					defaultConstructionProductivity: {
+						works: [{ work: "Concrete", unit: "m3" }],
+					},
 				},
 			},
-		},
-	} as never);
-	const result = await saveDefaultConstructionDiaryEdits({
-		siteId,
-		updates: [
-			{ id: hashId, fields: { Works: "Concrete" }, expected: { Works: "XPS" } },
-		],
-		creates: [],
-	});
-	const saved = result.rows[0];
-	expect(saved).toMatchObject({
-		Units: "m3",
-		Amounts: "",
-		Comments_Custom_1: "",
-		TimeInvolved: "5",
-	});
-	expect(saved.Comments).toContain("plāns 10 m2, fakts 8 m2");
-	expect(saved.Comments).toContain("Old comment");
-	expect(tx.sitediaryrecords.updateMany.mock.calls[0][0].where).toMatchObject({
-		Units: "m2",
-		Amounts: 10,
-		Comments_Custom_1: "8",
-		Comments: "Old comment",
-	});
-});
+		} as never);
+		const result = await saveDefaultConstructionDiaryEdits({
+			siteId,
+			updates: [
+				{
+					id: hashId,
+					fields: {
+						Works: "Concrete",
+						...(hasClientPatch
+							? {
+									Units: "m3",
+									Amounts: null,
+									Comments_Custom_1: null,
+									Comments:
+										"Mērvienību neatbilstība. Ziņots plāns 10 m2, fakts 8 m2. Tāmes mērvienība m3. Daudzums atstāts tukšs.\nOld comment",
+								}
+							: {}),
+					},
+					expected: {
+						Works: "XPS",
+						Units: "m2",
+						Amounts: 10,
+						Comments_Custom_1: "8",
+						Comments: "Old comment",
+					},
+				},
+			],
+			creates: [],
+		});
+		const saved = result.rows[0];
+		expect(saved).toMatchObject({
+			Units: "m3",
+			Amounts: "",
+			Comments_Custom_1: "",
+			TimeInvolved: "5",
+		});
+		expect(saved.Comments).toContain("plāns 10 m2, fakts 8 m2");
+		expect(saved.Comments).toContain("Old comment");
+		expect(stored.get(hashId)?.evalMetadata).toMatchObject({
+			diaryHumanEdit: { fields: ["Works"], work: "Concrete" },
+		});
+		expect(tx.sitediaryrecords.updateMany.mock.calls[0][0].where).toMatchObject(
+			{
+				Units: "m2",
+				Amounts: 10,
+				Comments_Custom_1: "8",
+				Comments: "Old comment",
+			},
+		);
+	},
+);
 
 it("rejects an old queued edit instead of overwriting a newer manual change", async () => {
 	await expect(
@@ -278,6 +322,7 @@ it("reuses the client UUID when a new-row save is retried", async () => {
 	await saveDefaultConstructionDiaryEdits(input);
 	expect(tx.sitediaryrecords.createMany).toHaveBeenCalledTimes(1);
 	expect(stored.get(newId)?.Amounts).toBe(0);
+	expect(stored.get(newId)?.evalMetadata).toBeNull();
 	expect(stored.size).toBe(2);
 });
 

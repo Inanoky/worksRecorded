@@ -18,6 +18,7 @@ import {
 	formatDiaryFeedbackContext,
 	redactDiaryFeedbackText,
 } from "../lib/diary-feedback";
+import { readDiaryHumanEdit } from "../lib/diary-human-edit";
 import { isOnlyPlannedDiaryReport } from "./site-manager-agent/diarySourcePolicy";
 
 const MODEL_TIMEOUT_MS = 120_000;
@@ -234,7 +235,11 @@ export async function readDiaryFeedbackDataset(
 		location: string | null;
 		comment: string;
 		reviewed: boolean;
+		humanEditedFields?: string[];
 	}[] = [];
+	const configuredWorks = new Set(
+		Object.values(config.Works?.DropDownOptions ?? {}),
+	);
 	const seen = new Set<string>();
 	const candidates: typeof examples = [];
 	for (const record of [...records].sort(
@@ -244,39 +249,51 @@ export async function readDiaryFeedbackDataset(
 		const metadata = record.evalMetadata as {
 			diaryQuality?: { status?: string };
 		} | null;
+		const humanEdit = readDiaryHumanEdit(record.evalMetadata);
+		const note = /^(?:piezīmes?|notes?)$/iu.test(record.Works ?? "");
+		const humanWorkReviewed = Boolean(
+			record.Works &&
+				!note &&
+				configuredWorks.has(record.Works) &&
+				humanEdit?.work === record.Works &&
+				humanEdit.fields.includes("Works"),
+		);
 		if (
-			metadata?.diaryQuality?.status === "needs_review" ||
+			(metadata?.diaryQuality?.status === "needs_review" &&
+				!humanWorkReviewed) ||
 			metadata?.diaryQuality?.status === "planned"
 		)
 			continue;
 		if (isOnlyPlannedDiaryReport(record.originalUserComment)) continue;
 		if (/^Plānots:/iu.test(record.Comments ?? "")) continue;
-		if (
-			/^(?:piezīmes|notes?)$/iu.test(record.Works ?? "") &&
-			record.Amounts != null
-		)
-			continue;
+		if (note && record.Amounts != null) continue;
 		const sourceText = record.originalUserComment
 			.replace(/^[^:\n]{1,100}\s:\s/u, "")
 			.trim();
 		if (
-			/^(?:piezīmes|notes?)$/iu.test(record.Works ?? "") &&
+			note &&
 			record.Comments?.trim() === sourceText &&
 			/\d\s*(?:m[23]|h|stund)/iu.test(sourceText)
 		)
 			continue;
+		const humanEditedFields = humanEdit?.fields.filter(
+			(field) => field !== "Works" || humanWorkReviewed,
+		);
 		const example = {
-			source: redactDiaryFeedbackText(record.originalUserComment, 250),
+			source: redactDiaryFeedbackText(sourceText, 250),
 			work: record.Works,
 			location: record.Location,
 			comment: redactDiaryFeedbackText(record.Comments, 100),
-			reviewed: metadata?.diaryQuality?.status === "reviewed",
+			reviewed:
+				humanWorkReviewed || metadata?.diaryQuality?.status === "reviewed",
+			...(humanEditedFields?.length ? { humanEditedFields } : {}),
 		};
 		const key = JSON.stringify(example);
 		if (seen.has(key)) continue;
 		seen.add(key);
 		candidates.push(example);
 	}
+	candidates.sort((a, b) => Number(b.reviewed) - Number(a.reviewed));
 	const representedWorks = new Set<string | null>();
 	const selected = new Set<(typeof candidates)[number]>();
 	for (const example of candidates) {
@@ -323,7 +340,7 @@ async function generateGuidance(
 				...(domain === "diary"
 					? [
 							new SystemMessage(
-								"Piemēri ar reviewed=false ir automātiskas, cilvēka neapstiprinātas klasifikācijas, nevis pareizo atbilžu etalons. Neizveido jaunu izvēles noteikumu tikai no šādas piesaistes. Dod priekšroku reviewed=true un lietotāja norādījumiem; neskaidru vai pretrunīgu piesaisti atzīmē kā pārbaudāmu, nevis nostiprini. Darba laika piezīme nenozīmē, ka jāignorē atsevišķi aprakstīto darbu apjomi vai darba laiks. Iestrādei bez nosaukta materiāla vajadzīgs precizējums, nevis pastāvīgs noteikums klasificēt visu kā Piezīmes.",
+								"Piemēri ar reviewed=false nav cilvēka apstiprinātas darbu kategorijas. Neizveido jaunu izvēles noteikumu tikai no šādas piesaistes. Dod priekšroku reviewed=true un lietotāja norādījumiem. humanEditedFields norāda tikai tos laukus, kurus cilvēks laboja. Darba kategorijas labojums ir spēcīgs signāls, ja tas saskan ar avotu un katalogu; komentāru vai stundu labojums neapstiprina kategoriju. Ja ziņojumā ir vairāki darbi, attiecini labojumu tikai uz atbilstošo darbu. Neskaidru vai pretrunīgu piesaisti atzīmē kā pārbaudāmu. Darba laika piezīme neaizstāj atsevišķo darbu apjomus vai darba laiku. Iestrādei bez nosaukta materiāla vajadzīgs precizējums.",
 							),
 						]
 					: []),

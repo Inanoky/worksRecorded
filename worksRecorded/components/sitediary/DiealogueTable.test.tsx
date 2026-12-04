@@ -459,47 +459,59 @@ it("blocks duplicate submissions and additional edits while a batch is in flight
 	expect(input).toBeEnabled();
 });
 
-it("does not resend unedited timestamps or hours when only the comment changes", async () => {
-	const original = {
-		id: hashId,
-		Date: date,
-		Date_Custom_1: "2026-09-25T07:09:45.123Z",
-		TimeInvolved: "6.3416666667",
-		Comments: "Original",
-	};
-	jest.mocked(getSiteDiaryRecord).mockResolvedValue([original] as never);
-	jest
-		.mocked(saveDefaultConstructionDiaryEdits)
-		.mockResolvedValue({ rows: [], createdIds: [] });
-	await act(async () => {
-		render(
-			<DialogTable
-				date={date}
-				siteId="site"
-				initialRows={[original]}
-				initialConfig={{
-					Comments: { Type: "textInput", DisplayName: "Komentārs" },
-					Date_Custom_1: { Type: "timePicker", DisplayName: "Sākums" },
-					TimeInvolved: { Type: "float", DisplayName: "Stundas" },
-				}}
-				batchEditing
-				organizationLanguage="lv"
-			/>,
-		);
-	});
-	fireEvent.change(screen.getByDisplayValue("Original"), {
-		target: { value: "Edited" },
-	});
-	fireEvent.click(screen.getByRole("button", { name: messages.saveDiary }));
-	await waitFor(() =>
-		expect(saveDefaultConstructionDiaryEdits).toHaveBeenCalled(),
-	);
-	expect(saveDefaultConstructionDiaryEdits).toHaveBeenCalledWith({
-		siteId: "site",
-		updates: [{ id: hashId, fields: { Comments: "Edited" } }],
-		creates: [],
-	});
-});
+it.each([false, true])(
+	"sends only the edited comment (batch=%s)",
+	async (batchEditing) => {
+		const original = {
+			id: hashId,
+			Date: date,
+			Date_Custom_1: "2026-09-25T07:09:45.123Z",
+			TimeInvolved: "6.3416666667",
+			Comments: "Original",
+		};
+		jest.mocked(getSiteDiaryRecord).mockResolvedValue([original] as never);
+		jest
+			.mocked(saveDefaultConstructionDiaryEdits)
+			.mockResolvedValue({ rows: [], createdIds: [] });
+		await act(async () => {
+			render(
+				<DialogTable
+					date={date}
+					siteId="site"
+					initialRows={[original]}
+					initialConfig={{
+						Comments: { Type: "textInput", DisplayName: "Komentārs" },
+						Date_Custom_1: { Type: "timePicker", DisplayName: "Sākums" },
+						TimeInvolved: { Type: "float", DisplayName: "Stundas" },
+					}}
+					batchEditing={batchEditing}
+					organizationLanguage="lv"
+				/>,
+			);
+		});
+		fireEvent.change(screen.getByDisplayValue("Original"), {
+			target: { value: "Edited" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: messages.saveDiary }));
+		if (batchEditing) {
+			await waitFor(() =>
+				expect(saveDefaultConstructionDiaryEdits).toHaveBeenCalledWith({
+					siteId: "site",
+					updates: [{ id: hashId, fields: { Comments: "Edited" } }],
+					creates: [],
+				}),
+			);
+		} else {
+			await waitFor(() =>
+				expect(updateSiteDiaryRecord).toHaveBeenCalledWith({
+					id: hashId,
+					siteId: "site",
+					Comments: "Edited",
+				}),
+			);
+		}
+	},
+);
 
 it("changes and saves Mērvienība when a diary work option is selected", async () => {
 	const work = "2.2.11 Tranšejas rakšana";

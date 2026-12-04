@@ -257,7 +257,45 @@ describe("diary feedback refresh", () => {
 		]);
 		const result = await readDiaryFeedbackDataset("site-a");
 		expect(result.examples).toHaveLength(2);
-		expect(result.examples[1]).toMatchObject({ reviewed: true });
+		expect(result.examples[0]).toMatchObject({ reviewed: true });
+	});
+	it("prioritizes authentic work edits without promoting comment or stale work edits", async () => {
+		mockRecords.mockResolvedValue([
+			{
+				...record,
+				id: "comment-edited",
+				createdAt: new Date("2026-10-25"),
+				evalMetadata: { diaryHumanEdit: { fields: ["Comments"], work: null } },
+			},
+			{
+				...record,
+				id: "stale",
+				originalUserComment: "Iepriekš bija cita kategorija",
+				evalMetadata: {
+					diaryHumanEdit: { fields: ["Works"], work: "XPS 50mm" },
+				},
+			},
+			{
+				...record,
+				id: "human-work",
+				createdAt: new Date("2026-10-01"),
+				originalUserComment: "Ziņotājs : Ieklāts XPS 150mm 10m2",
+				evalMetadata: {
+					diaryQuality: { status: "needs_review" },
+					diaryHumanEdit: { fields: ["Works"], work: "XPS 150mm" },
+				},
+			},
+		]);
+		const result = await readDiaryFeedbackDataset("site-a");
+		expect(result.examples).toMatchObject([
+			{
+				source: "Ieklāts XPS 150mm 10m2",
+				reviewed: true,
+				humanEditedFields: ["Works"],
+			},
+			{ reviewed: false, humanEditedFields: ["Comments"] },
+			{ reviewed: false },
+		]);
 	});
 	it("keeps manual guidance while appending generated history", async () => {
 		expect(await refreshDiaryFeedback("site-a")).toBe("updated");

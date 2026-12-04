@@ -9,11 +9,18 @@ It does not recategorize or rewrite existing business records.
 The refresher fingerprints all active construction diary records and the project
 catalog, including current edited classifications, quantities and comments.
 Archived records and ZTC operational tables are not used. The model receives at
-most 40 distinct source-to-classification examples: first one recent example
-per work category, then additional recent examples. This keeps older categories
+most 40 distinct source-to-classification examples. It selects one example per
+work category first, then fills remaining slots. Within each pass, it prefers
+reviewed examples and then uses creation date. This keeps older categories
 represented while bounding model context. Examples without an original message
 are excluded. URLs, email addresses and phone numbers are redacted. Personal
 names must not appear in generated guidance.
+
+Authenticated diary edits record which fields changed. A manually selected work
+can guide classification when it still matches the saved row and the current
+project catalog. An edit to comments, hours or other fields does not confirm the
+work category. The refresher prioritizes examples with human-reviewed work
+choices and still checks them against the original report.
 
 Warehouse guidance uses material names, BIS categories, units and material-only
 Forma 2 assignments, prioritizing manual assignments. It does not use diary rows

@@ -637,6 +637,23 @@ export function DialogTable({
         return db;
       };
 
+      const editPayload = (row: any) => {
+        const { id, ...fields } = stripUiFields(row);
+        const data = {
+          ...fields,
+          Date_Custom_1: normalizeDate(fields.Date_Custom_1),
+          Date_Custom_2: normalizeDate(fields.Date_Custom_2),
+        };
+        const previous = savedRowsRef.current.get(id);
+        if (!previous) return data;
+        const editedFields = dirtyFieldsRef.current.get(id);
+        return Object.fromEntries(
+          Object.entries(data).filter(
+            ([key, value]) => editedFields?.has(key) && !sameDiaryValue(key, value, previous[key]),
+          ),
+        );
+      };
+
       let updatedCount = 0;
       let createdCount = 0;
 
@@ -646,19 +663,11 @@ export function DialogTable({
           if (queue) onQueued?.();
           return;
         }
-        const payload = (row: any) => {
-          const { id, ...fields } = stripUiFields(row);
-          const data = { ...fields, Date_Custom_1: normalizeDate(fields.Date_Custom_1), Date_Custom_2: normalizeDate(fields.Date_Custom_2) };
-          const previous = savedRowsRef.current.get(id);
-          if (!previous) return data;
-          const editedFields = dirtyFieldsRef.current.get(id);
-          return Object.fromEntries(Object.entries(data).filter(([key, value]) => editedFields?.has(key) && !sameDiaryValue(key, value, previous[key])));
-        };
         if (!siteId) throw new Error(toastMessages.somethingWentWrong);
         const request = {
           siteId,
-          updates: existingRows.map((row: any) => ({ id: row.id, fields: payload(row) })),
-          creates: newRows.map((row: any) => ({ clientId: row._tempId, fields: payload(row) })),
+          updates: existingRows.map((row: any) => ({ id: row.id, fields: editPayload(row) })),
+          creates: newRows.map((row: any) => ({ clientId: row._tempId, fields: editPayload(row) })),
         };
         if (queue) {
           queue.enqueue({ ...request, updates: request.updates.filter(row => Object.keys(row.fields).length).map(row => ({
@@ -682,27 +691,16 @@ export function DialogTable({
         return;
       }
 
-      // Here we actually update existing rows
       for (const r of existingRows) {
-        const dbRow = stripUiFields(r);
-
-        //Converting "" into datetime
-
-        dbRow.Date_Custom_1 = normalizeDate(dbRow.Date_Custom_1);
-        dbRow.Date_Custom_2 = normalizeDate(dbRow.Date_Custom_2);
-
-        const payload = {
-          //So here we will only save original dbRows + siteId
-
-          ...dbRow,
-
-          siteId,
-        };
-
         try {
-          const result = await updateSiteDiaryRecord(payload);
-          if (!result.ok) throw new Error(result.message);
-          updatedCount += 1;
+          const fields = editPayload(r);
+          if (Object.keys(fields).length) {
+            const result = await updateSiteDiaryRecord({ ...fields, id: r.id, siteId });
+            if (!result.ok) throw new Error(result.message);
+            if (result.record) savedRowsRef.current.set(String(r.id), result.record);
+            updatedCount += 1;
+          }
+          dirtyFieldsRef.current.delete(String(r.id));
           setDirtyRowIds((current) => {
             const next = new Set(current);
             next.delete(String(r.id));

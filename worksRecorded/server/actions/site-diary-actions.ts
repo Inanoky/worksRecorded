@@ -1,4 +1,6 @@
 "use server";
+import { Prisma } from "@prisma/client";
+import { recordDiaryHumanEdit } from "@/flows/default-construction/lib/diary-human-edit";
 import { validateBisDiaryReferences } from "@/server/actions/bis-diary-references";
 import { requireConstructionProjectAccess } from "@/flows/default-construction/backend/construction-project-access";
 import { readConstructionDiarySnapshot, type ConstructionDiarySnapshotOptions } from "@/flows/default-construction/backend/construction-diary-snapshot";
@@ -1775,7 +1777,10 @@ export async function saveSiteDiaryRecordFromWeb({ rows, siteId }) {
   return { ok: true, count: toInsert.length };
 }
 
-export async function updateSiteDiaryRecord({ id, ...fields }) {
+export async function updateSiteDiaryRecord({ id, evalMetadata: _evalMetadata, ...fields }: {
+  id: string;
+  [key: string]: unknown;
+}) {
   console.log("=== updateSiteDiaryRecord called ===");
   console.log("Update ID:", id);
   console.log("Update fields:", JSON.stringify(fields, null, 2));
@@ -1785,11 +1790,23 @@ export async function updateSiteDiaryRecord({ id, ...fields }) {
       where: { id },
       select: {
         siteId: true,
+        Date: true,
+        Date_Custom_1: true,
+        Date_Custom_2: true,
+        Location: true,
+        Location_Custom_1: true,
+        Location_Custom_2: true,
         Works: true,
+        Works_Custom_1: true,
+        Works_Custom_2: true,
         Units: true,
         Amounts: true,
+        WorkersInvolved: true,
+        TimeInvolved: true,
         Comments: true,
         Comments_Custom_1: true,
+        Comments_Custom_2: true,
+        evalMetadata: true,
         Site: { select: { siteDiaryRecordsMap: true } },
       },
     });
@@ -1798,22 +1815,24 @@ export async function updateSiteDiaryRecord({ id, ...fields }) {
       throw new Error("Site diary record not found");
     }
 
-    const nextFields = { ...fields, siteId: current.siteId };
+    const nextFields: Record<string, unknown> & { siteId: string } = {
+      ...fields,
+      siteId: current.siteId,
+    };
     const diaryConfig = current.Site?.siteDiaryRecordsMap as Record<string, unknown> | null;
+    const quantityProfile = hasDefaultConstructionQuantityProfile(diaryConfig);
+    const merged = { ...current, ...fields };
+    const workUnit = createDefaultConstructionDiaryUnitResolver(diaryConfig)(merged.Works);
     let unitGuard: Record<string, unknown> = {};
     if (["Works", "Units", "Amounts", "Comments_Custom_1"].some(key => Object.hasOwn(fields, key))) {
-      const merged = { ...current, ...fields };
-      const unitForWork = createDefaultConstructionDiaryUnitResolver(diaryConfig);
-      const patch = reconcileDiaryQuantityUnit(merged, unitForWork(merged.Works), hasDefaultConstructionQuantityProfile(diaryConfig));
+      const patch = reconcileDiaryQuantityUnit(merged, workUnit, quantityProfile);
       Object.assign(nextFields, patch);
       if (Object.keys(patch).length) {
         unitGuard = Object.fromEntries([...new Set(["Works", "Units", ...Object.keys(patch)])].map(key => [key, current[key as keyof typeof current] ?? null]));
       }
     }
     if (
-      hasDefaultConstructionQuantityProfile(
-        current.Site?.siteDiaryRecordsMap as Record<string, any> | null,
-      ) &&
+      quantityProfile &&
       Object.hasOwn(nextFields, DEFAULT_CONSTRUCTION_ACTUAL_QUANTITY_FIELD)
     ) {
       nextFields[DEFAULT_CONSTRUCTION_ACTUAL_QUANTITY_FIELD] =
@@ -1822,9 +1841,19 @@ export async function updateSiteDiaryRecord({ id, ...fields }) {
         );
     }
 
+    const evalMetadata = recordDiaryHumanEdit(current, fields, nextFields, user.id, {
+      unit: workUnit,
+      useActualQuantity: quantityProfile,
+    });
     const updated = await prisma.sitediaryrecords.update({
-      where: { id, ...unitGuard },
-      data: nextFields,
+      where: {
+        id,
+        ...unitGuard,
+        ...(evalMetadata
+          ? { evalMetadata: { equals: current.evalMetadata ?? Prisma.AnyNull } }
+          : {}),
+      },
+      data: evalMetadata ? { ...nextFields, evalMetadata } : nextFields,
     });
     if (updated.siteId) {
       await syncDefaultConstructionForma2WorkAssignments({

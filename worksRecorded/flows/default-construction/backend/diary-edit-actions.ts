@@ -1,6 +1,6 @@
 "use server";
 
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import type { z } from "zod";
 import { resolveFlowModuleKeyForRuntime } from "@/lib/flows/resolve-flow-module-server";
@@ -19,6 +19,7 @@ import {
 	diaryEditInputSchema as inputSchema,
 	sameDiaryValue,
 } from "../lib/diary-edit-input";
+import { recordDiaryHumanEdit } from "../lib/diary-human-edit";
 import { reconcileDiaryQuantityUnit } from "../lib/diary-quantity-units";
 import {
 	hasDefaultConstructionQuantityProfile,
@@ -108,6 +109,7 @@ export async function saveDefaultConstructionDiaryEdits(
 						organizationId: true,
 						userId: true,
 						archivedAt: true,
+						evalMetadata: true,
 					},
 				});
 				const byId = new Map(existing.map((row) => [row.id, row]));
@@ -185,17 +187,14 @@ export async function saveDefaultConstructionDiaryEdits(
 						);
 					const submitted = normalize(row.fields);
 					const merged = { ...prior, ...submitted };
+					const workUnit = unitForWork(merged.Works);
 					const unitPatch = [
 						"Works",
 						"Units",
 						"Amounts",
 						...(quantityProfile ? ["Comments_Custom_1"] : []),
 					].some((key) => Object.hasOwn(submitted, key))
-						? reconcileDiaryQuantityUnit(
-								merged,
-								unitForWork(merged.Works),
-								quantityProfile,
-							)
+						? reconcileDiaryQuantityUnit(merged, workUnit, quantityProfile)
 						: {};
 					const normalized: Record<string, unknown> = {
 						...submitted,
@@ -210,6 +209,13 @@ export async function saveDefaultConstructionDiaryEdits(
 						}),
 					);
 					if (!Object.keys(data).length) continue;
+					const evalMetadata = recordDiaryHumanEdit(
+						prior,
+						submitted,
+						data,
+						user.id,
+						{ unit: workUnit, useActualQuantity: quantityProfile },
+					);
 					const changed = await tx.sitediaryrecords.updateMany({
 						where: {
 							id: row.id,
@@ -227,8 +233,15 @@ export async function saveDefaultConstructionDiaryEdits(
 										]),
 									)
 								: {}),
+							...(evalMetadata
+								? {
+										evalMetadata: {
+											equals: prior.evalMetadata ?? Prisma.AnyNull,
+										},
+									}
+								: {}),
 						},
-						data,
+						data: evalMetadata ? { ...data, evalMetadata } : data,
 					});
 					if (changed.count !== 1)
 						throw new Error(

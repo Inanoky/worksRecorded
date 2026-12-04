@@ -355,6 +355,46 @@ test("guards the source amount and comment when clearing incompatible units in a
 		},
 	});
 });
+test("records genuine legacy edits while preserving server-owned diary metadata", async () => {
+	jest.clearAllMocks();
+	jest.mocked(requireUser).mockResolvedValue({ id: "user-1" } as never);
+	jest.mocked(orgCheck).mockResolvedValue({ id: "site-1" } as never);
+	const evalMetadata = {
+		diaryQuality: { status: "needs_review" },
+		diaryHumanEdit: { fields: ["Works"], work: "Concrete" },
+	};
+	siteDiaryFindUniqueMock.mockResolvedValue({
+		siteId: "site-1",
+		Works: "Concrete",
+		Comments: "Original",
+		evalMetadata,
+	});
+	updateMock.mockResolvedValue({});
+	await expect(
+		updateSiteDiaryRecord({
+			id: "record-1",
+			Works: "Concrete",
+			Comments: "Edited",
+			evalMetadata: { diaryQuality: { status: "reviewed" } },
+		}),
+	).resolves.toMatchObject({ ok: true });
+	expect(updateMock).toHaveBeenCalledWith(
+		expect.objectContaining({
+			where: expect.objectContaining({ evalMetadata: { equals: evalMetadata } }),
+			data: expect.objectContaining({
+				evalMetadata: {
+					diaryQuality: { status: "needs_review" },
+					diaryHumanEdit: {
+						editedAt: expect.any(String),
+						editedByUserId: "user-1",
+						fields: expect.arrayContaining(["Works", "Comments"]),
+						work: "Concrete",
+					},
+				},
+			}),
+		}),
+	);
+});
 function buildCreatedRow(row: any, index = createdRowIndex++) {
   return {
     ...row,
