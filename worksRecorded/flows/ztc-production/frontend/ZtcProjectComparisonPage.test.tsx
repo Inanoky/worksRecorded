@@ -303,3 +303,35 @@ it("hides cached data after access is denied", () => {
 	expect(screen.getByRole("alert")).toHaveTextContent("nav piekļuves");
 	expect(screen.queryByRole("table")).not.toBeInTheDocument();
 });
+
+it("keeps the comparison table visible below the chart and shares selection and filters", () => {
+	render(<ZtcProjectComparisonPage />);
+	const chart = screen.getByRole("region", {
+		name: "Projektu salīdzinājuma grafiks",
+	});
+	const table = screen.getByRole("table", { name: "Projektu salīdzinājums" });
+	expect(chart).toBeVisible();
+	expect(table).toBeVisible();
+	expect(
+		chart.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING,
+	).toBeTruthy();
+	expect(
+		screen.queryByRole("button", { name: "Diagramma" }),
+	).not.toBeInTheDocument();
+	fireEvent.click(within(chart).getByRole("button", { name: /^Projekts A:/ }));
+	expect(
+		within(table).getByRole("button", { name: "Projekts A" }),
+	).toHaveAttribute("aria-pressed", "true");
+	fireEvent.change(screen.getByLabelText("Darbu veids"), {
+		target: { value: "Sienu montāža" },
+	});
+	expect(
+		within(chart).queryByRole("button", { name: /^Projekts C:/ }),
+	).not.toBeInTheDocument();
+	expect(within(table).queryByText("Projekts C")).not.toBeInTheDocument();
+	fireEvent.change(screen.getByLabelText("Grafika rādītājs"), {
+		target: { value: "technicalHours" },
+	});
+	expect(table).toBeVisible();
+	expect(mockRefresh).not.toHaveBeenCalled();
+});

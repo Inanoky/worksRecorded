@@ -19,6 +19,7 @@ import {
 } from "@/flows/ztc-production/lib/ztc-project-comparison";
 import { cn } from "@/lib/utils/utils";
 import { useZtcProjectComparison } from "./useZtcProjectComparison";
+import { ZtcProjectComparisonChart } from "./ZtcProjectComparisonChart";
 
 const numbers = new Intl.NumberFormat("lv-LV", { maximumFractionDigits: 1 });
 const currency = new Intl.NumberFormat("lv-LV", {
@@ -232,11 +233,14 @@ export function ZtcProjectComparisonPage() {
 								) : null}
 							</select>
 						</label>
-						<label className="grid gap-2 text-sm font-medium" htmlFor={sortId}>
+						<label
+							className="grid min-w-0 max-w-full gap-2 text-sm font-medium"
+							htmlFor={sortId}
+						>
 							Kārtošana
 							<select
 								id={sortId}
-								className="h-10 rounded-md border bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+								className="h-10 min-w-0 max-w-full rounded-md border bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring"
 								value={sort}
 								onChange={(event) => setSort(event.target.value)}
 							>
@@ -278,6 +282,11 @@ export function ZtcProjectComparisonPage() {
 						</div>
 					) : data ? (
 						<>
+							<ZtcProjectComparisonChart
+								projects={projects}
+								selectedKey={selected?.selectionKey ?? null}
+								onSelect={setSelectedKey}
+							/>
 							<Table aria-label="Projektu salīdzinājums">
 								<TableHeader>
 									<TableRow>
