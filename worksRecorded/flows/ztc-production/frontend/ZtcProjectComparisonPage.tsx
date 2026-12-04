@@ -25,10 +25,6 @@ const currency = new Intl.NumberFormat("lv-LV", {
 	style: "currency",
 	currency: "EUR",
 });
-const updated = new Intl.DateTimeFormat("lv-LV", {
-	dateStyle: "short",
-	timeStyle: "short",
-});
 const unitLabel = (unit: string) =>
 	unit === "m2" ? "m²" : unit === "m3" ? "m³" : unit;
 const signed = (value: number) =>
@@ -48,11 +44,12 @@ function Variance({ total }: { total: ZtcComparisonTotals }) {
 			)}
 		>
 			<span className="font-medium">
-				{metrics.variance == null ? "—" : `${signed(metrics.variance)} %`}
+				{metrics.variance != null
+					? `${signed(metrics.variance)} %`
+					: metrics.difference != null
+						? `${signed(metrics.difference)} st.`
+						: "—"}
 			</span>
-			{metrics.difference != null ? (
-				<span className="block text-xs">{signed(metrics.difference)} st.</span>
-			) : null}
 		</div>
 	);
 }
@@ -60,16 +57,9 @@ function Variance({ total }: { total: ZtcComparisonTotals }) {
 function Coverage({ total }: { total: ZtcComparisonTotals }) {
 	const coverage = getZtcComparisonMetrics(total).coverage;
 	return (
-		<>
-			<span className="tabular-nums">
-				{coverage == null ? "—" : `${numbers.format(coverage)} %`}
-			</span>
-			{total.comparedRecords < total.records ? (
-				<span className="block text-xs text-muted-foreground">
-					{total.records - total.comparedRecords} ier. bez salīdzinājuma
-				</span>
-			) : null}
-		</>
+		<span className="tabular-nums">
+			{coverage == null ? "—" : `${numbers.format(coverage)} %`}
+		</span>
 	);
 }
 
@@ -147,13 +137,7 @@ export function ZtcProjectComparisonPage() {
 			data-performance-ready={data ? "ztc-project-comparison" : undefined}
 		>
 			<header className="flex flex-wrap items-start justify-between gap-4">
-				<div className="space-y-2">
-					<h1 className="text-2xl font-semibold">Projektu salīdzinājums</h1>
-					<p className="max-w-3xl text-sm text-muted-foreground">
-						Salīdziniet faktiski nostrādātās stundas ar normu reģistrētajam
-						darbu apjomam.
-					</p>
-				</div>
+				<h1 className="text-2xl font-semibold">Projektu salīdzinājums</h1>
 				<FimaProjectNavigationLink
 					href="/dashboard/sites"
 					className={buttonVariants({ variant: "outline" })}
@@ -203,31 +187,22 @@ export function ZtcProjectComparisonPage() {
 								<option value="name">Projekta nosaukums</option>
 							</select>
 						</label>
-						<div className="flex flex-wrap items-center gap-4 sm:ml-auto">
-							<output className="text-xs text-muted-foreground">
-								{refreshing
-									? "Pārbauda izmaiņas…"
-									: data
-										? `Atjaunots ${updated.format(new Date(data.checkedAt))}`
-										: "Ielādē datus…"}
-							</output>
-							<Button
-								variant="outline"
-								disabled={refreshing}
-								onClick={() => void refresh?.()}
-							>
-								Atjaunot
-							</Button>
-						</div>
+						<Button
+							variant="outline"
+							className="sm:ml-auto"
+							disabled={refreshing}
+							aria-busy={refreshing}
+							onClick={() => void refresh?.()}
+						>
+							{refreshing ? "Atjaunina…" : "Atjaunot"}
+						</Button>
 					</div>
 					{error ? (
 						<div role="alert" className="rounded-lg border p-4 text-sm">
-							<p>{error}</p>
-							{data ? (
-								<p className="mt-2 text-muted-foreground">
-									Tiek rādīti iepriekš saglabātie dati.
-								</p>
-							) : null}
+							<p>
+								{error}
+								{data ? " Tiek rādīti iepriekš saglabātie dati." : ""}
+							</p>
 						</div>
 					) : null}
 					{!data && (loading || refreshing) ? (
@@ -242,11 +217,6 @@ export function ZtcProjectComparisonPage() {
 					) : data && !projects.length ? (
 						<div className="rounded-lg border p-6">
 							<h2 className="text-lg font-medium">Nav salīdzināmu ierakstu</h2>
-							<p className="mt-2 text-sm text-muted-foreground">
-								{taskKey
-									? "Izvēlētajam darbam nav pabeigtu ierakstu. Izvēlieties citu darbu veidu."
-									: "Salīdzinājumā parādīsies projekti ar pabeigtiem ražošanas ierakstiem."}
-							</p>
 						</div>
 					) : data ? (
 						<>
@@ -254,22 +224,23 @@ export function ZtcProjectComparisonPage() {
 								<TableHeader>
 									<TableRow>
 										<TableHead>Projekts</TableHead>
-										<TableHead className="text-right">
-											Novirze no normas
-										</TableHead>
+										<TableHead className="text-right">Stundas kopā</TableHead>
 										<TableHead className="text-right">
 											Faktiskās / normas st.
 										</TableHead>
 										<TableHead className="text-right">
+											Novirze no normas
+										</TableHead>
+										<TableHead className="text-right">
 											{activeTask
 												? `Darba samaksa / ${unitLabel(activeTask.unit)}`
-												: "Aprēķinātā darba samaksa"}
+												: "Darba samaksa"}
 										</TableHead>
 										<TableHead className="text-right">
-											{activeTask ? "Reģistrētais apjoms" : "Papildu darbu st."}
+											{activeTask ? "Apjoms" : "Papildu darbi, st."}
 										</TableHead>
 										<TableHead className="text-right">
-											Normu pārklājums
+											Salīdzinātās stundas, %
 										</TableHead>
 									</TableRow>
 								</TableHeader>
@@ -296,38 +267,33 @@ export function ZtcProjectComparisonPage() {
 														onClick={() => setSelectedKey(project.selectionKey)}
 													>
 														{project.name}
+														{data.sites.length > 1
+															? ` · ${project.siteName}`
+															: ""}
 													</button>
-													{data.sites.length > 1 ? (
-														<span className="block text-xs text-muted-foreground">
-															{project.siteName}
-														</span>
-													) : null}
 												</TableCell>
-												<TableCell className="text-right">
-													<Variance total={project.total} />
+												<TableCell className="text-right tabular-nums">
+													{numbers.format(project.total.hours)}
 												</TableCell>
 												<TableCell className="text-right tabular-nums">
 													{project.total.comparedRecords
 														? `${numbers.format(project.total.comparedHours)} / ${numbers.format(project.total.plannedHours)}`
 														: "—"}
-													<span className="block text-xs text-muted-foreground">
-														Kopā {numbers.format(project.total.hours)} st.
-													</span>
+												</TableCell>
+												<TableCell className="text-right">
+													<Variance total={project.total} />
 												</TableCell>
 												<TableCell className="text-right tabular-nums">
-													{activeTask
-														? metrics.payPerUnit == null
-															? "—"
-															: currency.format(metrics.payPerUnit)
-														: project.total.records ===
-																project.total.unpricedRecords
-															? "—"
-															: currency.format(project.total.pay)}
-													{project.total.unpricedRecords > 0 ? (
-														<span className="block text-xs text-muted-foreground">
-															Nepilnas darba likmes
-														</span>
-													) : null}
+													{project.total.unpricedRecords > 0
+														? "Nav visu likmju"
+														: activeTask
+															? metrics.payPerUnit == null
+																? "—"
+																: currency.format(metrics.payPerUnit)
+															: project.total.records ===
+																	project.total.unpricedRecords
+																? "—"
+																: currency.format(project.total.pay)}
 												</TableCell>
 												<TableCell className="text-right tabular-nums">
 													{activeTask
@@ -342,13 +308,6 @@ export function ZtcProjectComparisonPage() {
 									})}
 								</TableBody>
 							</Table>
-							<p className="max-w-4xl text-xs text-muted-foreground">
-								Salīdzinājumā iekļauti tikai pabeigti ražošanas ieraksti ar
-								zināmu stundu skaitu, apjomu un atbilstošu normu. Pārklājums
-								rāda salīdzinājumā iekļauto ražošanas stundu daļu. Darba samaksa
-								nav projekta kopējās izmaksas. Papildu darbi un papilddetaļas
-								uzrādīti atsevišķi.
-							</p>
 							{selected ? (
 								<section
 									id={breakdownId}
@@ -357,7 +316,8 @@ export function ZtcProjectComparisonPage() {
 								>
 									<div className="flex flex-wrap items-center justify-between gap-4">
 										<h2 className="text-xl font-semibold">
-											{selected.name} · Darbu sadalījums
+											{selected.name}
+											{data.sites.length > 1 ? ` · ${selected.siteName}` : ""}
 										</h2>
 										<FimaProjectNavigationLink
 											href={`/dashboard/sites/${selected.siteId}/dashboard`}
@@ -378,7 +338,9 @@ export function ZtcProjectComparisonPage() {
 													Faktiskās / normas st.
 												</TableHead>
 												<TableHead className="text-right">Novirze</TableHead>
-												<TableHead className="text-right">Pārklājums</TableHead>
+												<TableHead className="text-right">
+													Salīdzinātās stundas, %
+												</TableHead>
 											</TableRow>
 										</TableHeader>
 										<TableBody>
@@ -409,21 +371,13 @@ export function ZtcProjectComparisonPage() {
 											))}
 										</TableBody>
 									</Table>
-									{!taskKey ? (
-										<p className="text-sm text-muted-foreground">
-											Papildu darbi un papilddetaļas:{" "}
-											{numbers.format(selected.additionalHours)} st.
-										</p>
-									) : null}
 								</section>
 							) : null}
 						</>
 					) : null}
-					{unassignedHours > 0 ? (
-						<p className="text-sm text-muted-foreground">
-							Papildu darbi bez piesaistīta projekta:{" "}
-							{numbers.format(unassignedHours)} st. Šīs stundas nav iekļautas
-							projektu salīdzinājumā.
+					{unassignedHours > 0 && !taskKey ? (
+						<p className="text-sm">
+							Papildu darbi bez projekta: {numbers.format(unassignedHours)} st.
 						</p>
 					) : null}
 				</>

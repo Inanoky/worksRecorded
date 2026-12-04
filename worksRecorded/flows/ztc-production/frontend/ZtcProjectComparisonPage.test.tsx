@@ -129,8 +129,8 @@ it("shows Latvian labels and sorts known overruns ahead of missing norms", () =>
 	).getAllByRole("row");
 	expect(rows[1]).toHaveTextContent("Projekts B");
 	expect(rows[3]).toHaveTextContent("Projekts C");
-	expect(rows[3]).toHaveTextContent("1 ier. bez salīdzinājuma");
-	expect(rows[3]).toHaveTextContent("Nepilnas darba likmes");
+	expect(within(rows[3]).getByText("0 %")).toBeVisible();
+	expect(rows[3]).toHaveTextContent("Nav visu likmju");
 });
 
 it("filters matching work locally and switches to unit pay without another load", () => {
@@ -154,7 +154,7 @@ it("opens a selected work breakdown and links to the source journal", () => {
 	render(<ZtcProjectComparisonPage />);
 	fireEvent.click(screen.getByRole("button", { name: "Projekts A" }));
 	expect(
-		screen.getByRole("heading", { name: "Projekts A · Darbu sadalījums" }),
+		screen.getByRole("heading", { name: "Projekts A", level: 2 }),
 	).toBeVisible();
 	expect(screen.getByRole("link", { name: "Atvērt žurnālu" })).toHaveAttribute(
 		"href",
