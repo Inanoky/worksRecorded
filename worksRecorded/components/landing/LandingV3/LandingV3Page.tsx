@@ -14,7 +14,7 @@ import {
 	Mic2,
 	Play,
 } from "lucide-react";
-import { Archivo, Barlow_Condensed } from "next/font/google";
+import localFont from "next/font/local";
 import type { StaticImageData } from "next/image";
 import Image from "next/image";
 import Link from "next/link";
@@ -31,15 +31,18 @@ import LecLogo from "@/public/logos/lec.png";
 import ZtcLogo from "@/public/logos/ztc.jpg";
 import styles from "./LandingV3.module.css";
 
-//nothing
-const archivo = Archivo({
-	subsets: ["latin"],
+const archivo = localFont({
+	src: "./fonts/Archivo.woff2",
+	weight: "100 900",
 	variable: "--font-v3-body",
 });
 
-const barlowCondensed = Barlow_Condensed({
-	subsets: ["latin"],
-	weight: ["500", "600", "700"],
+const barlowCondensed = localFont({
+	src: [
+		{ path: "./fonts/BarlowCondensed-Medium.woff2", weight: "500" },
+		{ path: "./fonts/BarlowCondensed-SemiBold.woff2", weight: "600" },
+		{ path: "./fonts/BarlowCondensed-Bold.woff2", weight: "700" },
+	],
 	variable: "--font-v3-label",
 });
 
