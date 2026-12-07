@@ -1,7 +1,7 @@
 "use client";
 
 import { RefreshCw, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -10,6 +10,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import {
 	Table,
 	TableBody,
@@ -29,6 +30,10 @@ import {
 import { LimeniComparisonProjectPicker } from "./LimeniComparisonProjectPicker";
 
 const number = new Intl.NumberFormat("lv-LV", { maximumFractionDigits: 2 });
+const benchmarkNumber = new Intl.NumberFormat("lv-LV", {
+	maximumFractionDigits: 2,
+	useGrouping: false,
+});
 const date = new Intl.DateTimeFormat("lv-LV", {
 	dateStyle: "short",
 	timeZone: "Europe/Riga",
@@ -36,6 +41,13 @@ const date = new Intl.DateTimeFormat("lv-LV", {
 
 const filterSelectClass =
 	"h-9 max-w-full rounded-md border bg-background px-3 text-sm focus-visible:outline-ring";
+const plotColumns = "sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_6rem]";
+
+const benchmarkStatuses = {
+	below: { label: "Zem normas", color: "bg-emerald-600 dark:bg-emerald-500" },
+	equal: { label: "Atbilst normai", color: "bg-muted-foreground" },
+	above: { label: "Virs normas", color: "bg-red-600 dark:bg-red-500" },
+};
 
 type DataCoverageFilter = "all" | "complete" | "partial";
 
@@ -48,6 +60,7 @@ export function LimeniProjectComparisonPage({
 	refreshing: boolean;
 	onRefresh: () => void;
 }) {
+	const benchmarkSliderId = useId();
 	const detailTrigger = useRef<HTMLButtonElement>(null);
 	const [detail, setDetail] = useState<{
 		projectId: string;
@@ -66,6 +79,9 @@ export function LimeniProjectComparisonPage({
 		() => new Set(),
 	);
 	const [coverage, setCoverage] = useState<DataCoverageFilter>("all");
+	const [benchmarks, setBenchmarks] = useState<
+		Partial<Record<LimeniComparisonGroup, string>>
+	>({});
 	function toggleProject(id: string) {
 		setProjectIds((previous) => {
 			const next = new Set(previous);
@@ -115,7 +131,25 @@ export function LimeniProjectComparisonPage({
 		0,
 		...comparable.map(({ rate }) => Math.abs(rate ?? 0)),
 	);
-	const activeGroup = limeniComparisonGroups[group];
+	const middle = Math.floor(comparable.length / 2);
+	const medianRate =
+		comparable.length % 2
+			? (comparable[middle]?.rate ?? 0)
+			: ((comparable[middle - 1]?.rate ?? 0) +
+					(comparable[middle]?.rate ?? 0)) /
+				2;
+	const defaultBenchmark = benchmarkNumber.format(Math.max(0, medianRate));
+	const benchmarkInput = benchmarks[group] ?? defaultBenchmark;
+	const parsedBenchmark = parseFloat(benchmarkInput.replace(",", "."));
+	const benchmark = Number.isFinite(parsedBenchmark)
+		? parsedBenchmark
+		: Number(defaultBenchmark.replace(",", "."));
+	const plotMax = Math.max(maxRate, benchmark) || 1;
+	const benchmarkMax = Math.ceil(plotMax);
+
+	function updateBenchmark(value: string) {
+		setBenchmarks((previous) => ({ ...previous, [group]: value }));
+	}
 
 	return (
 		<section className="min-w-0 space-y-6">
@@ -179,9 +213,6 @@ export function LimeniProjectComparisonPage({
 									<option value="partial">Nepilnīgi dati (*)</option>
 								</select>
 							</label>
-							<span className="ml-auto text-sm text-muted-foreground">
-								€/m²
-							</span>
 						</div>
 						{selectedProjects.length > 0 && (
 							<div className="flex flex-wrap items-center gap-2">
@@ -217,51 +248,149 @@ export function LimeniProjectComparisonPage({
 								</Button>
 							</div>
 						)}
+						{comparable.length > 0 && (
+							<div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-md border bg-background px-3 py-2">
+								<div className="grid w-full min-w-0 gap-1 sm:flex sm:w-auto sm:items-center sm:gap-3">
+									<label
+										htmlFor={benchmarkSliderId}
+										className="text-sm font-medium"
+									>
+										Izmaksu norma
+									</label>
+									<div className="flex min-w-0 items-center gap-2">
+										<input
+											id={benchmarkSliderId}
+											type="range"
+											min={0}
+											max={benchmarkMax}
+											step={0.01}
+											value={benchmark}
+											aria-valuetext={`${benchmarkNumber.format(benchmark)} eiro par kvadrātmetru`}
+											className="h-8 min-w-0 flex-1 cursor-pointer accent-primary focus-visible:outline-ring sm:w-44"
+											onChange={(event) =>
+												updateBenchmark(
+													benchmarkNumber.format(event.target.valueAsNumber),
+												)
+											}
+										/>
+										<Input
+											aria-label="Izmaksu norma (€/m²)"
+											inputMode="decimal"
+											className="w-24 shrink-0 text-right tabular-nums"
+											value={benchmarkInput}
+											onChange={(event) => {
+												const value = event.target.value;
+												if (/^\d*(?:[,.]\d{0,2})?$/.test(value))
+													updateBenchmark(value);
+											}}
+											onBlur={() => {
+												if (benchmarks[group] !== undefined)
+													updateBenchmark(benchmarkNumber.format(benchmark));
+											}}
+										/>
+										<span className="text-sm text-muted-foreground">€/m²</span>
+									</div>
+								</div>
+								<div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+									{Object.values(benchmarkStatuses).map(({ label, color }) => (
+										<span key={label} className="flex items-center gap-1.5">
+											<span
+												aria-hidden="true"
+												className={cn("size-2 rounded-sm", color)}
+											/>
+											{label}
+										</span>
+									))}
+								</div>
+							</div>
+						)}
 						{chartRows.length ? (
-							<ul aria-label="Projektu likmes" className="space-y-1">
-								{chartRows.map((row) => {
-									const rate = row.rate ?? 0;
-									return (
-										<li key={row.id}>
-											<div className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 p-2 text-sm sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_6rem]">
-												<span className="truncate" title={row.name}>
-													{row.name}
-													{row.source === "journal" && (
-														<span className="block text-xs text-muted-foreground">
-															Begin · Darbs
-														</span>
+							<div className="relative isolate">
+								<div
+									aria-hidden="true"
+									className={cn(
+										"pointer-events-none absolute inset-x-2 inset-y-0 z-10 grid gap-x-3",
+										plotColumns,
+									)}
+								>
+									<span className="relative sm:col-start-2">
+										<span
+											data-testid="comparison-benchmark-line"
+											className="absolute inset-y-0 -translate-x-1/2 border-s-2 border-dashed border-foreground/70"
+											style={{ left: `${(benchmark / plotMax) * 100}%` }}
+										/>
+									</span>
+								</div>
+								<ul aria-label="Projektu likmes" className="space-y-1">
+									{chartRows.map((row) => {
+										const rate = row.rate ?? 0;
+										const displayedRate = Number(
+											benchmarkNumber.format(rate).replace(",", "."),
+										);
+										const status =
+											displayedRate < benchmark
+												? benchmarkStatuses.below
+												: displayedRate > benchmark
+													? benchmarkStatuses.above
+													: benchmarkStatuses.equal;
+										return (
+											<li key={row.id}>
+												<div
+													className={cn(
+														"grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 p-2 text-sm",
+														plotColumns,
 													)}
-												</span>
-												<span
-													aria-hidden="true"
-													className="order-3 col-span-full h-3 overflow-hidden rounded-sm bg-muted sm:order-none sm:col-span-1"
 												>
 													<span
-														className="block h-full rounded-sm"
-														style={{
-															width: `${maxRate ? (Math.abs(rate) / maxRate) * 100 : 0}%`,
-															backgroundColor: activeGroup.color,
-														}}
-													/>
-												</span>
-												<span className="text-right font-medium tabular-nums">
-													{number.format(rate)}
-													<span className="sr-only">
-														{" "}
-														eiro par kvadrātmetru
+														className="relative z-20 truncate bg-card sm:static sm:bg-transparent"
+														title={row.name}
+													>
+														{row.name}
+														{row.source === "journal" && (
+															<span className="block text-xs text-muted-foreground">
+																Begin · Darbs
+															</span>
+														)}
 													</span>
-													{row.incomplete && (
-														<>
-															<span aria-hidden="true">*</span>
-															<span className="sr-only">, nepilnīgi dati</span>
-														</>
-													)}
-												</span>
-											</div>
-										</li>
-									);
-								})}
-							</ul>
+													<span
+														aria-hidden="true"
+														className="order-3 col-span-full h-3 overflow-hidden rounded-sm bg-muted sm:order-none sm:col-span-1"
+													>
+														<span
+															className={cn(
+																"block h-full min-w-1 rounded-sm",
+																status.color,
+															)}
+															style={{
+																width: `${(Math.abs(rate) / plotMax) * 100}%`,
+															}}
+														/>
+													</span>
+													<span
+														className="relative z-20 bg-card text-right font-medium tabular-nums sm:static sm:bg-transparent"
+														title={status.label}
+													>
+														{number.format(rate)}
+														<span className="sr-only">
+															{" "}
+															eiro par kvadrātmetru,{" "}
+															{status.label.toLocaleLowerCase("lv")}
+														</span>
+														{row.incomplete && (
+															<>
+																<span aria-hidden="true">*</span>
+																<span className="sr-only">
+																	, nepilnīgi dati
+																</span>
+															</>
+														)}
+													</span>
+												</div>
+											</li>
+										);
+									})}
+								</ul>
+							</div>
 						) : (
 							<output className="block text-sm text-muted-foreground">
 								{selectedIds.size || coverage !== "all"

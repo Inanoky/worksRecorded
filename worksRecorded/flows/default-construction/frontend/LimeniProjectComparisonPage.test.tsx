@@ -209,3 +209,73 @@ it("filters the graph by searchable project tags and rate coverage without refre
 	expect(rates().getAllByRole("listitem")).toHaveLength(3);
 	expect(onRefresh).not.toHaveBeenCalled();
 });
+
+it("updates the benchmark line and bar colours for each work type", () => {
+	const work = {
+		area: 100,
+		laborCents: 20000,
+		materialCents: 0,
+		machineCents: 0,
+		pricedRecords: 1,
+		missingArea: 0,
+		missingCost: 0,
+		incompleteRecords: [],
+	};
+	const onRefresh = jest.fn();
+	render(
+		<LimeniProjectComparisonPage
+			refreshing={false}
+			onRefresh={onRefresh}
+			data={{
+				projects: [
+					{
+						id: "a",
+						name: "Projekts A",
+						source: "forma2",
+						works: { estrich: work, xps: { ...work, laborCents: 90000 } },
+					},
+					{
+						id: "b",
+						name: "Projekts B",
+						source: "forma2",
+						works: { estrich: { ...work, laborCents: 24990 } },
+					},
+					{
+						id: "c",
+						name: "Projekts C",
+						source: "forma2",
+						works: { estrich: { ...work, laborCents: 40000 } },
+					},
+				],
+			}}
+		/>,
+	);
+	const chart = within(
+		screen.getByRole("region", { name: "Projektu salīdzinājuma grafiks" }),
+	);
+	const slider = chart.getByRole("slider", { name: "Izmaksu norma" });
+	const input = chart.getByRole("textbox", { name: "Izmaksu norma (€/m²)" });
+	const line = chart.getByTestId("comparison-benchmark-line");
+	const row = (name: string) => chart.getByText(name).closest("li");
+	expect(slider).toHaveValue("2.5");
+	expect(line).toHaveStyle({ left: "62.5%" });
+	expect(row("Projekts A")?.querySelector(".bg-emerald-600")).toBeVisible();
+	expect(
+		row("Projekts B")?.querySelector(".bg-muted-foreground"),
+	).toBeVisible();
+	expect(row("Projekts C")?.querySelector(".bg-red-600")).toBeVisible();
+	fireEvent.change(slider, { target: { value: "3.25" } });
+	expect(input).toHaveValue("3,25");
+	expect(line).toHaveStyle({ left: "81.25%" });
+	expect(row("Projekts B")).toHaveTextContent("zem normas");
+	fireEvent.change(input, { target: { value: "5,25" } });
+	expect(slider).toHaveValue("5.25");
+	expect(line).toHaveStyle({ left: "100%" });
+	expect(row("Projekts C")?.querySelector(".bg-emerald-600")).toBeVisible();
+	const group = chart.getByRole("combobox", { name: "Darbu veids" });
+	fireEvent.change(group, { target: { value: "xps" } });
+	expect(input).toHaveValue("9");
+	fireEvent.change(group, { target: { value: "estrich" } });
+	expect(input).toHaveValue("5,25");
+	expect(onRefresh).not.toHaveBeenCalled();
+});
