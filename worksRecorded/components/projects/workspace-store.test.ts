@@ -1,3 +1,4 @@
+import { LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
 import {
 	createWorkspaceStore,
 	retainProjectFlow,
@@ -142,6 +143,20 @@ it("clears retained content and protections when access is removed or identity e
 	store.registerRoute(descriptor("b"), href("b"), "private");
 	store.clear();
 	expect(store.getSnapshot()).toEqual([]);
+});
+
+it("retains the comparison only for Līmeni, from its first authorized visit", () => {
+	const path = "/dashboard/project-comparison";
+	const limeni = createWorkspaceStore("user", LIMENI_ORGANIZATION_ID);
+	const other = createWorkspaceStore("user", "other");
+	expect(limeni.hasRoute(path)).toBe(false);
+	limeni.registerRoot(path, "comparison");
+	other.registerRoot(path, "comparison");
+	limeni.visit("/dashboard");
+	expect(limeni.hasRoute(path)).toBe(true);
+	expect(other.hasRoute(path)).toBe(false);
+	limeni.clear();
+	expect(limeni.hasRoute(path)).toBe(false);
 });
 it("opens standard construction diary and Forma 2 from the retained workspace", () => {
 	const store = createWorkspaceStore("user", "org");

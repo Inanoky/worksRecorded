@@ -14,6 +14,7 @@ import {
 	useProject,
 } from "@/components/providers/ProjectProvider";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
 
 const mockRefresh = jest.fn();
 const mockReplace = jest.fn();
@@ -343,6 +344,51 @@ it("loads the financial route on its first visit and then restores its filters w
 		mockLoad.mock.calls.filter(([id]) => id === "a-spending"),
 	).toHaveLength(1);
 	expect(mockRefresh).not.toHaveBeenCalled();
+});
+
+it("reopens the Līmeni comparison via the dashboard link without another route load", () => {
+	const comparison = "/dashboard/project-comparison";
+	const viewId = "comparison";
+	const view = (visited: boolean) => (
+		<ProjectProvider userId="user">
+			<ProjectWorkspaceProvider
+				userId="user"
+				organizationId={LIMENI_ORGANIZATION_ID}
+			>
+				<DashboardSettingsLink href={comparison}>
+					Comparison
+				</DashboardSettingsLink>
+				<DashboardSettingsLink href="/dashboard">
+					Projects
+				</DashboardSettingsLink>
+				<ProjectWorkspaceViewport>
+					<RegisterWorkspaceRoot href="/dashboard">
+						<p>Project list</p>
+					</RegisterWorkspaceRoot>
+					{visited && (
+						<RegisterWorkspaceRoot href={comparison}>
+							<StatefulScreen id={viewId} />
+						</RegisterWorkspaceRoot>
+					)}
+				</ProjectWorkspaceViewport>
+			</ProjectWorkspaceProvider>
+		</ProjectProvider>
+	);
+	changeUrl("/dashboard");
+	const app = render(view(false));
+	const link = screen.getByRole("link", { name: "Comparison" });
+	fireEvent.click(link);
+	expect(mockRouteLoad).toHaveBeenCalledWith(comparison);
+	act(() => changeUrl(comparison));
+	app.rerender(view(true));
+	const field = screen.getByLabelText("edit-comparison");
+	fireEvent.change(field, { target: { value: "Estrich" } });
+	fireEvent.click(screen.getByRole("link", { name: "Projects" }));
+	expect(field).not.toBeVisible();
+	fireEvent.click(link);
+	expect(field).toBeVisible();
+	expect(field).toHaveValue("Estrich");
+	expect(mockRouteLoad).toHaveBeenCalledTimes(1);
 });
 
 it("switches back without mounting or loading again and preserves edits, pagination and the project scope", () => {

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
 import type { LimeniProjectSnapshot } from "@/flows/default-construction/visual/project-snapshot-store";
 import { FLOW_MODULE_KEYS, type FlowModuleKey } from "@/lib/flows/types";
 
@@ -75,8 +76,12 @@ export function createWorkspaceStore(
 				: root;
 		},
 		registerRoot(href: string, content: ReactNode) {
+			const limeniComparison =
+				href === "/dashboard/project-comparison" &&
+				organizationId === LIMENI_ORGANIZATION_ID;
 			if (
-				!["/dashboard", "/dashboard/fima"].includes(href) ||
+				(!limeniComparison &&
+					!["/dashboard", "/dashboard/fima"].includes(href)) ||
 				roots.get(href)?.content === content
 			)
 				return;
@@ -173,7 +178,8 @@ export function createWorkspaceStore(
 					(entry.descriptor.visualPreload &&
 						(["dashboard", "izpildshemas", "analytics"].some(
 							(view) => href === base + view,
-						) || href.split("?", 1)[0] === `${base}settings`)) ||
+						) ||
+							href.split("?", 1)[0] === `${base}settings`)) ||
 					(entry.descriptor.fimaActs &&
 						["dashboard", "siteDiary", "acts"].some(
 							(view) => href === base + view,

@@ -1,8 +1,7 @@
 "use client";
 
 import { RefreshCw } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -22,7 +21,6 @@ import {
 import { cn } from "@/lib/utils/utils";
 import {
 	type LimeniComparisonGroup,
-	type LimeniComparisonRecord,
 	type LimeniProjectComparisonData,
 	limeniComparisonGroupIds,
 	limeniComparisonGroups,
@@ -35,23 +33,27 @@ const date = new Intl.DateTimeFormat("lv-LV", {
 	timeZone: "Europe/Riga",
 });
 
-type IncompleteWork = {
-	project: string;
-	group: LimeniComparisonGroup;
-	records: LimeniComparisonRecord[];
-};
-
 export function LimeniProjectComparisonPage({
 	data,
+	refreshing,
+	onRefresh,
 }: {
 	data: LimeniProjectComparisonData;
+	refreshing: boolean;
+	onRefresh: () => void;
 }) {
-	const router = useRouter();
-	const [refreshing, refresh] = useTransition();
 	const detailTrigger = useRef<HTMLButtonElement>(null);
-	const [incompleteWork, setIncompleteWork] = useState<IncompleteWork | null>(
-		null,
-	);
+	const [detail, setDetail] = useState<{
+		projectId: string;
+		group: LimeniComparisonGroup;
+	} | null>(null);
+	const detailProject = detail
+		? data.projects.find((project) => project.id === detail.projectId)
+		: null;
+	const detailRecords =
+		detail && detailProject
+			? (detailProject.works[detail.group]?.incompleteRecords ?? [])
+			: [];
 	const [selectedGroup, setSelectedGroup] =
 		useState<LimeniComparisonGroup | null>(null);
 	const group =
@@ -90,11 +92,7 @@ export function LimeniProjectComparisonPage({
 						izmaksas par faktisko m² projektos bez tāmes.
 					</p>
 				</div>
-				<Button
-					variant="outline"
-					disabled={refreshing}
-					onClick={() => refresh(() => router.refresh())}
-				>
+				<Button variant="outline" disabled={refreshing} onClick={onRefresh}>
 					<RefreshCw
 						aria-hidden="true"
 						className={cn(refreshing && "motion-safe:animate-spin")}
@@ -245,10 +243,9 @@ export function LimeniProjectComparisonPage({
 															aria-label={`${row.name}, ${limeniComparisonGroups[id].label}, ${value}. Skatīt nepilnīgos ierakstus`}
 															onClick={(event) => {
 																detailTrigger.current = event.currentTarget;
-																setIncompleteWork({
-																	project: row.name,
+																setDetail({
+																	projectId: row.id,
 																	group: id,
-																	records,
 																});
 															}}
 														>
@@ -276,12 +273,12 @@ export function LimeniProjectComparisonPage({
 				</p>
 			)}
 			<Dialog
-				open={incompleteWork !== null}
+				open={Boolean(detailProject && detailRecords.length)}
 				onOpenChange={(open) => {
-					if (!open) setIncompleteWork(null);
+					if (!open) setDetail(null);
 				}}
 			>
-				{incompleteWork && (
+				{detail && detailProject && (
 					<DialogContent
 						className="min-w-0 sm:max-w-2xl"
 						onCloseAutoFocus={(event) => {
@@ -292,8 +289,8 @@ export function LimeniProjectComparisonPage({
 						<DialogHeader>
 							<DialogTitle>Nepilnīgie ieraksti</DialogTitle>
 							<DialogDescription>
-								{incompleteWork.project} ·{" "}
-								{limeniComparisonGroups[incompleteWork.group].label}
+								{detailProject.name} ·{" "}
+								{limeniComparisonGroups[detail.group].label}
 							</DialogDescription>
 						</DialogHeader>
 						<div className="max-h-[55vh] overflow-auto">
@@ -306,7 +303,7 @@ export function LimeniProjectComparisonPage({
 									</TableRow>
 								</TableHeader>
 								<TableBody>
-									{incompleteWork.records.map((record) => (
+									{detailRecords.map((record) => (
 										<TableRow key={record.id}>
 											<TableCell className="align-top">
 												{record.date ? date.format(new Date(record.date)) : "—"}

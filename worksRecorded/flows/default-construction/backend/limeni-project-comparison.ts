@@ -1,7 +1,14 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
+import {
+	loadDashboardAccount,
+	loadDashboardFlowModuleKey,
+} from "@/lib/dashboard/dashboard-request-data";
 import { isFimaDiary } from "@/lib/fima/diary-collaboration";
+import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import { prisma } from "@/lib/utils/db";
+import { isSuperUserId } from "@/lib/utils/super-user";
 import { LIMENI_ORGANIZATION_ID } from "../lib/diary-photos";
 import { readForma2DrawingQuantities } from "../lib/forma2-drawing-quantities";
 import {
@@ -22,6 +29,55 @@ type ComparisonSite = {
 	siteDiaryRecordsMap: unknown;
 	bisCaseId: string | null;
 };
+
+export async function getLimeniComparisonScope(userId: string) {
+	if (isSuperUserId(userId)) return null;
+	const account = await loadDashboardAccount(userId);
+	if (
+		account?.organizationId !== LIMENI_ORGANIZATION_ID ||
+		(await loadDashboardFlowModuleKey(account.organizationId, false)) !==
+			FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION
+	)
+		return null;
+	return `${userId}:${account.organizationId}`;
+}
+
+export async function readLimeniComparisonEtag(scope: string) {
+	const [result] = await prisma.$queryRaw<Array<{ revision: string }>>`
+		WITH sites AS MATERIALIZED (
+			SELECT id, xmin, ctid FROM public."Site"
+			WHERE "organizationId" = ${LIMENI_ORGANIZATION_ID}
+		), revisions AS (
+			SELECT 's' || id || ':' || xmin::text || ':' || ctid::text AS value FROM sites
+			UNION ALL
+			SELECT 'r' || t.id || ':' || t.xmin::text || ':' || t.ctid::text
+			FROM public.sitediaryrecords t JOIN sites s ON s.id = t."siteId"
+			WHERE t."archivedAt" IS NULL
+			UNION ALL
+			SELECT 'a' || t.id || ':' || t.xmin::text || ':' || t.ctid::text
+			FROM public.analytics t JOIN sites s ON s.id = t."siteId"
+			UNION ALL
+			SELECT 'm' || t.id || ':' || t.xmin::text || ':' || t.ctid::text
+			FROM public."BISmaterialRecords" t JOIN sites s ON s.id = t."siteId"
+			UNION ALL
+			SELECT 'd' || t.id || ':' || t.xmin::text || ':' || t.ctid::text
+			FROM public."Documents" t JOIN sites s ON s.id = t."siteId"
+			WHERE t."documentType" IN ('limeni-visual-v1', 'limeni-visual-preview-v1')
+		)
+		SELECT md5(coalesce(string_agg(value, ',' ORDER BY value), '')) AS revision
+		FROM revisions
+	`;
+	const revision = createHash("sha256")
+		.update(
+			JSON.stringify([
+				scope,
+				process.env.VERCEL_GIT_COMMIT_SHA,
+				result.revision,
+			]),
+		)
+		.digest("hex");
+	return `"${revision}"`;
+}
 
 async function loadJournalProjects(
 	projects: readonly ComparisonSite[],

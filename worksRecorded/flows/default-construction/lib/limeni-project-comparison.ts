@@ -136,6 +136,15 @@ function journalComparisonGroup(work: string, note: string) {
 	return notedGroups.length === 1 ? notedGroups[0] : null;
 }
 
+function isJournalFloorWork(note: string, unit: string, area: number | null) {
+	const summary = normalizeVisualWork(note).split(/[.!?\n]/, 1)[0];
+	if (/^pieslīpēšana pirms /.test(summary)) return false;
+	return (
+		area !== null ||
+		(unit !== "gab" && !/(?:^|[^\p{L}])(?:sliekšņ|slieksn|šaht)/u.test(summary))
+	);
+}
+
 type LimeniJournalComparisonRow = {
 	id: string;
 	Date: Date | null;
@@ -166,6 +175,7 @@ export function summarizeLimeniJournalComparison(
 		const cost = readDefaultConstructionRecordedCost(config, row) ?? null;
 		const validArea =
 			area !== null && Number.isFinite(area) && area > 0 ? area : null;
+		if (!isJournalFloorWork(row.Comments ?? "", unit, validArea)) continue;
 		works[group] ??= emptyWorkTotals();
 		const total = works[group];
 		if (validArea !== null && cost !== null) {

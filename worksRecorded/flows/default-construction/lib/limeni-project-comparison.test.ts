@@ -180,6 +180,19 @@ it("classifies generic journal work by the note and uses matched Begin cost and 
 				id: "ambiguous",
 				Comments: "ThermoWhite un XPS. Kopējās izmaksas.",
 			},
+			{
+				...record,
+				id: "thresholds",
+				Comments: "Sliekšņu betonēšana abās ēkās.",
+				Comments_Custom_1: null,
+			},
+			{
+				...record,
+				id: "prep",
+				Comments:
+					"Pieslīpēšana pirms Estrich ar planekrītu. Apjoms nav norādīts.",
+				Comments_Custom_1: null,
+			},
 		],
 		new Map(),
 		config,
@@ -189,6 +202,7 @@ it("classifies generic journal work by the note and uses matched Begin cost and 
 		area: 113.85,
 		laborCents: 34293,
 		missingCost: 1,
+		missingArea: 0,
 	});
 	expect(limeniWorkCostPerSquareMetre(result.works.thermowhite)).toBeNull();
 	expect(result.works.thermowhite?.incompleteRecords).toEqual([

@@ -38,6 +38,8 @@ it("charts the selected work group and shows the comparison without the detail s
 	};
 	render(
 		<LimeniProjectComparisonPage
+			refreshing={false}
+			onRefresh={jest.fn()}
 			data={{
 				projects: [
 					{
