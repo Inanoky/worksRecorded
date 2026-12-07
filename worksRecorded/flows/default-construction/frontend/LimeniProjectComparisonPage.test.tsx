@@ -52,7 +52,12 @@ it("charts the selected work group and shows its project cost breakdown", () => 
 		}),
 	).toBeVisible();
 	const table = within(screen.getByRole("table"));
-	expect(table.getByRole("columnheader", { name: "PEPI Trafo" })).toBeVisible();
+	expect(
+		table.getByRole("columnheader", { name: "PEPI Trafo (€/m²)" }),
+	).toBeVisible();
+	expect(
+		table.getAllByRole("columnheader", { name: /\(€\/m²\)$/ }),
+	).toHaveLength(6);
 	expect(
 		within(table.getByRole("row", { name: /Projekts B/ })).getAllByText("—"),
 	).toHaveLength(6);

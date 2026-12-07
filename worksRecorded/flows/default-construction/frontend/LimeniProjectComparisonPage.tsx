@@ -180,7 +180,10 @@ export function LimeniProjectComparisonPage({
 												id === group && "bg-muted/60 text-foreground",
 											)}
 										>
-											{limeniComparisonGroups[id].label}
+											{limeniComparisonGroups[id].label}{" "}
+											<span className="font-normal text-muted-foreground">
+												(€/m²)
+											</span>
 										</TableHead>
 									))}
 								</TableRow>
@@ -225,8 +228,8 @@ export function LimeniProjectComparisonPage({
 							</TableBody>
 						</Table>
 						<p className="border-t px-4 py-3 text-xs text-muted-foreground">
-							Vērtības €/m². * Trūkst daļas platības vai izmaksu datu. —
-							Nepietiek datu aprēķinam.
+							* Trūkst daļas platības vai izmaksu datu. — Nepietiek datu
+							aprēķinam.
 						</p>
 					</section>
 					{project && (
