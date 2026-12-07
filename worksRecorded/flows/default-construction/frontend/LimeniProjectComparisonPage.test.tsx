@@ -103,3 +103,109 @@ it("shows the standard opening overlay while the route loads", () => {
 		screen.getByRole("status", { name: "Ielādē projektu salīdzinājumu…" }),
 	).toBeVisible();
 });
+
+it("filters the graph by searchable project tags and rate coverage without refreshing the table", () => {
+	const complete = {
+		area: 10,
+		laborCents: 5000,
+		materialCents: 0,
+		machineCents: 0,
+		pricedRecords: 1,
+		missingArea: 0,
+		missingCost: 0,
+		incompleteRecords: [],
+	};
+	const partial = {
+		...complete,
+		missingCost: 1,
+		incompleteRecords: [
+			{
+				id: "missing-cost",
+				date: null,
+				work: "Estrich",
+				position: null,
+				location: "",
+				missingArea: false,
+				missingCost: true,
+			},
+		],
+	};
+	const onRefresh = jest.fn();
+	render(
+		<LimeniProjectComparisonPage
+			refreshing={false}
+			onRefresh={onRefresh}
+			data={{
+				projects: [
+					{
+						id: "smerla",
+						name: "Šmerļa iela 3",
+						source: "journal",
+						works: { estrich: partial },
+					},
+					{
+						id: "dzintaru",
+						name: "Dzintaru prospekts 19",
+						source: "journal",
+						works: { estrich: complete },
+					},
+					{
+						id: "raudas",
+						name: "Raudas iela",
+						source: "journal",
+						works: { estrich: complete },
+					},
+					{ id: "kanala", name: "Kanāla iela 1", source: "journal", works: {} },
+				],
+			}}
+		/>,
+	);
+	const chart = within(
+		screen.getByRole("region", { name: "Projektu salīdzinājuma grafiks" }),
+	);
+	const rates = () =>
+		within(chart.getByRole("list", { name: "Projektu likmes" }));
+	const picker = chart.getByRole("button", {
+		name: "Atlasīt projektus grafikā",
+	});
+	expect(rates().getAllByRole("listitem")).toHaveLength(3);
+
+	fireEvent.click(picker);
+	const choices = within(
+		screen.getByRole("dialog", { name: "Projekti grafikā" }),
+	);
+	const search = choices.getByRole("textbox", { name: "Meklēt projektu" });
+	fireEvent.change(search, { target: { value: "smerla" } });
+	expect(choices.getAllByRole("checkbox")).toHaveLength(1);
+	fireEvent.click(choices.getByRole("checkbox", { name: "Šmerļa iela 3" }));
+	fireEvent.change(search, { target: { value: "dzintaru" } });
+	fireEvent.click(
+		choices.getByRole("checkbox", { name: "Dzintaru prospekts 19" }),
+	);
+	fireEvent.keyDown(search, { key: "Escape" });
+
+	expect(
+		chart.getByRole("button", { name: "Noņemt Šmerļa iela 3" }),
+	).toBeVisible();
+	expect(rates().getAllByRole("listitem")).toHaveLength(2);
+	expect(
+		within(screen.getByRole("table")).getByRole("row", { name: /Raudas iela/ }),
+	).toBeVisible();
+
+	const coverage = chart.getByRole("combobox", { name: "Datu pilnīgums" });
+	fireEvent.change(coverage, { target: { value: "complete" } });
+	expect(rates().getByText("Dzintaru prospekts 19")).toBeVisible();
+	expect(rates().queryByText("Šmerļa iela 3")).not.toBeInTheDocument();
+	fireEvent.change(coverage, { target: { value: "partial" } });
+	expect(rates().getByText("Šmerļa iela 3")).toBeVisible();
+
+	fireEvent.click(chart.getByRole("button", { name: "Noņemt Šmerļa iela 3" }));
+	expect(chart.getByRole("status")).toHaveTextContent(
+		"Šiem filtriem atbilstošu likmju nav.",
+	);
+	fireEvent.click(chart.getByRole("button", { name: "Notīrīt projektus" }));
+	expect(rates().getByText("Šmerļa iela 3")).toBeVisible();
+	fireEvent.change(coverage, { target: { value: "all" } });
+	expect(rates().getAllByRole("listitem")).toHaveLength(3);
+	expect(onRefresh).not.toHaveBeenCalled();
+});

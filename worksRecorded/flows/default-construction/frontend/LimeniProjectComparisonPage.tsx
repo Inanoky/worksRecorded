@@ -1,6 +1,6 @@
 "use client";
 
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,12 +26,18 @@ import {
 	limeniComparisonGroups,
 	limeniWorkCostPerSquareMetre,
 } from "../lib/limeni-project-comparison";
+import { LimeniComparisonProjectPicker } from "./LimeniComparisonProjectPicker";
 
 const number = new Intl.NumberFormat("lv-LV", { maximumFractionDigits: 2 });
 const date = new Intl.DateTimeFormat("lv-LV", {
 	dateStyle: "short",
 	timeZone: "Europe/Riga",
 });
+
+const filterSelectClass =
+	"h-9 max-w-full rounded-md border bg-background px-3 text-sm focus-visible:outline-ring";
+
+type DataCoverageFilter = "all" | "complete" | "partial";
 
 export function LimeniProjectComparisonPage({
 	data,
@@ -56,6 +62,17 @@ export function LimeniProjectComparisonPage({
 			: [];
 	const [selectedGroup, setSelectedGroup] =
 		useState<LimeniComparisonGroup | null>(null);
+	const [projectIds, setProjectIds] = useState<ReadonlySet<string>>(
+		() => new Set(),
+	);
+	const [coverage, setCoverage] = useState<DataCoverageFilter>("all");
+	function toggleProject(id: string) {
+		setProjectIds((previous) => {
+			const next = new Set(previous);
+			if (!next.delete(id)) next.add(id);
+			return next;
+		});
+	}
 	const group =
 		selectedGroup ??
 		[...limeniComparisonGroupIds].sort((a, b) => {
@@ -66,16 +83,34 @@ export function LimeniProjectComparisonPage({
 			return count(b) - count(a);
 		})[0];
 	const rows = data.projects
-		.map((project) => ({
-			...project,
-			rate: limeniWorkCostPerSquareMetre(project.works[group]),
-		}))
+		.map((project) => {
+			const work = project.works[group];
+			const incomplete = Boolean(work?.missingArea || work?.missingCost);
+			return {
+				...project,
+				rate: limeniWorkCostPerSquareMetre(work),
+				incomplete,
+			};
+		})
 		.sort(
 			(a, b) =>
 				(a.rate ?? Infinity) - (b.rate ?? Infinity) ||
 				a.name.localeCompare(b.name, "lv"),
 		);
 	const comparable = rows.filter((row) => row.rate !== null);
+	const projectOptions = [...rows].sort((a, b) =>
+		a.name.localeCompare(b.name, "lv"),
+	);
+	const selectedProjects = projectOptions.filter(({ id }) =>
+		projectIds.has(id),
+	);
+	const selectedIds = new Set(selectedProjects.map(({ id }) => id));
+	const chartRows = comparable.filter(
+		(row) =>
+			(!selectedIds.size || selectedIds.has(row.id)) &&
+			(coverage === "all" ||
+				coverage === (row.incomplete ? "partial" : "complete")),
+	);
 	const maxRate = Math.max(
 		0,
 		...comparable.map(({ rate }) => Math.abs(rate ?? 0)),
@@ -106,11 +141,11 @@ export function LimeniProjectComparisonPage({
 						aria-label="Projektu salīdzinājuma grafiks"
 						className="space-y-4 rounded-lg border bg-card p-4 sm:p-6"
 					>
-						<div className="flex flex-wrap items-end justify-between gap-3">
+						<div className="flex flex-wrap items-end gap-3">
 							<label className="grid max-w-full gap-2 text-sm font-medium">
 								Darbu veids
 								<select
-									className="h-9 max-w-full rounded-md border bg-background px-3 text-sm focus-visible:outline-ring"
+									className={filterSelectClass}
 									value={group}
 									onChange={(event) => {
 										setSelectedGroup(
@@ -125,16 +160,67 @@ export function LimeniProjectComparisonPage({
 									))}
 								</select>
 							</label>
-							<span className="text-sm text-muted-foreground">€/m²</span>
+							<LimeniComparisonProjectPicker
+								projects={projectOptions}
+								selectedIds={selectedIds}
+								onToggle={toggleProject}
+							/>
+							<label className="grid max-w-full gap-2 text-sm font-medium">
+								Datu pilnīgums
+								<select
+									className={filterSelectClass}
+									value={coverage}
+									onChange={(event) =>
+										setCoverage(event.target.value as DataCoverageFilter)
+									}
+								>
+									<option value="all">Visas likmes</option>
+									<option value="complete">Pilnīgi dati</option>
+									<option value="partial">Nepilnīgi dati (*)</option>
+								</select>
+							</label>
+							<span className="ml-auto text-sm text-muted-foreground">
+								€/m²
+							</span>
 						</div>
-						{comparable.length ? (
-							<ul className="space-y-1">
-								{comparable.map((row) => {
+						{selectedProjects.length > 0 && (
+							<div className="flex flex-wrap items-center gap-2">
+								<ul
+									aria-label="Atlasītie projekti"
+									className="flex min-w-0 flex-wrap gap-2"
+								>
+									{selectedProjects.map(({ id, name }) => (
+										<li key={id} className="min-w-0 max-w-full">
+											<Button
+												variant="secondary"
+												type="button"
+												size="sm"
+												aria-label={`Noņemt ${name}`}
+												title={name}
+												className="h-7 max-w-full rounded-full font-normal"
+												onClick={() => toggleProject(id)}
+											>
+												<span className="truncate">{name}</span>
+												<X aria-hidden="true" className="size-3.5" />
+											</Button>
+										</li>
+									))}
+								</ul>
+								<Button
+									variant="ghost"
+									type="button"
+									size="sm"
+									className="h-7 text-muted-foreground"
+									onClick={() => setProjectIds(new Set())}
+								>
+									Notīrīt projektus
+								</Button>
+							</div>
+						)}
+						{chartRows.length ? (
+							<ul aria-label="Projektu likmes" className="space-y-1">
+								{chartRows.map((row) => {
 									const rate = row.rate ?? 0;
-									const incomplete = Boolean(
-										row.works[group]?.missingArea ||
-											row.works[group]?.missingCost,
-									);
 									return (
 										<li key={row.id}>
 											<div className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 p-2 text-sm sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_6rem]">
@@ -164,7 +250,7 @@ export function LimeniProjectComparisonPage({
 														{" "}
 														eiro par kvadrātmetru
 													</span>
-													{incomplete && (
+													{row.incomplete && (
 														<>
 															<span aria-hidden="true">*</span>
 															<span className="sr-only">, nepilnīgi dati</span>
@@ -177,10 +263,11 @@ export function LimeniProjectComparisonPage({
 								})}
 							</ul>
 						) : (
-							<p className="text-sm text-muted-foreground">
-								Šim darbu veidam vēl nav salīdzināmu izmaksu un izmērītās
-								platības.
-							</p>
+							<output className="block text-sm text-muted-foreground">
+								{selectedIds.size || coverage !== "all"
+									? "Šiem filtriem atbilstošu likmju nav."
+									: "Šim darbu veidam vēl nav aprēķinātu likmju."}
+							</output>
 						)}
 					</section>
 					<section
