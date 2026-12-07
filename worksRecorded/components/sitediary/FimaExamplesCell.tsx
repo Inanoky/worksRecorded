@@ -16,30 +16,12 @@ function SourceWork({
 	source: FimaExampleSource;
 	onOpen: () => void;
 }) {
-	const [expanded, setExpanded] = useState(false);
-	const canExpand =
-		source.work.length > 120 || source.work.split("\n").length > 2;
 	return (
 		<div className="space-y-1 border-l-2 border-muted pl-2">
 			<p className="font-medium text-muted-foreground">KUCE avots:</p>
-			<p
-				className={`whitespace-pre-wrap break-words leading-relaxed ${expanded ? "" : "line-clamp-2"}`}
-			>
+			<p className="whitespace-pre-wrap leading-relaxed [overflow-wrap:anywhere]">
 				{source.work || "Darba apraksts nav norādīts."}
 			</p>
-			{canExpand ? (
-				<button
-					type="button"
-					aria-expanded={expanded}
-					onClick={(event) => {
-						event.stopPropagation();
-						setExpanded((value) => !value);
-					}}
-					className="text-primary underline underline-offset-2"
-				>
-					{expanded ? "Mazāk" : "Vairāk"}
-				</button>
-			) : null}
 			<button
 				type="button"
 				onClick={(event) => {

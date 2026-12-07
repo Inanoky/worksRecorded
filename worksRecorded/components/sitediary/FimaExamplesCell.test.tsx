@@ -78,22 +78,30 @@ it("pairs each BIS example with its own source and keeps missing sources visible
 	expect(within(items[1]).queryByText(source.work)).not.toBeInTheDocument();
 	expect(getFimaExampleSource).not.toHaveBeenCalled();
 });
-it("expands long work descriptions and preserves BIS navigation without opening the row", () => {
-	const onRowClick = jest.fn();
-	mount("Long KUCE description ".repeat(20), onRowClick);
-	const expand = screen.getByRole("button", { name: "Vairāk" });
-	expect(expand).toHaveAttribute("aria-expanded", "false");
-	fireEvent.click(expand);
-	expect(screen.getByRole("button", { name: "Mazāk" })).toHaveAttribute(
-		"aria-expanded",
-		"true",
-	);
-	const link = screen.getByRole("link", { name: entries[0].label });
-	expect(link).toHaveAttribute("href", entries[0].url);
-	expect(link).toHaveAttribute("target", "_blank");
-	fireEvent.click(link);
-	expect(onRowClick).not.toHaveBeenCalled();
-});
+it.each([
+	{
+		length: "short",
+		work: "Fidera konstrukcijas un izolatorus montāža uz rigeļiem",
+	},
+	{ length: "long", work: "Long KUCE description ".repeat(20).trim() },
+])(
+	"shows the full $length source description and preserves BIS navigation",
+	({ work }) => {
+		const onRowClick = jest.fn();
+		mount(work, onRowClick);
+		const description = screen.getByText(work);
+		expect(description).toHaveClass("whitespace-pre-wrap");
+		expect(description).not.toHaveClass("line-clamp-2");
+		expect(
+			screen.queryByRole("button", { name: "Vairāk" }),
+		).not.toBeInTheDocument();
+		const link = screen.getByRole("link", { name: entries[0].label });
+		expect(link).toHaveAttribute("href", entries[0].url);
+		expect(link).toHaveAttribute("target", "_blank");
+		fireEvent.click(link);
+		expect(onRowClick).not.toHaveBeenCalled();
+	},
+);
 it("keeps long source lists compact and opens an expanded source by its exact ID", async () => {
 	const onRowClick = jest.fn();
 	const sources = Array.from({ length: 6 }, (_, index) => ({
