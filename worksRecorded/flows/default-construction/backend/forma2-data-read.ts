@@ -244,8 +244,9 @@ export function getCurrentForma2WorkSelections(
 export async function measuredQuantitiesFor(
 	siteId: string,
 	config: Parameters<typeof usesForma2DrawingQuantities>[0],
+	includeDrawingQuantities = false,
 ) {
-	if (!usesForma2DrawingQuantities(config))
+	if (!includeDrawingQuantities && !usesForma2DrawingQuantities(config))
 		return new Map<string, { quantity: number | null; drawingIds: string[] }>();
 	const documents = await prisma.documents.findMany({
 		where: {
@@ -277,6 +278,7 @@ export async function loadDefaultConstructionForma2Data(
 		includeDiaryDetails?: boolean;
 		includeActCoverage?: boolean;
 		includePilot?: boolean;
+		includeDrawingQuantities?: boolean;
 		authorized?: AuthorizedForma2Site;
 		root?: Record<string, unknown>;
 		trace?: {
@@ -398,7 +400,7 @@ export async function loadDefaultConstructionForma2Data(
 	);
 
 	const measured = await measure("drawingQuantities", () =>
-		measuredQuantitiesFor(siteId, config),
+		measuredQuantitiesFor(siteId, config, options.includeDrawingQuantities),
 	);
 	const workSources: Forma2ActualSource[] = workRows
 		.filter((row) => text(row.Works))
@@ -556,6 +558,7 @@ export async function loadDefaultConstructionForma2Data(
 		diaryRecords: options.includeDiaryDetails ? workRows : [],
 		hasQuantityProfile: hasDefaultConstructionQuantityProfile(config),
 		usesDrawingQuantities: usesForma2DrawingQuantities(config),
+		measuredQuantities: measured,
 	};
 }
 

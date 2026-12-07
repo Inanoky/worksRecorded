@@ -58,7 +58,7 @@ export function getNavLinks(
 	const t = getNavigationMessages(normalizeOrganizationLanguage(language));
 	const isTgem =
 		options?.flowModuleKey === FLOW_MODULE_KEYS.TGEM_INVOICE_APPROVAL;
-	const showMaterialConsumption =
+	const isLimeniConstruction =
 		options?.flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION &&
 		options.organizationId === LIMENI_ORGANIZATION_ID;
 
@@ -66,7 +66,8 @@ export function getNavLinks(
 		...(isTgem
 			? []
 			: [{ name: t.projects, href: "/dashboard/sites", icon: HardHat }]),
-		...(options?.flowModuleKey === FLOW_MODULE_KEYS.ZTC_PRODUCTION
+		...(options?.flowModuleKey === FLOW_MODULE_KEYS.ZTC_PRODUCTION ||
+		isLimeniConstruction
 			? [
 					{
 						name: "Projektu salīdzinājums",
@@ -75,7 +76,7 @@ export function getNavLinks(
 					},
 				]
 			: []),
-		...(showMaterialConsumption
+		...(isLimeniConstruction
 			? [
 					{
 						name:

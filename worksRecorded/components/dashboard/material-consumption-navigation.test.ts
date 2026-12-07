@@ -1,5 +1,5 @@
 import { LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
-import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
+import { FLOW_MODULE_KEYS, type FlowModuleKey } from "@/lib/flows/types";
 import { getNavLinks } from "./NavLinks";
 
 it("shows the materials overview for Limeni construction", () => {
@@ -36,4 +36,18 @@ it("requires the construction flow even for the Limeni organization", () => {
 			organizationId: LIMENI_ORGANIZATION_ID,
 		}).some((link) => link.href === "/dashboard/material-consumption"),
 	).toBe(false);
+});
+
+it("shares the project comparison entry point between Līmeni construction and ZTC", () => {
+	const link = (flowModuleKey: FlowModuleKey, organizationId: string) =>
+		getNavLinks("lv", { flowModuleKey, organizationId }).find(
+			(item) => item.href === "/dashboard/project-comparison",
+		);
+	expect(
+		link(FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION, LIMENI_ORGANIZATION_ID)?.name,
+	).toBe("Projektu salīdzinājums");
+	expect(
+		link(FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION, "other-org"),
+	).toBeUndefined();
+	expect(link(FLOW_MODULE_KEYS.ZTC_PRODUCTION, "ztc-org")).toBeDefined();
 });
