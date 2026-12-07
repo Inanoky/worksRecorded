@@ -1,7 +1,5 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { Suspense } from "react";
-import { Skeleton } from "@/components/ui/skeleton";
 import { loadLimeniProjectComparison } from "@/flows/default-construction/backend/limeni-project-comparison";
 import { LimeniProjectComparisonPage } from "@/flows/default-construction/frontend/LimeniProjectComparisonPage";
 import { LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
@@ -30,29 +28,17 @@ export default async function ProjectComparisonRoute() {
 		(await loadDashboardFlowModuleKey(account.organizationId, false)) ===
 			FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION
 	) {
+		const sites = await loadDashboardSites(
+			LIMENI_ORGANIZATION_ID,
+			false,
+			user.id,
+		);
 		return (
-			<Suspense
-				fallback={
-					<Skeleton
-						role="status"
-						aria-label="Ielādē projektu salīdzinājumu"
-						className="h-72 rounded-lg"
-					/>
-				}
-			>
-				<LimeniComparison userId={user.id} />
-			</Suspense>
+			<LimeniProjectComparisonPage
+				data={await loadLimeniProjectComparison(sites)}
+			/>
 		);
 	}
 	if (!(await getZtcComparisonContext())) redirect("/dashboard");
 	return <ZtcProjectComparisonPage />;
-}
-
-async function LimeniComparison({ userId }: { userId: string }) {
-	const sites = await loadDashboardSites(LIMENI_ORGANIZATION_ID, false, userId);
-	return (
-		<LimeniProjectComparisonPage
-			data={await loadLimeniProjectComparison(sites)}
-		/>
-	);
 }

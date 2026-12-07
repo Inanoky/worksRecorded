@@ -108,7 +108,6 @@ it("calculates weighted cost per measured m² and keeps PEPI separate from film"
 	expect(limeniWorkCostPerSquareMetre(result.works.pepi)).toBe(3);
 	expect(result.works.film?.materialCents).toBe(3_000);
 	expect(limeniWorkCostPerSquareMetre(result.works.film)).toBeNull();
-	expect(result.unassignedCostCents).toBe(2_000);
 });
 
 it("keeps unpriced measured work distinct from a recorded zero cost", () => {

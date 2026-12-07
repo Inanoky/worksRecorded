@@ -27,7 +27,7 @@ export async function loadLimeniProjectComparison(
 			site.organizationId === LIMENI_ORGANIZATION_ID &&
 			!(site.bisCaseId && isFimaDiary(site.siteDiaryRecordsMap)),
 	);
-	if (!projects.length) return { projects: [], projectsWithoutEstimate: 0 };
+	if (!projects.length) return { projects: [] };
 	const analytics = await prisma.analytics.findMany({
 		where: { siteId: { in: projects.map(({ id }) => id) } },
 		select: { siteId: true, currentWeekProgress: true },
@@ -75,8 +75,5 @@ export async function loadLimeniProjectComparison(
 		);
 		results.push(...batch);
 	}
-	return {
-		projects: results,
-		projectsWithoutEstimate: projects.length - withEstimate.length,
-	};
+	return { projects: results };
 }

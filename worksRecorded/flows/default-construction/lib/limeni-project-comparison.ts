@@ -38,9 +38,7 @@ export type LimeniProjectComparisonData = {
 		id: string;
 		name: string;
 		works: Partial<Record<LimeniComparisonGroup, WorkTotals>>;
-		unassignedCostCents: number;
 	}[];
-	projectsWithoutEstimate: number;
 };
 
 function comparisonGroup(name: string) {
@@ -124,15 +122,12 @@ export function summarizeLimeniProjectComparison(
 		]),
 	);
 	const works: Partial<Record<LimeniComparisonGroup, WorkTotals>> = {};
-	let unassignedCostCents = 0;
 	for (const source of data.sources) {
 		const allocation = allocations.get(`${source.type}:${source.id}`);
 		const shares = getForma2CostShares(source, allocation, positions);
-		let assignedCents = 0;
 		for (const share of shares) {
 			const cents =
 				share.actualCost == null ? null : Math.round(share.actualCost * 100);
-			assignedCents += cents ?? 0;
 			const group = groups.get(share.positionId);
 			if (!group) continue;
 			works[group] ??= {
@@ -170,9 +165,6 @@ export function summarizeLimeniProjectComparison(
 				total.area += area;
 			else total.missingArea++;
 		}
-		if (source.actualCost !== null)
-			unassignedCostCents +=
-				Math.round(source.actualCost * 100) - assignedCents;
 	}
-	return { works, unassignedCostCents };
+	return { works };
 }

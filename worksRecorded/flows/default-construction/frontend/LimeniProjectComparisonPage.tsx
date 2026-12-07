@@ -1,10 +1,9 @@
 "use client";
 
 import { RefreshCw } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import {
 	Table,
 	TableBody,
@@ -23,10 +22,6 @@ import {
 } from "../lib/limeni-project-comparison";
 
 const number = new Intl.NumberFormat("lv-LV", { maximumFractionDigits: 2 });
-const money = new Intl.NumberFormat("lv-LV", {
-	style: "currency",
-	currency: "EUR",
-});
 
 export function LimeniProjectComparisonPage({
 	data,
@@ -37,7 +32,6 @@ export function LimeniProjectComparisonPage({
 	const [refreshing, refresh] = useTransition();
 	const [selectedGroup, setSelectedGroup] =
 		useState<LimeniComparisonGroup | null>(null);
-	const [selectedProject, setSelectedProject] = useState<string | null>(null);
 	const group =
 		selectedGroup ??
 		[...limeniComparisonGroupIds].sort((a, b) => {
@@ -62,8 +56,6 @@ export function LimeniProjectComparisonPage({
 		0,
 		...comparable.map(({ rate }) => Math.abs(rate ?? 0)),
 	);
-	const project = rows.find(({ id }) => id === selectedProject) ?? rows[0];
-	const work = project?.works[group];
 	const activeGroup = limeniComparisonGroups[group];
 
 	return (
@@ -103,7 +95,6 @@ export function LimeniProjectComparisonPage({
 										setSelectedGroup(
 											event.target.value as LimeniComparisonGroup,
 										);
-										setSelectedProject(null);
 									}}
 								>
 									{limeniComparisonGroupIds.map((id) => (
@@ -125,13 +116,7 @@ export function LimeniProjectComparisonPage({
 									);
 									return (
 										<li key={row.id}>
-											<button
-												type="button"
-												className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-md p-2 text-left text-sm hover:bg-muted/50 focus-visible:outline-ring aria-pressed:bg-muted sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_6rem]"
-												aria-pressed={row.id === project?.id}
-												onClick={() => setSelectedProject(row.id)}
-												aria-label={`${row.name}, ${number.format(rate)} eiro par kvadrātmetru${incomplete ? ", nepilnīgi dati" : ""}`}
-											>
+											<div className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 p-2 text-sm sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_6rem]">
 												<span className="truncate" title={row.name}>
 													{row.name}
 												</span>
@@ -149,9 +134,18 @@ export function LimeniProjectComparisonPage({
 												</span>
 												<span className="text-right font-medium tabular-nums">
 													{number.format(rate)}
-													{incomplete && "*"}
+													<span className="sr-only">
+														{" "}
+														eiro par kvadrātmetru
+													</span>
+													{incomplete && (
+														<>
+															<span aria-hidden="true">*</span>
+															<span className="sr-only">, nepilnīgi dati</span>
+														</>
+													)}
 												</span>
-											</button>
+											</div>
 										</li>
 									);
 								})}
@@ -190,22 +184,8 @@ export function LimeniProjectComparisonPage({
 							</TableHeader>
 							<TableBody>
 								{rows.map((row) => (
-									<TableRow
-										key={row.id}
-										className={
-											row.id === project?.id ? "bg-muted/40" : undefined
-										}
-									>
-										<TableCell className="font-medium">
-											<button
-												type="button"
-												className="text-left underline-offset-4 hover:underline focus-visible:outline-ring"
-												aria-pressed={row.id === project?.id}
-												onClick={() => setSelectedProject(row.id)}
-											>
-												{row.name}
-											</button>
-										</TableCell>
+									<TableRow key={row.id}>
+										<TableCell className="font-medium">{row.name}</TableCell>
 										{limeniComparisonGroupIds.map((id) => {
 											const total = row.works[id];
 											const rate = limeniWorkCostPerSquareMetre(total);
@@ -232,74 +212,10 @@ export function LimeniProjectComparisonPage({
 							aprēķinam.
 						</p>
 					</section>
-					{project && (
-						<section
-							aria-label="Atlasītā projekta izmaksas"
-							className="space-y-4 rounded-lg border bg-card p-4 sm:p-6"
-						>
-							<div className="flex flex-wrap items-center justify-between gap-3">
-								<h2 className="text-base font-semibold">
-									{project.name} · {activeGroup.label}
-								</h2>
-								<Link
-									prefetch={false}
-									href={`/dashboard/sites/${project.id}/analytics`}
-									className={buttonVariants({ variant: "outline", size: "sm" })}
-								>
-									Atvērt Forma 2
-								</Link>
-							</div>
-							{work ? (
-								<dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-5">
-									{[
-										[
-											"Izmērītā platība",
-											work.area > 0 ? `${number.format(work.area)} m²` : "—",
-										],
-										["Darbs", money.format(work.laborCents / 100)],
-										["Materiāli", money.format(work.materialCents / 100)],
-										["Mehānismi", money.format(work.machineCents / 100)],
-										[
-											"Kopā uzskaitīts",
-											work.pricedRecords
-												? money.format(
-														(work.laborCents +
-															work.materialCents +
-															work.machineCents) /
-															100,
-													)
-												: "—",
-										],
-									].map(([label, value]) => (
-										<div key={label}>
-											<dt className="text-muted-foreground">{label}</dt>
-											<dd className="font-medium tabular-nums">{value}</dd>
-										</div>
-									))}
-								</dl>
-							) : (
-								<p className="text-sm text-muted-foreground">
-									Šim darbu veidam nav piesaistītu ierakstu.
-								</p>
-							)}
-							{project.unassignedCostCents !== 0 && (
-								<p className="text-xs text-muted-foreground">
-									Pozīcijām nepiesaistītās projekta izmaksas{" "}
-									{money.format(project.unassignedCostCents / 100)}
-								</p>
-							)}
-						</section>
-					)}
 				</>
 			) : (
 				<p className="rounded-lg border p-4 text-sm text-muted-foreground">
 					Vēl nav projektu ar importētu Forma 2 tāmi.
-				</p>
-			)}
-			{rows.length > 0 && data.projectsWithoutEstimate > 0 && (
-				<p className="text-xs text-muted-foreground">
-					Projektu skaits bez importētas Forma 2 tāmes:{" "}
-					{data.projectsWithoutEstimate}.
 				</p>
 			)}
 		</section>
