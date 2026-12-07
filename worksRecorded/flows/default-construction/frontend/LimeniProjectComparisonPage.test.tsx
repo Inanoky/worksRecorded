@@ -16,6 +16,17 @@ it("charts the selected work group and shows the comparison without the detail s
 		pricedRecords: 2,
 		missingArea: 1,
 		missingCost: 0,
+		incompleteRecords: [
+			{
+				id: "unmeasured",
+				date: "2026-12-04T10:00:00Z",
+				work: "Smilts izlīdzināšana",
+				position: "34.02",
+				location: "1. stāvs",
+				missingArea: true,
+				missingCost: false,
+			},
+		],
 	};
 	const xps = {
 		...sand,
@@ -23,6 +34,7 @@ it("charts the selected work group and shows the comparison without the detail s
 		laborCents: 10000,
 		materialCents: 4000,
 		missingArea: 0,
+		incompleteRecords: [],
 	};
 	render(
 		<LimeniProjectComparisonPage
@@ -31,11 +43,13 @@ it("charts the selected work group and shows the comparison without the detail s
 					{
 						id: "a",
 						name: "Projekts A",
+						source: "forma2",
 						works: { sand, xps },
 					},
 					{
 						id: "b",
 						name: "Projekts B",
+						source: "journal",
 						works: { xps: { ...xps, pricedRecords: 0 } },
 					},
 				],
@@ -58,6 +72,17 @@ it("charts the selected work group and shows the comparison without the detail s
 	expect(
 		within(table.getByRole("row", { name: /Projekts B/ })).getAllByText("—"),
 	).toHaveLength(6);
+	expect(table.getByText("Begin · Darbs")).toBeVisible();
+	const sourceCell = table.getByRole("button", {
+		name: /Projekts A, Smilts, 6\*.*skatīt nepilnīgos ierakstus/i,
+	});
+	fireEvent.click(sourceCell);
+	const details = within(
+		screen.getByRole("dialog", { name: "Nepilnīgie ieraksti" }),
+	);
+	expect(details.getByText("34.02 · Smilts izlīdzināšana")).toBeVisible();
+	expect(details.getByText("Platība")).toBeVisible();
+	fireEvent.click(details.getByRole("button", { name: "Close" }));
 	fireEvent.change(chart.getByRole("combobox", { name: "Darbu veids" }), {
 		target: { value: "xps" },
 	});

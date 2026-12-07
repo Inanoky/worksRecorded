@@ -2,8 +2,15 @@
 
 import { RefreshCw } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/ui/dialog";
 import {
 	Table,
 	TableBody,
@@ -15,6 +22,7 @@ import {
 import { cn } from "@/lib/utils/utils";
 import {
 	type LimeniComparisonGroup,
+	type LimeniComparisonRecord,
 	type LimeniProjectComparisonData,
 	limeniComparisonGroupIds,
 	limeniComparisonGroups,
@@ -22,6 +30,16 @@ import {
 } from "../lib/limeni-project-comparison";
 
 const number = new Intl.NumberFormat("lv-LV", { maximumFractionDigits: 2 });
+const date = new Intl.DateTimeFormat("lv-LV", {
+	dateStyle: "short",
+	timeZone: "Europe/Riga",
+});
+
+type IncompleteWork = {
+	project: string;
+	group: LimeniComparisonGroup;
+	records: LimeniComparisonRecord[];
+};
 
 export function LimeniProjectComparisonPage({
 	data,
@@ -30,6 +48,10 @@ export function LimeniProjectComparisonPage({
 }) {
 	const router = useRouter();
 	const [refreshing, refresh] = useTransition();
+	const detailTrigger = useRef<HTMLButtonElement>(null);
+	const [incompleteWork, setIncompleteWork] = useState<IncompleteWork | null>(
+		null,
+	);
 	const [selectedGroup, setSelectedGroup] =
 		useState<LimeniComparisonGroup | null>(null);
 	const group =
@@ -64,7 +86,8 @@ export function LimeniProjectComparisonPage({
 				<div>
 					<h1 className="text-2xl font-semibold">Projektu salīdzinājums</h1>
 					<p className="mt-1 text-sm text-muted-foreground">
-						Forma 2 faktiskās izmaksas uz rasējumos izmērīto m².
+						Forma 2 faktiskās izmaksas par rasējumos izmērīto m² vai Begin darba
+						izmaksas par faktisko m² projektos bez tāmes.
 					</p>
 				</div>
 				<Button
@@ -119,6 +142,11 @@ export function LimeniProjectComparisonPage({
 											<div className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 p-2 text-sm sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_6rem]">
 												<span className="truncate" title={row.name}>
 													{row.name}
+													{row.source === "journal" && (
+														<span className="block text-xs text-muted-foreground">
+															Begin · Darbs
+														</span>
+													)}
 												</span>
 												<span
 													aria-hidden="true"
@@ -185,10 +213,23 @@ export function LimeniProjectComparisonPage({
 							<TableBody>
 								{rows.map((row) => (
 									<TableRow key={row.id}>
-										<TableCell className="font-medium">{row.name}</TableCell>
+										<TableCell className="font-medium">
+											{row.name}
+											{row.source === "journal" &&
+												Object.keys(row.works).length > 0 && (
+													<span className="block text-xs font-normal text-muted-foreground">
+														Begin · Darbs
+													</span>
+												)}
+										</TableCell>
 										{limeniComparisonGroupIds.map((id) => {
 											const total = row.works[id];
 											const rate = limeniWorkCostPerSquareMetre(total);
+											const records = total?.incompleteRecords ?? [];
+											const value =
+												rate === null
+													? "—"
+													: `${number.format(rate)}${records.length ? "*" : ""}`;
 											return (
 												<TableCell
 													key={id}
@@ -197,9 +238,25 @@ export function LimeniProjectComparisonPage({
 														id === group && "bg-muted/40 font-medium",
 													)}
 												>
-													{rate === null
-														? "—"
-														: `${number.format(rate)}${total?.missingArea || total?.missingCost ? "*" : ""}`}
+													{records.length ? (
+														<button
+															type="button"
+															className="cursor-pointer rounded-sm underline decoration-dotted underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
+															aria-label={`${row.name}, ${limeniComparisonGroups[id].label}, ${value}. Skatīt nepilnīgos ierakstus`}
+															onClick={(event) => {
+																detailTrigger.current = event.currentTarget;
+																setIncompleteWork({
+																	project: row.name,
+																	group: id,
+																	records,
+																});
+															}}
+														>
+															{value}
+														</button>
+													) : (
+														value
+													)}
 												</TableCell>
 											);
 										})}
@@ -208,16 +265,78 @@ export function LimeniProjectComparisonPage({
 							</TableBody>
 						</Table>
 						<p className="border-t px-4 py-3 text-xs text-muted-foreground">
-							* Trūkst daļas platības vai izmaksu datu. — Nepietiek datu
-							aprēķinam.
+							* Nepilnīgi dati. — Nepietiek datu aprēķinam. Klikšķiniet uz
+							pasvītrotas šūnas, lai skatītu, kuriem ierakstiem trūkst datu.
 						</p>
 					</section>
 				</>
 			) : (
 				<p className="rounded-lg border p-4 text-sm text-muted-foreground">
-					Vēl nav projektu ar importētu Forma 2 tāmi.
+					Vēl nav projektu salīdzināšanai.
 				</p>
 			)}
+			<Dialog
+				open={incompleteWork !== null}
+				onOpenChange={(open) => {
+					if (!open) setIncompleteWork(null);
+				}}
+			>
+				{incompleteWork && (
+					<DialogContent
+						className="min-w-0 sm:max-w-2xl"
+						onCloseAutoFocus={(event) => {
+							event.preventDefault();
+							detailTrigger.current?.focus();
+						}}
+					>
+						<DialogHeader>
+							<DialogTitle>Nepilnīgie ieraksti</DialogTitle>
+							<DialogDescription>
+								{incompleteWork.project} ·{" "}
+								{limeniComparisonGroups[incompleteWork.group].label}
+							</DialogDescription>
+						</DialogHeader>
+						<div className="max-h-[55vh] overflow-auto">
+							<Table>
+								<TableHeader>
+									<TableRow>
+										<TableHead scope="col">Datums</TableHead>
+										<TableHead scope="col">Darbs</TableHead>
+										<TableHead scope="col">Trūkst</TableHead>
+									</TableRow>
+								</TableHeader>
+								<TableBody>
+									{incompleteWork.records.map((record) => (
+										<TableRow key={record.id}>
+											<TableCell className="align-top">
+												{record.date ? date.format(new Date(record.date)) : "—"}
+											</TableCell>
+											<TableCell className="align-top whitespace-normal">
+												{[record.position, record.work]
+													.filter(Boolean)
+													.join(" · ")}
+												{record.location && (
+													<span className="block text-xs text-muted-foreground">
+														{record.location}
+													</span>
+												)}
+											</TableCell>
+											<TableCell className="align-top whitespace-normal">
+												{[
+													record.missingArea && "Platība",
+													record.missingCost && "Izmaksas",
+												]
+													.filter(Boolean)
+													.join(", ")}
+											</TableCell>
+										</TableRow>
+									))}
+								</TableBody>
+							</Table>
+						</div>
+					</DialogContent>
+				)}
+			</Dialog>
 		</section>
 	);
 }

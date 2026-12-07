@@ -7,7 +7,11 @@ import { visualLayers, workLayer } from "../visual/model";
 import { getForma2CostShares } from "./forma2-analytics";
 import type { Forma2ClientCosts } from "./forma2-client-costs";
 import type { Forma2DrawingQuantity } from "./forma2-drawing-quantities";
-import { normalizeForma2QuantityUnit } from "./forma2-quantities";
+import {
+	getForma2DiaryQuantity,
+	normalizeForma2QuantityUnit,
+} from "./forma2-quantities";
+import { readDefaultConstructionRecordedCost } from "./site-diary-productivity-settings";
 
 export const limeniComparisonGroups = {
 	sand: visualLayers.sand,
@@ -31,12 +35,24 @@ type WorkTotals = {
 	pricedRecords: number;
 	missingArea: number;
 	missingCost: number;
+	incompleteRecords: LimeniComparisonRecord[];
+};
+
+export type LimeniComparisonRecord = {
+	id: string;
+	date: string | null;
+	work: string;
+	position: string | null;
+	location: string;
+	missingArea: boolean;
+	missingCost: boolean;
 };
 
 export type LimeniProjectComparisonData = {
 	projects: {
 		id: string;
 		name: string;
+		source: "forma2" | "journal";
 		works: Partial<Record<LimeniComparisonGroup, WorkTotals>>;
 	}[];
 };
@@ -60,6 +76,114 @@ function comparisonGroup(name: string) {
 
 function isComparisonGroup(layer: string): layer is LimeniComparisonGroup {
 	return Object.hasOwn(limeniComparisonGroups, layer);
+}
+
+function emptyWorkTotals(): WorkTotals {
+	return {
+		area: 0,
+		laborCents: 0,
+		materialCents: 0,
+		machineCents: 0,
+		pricedRecords: 0,
+		missingArea: 0,
+		missingCost: 0,
+		incompleteRecords: [],
+	};
+}
+
+function trackIncompleteRecord(
+	total: WorkTotals,
+	record: LimeniComparisonRecord,
+) {
+	if (record.missingArea) total.missingArea++;
+	if (record.missingCost) total.missingCost++;
+	if (record.missingArea || record.missingCost)
+		total.incompleteRecords.push(record);
+}
+
+const journalWorkKeywords: Record<LimeniComparisonGroup, RegExp> = {
+	sand: /\bsmilt|\bsand\b/,
+	xps: /\bxps\b|\bekstrud\p{L}* putu(?:plasta|polistirol)/u,
+	estrich: /\bestr(?:ich|ick|ih|ik)|\bbeton|\bklona/,
+	film: /\b(?:pl[eē]v|hidroizol|tvaika (?:izolāc|barjer))|\bpe\s*5\s*\/\s*300\b/,
+	thermowhite:
+		/\b(?:thermo\s*white|themrowhite|thermo\s*\d|wd\s*\d|(?:putupolistirola|putoplisterola)\s+gran)/,
+	pepi: /\bpepi\b|\btrafo\b/,
+};
+
+function journalWorkGroups(text: string): LimeniComparisonGroup[] {
+	const normalized = normalizeVisualWork(text);
+	const matches = limeniComparisonGroupIds.filter((group) =>
+		journalWorkKeywords[group].test(normalized),
+	);
+	if (
+		matches.length === 2 &&
+		matches.includes("pepi") &&
+		matches.includes("film") &&
+		/\b(?:pepi(?:\s+trafo)?|trafo)\s+(?:7\s+putu\s+polietilēna\s+)?pl[eē]v/.test(
+			normalized,
+		)
+	)
+		return ["pepi"];
+	return matches;
+}
+
+function journalComparisonGroup(work: string, note: string) {
+	const namedGroups = journalWorkGroups(work);
+	if (namedGroups.length === 1) return namedGroups[0];
+	if (namedGroups.length > 1) return null;
+	const notedGroups = journalWorkGroups(note);
+	return notedGroups.length === 1 ? notedGroups[0] : null;
+}
+
+type LimeniJournalComparisonRow = {
+	id: string;
+	Date: Date | null;
+	Works: string | null;
+	Location: string | null;
+	Units: string | null;
+	Amounts: number | null;
+	Comments_Custom_1: string | null;
+	Comments: string | null;
+	evalMetadata: unknown;
+};
+
+export function summarizeLimeniJournalComparison(
+	rows: readonly LimeniJournalComparisonRow[],
+	measured: ReadonlyMap<string, Forma2DrawingQuantity>,
+	config: Record<string, unknown>,
+) {
+	const works: LimeniProjectComparisonData["projects"][number]["works"] = {};
+	for (const row of rows) {
+		const work = row.Works?.trim() ?? "";
+		const group = journalComparisonGroup(work, row.Comments ?? "");
+		if (!group) continue;
+
+		const unit = normalizeForma2QuantityUnit(row.Units ?? "");
+		const area =
+			measured.get(row.id)?.quantity ??
+			(unit === "m2" ? getForma2DiaryQuantity(row, config) : null);
+		const cost = readDefaultConstructionRecordedCost(config, row) ?? null;
+		const validArea =
+			area !== null && Number.isFinite(area) && area > 0 ? area : null;
+		works[group] ??= emptyWorkTotals();
+		const total = works[group];
+		if (validArea !== null && cost !== null) {
+			total.area += validArea;
+			total.laborCents += Math.round(cost * 100);
+			total.pricedRecords++;
+		}
+		trackIncompleteRecord(total, {
+			id: row.id,
+			date: row.Date?.toISOString() ?? null,
+			work: work || limeniComparisonGroups[group].label,
+			position: null,
+			location: row.Location?.trim() ?? "",
+			missingArea: validArea === null,
+			missingCost: cost === null,
+		});
+	}
+	return { works };
 }
 
 export function limeniWorkCostPerSquareMetre(work: WorkTotals | undefined) {
@@ -130,40 +254,37 @@ export function summarizeLimeniProjectComparison(
 				share.actualCost == null ? null : Math.round(share.actualCost * 100);
 			const group = groups.get(share.positionId);
 			if (!group) continue;
-			works[group] ??= {
-				area: 0,
-				laborCents: 0,
-				materialCents: 0,
-				machineCents: 0,
-				pricedRecords: 0,
-				missingArea: 0,
-				missingCost: 0,
-			};
+			works[group] ??= emptyWorkTotals();
 			const total = works[group];
-			if (cents === null) total.missingCost++;
-			else {
+			if (cents !== null) {
 				total.pricedRecords++;
 				if (source.type === "work") total.laborCents += cents;
 				else if (allocation?.costKind === "mechanism")
 					total.machineCents += cents;
 				else total.materialCents += cents;
 			}
-			if (
-				source.type !== "work" ||
-				normalizeForma2QuantityUnit(source.unit) !== "m2"
-			)
-				continue;
+			const requiresArea =
+				source.type === "work" &&
+				normalizeForma2QuantityUnit(source.unit) === "m2";
 			const area = measured.get(source.id)?.quantity;
 			const position = positions.get(share.positionId);
-			if (
+			const hasMeasuredArea =
+				requiresArea &&
 				position &&
 				normalizeForma2QuantityUnit(position.unit) === "m2" &&
 				area != null &&
 				Number.isFinite(area) &&
-				area > 0
-			)
-				total.area += area;
-			else total.missingArea++;
+				area > 0;
+			if (hasMeasuredArea) total.area += area;
+			trackIncompleteRecord(total, {
+				id: `${source.type}:${source.id}:${share.positionId}`,
+				date: source.date,
+				work: source.type === "work" && position ? position.name : source.label,
+				position: position?.code || null,
+				location: source.secondaryLabel,
+				missingArea: requiresArea && !hasMeasuredArea,
+				missingCost: cents === null,
+			});
 		}
 	}
 	return { works };

@@ -1,6 +1,7 @@
 import type { Forma2ActualSource, Forma2Position } from "./forma2-analytics";
 import {
 	limeniWorkCostPerSquareMetre,
+	summarizeLimeniJournalComparison,
 	summarizeLimeniProjectComparison,
 } from "./limeni-project-comparison";
 
@@ -105,6 +106,13 @@ it("calculates weighted cost per measured m² and keeps PEPI separate from film"
 		missingCost: 1,
 	});
 	expect(limeniWorkCostPerSquareMetre(result.works.estrich)).toBe(7.5);
+	expect(result.works.estrich?.incompleteRecords).toEqual([
+		expect.objectContaining({
+			work: "PA1.2 - Estrich",
+			missingArea: true,
+			missingCost: true,
+		}),
+	]);
 	expect(limeniWorkCostPerSquareMetre(result.works.pepi)).toBe(3);
 	expect(result.works.film?.materialCents).toBe(3_000);
 	expect(limeniWorkCostPerSquareMetre(result.works.film)).toBeNull();
@@ -125,4 +133,82 @@ it("keeps unpriced measured work distinct from a recorded zero cost", () => {
 	);
 	expect(limeniWorkCostPerSquareMetre(result.works.sand)).toBeNull();
 	expect(limeniWorkCostPerSquareMetre(result.works.xps)).toBe(0);
+});
+
+it("classifies generic journal work by the note and uses matched Begin cost and actual area", () => {
+	const record = {
+		id: "estrich",
+		Date: new Date("2026-11-03T10:00:00Z"),
+		Works: "Papildu darbi",
+		Location: null,
+		Units: "m2",
+		Amounts: 121,
+		Comments_Custom_1: "113.85",
+		Comments: "Estrich 65 mm, 37 maisi. Aprēķins 113,85 m².",
+		evalMetadata: {
+			beginSalaryAllocation: {
+				kind: "begin-salary-allocation:v1",
+				currency: "EUR",
+				sourceReportId: "report",
+				planSha256: "import",
+				totalCents: 34293,
+			},
+		},
+	};
+	const config = {
+		otherSettings: {
+			defaultConstructionQuantityPlanActual: { enabled: true },
+			beginSalaryAllocation: {
+				costSource: "begin-report",
+				sourceReportId: "report",
+				planSha256: "import",
+			},
+		},
+	};
+	const result = summarizeLimeniJournalComparison(
+		[
+			record,
+			{ ...record, id: "estrich-without-cost", evalMetadata: null },
+			{
+				...record,
+				id: "thermowhite",
+				Comments: "ThermoWhite. Līme – 60. Platība un biezums nav norādīti.",
+				Comments_Custom_1: null,
+			},
+			{
+				...record,
+				id: "ambiguous",
+				Comments: "ThermoWhite un XPS. Kopējās izmaksas.",
+			},
+		],
+		new Map(),
+		config,
+	);
+	expect(limeniWorkCostPerSquareMetre(result.works.estrich)).toBeCloseTo(3.01);
+	expect(result.works.estrich).toMatchObject({
+		area: 113.85,
+		laborCents: 34293,
+		missingCost: 1,
+	});
+	expect(limeniWorkCostPerSquareMetre(result.works.thermowhite)).toBeNull();
+	expect(result.works.thermowhite?.incompleteRecords).toEqual([
+		expect.objectContaining({ missingArea: true, missingCost: false }),
+	]);
+	expect(result.works.xps).toBeUndefined();
+	const measured = summarizeLimeniJournalComparison(
+		[
+			record,
+			{
+				...record,
+				id: "granules",
+				Works: "Putoplisterola granulas ar minerlo saistveli 120mm",
+				Comments: "129 līmes maisi pie 120 mm. Aprēķins 215 m².",
+				Comments_Custom_1: "215",
+			},
+		],
+		new Map([[record.id, { quantity: 115, drawingIds: ["drawing"] }]]),
+		config,
+	);
+	expect(measured.works.estrich?.area).toBe(115);
+	expect(measured.works.thermowhite?.area).toBe(215);
 });
