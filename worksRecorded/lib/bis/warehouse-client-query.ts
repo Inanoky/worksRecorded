@@ -8,6 +8,7 @@ import type {
 	WarehouseMaterialSort,
 	WarehouseSpendInsights,
 } from "@/lib/bis/warehouse-material-query";
+import { WAREHOUSE_SUPPLIER_FILTER_MISSING } from "@/lib/bis/warehouse-supplier-filter";
 
 const WAREHOUSE_CONFIG_FILTER_ALL = "all";
 const WAREHOUSE_CONFIG_FILTER_CONFIGURED = "__configured__";
@@ -115,7 +116,9 @@ function matchesQuery(
 		lower(row.invoiceNr) !== lower(input.invoiceNumber)
 	)
 		return false;
-	if (
+	if (input.supplierName === WAREHOUSE_SUPPLIER_FILTER_MISSING) {
+		if (row.supplierName) return false;
+	} else if (
 		input.supplierName &&
 		lower(row.supplierName) !== lower(input.supplierName)
 	)

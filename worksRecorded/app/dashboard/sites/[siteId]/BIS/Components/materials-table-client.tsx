@@ -97,6 +97,7 @@ import type {
   WarehouseMaterialSort as DatabaseWarehouseMaterialSort,
 } from "@/lib/bis/warehouse-material-query"
 import { createWarehousePageCache, warehousePageKey } from "@/lib/bis/warehouse-page-cache"
+import { WAREHOUSE_SUPPLIER_FILTER_MISSING } from "@/lib/bis/warehouse-supplier-filter"
 import { getToastMessages, getWarehouseUiMessages, normalizeOrganizationLanguage } from "@/lib/dashboard-i18n"
 import { UploadButton } from "@/lib/utils/UploadthingsComponents"
 import { getUploadThingFileUrl } from "@/lib/utils/uploadthing-file-url"
@@ -2222,14 +2223,17 @@ export default function MaterialsTableClient({
               <Input
                 id="warehouse-supplier-name"
                 list={supplierNameListId}
-                value={supplierFilter}
-                onChange={(event) => changeSupplierFilter(event.target.value)}
+                value={supplierFilter === WAREHOUSE_SUPPLIER_FILTER_MISSING ? t.noSupplier : supplierFilter}
+                onChange={(event) => changeSupplierFilter(
+                  event.target.value === t.noSupplier ? WAREHOUSE_SUPPLIER_FILTER_MISSING : event.target.value,
+                )}
                 placeholder={t.supplier}
                 className={supplierFilter ? "pr-14" : undefined}
                 autoComplete="off"
               />
             </div>
             <datalist id={supplierNameListId}>
+              <option value={t.noSupplier} />
               {visibleSupplierOptions.map((supplier) => (
                 <option key={supplier} value={supplier} />
               ))}

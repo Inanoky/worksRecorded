@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { getInvoicePrefixesForSupplierSearch } from "@/lib/bis/invoice-supplier-map";
+import { WAREHOUSE_SUPPLIER_FILTER_MISSING } from "@/lib/bis/warehouse-supplier-filter";
 import { prisma } from "@/lib/utils/db";
 
 export const WAREHOUSE_MATERIAL_PAGE_SIZE = 50;
@@ -224,7 +225,9 @@ export function buildWarehouseMaterialWhere(
     });
   }
 
-  if (normalized.supplierName) {
+  if (normalized.supplierName === WAREHOUSE_SUPPLIER_FILTER_MISSING) {
+    and.push({ OR: [{ supplierName: null }, { supplierName: "" }] });
+  } else if (normalized.supplierName) {
     and.push({
       supplierName: { equals: normalized.supplierName, mode: "insensitive" },
     });

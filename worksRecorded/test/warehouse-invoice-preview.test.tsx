@@ -10,6 +10,7 @@ import type { ComponentProps } from "react";
 import { toast } from "sonner";
 import MaterialsTableClient from "@/app/dashboard/sites/[siteId]/BIS/Components/materials-table-client";
 import { WorkspaceActivityContext } from "@/components/projects/WorkspaceActivity";
+import { WAREHOUSE_SUPPLIER_FILTER_MISSING } from "@/lib/bis/warehouse-supplier-filter";
 
 jest.mock("@/lib/utils/UploadthingsComponents", () => ({
 	UploadButton: () => null,
@@ -242,7 +243,10 @@ it("filters by suppliers from the full analytics list and accepts custom values"
 		supplierInput.getAttribute("list") ?? "",
 	);
 	expect(supplierInput).toHaveAttribute("list");
-	expect(supplierList?.querySelectorAll("option")).toHaveLength(2);
+	expect(supplierList?.querySelectorAll("option")).toHaveLength(3);
+	expect(
+		supplierList?.querySelector('option[value="No supplier"]'),
+	).not.toBeNull();
 	expect(
 		supplierList?.querySelector('option[value="Supplier B"]'),
 	).not.toBeNull();
@@ -259,6 +263,99 @@ it("filters by suppliers from the full analytics list and accepts custom values"
 	expect(supplierInput.parentElement?.firstElementChild).toBe(supplierClear);
 	fireEvent.click(supplierClear);
 	expect(supplierInput).toHaveValue("");
+});
+
+it.each(["materials", "invoices"])(
+	"filters and clears missing suppliers in %s view",
+	async (view) => {
+		const input = props();
+		input.materials = materials.map((material, index) => ({
+			...material,
+			supplierName: index === 0 ? null : index === 1 ? "" : "Supplier",
+		}));
+		render(<MaterialsTableClient {...input} />);
+		if (view === "invoices") {
+			fireEvent.click(screen.getByRole("button", { name: "Invoices" }));
+			await screen.findByText("INV-1", { exact: true });
+		}
+		fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+		const supplierInput = screen.getByLabelText("Supplier");
+		fireEvent.change(supplierInput, { target: { value: "No supplier" } });
+		expect(supplierInput).toHaveValue("No supplier");
+		expect(screen.getByText("1 filter", { exact: true })).toBeInTheDocument();
+		if (view === "materials") {
+			expect(screen.getByText("Concrete", { exact: true })).toBeInTheDocument();
+			expect(screen.getByText("Pump", { exact: true })).toBeInTheDocument();
+			expect(
+				screen.queryByText("Sand", { exact: true }),
+			).not.toBeInTheDocument();
+		} else {
+			expect(
+				await screen.findByText("INV-1", { exact: true }),
+			).toBeInTheDocument();
+			expect(screen.queryAllByText("INV-2", { exact: true })).toHaveLength(0);
+		}
+		fireEvent.click(
+			screen.getByRole("button", { name: "Clear filters: Supplier" }),
+		);
+		expect(supplierInput).toHaveValue("");
+		if (view === "materials")
+			expect(screen.getByText("Sand", { exact: true })).toBeInTheDocument();
+		else
+			expect(
+				(await screen.findAllByText("INV-2", { exact: true })).length,
+			).toBeGreaterThan(0);
+	},
+);
+
+it("requests missing suppliers beyond the first server page", async () => {
+	const input = props();
+	input.initialPagination = {
+		totalCount: 1000,
+		totalCost: 1000,
+		page: 1,
+		pageSize: 50,
+		totalPages: 20,
+	};
+	input.fetchMaterialsPage = jest
+		.fn()
+		.mockResolvedValue({
+			...input.initialPagination,
+			totalCount: 1,
+			totalPages: 1,
+			rows: [
+				{
+					...materials[0],
+					id: "off-page-missing",
+					name: "Missing supplier outside first page",
+					supplierName: null,
+				},
+			],
+		});
+	render(<MaterialsTableClient {...input} />);
+	fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+	fireEvent.change(screen.getByLabelText("Supplier"), {
+		target: { value: "No supplier" },
+	});
+	await screen.findByText("Missing supplier outside first page");
+	expect(input.fetchMaterialsPage).toHaveBeenCalledWith(
+		"site",
+		expect.objectContaining({
+			supplierName: WAREHOUSE_SUPPLIER_FILTER_MISSING,
+			page: 1,
+		}),
+	);
+});
+
+it("shows the missing supplier option in Latvian", () => {
+	render(<MaterialsTableClient {...props()} organizationLanguage="lv" />);
+	fireEvent.click(screen.getByRole("button", { name: "Filtri" }));
+	const supplier = screen.getByLabelText("Piegādātājs") as HTMLInputElement;
+	expect(
+		supplier.list?.querySelector('option[value="Nav piegādātāja"]'),
+	).not.toBeNull();
+	fireEvent.change(supplier, { target: { value: "Nav piegādātāja" } });
+	expect(supplier).toHaveValue("Nav piegādātāja");
 });
 
 it("shows an inline clear button for the invoice number dropdown", () => {

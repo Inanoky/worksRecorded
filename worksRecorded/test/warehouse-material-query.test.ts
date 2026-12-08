@@ -12,6 +12,7 @@ import {
 	canShowWarehouseSpendInsights,
 	parseWarehouseSpendOrganizationIds,
 } from "@/lib/bis/warehouse-spend-visibility";
+import { WAREHOUSE_SUPPLIER_FILTER_MISSING } from "@/lib/bis/warehouse-supplier-filter";
 
 function createMockClient(
 	rows: any[] = [
@@ -131,14 +132,52 @@ describe("warehouse material query", () => {
 		});
 	});
 
-	it("resolves a linked warehouse material ID within the selected site", () => {
-		const id = "4a226842-d925-4512-9fd8-4efb9465d615";
-		expect(buildWarehouseMaterialWhere("site-1", { search: id })).toMatchObject({
+	it("filters missing suppliers within the current project alongside other filters", () => {
+		expect(
+			buildWarehouseMaterialWhere("site-1", {
+				supplierName: WAREHOUSE_SUPPLIER_FILTER_MISSING,
+				invoiceNumber: "INV-1",
+				status: "unsent",
+			}),
+		).toEqual({
 			AND: [
 				{ siteId: "site-1" },
-				{ OR: expect.arrayContaining([{ id }]) },
+				{ invoiceNr: { equals: "INV-1", mode: "insensitive" } },
+				{ OR: [{ supplierName: null }, { supplierName: "" }] },
+				{ BISId: null },
 			],
 		});
+	});
+
+	it("applies the missing supplier filter to server rows, totals and pagination", async () => {
+		const client = createMockClient();
+		await getWarehouseMaterialPage(
+			{ siteId: "site-1", supplierName: WAREHOUSE_SUPPLIER_FILTER_MISSING },
+			client,
+		);
+		const where = {
+			AND: [
+				{ siteId: "site-1" },
+				{ OR: [{ supplierName: null }, { supplierName: "" }] },
+			],
+		};
+		expect(client.bISmaterialRecords.findMany).toHaveBeenCalledWith(
+			expect.objectContaining({ where, take: 50 }),
+		);
+		expect(client.bISmaterialRecords.count).toHaveBeenCalledWith({ where });
+		expect(client.bISmaterialRecords.aggregate).toHaveBeenCalledWith({
+			where,
+			_sum: { cost: true },
+		});
+	});
+
+	it("resolves a linked warehouse material ID within the selected site", () => {
+		const id = "4a226842-d925-4512-9fd8-4efb9465d615";
+		expect(buildWarehouseMaterialWhere("site-1", { search: id })).toMatchObject(
+			{
+				AND: [{ siteId: "site-1" }, { OR: expect.arrayContaining([{ id }]) }],
+			},
+		);
 	});
 
 	it("matches mapped OLP, OLC, and OLS invoices when searching for Optimera", () => {

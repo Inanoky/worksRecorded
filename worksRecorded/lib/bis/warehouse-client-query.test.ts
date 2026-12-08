@@ -7,6 +7,7 @@ import {
 	buildClientWarehouseInvoicePage,
 	getClientWarehouseInvoiceRows,
 } from "./warehouse-invoice-client";
+import { WAREHOUSE_SUPPLIER_FILTER_MISSING } from "./warehouse-supplier-filter";
 
 const rows: ClientWarehouseMaterialRow[] = [
 	{
@@ -89,6 +90,57 @@ it("filters, sorts and paginates the complete client snapshot", () => {
 	expect(result.spendInsights?.supplierTotals).toEqual([
 		{ key: "supplier a", label: "Supplier A", totalCost: 20, count: 1 },
 	]);
+});
+
+it("filters missing suppliers across all snapshot rows and invoice groups", () => {
+	const missingRows = [
+		...rows,
+		{
+			...rows[0],
+			id: "missing-null",
+			invoiceNr: "M-1",
+			supplierName: null,
+			importBatchId: "missing-batch-1",
+			cost: 5,
+		},
+		{
+			...rows[0],
+			id: "missing-empty",
+			invoiceNr: "M-2",
+			supplierName: "",
+			importBatchId: "missing-batch-2",
+			cost: 7,
+		},
+	];
+	const query = { supplierName: WAREHOUSE_SUPPLIER_FILTER_MISSING };
+	const result = queryClientWarehouseMaterials(
+		missingRows,
+		{ ...query, page: 2, pageSize: 1 },
+		{ showSpendInsights: true },
+	);
+	expect(result.totalCount).toBe(2);
+	expect(result.totalCost).toBe(12);
+	expect(result.rows).toHaveLength(1);
+	expect(result.allRows.map((row) => row.id).sort()).toEqual([
+		"missing-empty",
+		"missing-null",
+	]);
+	const invoices = buildClientWarehouseInvoicePage(missingRows, query);
+	expect(invoices.totalCount).toBe(2);
+	expect(
+		invoices.invoices.map((invoice) => invoice.invoiceNumber).sort(),
+	).toEqual(["M-1", "M-2"]);
+	expect(
+		queryClientWarehouseMaterials(
+			missingRows,
+			{ ...query, invoiceNumber: "M-1" },
+			{ showSpendInsights: false },
+		).rows.map((row) => row.id),
+	).toEqual(["missing-null"]);
+	expect(
+		queryClientWarehouseMaterials(missingRows, {}, { showSpendInsights: false })
+			.totalCount,
+	).toBe(missingRows.length);
 });
 
 it("finds a linked material by ID even when another draft has the same name", () => {

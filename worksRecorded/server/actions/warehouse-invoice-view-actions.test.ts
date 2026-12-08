@@ -11,6 +11,7 @@ jest.mock("@/lib/utils/db", () => ({
 	},
 }));
 
+import { WAREHOUSE_SUPPLIER_FILTER_MISSING } from "@/lib/bis/warehouse-supplier-filter";
 import { requireUser } from "@/lib/utils/requireUser";
 import { orgCheck } from "@/server/actions/shared-actions";
 import {
@@ -141,6 +142,27 @@ describe("warehouse invoice view", () => {
 				orderBy: [{ createdAt: "asc" }, { id: "asc" }],
 			}),
 		);
+	});
+
+	it("uses the missing supplier query to find invoices within the accessible project", async () => {
+		const missingRow = { ...baseRow, supplierName: null };
+		materialFindMany
+			.mockResolvedValueOnce([missingRow])
+			.mockResolvedValueOnce([missingRow]);
+		const page = await fetchWarehouseInvoiceSummaries("site-1", {
+			supplierName: WAREHOUSE_SUPPLIER_FILTER_MISSING,
+		});
+		expect(materialFindMany.mock.calls[0][0].where).toEqual({
+			AND: [
+				{ siteId: "site-1" },
+				{ OR: [{ supplierName: null }, { supplierName: "" }] },
+			],
+		});
+		expect(page.totalCount).toBe(1);
+		expect(page.invoices[0]).toMatchObject({
+			invoiceNumber: "INV-1",
+			supplierName: null,
+		});
 	});
 
 	it("returns one bounded invoice page and a next offset", async () => {
