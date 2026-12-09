@@ -14,13 +14,14 @@ export function FimaBisState({
 	singleLine?: boolean;
 }) {
 	const t = getSiteDiaryListMessages(language);
-	const value = getFimaBisStatus(status);
+	const value = status === "rejected" ? "rejected" : getFimaBisStatus(status);
 	const labels = {
 		works_recorded: "WorksRecorded",
 		approved: t.bisApproved,
 		pending: t.bisPending,
 		draft: t.bisDraft,
 		deleted: t.bisDeleted,
+		rejected: t.bisRejected,
 	};
 	const tones = {
 		works_recorded: "border border-slate-200 bg-slate-50 text-slate-700",
@@ -28,9 +29,12 @@ export function FimaBisState({
 		pending: "border border-sky-200 bg-sky-50 text-sky-700",
 		draft: "border border-blue-200 bg-blue-50 text-blue-700",
 		deleted: "border border-slate-200 bg-slate-100 text-slate-700",
+		rejected: "border border-red-200 bg-red-50 text-red-700",
 	};
 	const label =
-		value === "deleted" ? labels.deleted : (customLabel ?? labels[value]);
+		value === "deleted" || value === "rejected"
+			? labels[value]
+			: (customLabel ?? labels[value]);
 	const layout = singleLine
 		? "w-max whitespace-nowrap"
 		: "w-fit max-w-full min-w-0 whitespace-normal [overflow-wrap:anywhere]";

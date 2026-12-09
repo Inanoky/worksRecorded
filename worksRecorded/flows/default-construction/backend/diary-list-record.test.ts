@@ -66,37 +66,46 @@ it("keeps normal construction and Limeni records readable without FIMA metadata"
 	expect(mapConstructionDiaryListRecord({}).fimaCollaboration).toBeUndefined();
 });
 
-it("keeps split diary rows linked to the same BIS work without making them BIS exports", () => {
-	const prodevBisWorkLink = {
-		caseId: "853517",
-		recordId: "8061037",
-		number: "10",
-		status: "draft",
-		materialDrafts: [
-			{ id: "4a226842-d925-4512-9fd8-4efb9465d615", label: "PAROC CGL 150 mm" },
-		],
-	};
-	const rows = ["first-day", "second-day"].map((id) =>
-		mapConstructionDiaryListRecord({
-			id,
-			BISId: null,
-			evalMetadata: {
-				prodevBisWorkLink,
-				prodevDailySplit: { originalDiaryRecordId: "first-day", privateSource: "audit" },
-			},
-		}),
-	);
-	expect(rows).toHaveLength(2);
-	for (const row of rows) {
-		expect(row.BISId).toBeNull();
-		expect(row.prodevBisReviewGroupId).toBe("first-day");
-		expect(row).not.toHaveProperty("prodevDailySplit");
-		expect(row.prodevBisWorkLink).toEqual(prodevBisWorkLink);
-		expect(getProdevBisWorkUrl(row.prodevBisWorkLink!)).toBe(
-			"https://bis.gov.lv/bisp/lv/portal/logbooks/performed_works/8061037/edit",
+it.each(["draft", "rejected"])(
+	"keeps split diary rows linked to a %s BIS work record",
+	(status) => {
+		const prodevBisWorkLink = {
+			caseId: "853517",
+			recordId: "8061037",
+			number: "10",
+			status,
+			materialDrafts: [
+				{
+					id: "4a226842-d925-4512-9fd8-4efb9465d615",
+					label: "PAROC CGL 150 mm",
+				},
+			],
+		};
+		const rows = ["first-day", "second-day"].map((id) =>
+			mapConstructionDiaryListRecord({
+				id,
+				BISId: null,
+				evalMetadata: {
+					prodevBisWorkLink,
+					prodevDailySplit: {
+						originalDiaryRecordId: "first-day",
+						privateSource: "audit",
+					},
+				},
+			}),
 		);
-	}
-});
+		expect(rows).toHaveLength(2);
+		for (const row of rows) {
+			expect(row.BISId).toBeNull();
+			expect(row.prodevBisReviewGroupId).toBe("first-day");
+			expect(row).not.toHaveProperty("prodevDailySplit");
+			expect(row.prodevBisWorkLink).toEqual(prodevBisWorkLink);
+			expect(getProdevBisWorkUrl(row.prodevBisWorkLink!)).toBe(
+				"https://bis.gov.lv/bisp/lv/portal/logbooks/performed_works/8061037/edit",
+			);
+		}
+	},
+);
 
 it("passes measured section provenance to the journal without exposing the private audit", () => {
 	const result = mapConstructionDiaryListRecord({

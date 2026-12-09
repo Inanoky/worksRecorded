@@ -9,7 +9,7 @@ const workLinkSchema = z.object({
 	caseId: bisNumber,
 	recordId: bisNumber,
 	number: bisNumber,
-	status: z.enum(["draft", "approving", "approved"]),
+	status: z.enum(["draft", "approving", "approved", "rejected"]),
 	materialDrafts: z.array(materialDraftSchema).optional().catch(undefined),
 });
 
