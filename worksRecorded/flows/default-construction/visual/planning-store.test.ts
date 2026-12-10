@@ -809,6 +809,45 @@ it("archives without deleting and restores only when no active item conflicts", 
 	});
 });
 
+it("recalls only the sender's latest successful contact across project floors", async () => {
+	const send = (
+		id: string,
+		senderUserId: string,
+		status: string,
+		siteContact: string | null,
+	) => ({
+		id,
+		planId: "another-floor-plan",
+		senderUserId,
+		status,
+		siteContact,
+		createdAt: new Date("2026-12-10T12:00:00Z"),
+		items: [],
+	});
+	jest
+		.mocked(prisma.whatsAppTaskSend.findMany)
+		.mockResolvedValue([
+			send("newest-failed", "user", "failed", "Failed value"),
+			send("in-progress", "user", "processing", "Queued value"),
+			send("legacy", "user", "sent", null),
+			send("empty", "user", "sent", ""),
+			send("previous", "user", "sent", "Previous contact"),
+			send("different-user", "another-user", "sent", "Another contact"),
+		] as never);
+	const project = await loadVisualPlanningProjectData(siteId, organizationId);
+	expect(
+		visualPlansForLocation("1. stāvs", project, "user").lastWhatsAppSiteContact,
+	).toMatchObject({ value: "", sendId: "empty" });
+	expect(
+		visualPlansForLocation("2. stāvs", project, "another-user")
+			.lastWhatsAppSiteContact,
+	).toMatchObject({ value: "Another contact" });
+	expect(
+		visualPlansForLocation("1. stāvs", project, "first-time-user")
+			.lastWhatsAppSiteContact,
+	).toBeNull();
+});
+
 it("reads project planning once and derives every floor without more queries", async () => {
 	jest
 		.mocked(prisma.constructionPlan.findMany)
@@ -817,8 +856,8 @@ it("reads project planning once and derives every floor without more queries", a
 			stored({ id: "floor-two", location: "2. stāvs" }),
 		] as never);
 	const project = await loadVisualPlanningProjectData(siteId, organizationId);
-	const first = visualPlansForLocation("1. stāvs", project);
-	const second = visualPlansForLocation("2. stāvs", project);
+	const first = visualPlansForLocation("1. stāvs", project, "user");
+	const second = visualPlansForLocation("2. stāvs", project, "user");
 	expect(first.location).toBe("1. stāvs");
 	expect(second.location).toBe("2. stāvs");
 	expect(first.plans.map((plan) => plan.id)).toEqual([planId]);

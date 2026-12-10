@@ -2022,6 +2022,7 @@ export function VisualPlanningPanel({
 												contact={index.contacts.find(
 													(contact) => contact.id === selectedPlan.contactId,
 												)}
+												lastWhatsAppSiteContact={index.lastWhatsAppSiteContact}
 												disabled={saving || planPending || dirty || areaEditing}
 												onSendResult={() => {
 													cache.invalidatePlanning(drawing.id);

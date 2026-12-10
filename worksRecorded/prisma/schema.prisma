@@ -1327,6 +1327,7 @@ model WhatsAppTaskSend {
   senderAddress  String?
   wasenderConnectionId String?
   message        String   @db.Text
+  siteContact    String?
   status         String   @default("processing")
   completedAt    DateTime?
   createdAt      DateTime @default(now())

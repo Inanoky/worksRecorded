@@ -15,6 +15,7 @@ import {
 	DialogTitle,
 	DialogTrigger,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { PlanningImage } from "./planning-image";
@@ -23,7 +24,11 @@ import {
 	LIMENI_TASK_REPORTING_NOTE,
 	normalizePlanningWhatsAppMessage,
 	normalizePlanningWhatsAppPhone,
+	normalizePlanningWhatsAppSiteContact,
 	PLANNING_WHATSAPP_MESSAGE_LIMIT,
+	PLANNING_WHATSAPP_SITE_CONTACT_LABEL,
+	PLANNING_WHATSAPP_SITE_CONTACT_LIMIT,
+	type PlanningWhatsAppSiteContact,
 	planningWhatsAppMessageWithReportingNote,
 	planningWhatsAppTemplateMessage,
 } from "./planning-whatsapp";
@@ -45,6 +50,7 @@ export function VisualPlanningWhatsApp({
 	initialImages,
 	createImages,
 	contact,
+	lastWhatsAppSiteContact,
 	disabled,
 	onSendResult,
 }: {
@@ -56,11 +62,13 @@ export function VisualPlanningWhatsApp({
 	initialImages?: PlanningImage[];
 	createImages: (signal: AbortSignal) => Promise<PlanningImage[]>;
 	contact?: { name: string; phone: string };
+	lastWhatsAppSiteContact?: PlanningWhatsAppSiteContact | null;
 	disabled: boolean;
 	onSendResult?: (result: PlanningWhatsAppSendResult) => void;
 }) {
 	const [open, setOpen] = useState(false);
 	const [message, setMessage] = useState("");
+	const [siteContactDraft, setSiteContactDraft] = useState<string>();
 	const [target, setTarget] = useState<"direct" | "group">("direct");
 	const [connection, setConnection] = useState<WhatsAppGroupConnection | null>(
 		() => cache.peekWhatsAppGroups() ?? null,
@@ -179,7 +187,13 @@ export function VisualPlanningWhatsApp({
 		(linkedSenderId || readyConnection);
 	const canAddress =
 		target === "direct" ? Boolean(recipient) : Boolean(group && groupSender);
-	const outgoingMessage = planningWhatsAppMessageWithReportingNote(message);
+	const siteContact =
+		siteContactDraft ?? cache.peekWhatsAppSiteContact(lastWhatsAppSiteContact);
+	const contactPreview = normalizePlanningWhatsAppSiteContact(siteContact);
+	const outgoingMessage = planningWhatsAppMessageWithReportingNote(
+		message,
+		contactPreview,
+	);
 	const messageTooLong =
 		outgoingMessage.length > PLANNING_WHATSAPP_MESSAGE_LIMIT;
 	const id = useId();
@@ -201,12 +215,17 @@ export function VisualPlanningWhatsApp({
 				...(group && groupSender
 					? { group: { id: group.id, sender: groupSender } }
 					: {}),
-				message: outgoingMessage,
+				message: planningWhatsAppMessageWithReportingNote(message),
+				siteContact: contactPreview,
 				clientRequestId: crypto.randomUUID(),
 				images,
 			},
 			`${plan.work} · ${group?.name ?? contact?.name ?? recipient}`,
-			onSendResult,
+			(result) => {
+				if (result.siteContact)
+					cache.rememberWhatsAppSiteContact(result.siteContact);
+				onSendResult?.(result);
+			},
 		);
 	}
 	return (
@@ -215,6 +234,7 @@ export function VisualPlanningWhatsApp({
 			onOpenChange={(next) => {
 				if (next) {
 					setMessage(planningWhatsAppTemplateMessage(plan));
+					setSiteContactDraft(undefined);
 					setTarget("direct");
 					setGroupId("");
 					setLinkedSenderId(undefined);
@@ -430,13 +450,32 @@ export function VisualPlanningWhatsApp({
 										setMessage(normalizePlanningWhatsAppMessage(message))
 									}
 								/>
+								<div className="space-y-2">
+									<Label htmlFor={`${id}-site-contact`}>
+										{PLANNING_WHATSAPP_SITE_CONTACT_LABEL}
+									</Label>
+									<Input
+										id={`${id}-site-contact`}
+										value={siteContact}
+										placeholder="Vārds, tālruņa numurs"
+										maxLength={PLANNING_WHATSAPP_SITE_CONTACT_LIMIT}
+										onChange={(event) =>
+											setSiteContactDraft(event.target.value)
+										}
+									/>
+								</div>
+								{contactPreview ? (
+									<p className="break-words text-sm">
+										<strong>{PLANNING_WHATSAPP_SITE_CONTACT_LABEL}:</strong>{" "}
+										{contactPreview}
+									</p>
+								) : null}
 								<p className="whitespace-pre-wrap text-sm">
 									{LIMENI_TASK_REPORTING_NOTE}
 								</p>
 								{messageTooLong ? (
 									<p role="alert" className="text-xs text-destructive">
-										Ziņa kopā ar piezīmi pārsniedz{" "}
-										{PLANNING_WHATSAPP_MESSAGE_LIMIT} rakstzīmes.
+										Ziņa pārsniedz {PLANNING_WHATSAPP_MESSAGE_LIMIT} rakstzīmes.
 									</p>
 								) : null}
 							</div>

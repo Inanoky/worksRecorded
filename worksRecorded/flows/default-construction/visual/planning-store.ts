@@ -288,6 +288,7 @@ export async function loadVisualPlanningProjectData(
 export function visualPlansForLocation(
 	location: string,
 	data: Awaited<ReturnType<typeof loadVisualPlanningProjectData>>,
+	userId: string,
 ) {
 	const { site, contactRows, organizationContacts, actualRows, whatsAppSends } =
 		data;
@@ -313,7 +314,20 @@ export function visualPlansForLocation(
 		];
 	});
 	const today = plannerToday();
+	const lastSiteContact = whatsAppSends.find(
+		(send) =>
+			send.senderUserId === userId &&
+			send.status === "sent" &&
+			send.siteContact != null,
+	);
 	const result = {
+		lastWhatsAppSiteContact: lastSiteContact
+			? {
+					value: lastSiteContact.siteContact ?? "",
+					sendId: lastSiteContact.id,
+					createdAt: lastSiteContact.createdAt.toISOString(),
+				}
+			: null,
 		today,
 		...(sectionCatalogForProject(site.name).length
 			? {
@@ -385,7 +399,10 @@ export function visualPlansForLocation(
 	return {
 		...result,
 		sections: readVisualSections(config, site.name),
-	} as typeof result & { sections?: string[] };
+	} as Omit<typeof result, "lastWhatsAppSiteContact"> & {
+		sections?: string[];
+		lastWhatsAppSiteContact?: (typeof result)["lastWhatsAppSiteContact"];
+	};
 }
 
 export async function listVisualPlans(
@@ -399,6 +416,7 @@ export async function listVisualPlans(
 	return visualPlansForLocation(
 		drawing.state.location,
 		await loadVisualPlanningProjectData(siteId, row.organizationId),
+		userId,
 	);
 }
 

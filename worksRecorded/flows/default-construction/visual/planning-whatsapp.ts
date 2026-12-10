@@ -1,6 +1,26 @@
 import type { VisualPlan } from "./planning-model";
 
 export const PLANNING_WHATSAPP_MESSAGE_LIMIT = 900;
+export const PLANNING_WHATSAPP_SITE_CONTACT_LIMIT = 120;
+export const PLANNING_WHATSAPP_SITE_CONTACT_LABEL = "Objekta kontaktpersona";
+
+export type PlanningWhatsAppSiteContact = {
+	value: string;
+	sendId: string;
+	createdAt: string;
+};
+
+export function newerWhatsAppSiteContact(
+	contact: PlanningWhatsAppSiteContact,
+	previous?: PlanningWhatsAppSiteContact | null,
+) {
+	return (
+		!previous ||
+		contact.createdAt > previous.createdAt ||
+		(contact.createdAt === previous.createdAt &&
+			contact.sendId > previous.sendId)
+	);
+}
 export const LIMENI_TASK_REPORTING_NOTE =
 	"Piezīme: Norādot paveikto darbu whatsapp jābūt norādītai precīzai objekta adresei, kas tika darīts, PRECĪZI iezīmētai darbu zonai, jābūt norādītam darbu apjomam m2 un iztērētajam materiālam. UZ ŠO ZIŅU NEATBILDĒT! SĪKĀKS INFO PIE ARTURA +371 29 484 894";
 
@@ -43,11 +63,26 @@ export function normalizePlanningWhatsAppTemplateText(value: string) {
 	return value.replace(/\s+/gu, " ").trim();
 }
 
-export function planningWhatsAppMessageWithReportingNote(value: string) {
+export function normalizePlanningWhatsAppSiteContact(value: string) {
+	return value.replace(/\s+/gu, " ").trim();
+}
+
+export function planningWhatsAppMessageWithReportingNote(
+	value: string,
+	siteContact?: string,
+) {
 	const description = normalizePlanningWhatsAppMessage(
 		value.replaceAll(LIMENI_TASK_REPORTING_NOTE, ""),
 	);
-	return description ? `${description}\n\n${LIMENI_TASK_REPORTING_NOTE}` : "";
+	if (!description) return "";
+	const contact = normalizePlanningWhatsAppSiteContact(siteContact ?? "");
+	return [
+		description,
+		...(contact
+			? [`*${PLANNING_WHATSAPP_SITE_CONTACT_LABEL}:* ${contact}`]
+			: []),
+		LIMENI_TASK_REPORTING_NOTE,
+	].join("\n\n");
 }
 
 export function planningWhatsAppTemplateMessage(plan: VisualPlan) {

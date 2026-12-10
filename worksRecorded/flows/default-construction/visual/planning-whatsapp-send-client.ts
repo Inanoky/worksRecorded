@@ -1,9 +1,11 @@
 import type { PlanningImage } from "./planning-image";
 import { preparePlanningImageForSend } from "./planning-share-client";
+import type { PlanningWhatsAppSiteContact } from "./planning-whatsapp";
 
 export type PlanningWhatsAppSendResult = {
 	sendId: string;
 	status: "sent" | "partial" | "failed" | "processing";
+	siteContact?: PlanningWhatsAppSiteContact;
 	items: Array<{
 		ordinal: number;
 		page: number;
@@ -34,6 +36,7 @@ export async function sendPlanningWhatsAppTask(args: {
 	recipient: string;
 	group?: { id: string; sender: string };
 	message: string;
+	siteContact: string;
 	clientRequestId: string;
 	images: PlanningImage[];
 	signal: AbortSignal;
@@ -47,6 +50,7 @@ export async function sendPlanningWhatsAppTask(args: {
 		form.set("groupSender", args.group.sender);
 	}
 	form.set("message", args.message);
+	form.set("siteContact", args.siteContact);
 	form.set("clientRequestId", args.clientRequestId);
 	form.set(
 		"imageMetadata",

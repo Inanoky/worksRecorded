@@ -1602,6 +1602,77 @@ it("prepares images before opening and sends to the assigned contact without ask
 	);
 });
 
+it("remembers a successful site contact and lets the sender clear it", async () => {
+	jest.mocked(getVisualPlanning).mockResolvedValue({
+		...emptyIndex,
+		contacts: [planningContact],
+		plans: [{ ...indexedPlan, contactId: planningContact.id }],
+	});
+	const send = jest.mocked(sendPlanningWhatsAppTask);
+	let sentCount = 0;
+	send.mockImplementation(async ({ siteContact }) => {
+		const id = String(++sentCount);
+		return {
+			sendId: id,
+			status: "sent",
+			siteContact: {
+				value: siteContact,
+				sendId: id,
+				createdAt: `2026-12-10T12:00:0${id}Z`,
+			},
+			items: [],
+		};
+	});
+	render(
+		<VisualPlanningPanel
+			siteId="site"
+			drawing={drawing}
+			sidebarOpen
+			onDirtyChange={jest.fn()}
+		/>,
+	);
+	openPlanDetails(
+		await screen.findByRole("button", { name: /Smilts.*12\.10\.2026/ }),
+	);
+	const openDialog = () => {
+		fireEvent.click(screen.getByRole("button", { name: "Nosūtīt uzdevumu" }));
+		return within(screen.getByRole("dialog", { name: "Nosūtīt uzdevumu" }));
+	};
+	const edit = (value: string) =>
+		fireEvent.change(screen.getByLabelText("Objekta kontaktpersona"), {
+			target: { value },
+		});
+	let dialog = openDialog();
+	expect(dialog.getByLabelText("Objekta kontaktpersona")).toHaveValue("");
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: "Nosūtīt" })).toBeEnabled(),
+	);
+	edit("Jānis Bērziņš, +371 20 000 003");
+	expect(dialog.getByText("Objekta kontaktpersona:")).toBeVisible();
+	await act(async () =>
+		fireEvent.click(dialog.getByRole("button", { name: "Nosūtīt" })),
+	);
+	dialog = openDialog();
+	expect(dialog.getByLabelText("Objekta kontaktpersona")).toHaveValue(
+		"Jānis Bērziņš, +371 20 000 003",
+	);
+	edit("Neizmantots kontakts");
+	fireEvent.click(dialog.getByRole("button", { name: "Atcelt" }));
+	dialog = openDialog();
+	expect(dialog.getByLabelText("Objekta kontaktpersona")).toHaveValue(
+		"Jānis Bērziņš, +371 20 000 003",
+	);
+	edit("");
+	expect(dialog.queryByText("Objekta kontaktpersona:")).not.toBeInTheDocument();
+	await act(async () =>
+		fireEvent.click(dialog.getByRole("button", { name: "Nosūtīt" })),
+	);
+	expect(send).toHaveBeenLastCalledWith(
+		expect.objectContaining({ siteContact: "" }),
+	);
+	expect(openDialog().getByLabelText("Objekta kontaktpersona")).toHaveValue("");
+});
+
 it("opens saved WhatsApp groups from cache while checking the connection in the background", async () => {
 	const groups = jest.mocked(readWhatsAppGroups);
 	groups.mockResolvedValue({

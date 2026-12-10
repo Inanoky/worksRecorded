@@ -48,6 +48,7 @@ jest.mock("@/lib/utils/db", () => ({
 import {
 	LIMENI_TASK_REPORTING_NOTE,
 	PLANNING_WHATSAPP_MESSAGE_LIMIT,
+	planningWhatsAppMessageWithReportingNote,
 } from "./planning-whatsapp";
 import {
 	refreshWasenderTaskSend,
@@ -173,6 +174,8 @@ beforeEach(() => {
 	sendUpdate.mockResolvedValue({});
 	sendFindUniqueOrThrow.mockImplementation(async () => ({
 		id: "send-1",
+		createdAt: new Date("2026-12-10T12:00:00Z"),
+		siteContact: sendCreate.mock.calls.at(-1)?.[0].data.siteContact,
 		provider: sendCreate.mock.calls.at(-1)?.[0].data.provider ?? "meta",
 		status: sendUpdate.mock.calls.at(-1)?.[0].data.status ?? "processing",
 		items,
@@ -181,6 +184,8 @@ beforeEach(() => {
 
 it("sends a task and section through WaSenderAPI and confirms them through receipts without resending", async () => {
 	const request = groupRequest();
+	const siteContact = "Līga Kalniņa, +371 20 000 002";
+	Object.assign(request.input, { siteContact });
 	let message = 0;
 	let sent = false;
 	const fetchMock = jest.fn(
@@ -231,7 +236,10 @@ it("sends a task and section through WaSenderAPI and confirms them through recei
 		expect(JSON.parse(String(init.body)).to).toBe(request.input.groupId);
 	}
 	expect(JSON.parse(String(posts[0][1].body))).toMatchObject({
-		text: expect.stringContaining(LIMENI_TASK_REPORTING_NOTE),
+		text: planningWhatsAppMessageWithReportingNote(
+			request.input.message,
+			siteContact,
+		),
 		imageUrl: "https://example.com/item-1",
 	});
 	expect(JSON.parse(String(posts[1][1].body))).toMatchObject({
@@ -258,6 +266,7 @@ it("sends a task and section through WaSenderAPI and confirms them through recei
 		refreshWasenderTaskSend(request.userId, request.siteId, "send-1"),
 	).resolves.toMatchObject({
 		status: "sent",
+		siteContact: { value: siteContact, sendId: "send-1" },
 		items: [{ status: "sent" }, { status: "sent" }],
 	});
 	expect(
@@ -663,6 +672,7 @@ it("continues after a provider failure and retries only the failed item", async 
 	sendFindUnique.mockResolvedValue({
 		id: "send-1",
 		siteId: "site-1",
+		senderUserId: "user-1",
 		planId: input.planId,
 		planVersion: input.planVersion,
 		recipient: input.recipient,
@@ -812,13 +822,58 @@ it("sends a PT-10-1 drawing with the shared template and section code", async ()
 	});
 });
 
+it.each(["Jānis Bērziņš, +371 20 000 003", ""])(
+	"uses the existing Meta task template and records the explicit contact %j",
+	async (siteContact) => {
+		const request = validRequest();
+		Object.assign(request.input, { siteContact });
+		businessNumberFindFirst.mockResolvedValue({
+			businessPhoneNumberId: "limeni-phone-id",
+			credentialProfile: "limeni-dedicated",
+			templateName: "limeni_work_task_v2",
+			templateLanguage: "lv",
+		});
+		global.fetch = jest.fn(
+			async (url: RequestInfo | URL) =>
+				({
+					ok: true,
+					json: async () =>
+						String(url).endsWith("/media")
+							? { id: "media" }
+							: { messages: [{ id: "wamid.contact" }] },
+				}) as Response,
+		) as typeof fetch;
+		const result = await sendVisualPlanningWhatsAppTask(request);
+		const bodies = jest
+			.mocked(global.fetch)
+			.mock.calls.filter(([url]) => String(url).endsWith("/messages"))
+			.map(([, init]) => JSON.parse(String(init?.body)));
+		expect(bodies[0].template.name).toBe("limeni_work_task_v2");
+		expect(bodies[0].template.components[1].parameters[0]).toEqual({
+			type: "text",
+			parameter_name: "uzdevuma_apraksts",
+			text: [
+				request.input.message,
+				...(siteContact ? [`*Objekta kontaktpersona:* ${siteContact}`] : []),
+				LIMENI_TASK_REPORTING_NOTE,
+			].join(" "),
+		});
+		expect(bodies[1].template.name).toBe("limeni_section_drawing_v1");
+		expect(sendCreate.mock.calls[0][0].data.siteContact).toBe(siteContact);
+		expect(result.siteContact).toMatchObject({
+			value: siteContact,
+			sendId: "send-1",
+		});
+	},
+);
+
 it("rejects a task that fits only without the reporting note before sending anything", async () => {
 	const request = validRequest();
 	request.input.message = "A".repeat(PLANNING_WHATSAPP_MESSAGE_LIMIT);
 	const fetchMock = jest.fn();
 	global.fetch = fetchMock as typeof fetch;
 	await expect(sendVisualPlanningWhatsAppTask(request)).rejects.toThrow(
-		"Ziņa kopā ar piezīmi pārsniedz",
+		"Ziņa pārsniedz",
 	);
 	expect(sendCreate).not.toHaveBeenCalled();
 	expect(fetchMock).not.toHaveBeenCalled();

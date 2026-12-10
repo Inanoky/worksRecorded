@@ -72,6 +72,7 @@ export async function POST(
 				groupId: form.get("groupId") ?? undefined,
 				groupSender: form.get("groupSender") ?? undefined,
 				message: form.get("message"),
+				siteContact: form.get("siteContact") ?? undefined,
 				clientRequestId: form.get("clientRequestId"),
 				images: JSON.parse(String(form.get("imageMetadata"))),
 			},

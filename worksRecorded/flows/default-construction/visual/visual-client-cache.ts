@@ -18,6 +18,10 @@ import {
 	type VisualPlanProgressEntry,
 } from "./planning-model";
 import { PlanningSaveQueue, planningItem } from "./planning-save-queue";
+import {
+	newerWhatsAppSiteContact,
+	type PlanningWhatsAppSiteContact,
+} from "./planning-whatsapp";
 import type { PreparedPreview } from "./prepared-preview-model";
 import type { PersistentProjectCache } from "./project-persistent-cache";
 import type { LimeniProjectSnapshot } from "./project-snapshot-store";
@@ -72,10 +76,25 @@ export class VisualClientCache {
 	private suspended = false;
 	private planningImages = new PlanningImageCache();
 	private whatsAppGroups?: CacheEntry<WhatsAppGroupConnection>;
+	private recentlySentSiteContact?: CacheEntry<PlanningWhatsAppSiteContact>;
 	private whatsAppGroupRequest?: {
 		controller: AbortController;
 		promise: Promise<WhatsAppGroupConnection>;
 	};
+
+	rememberWhatsAppSiteContact(contact: PlanningWhatsAppSiteContact) {
+		if (newerWhatsAppSiteContact(contact, this.recentlySentSiteContact?.value))
+			this.recentlySentSiteContact = { value: contact, updatedAt: this.now() };
+	}
+
+	peekWhatsAppSiteContact(saved?: PlanningWhatsAppSiteContact | null) {
+		const recent = this.recentlySentSiteContact;
+		return recent &&
+			this.isFresh(recent) &&
+			newerWhatsAppSiteContact(recent.value, saved)
+			? recent.value.value
+			: (saved?.value ?? "");
+	}
 
 	peekWhatsAppGroups() {
 		return this.whatsAppGroups?.value;
@@ -1104,6 +1123,7 @@ export class VisualClientCache {
 
 	clear() {
 		this.planningImages.clear();
+		this.recentlySentSiteContact = undefined;
 		this.setWhatsAppGroups();
 		this.tileAbort.abort();
 		this.tileAbort = new AbortController();

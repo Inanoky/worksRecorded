@@ -12,8 +12,10 @@ import {
 import { VISUAL_PLAN_TYPE, visualPlanAreasSchema } from "./planning-model";
 import {
 	normalizePlanningWhatsAppMessage,
+	normalizePlanningWhatsAppSiteContact,
 	normalizePlanningWhatsAppTemplateText,
 	PLANNING_WHATSAPP_MESSAGE_LIMIT,
+	PLANNING_WHATSAPP_SITE_CONTACT_LIMIT,
 	planningWhatsAppMessageWithReportingNote,
 } from "./planning-whatsapp";
 import {
@@ -55,6 +57,11 @@ const sendInputSchema = z
 			.string()
 			.transform(normalizePlanningWhatsAppMessage)
 			.pipe(z.string().min(1).max(PLANNING_WHATSAPP_MESSAGE_LIMIT)),
+		siteContact: z
+			.string()
+			.transform(normalizePlanningWhatsAppSiteContact)
+			.pipe(z.string().max(PLANNING_WHATSAPP_SITE_CONTACT_LIMIT))
+			.optional(),
 		clientRequestId: z.string().uuid(),
 		images: z
 			.array(
@@ -242,6 +249,15 @@ async function resultForSend(sendId: string) {
 	return {
 		sendId: send.id,
 		status: send.status as "sent" | "partial" | "failed" | "processing",
+		...(send.status === "sent" && send.siteContact != null
+			? {
+					siteContact: {
+						value: send.siteContact,
+						sendId: send.id,
+						createdAt: send.createdAt.toISOString(),
+					},
+				}
+			: {}),
 		items: send.items.map(
 			(item): SendResultItem => ({
 				ordinal: item.ordinal,
@@ -452,7 +468,10 @@ export async function sendVisualPlanningWhatsAppTask(args: {
 	const token = businessNumber
 		? getWhatsAppBusinessToken(businessNumber.credentialProfile)
 		: null;
-	const message = planningWhatsAppMessageWithReportingNote(input.message);
+	const message = planningWhatsAppMessageWithReportingNote(
+		input.message,
+		input.siteContact,
+	);
 	const idempotencyKey = `${access.organizationId}:${input.clientRequestId}`;
 	let send = await prisma.whatsAppTaskSend.findUnique({
 		where: { idempotencyKey },
@@ -464,14 +483,15 @@ export async function sendVisualPlanningWhatsAppTask(args: {
 		);
 		if (
 			send.siteId !== args.siteId ||
+			send.senderUserId !== args.userId ||
 			send.planId !== input.planId ||
 			send.planVersion !== input.planVersion ||
 			send.recipient !== recipient ||
 			send.provider !== (group ? "wasender" : "meta") ||
 			(group &&
-				(send.senderUserId !== args.userId ||
-					send.senderAddress !== group.phone ||
+				(send.senderAddress !== group.phone ||
 					send.wasenderConnectionId !== group.connectionId)) ||
+			(send.siteContact ?? undefined) !== input.siteContact ||
 			planningWhatsAppMessageWithReportingNote(send.message) !== message ||
 			existingItems.length !== input.images.length ||
 			existingItems.some(
@@ -486,7 +506,7 @@ export async function sendVisualPlanningWhatsAppTask(args: {
 		if (!message) throw new Error("Ievadiet darba uzdevuma ziņu.");
 		if (message.length > PLANNING_WHATSAPP_MESSAGE_LIMIT)
 			throw new Error(
-				`Ziņa kopā ar piezīmi pārsniedz ${PLANNING_WHATSAPP_MESSAGE_LIMIT} rakstzīmes.`,
+				`Ziņa pārsniedz ${PLANNING_WHATSAPP_MESSAGE_LIMIT} rakstzīmes.`,
 			);
 		send = await prisma.whatsAppTaskSend.create({
 			data: {
@@ -507,6 +527,7 @@ export async function sendVisualPlanningWhatsAppTask(args: {
 						}
 					: {}),
 				message,
+				siteContact: input.siteContact,
 				items: {
 					create: input.images.map((image, ordinal) => ({
 						ordinal,

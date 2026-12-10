@@ -130,7 +130,7 @@ export async function loadLimeniProjectAssets(
 				: null;
 		return {
 			drawing,
-			planning: visualPlansForLocation(state.location, planning),
+			planning: visualPlansForLocation(state.location, planning, userId),
 			preview,
 		};
 	});
