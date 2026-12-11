@@ -80,17 +80,21 @@ export function PlanTableColumns({
 	bisEnabled,
 	showPlan = true,
 	columnWeights,
-	afterActionFields = [],
+	columnWidths,
+	beforeActionFields = [],
 	trailingFields = [],
 	hideBisStatus = false,
+	showManHours = true,
 }: {
 	fields: string[];
 	bisEnabled: boolean;
 	showPlan?: boolean;
 	columnWeights?: Record<string, number>;
-	afterActionFields?: string[];
+	columnWidths?: Record<string, number>;
+	beforeActionFields?: string[];
 	trailingFields?: string[];
 	hideBisStatus?: boolean;
+	showManHours?: boolean;
 }) {
 	const weights: Record<string, number> = {
 		createdAt: 5,
@@ -107,16 +111,18 @@ export function PlanTableColumns({
 		if (showPlan && (field === "Works" || field === "Amounts"))
 			columns.push({ key: `plan-${field}`, weight: weights[field] });
 		columns.push({ key: field, weight: weights[field] ?? 7 });
-		if (field === "TimeInvolved")
-			columns.push({ key: "man-hours", weight: 6 }, { key: "cost", weight: 7 });
+		if (field === "TimeInvolved") {
+			if (showManHours) columns.push({ key: "man-hours", weight: 6 });
+			columns.push({ key: "cost", weight: 7 });
+		}
 	}
 	if (bisEnabled) {
 		columns.push({ key: "bis", weight: 7 });
 		if (!hideBisStatus) columns.push({ key: "status", weight: 7 });
 	}
-	columns.push({ key: "action", weight: 4 });
-	for (const field of afterActionFields)
+	for (const field of beforeActionFields)
 		columns.push({ key: field, weight: weights[field] ?? 7 });
+	columns.push({ key: "action", weight: 4 });
 	columns.push({ key: "source", weight: 4 });
 	for (const field of trailingFields)
 		columns.push({ key: field, weight: weights[field] ?? 7 });
@@ -135,7 +141,11 @@ export function PlanTableColumns({
 			{columns.map((column) => (
 				<col
 					key={column.key}
-					style={{ width: `${(column.weight / total) * 100}%` }}
+					style={{
+						width: columnWidths
+							? columnWidths[column.key]
+							: `${(column.weight / total) * 100}%`,
+					}}
 				/>
 			))}
 		</colgroup>
@@ -223,7 +233,7 @@ export function PlanOnlyRow({
 	fields,
 	bisEnabled,
 	getAlignment = defaultAlignment,
-	afterActionFields = [],
+	beforeActionFields = [],
 	trailingFields = [],
 	hideBisStatus = false,
 }: {
@@ -231,7 +241,7 @@ export function PlanOnlyRow({
 	fields: string[];
 	bisEnabled: boolean;
 	getAlignment?: (field: string) => Alignment;
-	afterActionFields?: string[];
+	beforeActionFields?: string[];
 	trailingFields?: string[];
 	hideBisStatus?: boolean;
 }) {
@@ -257,12 +267,12 @@ export function PlanOnlyRow({
 					) : null}
 				</>
 			) : null}
-			<TableCell className={`${planCellClass} text-center`}>—</TableCell>
-			{afterActionFields.map((field) => (
+			{beforeActionFields.map((field) => (
 				<TableCell key={field} className={`${planCellClass} text-center`}>
 					—
 				</TableCell>
 			))}
+			<TableCell className={`${planCellClass} text-center`}>—</TableCell>
 			<TableCell className={`${planCellClass} text-center`}>—</TableCell>
 			{trailingFields.map((field) => (
 				<TableCell key={field} className={planCellClass}>

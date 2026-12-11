@@ -67,6 +67,50 @@ describe("plan table alignment", () => {
 		);
 		expect(container.querySelectorAll("col")).toHaveLength(17);
 	});
+
+	it("reserves compact widths and leaves comments free to fill the table", () => {
+		const { container } = render(
+			<table>
+				<PlanTableColumns
+					fields={["diaryNumber", "Amounts", "TimeInvolved", "Comments"]}
+					bisEnabled
+					showPlan={false}
+					showManHours={false}
+					hideBisStatus
+					beforeActionFields={["ProdevBisReview"]}
+					columnWidths={{
+						select: 32,
+						diaryNumber: 92,
+						Amounts: 72,
+						TimeInvolved: 78,
+						cost: 84,
+						bis: 146,
+						ProdevBisReview: 120,
+						action: 52,
+						source: 56,
+					}}
+				/>
+			</table>,
+		);
+		expect(
+			Array.from(
+				container.querySelectorAll("col"),
+				(column) => column.style.width,
+			),
+		).toEqual([
+			"32px",
+			"92px",
+			"72px",
+			"78px",
+			"84px",
+			"",
+			"146px",
+			"120px",
+			"52px",
+			"56px",
+		]);
+	});
+
 	it("fits configured KUCE and BIS work columns alongside every diary control", () => {
 		const diaryFields = [
 			"Date",
