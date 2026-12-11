@@ -42,7 +42,13 @@ import { useDiaryRevalidation } from "@/flows/default-construction/frontend/useD
 import { mergeDiaryEditChanges, type DiaryEditChanges } from "@/flows/default-construction/lib/diary-edit";
 import { patchProject } from "@/flows/default-construction/visual/project-sync";
 import type { ProdevBisReview, ProdevBisReviewUpdate } from "@/lib/site-diary/prodev-bis-review";
-import { getProdevBisWorkUrl, type ProdevBisWorkLink, type ProdevMaterialDraftLink } from "@/lib/site-diary/prodev-bis-work-link";
+import {
+  getProdevBisMaterialReceiptUrl,
+  getProdevBisWorkUrl,
+  type ProdevBisMaterialReceiptLink,
+  type ProdevBisWorkLink,
+  type ProdevMaterialDraftLink,
+} from "@/lib/site-diary/prodev-bis-work-link";
 import { ProdevBisReviewBadge } from "./ProdevBisReviewBadge";
 import { useProdevBisReview } from "./useProdevBisReview";
 import { useDiarySaveQueue } from "@/flows/default-construction/frontend/DiarySaveProvider";
@@ -299,6 +305,7 @@ type DiaryRow = {
   prodevBisReview?: ProdevBisReview;
   prodevBisReviewGroupId?: string;
   prodevBisWorkLink?: ProdevBisWorkLink;
+  prodevBisMaterialReceiptLink?: ProdevBisMaterialReceiptLink;
   prodevMaterialDeliveryDraft?: ProdevMaterialDraftLink;
   [key: string]: any;
 };
@@ -942,6 +949,7 @@ export default function SiteDiaryCalendar({
   const canSendToBis = (row: DiaryRow) =>
     !prodevBisReview || (
       !row.prodevBisWorkLink &&
+      !row.prodevBisMaterialReceiptLink &&
       !row.prodevMaterialDeliveryDraft &&
       row.prodevBisReview?.status === "send_to_bis"
     );
@@ -3608,13 +3616,18 @@ export default function SiteDiaryCalendar({
     if (prodevBisReview && row.prodevMaterialDeliveryDraft) {
       return renderProdevMaterialDraftLink(row.prodevMaterialDeliveryDraft);
     }
-    const link = prodevBisReview ? row.prodevBisWorkLink : undefined;
+    const work = prodevBisReview ? row.prodevBisWorkLink : undefined;
+    const receipt = prodevBisReview ? row.prodevBisMaterialReceiptLink : undefined;
+    const link = work ?? receipt;
+    const linkUrl = work
+      ? getProdevBisWorkUrl(work)
+      : receipt && getProdevBisMaterialReceiptUrl(receipt);
     const className = "inline-flex min-h-6 max-w-full items-center gap-1 rounded px-1 text-left text-xs font-medium text-blue-700 dark:text-blue-300 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600";
-    if (link) {
+    if (link && linkUrl) {
       return (
         <>
           <a
-            href={getProdevBisWorkUrl(link)}
+            href={linkUrl}
             target="_blank"
             rel="noopener noreferrer"
             className={className}
@@ -3623,7 +3636,7 @@ export default function SiteDiaryCalendar({
             Nr. {link.number}
             <ExternalLink aria-hidden="true" className="h-3 w-3 shrink-0" />
           </a>
-          {link.materialDrafts?.map(renderProdevMaterialDraftLink)}
+          {work?.materialDrafts?.map(renderProdevMaterialDraftLink)}
         </>
       );
     }
@@ -3640,6 +3653,9 @@ export default function SiteDiaryCalendar({
 
   const renderDiaryBisAction = (row: DiaryRow) => {
     if (row.externalBisRecordUrl) return compactDiaryTable ? null : renderExternalBisRecord(row.externalBisRecordUrl);
+    if (prodevBisReview && row.prodevBisMaterialReceiptLink) {
+      return compactDiaryTable ? null : renderDiaryBisLink(row);
+    }
     if (prodevBisReview && (row.prodevBisWorkLink || row.prodevMaterialDeliveryDraft)) return null;
 
     const approvalStatus = (row.id ? bisApprovalStatusByRowId[row.id] : undefined)

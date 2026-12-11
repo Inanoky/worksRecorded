@@ -16,8 +16,10 @@ import {
 	readProdevBisReviewGroupId,
 } from "@/lib/site-diary/prodev-bis-review";
 import {
+	type ProdevBisMaterialReceiptLink,
 	type ProdevBisWorkLink,
 	type ProdevMaterialDraftLink,
+	readProdevBisMaterialReceiptLink,
 	readProdevBisWorkLink,
 	readProdevMaterialDeliveryDraft,
 } from "@/lib/site-diary/prodev-bis-work-link";
@@ -44,6 +46,7 @@ export type ConstructionDiaryListRow = ReturnType<
 	prodevBisReview?: ProdevBisReview;
 	prodevBisReviewGroupId?: string;
 	prodevBisWorkLink?: ProdevBisWorkLink;
+	prodevBisMaterialReceiptLink?: ProdevBisMaterialReceiptLink;
 	prodevMaterialDeliveryDraft?: ProdevMaterialDraftLink;
 	beginSalaryAllocation?: DefaultConstructionCostRecord["beginSalaryAllocation"];
 	sectionMapping?: ReturnType<typeof readSectionMappingSource>;
@@ -57,7 +60,12 @@ export function mapConstructionDiaryListRecord(
 	const prodevBisReview = readProdevBisReview(rec.evalMetadata);
 	const prodevBisReviewGroupId = readProdevBisReviewGroupId(rec.evalMetadata);
 	const prodevBisWorkLink = readProdevBisWorkLink(rec.evalMetadata);
-	const prodevMaterialDeliveryDraft = readProdevMaterialDeliveryDraft(rec.evalMetadata);
+	const prodevBisMaterialReceiptLink = readProdevBisMaterialReceiptLink(
+		rec.evalMetadata,
+	);
+	const prodevMaterialDeliveryDraft = readProdevMaterialDeliveryDraft(
+		rec.evalMetadata,
+	);
 	return {
 		...mapCommonDiaryListRecord(rec),
 		...(typeof rec.diaryNumber === "number"
@@ -66,6 +74,7 @@ export function mapConstructionDiaryListRecord(
 		...(prodevBisReview ? { prodevBisReview } : {}),
 		...(prodevBisReviewGroupId ? { prodevBisReviewGroupId } : {}),
 		...(prodevBisWorkLink ? { prodevBisWorkLink } : {}),
+		...(prodevBisMaterialReceiptLink ? { prodevBisMaterialReceiptLink } : {}),
 		...(prodevMaterialDeliveryDraft ? { prodevMaterialDeliveryDraft } : {}),
 		sectionMapping: readSectionMappingSource(rec.evalMetadata),
 		...(cost

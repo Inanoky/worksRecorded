@@ -253,26 +253,27 @@ describe("BIS estimate quantity units", () => {
 				.attributes.description,
 		).toBe("Esošās apmales demontāža");
 	});
-	test("prevents a ProDev daily row linked to a draft from exporting a duplicate", async () => {
-		siteDiaryFindUniqueMock.mockResolvedValue({
-			id: "record-1",
-			siteId: "site-1",
-			Site: { organization: { name: "ProDev" } },
-			evalMetadata: {
-				prodevBisReview: { status: "send_to_bis", version: 1, history: [] },
-				prodevBisWorkLink: {
-					caseId: "853517",
-					recordId: "8061037",
-					number: "10",
-					status: "draft",
+	test.each([
+		["prodevBisWorkLink", "8061037", "10"],
+		["bisMaterialReceipt", "8116003", "16"],
+	])(
+		"blocks duplicate exports for ProDev %s links",
+		async (linkKey, recordId, number) => {
+			siteDiaryFindUniqueMock.mockResolvedValue({
+				id: "record-1",
+				siteId: "site-1",
+				Site: { organization: { name: "ProDev" } },
+				evalMetadata: {
+					prodevBisReview: { status: "send_to_bis", version: 1, history: [] },
+					[linkKey]: { caseId: "853517", recordId, number, status: "draft" },
 				},
-			},
-		});
-		await expect(sendSiteDiaryRecordToBis("record-1", options)).rejects.toThrow(
-			"jau ir piesaistīts BIS ierakstam",
-		);
-		expect(bisFetch).not.toHaveBeenCalled();
-	});
+			});
+			await expect(
+				sendSiteDiaryRecordToBis("record-1", options),
+			).rejects.toThrow("jau ir piesaistīts BIS ierakstam");
+			expect(bisFetch).not.toHaveBeenCalled();
+		},
+	);
 	test("accepts a quantity already entered in the estimate unit without converting it twice", async () => {
 		await sendSiteDiaryRecordToBis("record-1", {
 			...options,

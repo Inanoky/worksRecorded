@@ -56,6 +56,7 @@ import { getProdevBisWorkDescription } from "@/lib/bis/work-description";
 import { isProdevOrganization } from "@/lib/branding/prodev";
 import { readProdevBisReview } from "@/lib/site-diary/prodev-bis-review";
 import {
+  readProdevBisMaterialReceiptLink,
   readProdevBisWorkLink,
   readProdevMaterialDeliveryDraft,
 } from "@/lib/site-diary/prodev-bis-work-link";
@@ -3676,7 +3677,10 @@ export async function sendSiteDiaryRecordToBis(
     if (readProdevMaterialDeliveryDraft(diaryRecord.evalMetadata)) {
       throw new Error("Materiālu piegādes melnraksts ir pieejams Noliktavā.");
     }
-    if (readProdevBisWorkLink(diaryRecord.evalMetadata)) {
+    if (
+      readProdevBisWorkLink(diaryRecord.evalMetadata) ||
+      readProdevBisMaterialReceiptLink(diaryRecord.evalMetadata)
+    ) {
       throw new Error("Šis darbs jau ir piesaistīts BIS ierakstam.");
     }
     if (diaryRecord.archivedAt || readProdevBisReview(diaryRecord.evalMetadata)?.status !== "send_to_bis") {

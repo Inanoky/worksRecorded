@@ -1,5 +1,8 @@
 import { Prisma } from "@prisma/client";
-import { getProdevBisWorkUrl } from "@/lib/site-diary/prodev-bis-work-link";
+import {
+	getProdevBisMaterialReceiptUrl,
+	getProdevBisWorkUrl,
+} from "@/lib/site-diary/prodev-bis-work-link";
 import { createDefaultConstructionRecordCostCalculator } from "../lib/site-diary-productivity-settings";
 import {
 	constructionDiaryListSelect,
@@ -155,3 +158,34 @@ it("keeps a material delivery draft linked to Noliktava with a blank quantity", 
 		prodevMaterialDeliveryDraft: draft,
 	});
 });
+
+it.each([
+	["16", "8116003"],
+	["17", "8116005"],
+])(
+	"provides a direct BIS link for material receipt Nr. %s (%s)",
+	(number, recordId) => {
+		const reference = { caseId: "853517", recordId, number };
+		const row = mapConstructionDiaryListRecord({
+			BISId: null,
+			bisStatus: "draft",
+			evalMetadata: {
+				bisMaterialReceipt: {
+					...reference,
+					quantityBasis: "calculated_shortfall",
+				},
+			},
+		});
+
+		expect(row.BISId).toBeNull();
+		expect(row.bisStatus).toBe("draft");
+		expect(row.prodevMaterialDeliveryDraft).toBeUndefined();
+		expect(row.prodevBisMaterialReceiptLink).toEqual(reference);
+		const href =
+			row.prodevBisMaterialReceiptLink &&
+			getProdevBisMaterialReceiptUrl(row.prodevBisMaterialReceiptLink);
+		expect(href).toBe(
+			`https://bis.gov.lv/bisp/lv/portal/logbooks/received_construction_products/${recordId}/edit`,
+		);
+	},
+);
