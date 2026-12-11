@@ -267,7 +267,7 @@ const compactDiaryFieldWidths: Record<string, number> = {
   createdAt: 60,
   Date: 88,
   Location: 80,
-  Works: 170,
+  Works: 255,
   Units: 48,
   Amounts: 72,
   WorkersInvolved: 74,
@@ -4812,6 +4812,8 @@ export default function SiteDiaryCalendar({
                         !(stackUnitUnderQuantity && head === "Units"),
                       );
                       if (recordIdsEnabled) dayTableHeads.unshift("diaryNumber");
+                      const showWorkColumn = dayTableHeads.includes("Works");
+                      const commentsMinWidth = showWorkColumn ? 147 : 232;
                       const compactWidths = compactDiaryTable ? {
                         ...Object.fromEntries(dayTableHeads.filter(head => head !== "Comments").map(head => [
                           head,
@@ -4828,12 +4830,12 @@ export default function SiteDiaryCalendar({
                         } : {}),
                         ...(showDiaryBisColumn ? { bis: 146 } : {}),
                         ...(prodevBisReview ? { ProdevBisReview: 120 } : {}),
-                        ...(showDayPlan && dayTableHeads.includes("Works") ? { "plan-Works": 158 } : {}),
+                        ...(showDayPlan && showWorkColumn ? { "plan-Works": 158 } : {}),
                         ...(showDayPlan && dayTableHeads.includes("Amounts") ? { "plan-Amounts": 90 } : {}),
                       } : undefined;
                       const compactMinWidth = compactWidths
                         ? Object.values(compactWidths).reduce((total, width) => total + width, 0) +
-                          (dayTableHeads.includes("Comments") ? 232 : 0)
+                          (dayTableHeads.includes("Comments") ? commentsMinWidth : 0)
                         : undefined;
                       const unmatchedPlans = showDayPlan ? visiblePlanRows.filter((row) => row.date === group.key && row.actualIds.length === 0) : [];
                       const totalTasks = group.rows.length;
@@ -6593,7 +6595,12 @@ export default function SiteDiaryCalendar({
                                                       field === "Works") ? (
                                                     <button
                                                       type="button"
-                                                      className="line-clamp-4 text-left underline-offset-2 hover:text-blue-700 hover:underline"
+                                                      className={cn(
+                                                        "text-left underline-offset-2 hover:text-blue-700 hover:underline",
+                                                        compactDiaryTable && field === "Works"
+                                                          ? "whitespace-pre-wrap [overflow-wrap:anywhere]"
+                                                          : "line-clamp-4",
+                                                      )}
                                                       onClick={() =>
                                                         field === "Location"
                                                           ? defaultConstructionSummary.openLocationSummary(
