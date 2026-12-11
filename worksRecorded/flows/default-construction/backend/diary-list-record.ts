@@ -26,6 +26,7 @@ import type { DefaultConstructionCostRecord } from "../lib/site-diary-productivi
 
 export const constructionDiaryListSelect = {
 	...commonDiaryListSelect,
+	diaryNumber: true,
 	fimaNumber: true,
 	evalMetadata: true,
 } as const satisfies Prisma.sitediaryrecordsSelect;
@@ -33,6 +34,7 @@ export const constructionDiaryListSelect = {
 export type ConstructionDiaryListRow = ReturnType<
 	typeof mapCommonDiaryListRecord
 > & {
+	diaryNumber?: number;
 	fimaNumber?: number | null;
 	fimaExampleSources?: FimaExampleSources;
 	fimaBisRecords?: ReturnType<typeof readFimaBisRecordLinks>;
@@ -58,6 +60,9 @@ export function mapConstructionDiaryListRecord(
 	const prodevMaterialDeliveryDraft = readProdevMaterialDeliveryDraft(rec.evalMetadata);
 	return {
 		...mapCommonDiaryListRecord(rec),
+		...(typeof rec.diaryNumber === "number"
+			? { diaryNumber: rec.diaryNumber }
+			: {}),
 		...(prodevBisReview ? { prodevBisReview } : {}),
 		...(prodevBisReviewGroupId ? { prodevBisReviewGroupId } : {}),
 		...(prodevBisWorkLink ? { prodevBisWorkLink } : {}),

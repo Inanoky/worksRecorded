@@ -11,6 +11,7 @@ import type { FimaDiaryFilters } from "@/lib/fima/diary-filters";
 import { buildFimaDiaryFilterWhere } from "@/flows/default-construction/backend/fima-diary-filters";
 import { buildFimaDocumentKeywordWhere, findFimaDocumentRecordIds } from "@/flows/default-construction/backend/fima-document-search";
 import { parseFimaDiaryNumber } from "@/lib/fima/diary-number";
+import { parseDiaryRecordId } from "@/lib/site-diary/record-id";
 import {
   constructionDiaryListSelect,
   mapConstructionDiaryListRecord,
@@ -2528,10 +2529,12 @@ function buildSiteDiaryListWhere(
   if (keyword) {
     const containsKeyword = { contains: keyword, mode: "insensitive" as const };
     const fimaNumber = useZtcRecords ? null : parseFimaDiaryNumber(keyword);
+    const diaryNumber = useZtcRecords ? null : parseDiaryRecordId(keyword);
     andFilters.push({
       OR: [
         ...(!useZtcRecords ? buildFimaDocumentKeywordWhere(keyword, documentRecordIds) : []),
         ...(fimaNumber !== null ? [{ fimaNumber }] : []),
+        ...(diaryNumber !== null ? [{ diaryNumber }] : []),
         { Works: containsKeyword },
         { Works_Custom_1: containsKeyword },
         { Works_Custom_2: containsKeyword },
@@ -2972,6 +2975,7 @@ export async function getSitediaryRecordsBySiteIdForExcel(
     : {
         id: true,
         fimaNumber: true,
+        diaryNumber: true,
         createdAt: true,
         Date: true,
         Date_Custom_1: true,
@@ -3060,6 +3064,9 @@ export async function getSitediaryRecordsBySiteIdForExcel(
       return {
         id: rec.id,
         ...("fimaNumber" in rec ? { fimaNumber: rec.fimaNumber } : {}),
+        ...("diaryNumber" in rec && typeof rec.diaryNumber === "number"
+          ? { diaryNumber: rec.diaryNumber }
+          : {}),
         createdAt: rec.createdAt,
         Date: rec.Date,
         Date_Custom_1: rec.Date_Custom_1,

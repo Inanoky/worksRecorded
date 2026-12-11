@@ -11,6 +11,7 @@ import { DiaryFilterCard } from "./DiaryFilterCard";
 import { FimaDiaryFilters } from "./FimaDiaryFilters";
 import { FimaPagination } from "./FimaPagination";
 import { matchesFimaDiaryNumber } from "@/lib/fima/diary-number";
+import { formatDiaryRecordId, parseDiaryRecordId } from "@/lib/site-diary/record-id";
 import { useFimaDiaryFilterOptions } from "./useFimaDiaryFilterOptions";
 import { useFimaFilterReturn } from "./useFimaFilterReturn";
 import type { FimaDiaryFilters as FimaFilters } from "@/lib/fima/diary-filters";
@@ -263,6 +264,7 @@ const EMPTY_ZTC_FILTER_OPTIONS = {
 
 type DiaryRow = {
   id?: string;
+  diaryNumber?: number;
   createdAt?: string | Date;
   Date: string | Date;
   Location?: string | null;
@@ -705,7 +707,9 @@ function getDiaryRowSearchableText(row: DiaryRow) {
 }
 
 function diaryRowMatchesKeyword(row: DiaryRow, keyword: string) {
+  const diaryNumber = parseDiaryRecordId(keyword);
   return (
+    (diaryNumber !== null && row.diaryNumber === diaryNumber) ||
     matchesFimaDiaryNumber(row.fimaNumber, keyword) ||
     getDiaryRowSearchableText(row).includes(keyword.trim().toLowerCase())
   );
@@ -726,6 +730,7 @@ export default function SiteDiaryCalendar({
   limeniClientDiary = false,
   active: viewActive = true,
   batchEditing = false,
+  showRecordIds = false,
   initialFimaDiary,
   initialLimeniProject,
   onRefreshCachedProject,
@@ -748,6 +753,7 @@ export default function SiteDiaryCalendar({
   limeniClientDiary?: boolean;
   active?: boolean;
   batchEditing?: boolean;
+  showRecordIds?: boolean;
   initialFimaDiary?: FimaProjectDiary | null;
   initialLimeniProject?: LimeniProjectSnapshot;
   onRefreshCachedProject?: () => Promise<void>;
@@ -915,6 +921,8 @@ export default function SiteDiaryCalendar({
   const fimaPanelRow = rows.find((row) => row.id === fimaRecordId) ?? (fimaRecordId ? fimaSelectedRow : null);
   const fimaDiary = !isZtcFlow && configSiteId === siteId && defaultMap?.otherSettings?.fimaCollaboration === true;
   const prodevBisReview = !isZtcFlow && configSiteId === siteId && defaultMap?.otherSettings?.prodevBisReview === true;
+  const recordIdsEnabled =
+    (showRecordIds || prodevBisReview) && !fimaDiary && !isZtcFlow;
   const prodevBisColumns = prodevBisReview ? ["ProdevBisStatus", "ProdevBisRecord"] : undefined;
   const prodevBisColumnWeights = prodevBisReview ? {
     Location: 7,
@@ -1204,6 +1212,7 @@ export default function SiteDiaryCalendar({
     map: Record<string, any>,
     fallback = 200,
   ): number {
+    if (key === "diaryNumber") return 104;
     if (key === "Photos" && map?.otherSettings?.inlineDiaryPhotos) return 144;
     return map?.[key]?.customSettings?.displayinSiteListWidth ?? fallback;
   }
@@ -2708,7 +2717,9 @@ export default function SiteDiaryCalendar({
             defaultRates: ztcDefaultRates,
           })
         : formatDefaultConstructionQuantityRowsForExcel(
-            exportFilteredRows,
+            exportFilteredRows.map(({ diaryNumber, ...row }) =>
+              recordIdsEnabled ? { ID: formatDiaryRecordId(diaryNumber), ...row } : row,
+            ),
             defaultMap,
             language,
           );
@@ -4709,6 +4720,7 @@ export default function SiteDiaryCalendar({
                     {keywordMatchedDayGroups.map((group) => {
                       const showDayPlan = !isZtcSite && planner.showDay(group.key);
                       const dayTableHeads = tableHeads.filter((head) => !(fimaDiary && (head === "FimaReviewStatus" || head === "FimaConfidence")) && !(showDayPlan && isDefaultConstructionActualQuantityField(defaultMap, head)));
+                      if (recordIdsEnabled) dayTableHeads.unshift("diaryNumber");
                       const unmatchedPlans = showDayPlan ? visiblePlanRows.filter((row) => row.date === group.key && row.actualIds.length === 0) : [];
                       const totalTasks = group.rows.length;
                       const isMediaOnlyGroup = group.mediaOnly === true && unmatchedPlans.length === 0;
@@ -4927,6 +4939,11 @@ export default function SiteDiaryCalendar({
                                         ) ?? undefined)
                                   }
                                 >
+                                  {recordIdsEnabled && r.diaryNumber ? (
+                                    <span className="mb-1 block select-text text-xs tabular-nums text-muted-foreground">
+                                      {formatDiaryRecordId(r.diaryNumber)}
+                                    </span>
+                                  ) : null}
                                   {r.id && !r.externalBisRecordUrl ? (
                                     <div className="mb-2 flex items-center justify-end gap-2">
                                       {fimaDiary ? <FimaOpenRecordButton onOpen={(trigger) => openFimaRecord(r, trigger)} /> : null}
@@ -6175,6 +6192,13 @@ export default function SiteDiaryCalendar({
                                           />
                                         </TableHead>
                                         {dayTableHeads.map((head) => {
+                                          if (head === "diaryNumber") {
+                                            return (
+                                              <TableHead key={head} style={{ width: getCellWidthByKey(head, defaultMap) }}>
+                                                ID
+                                              </TableHead>
+                                            );
+                                          }
                                           if (head === "Photos" && defaultMap?.otherSettings?.inlineDiaryPhotos) {
                                             return <TableHead key={head} style={{ width: 144 }}>{language === "lv" ? "Foto" : "Photos"}</TableHead>;
                                           }
@@ -6348,6 +6372,17 @@ export default function SiteDiaryCalendar({
                                             ) : null}
                                           </TableCell>
                                           {dayTableHeads.map((field) => {
+                                            if (field === "diaryNumber") {
+                                              return (
+                                                <TableCell
+                                                  key={field}
+                                                  className="select-text align-top tabular-nums"
+                                                  style={{ width: getCellWidthByKey(field, defaultMap) }}
+                                                >
+                                                  {formatDiaryRecordId(group.rows[i]?.diaryNumber) || "—"}
+                                                </TableCell>
+                                              );
+                                            }
                                             if (field === "createdAt") {
                                               return (
                                                 <TableCell

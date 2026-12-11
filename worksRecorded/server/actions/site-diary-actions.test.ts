@@ -495,16 +495,38 @@ describe("saveSiteDiaryRecord originalAudioUrl", () => {
 		expect(exported[0]).toMatchObject({ fimaNumber: 3383 });
 	});
 
-	it("keeps FIMA-number fields out of ZTC search queries", async () => {
+	it("looks up WorksRecorded IDs within the current project in both the diary and Excel export", async () => {
+		siteDiaryCountMock.mockResolvedValue(1);
+		queryRawMock.mockResolvedValueOnce([]);
+		siteDiaryFindManyMock.mockResolvedValue([
+			{ id: "construction-record", diaryNumber: 123, Works: "Work" },
+		]);
+		const options = { flowId: "default" as const, keyword: "wr-000123" };
+		const page = await getSiteDiaryRecordsPage("site-1", options);
+		const exported = await getSitediaryRecordsBySiteIdForExcel("site-1", options);
+		for (const [query] of siteDiaryFindManyMock.mock.calls) {
+			expect(query.where).toMatchObject({ siteId: "site-1", archivedAt: null });
+			expect(query.where.AND).toContainEqual(
+				expect.objectContaining({
+					OR: expect.arrayContaining([{ diaryNumber: 123 }]),
+				}),
+			);
+			expect(query.select.diaryNumber).toBe(true);
+		}
+		expect(page.rows[0]).toMatchObject({ diaryNumber: 123 });
+		expect(exported[0]).toMatchObject({ diaryNumber: 123 });
+	});
+
+	it.each(["FIMA-003383", "WR-003383"])("keeps construction ID fields out of ZTC searches for %s", async (keyword) => {
 		ztcRecordsCountMock.mockResolvedValue(0);
 		ztcRecordsFindManyMock.mockResolvedValue([]);
 		await getSiteDiaryRecordsPage("site-1", {
 			flowId: "ztc",
-			keyword: "FIMA-003383",
+			keyword,
 		});
-		expect(JSON.stringify(ztcRecordsFindManyMock.mock.calls[0][0].where)).not.toContain(
-			'"fimaNumber"',
-		);
+		const query = JSON.stringify(ztcRecordsFindManyMock.mock.calls[0][0]);
+		expect(query).not.toContain('"fimaNumber"');
+		expect(query).not.toContain('"diaryNumber"');
 	});
 	it.each([undefined, "CNC"])("loads ZTC diary pages without construction/FIMA fields (work filter: %s)", async (workFilter) => {
 		ztcRecordsCountMock.mockResolvedValue(1);

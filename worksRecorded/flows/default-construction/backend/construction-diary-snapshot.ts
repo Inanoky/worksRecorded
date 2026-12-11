@@ -101,6 +101,7 @@ export async function readConstructionDiaryBootstrap(
 				SELECT jsonb_agg(
 					jsonb_build_object(
 						'id', r.id,
+						'diaryNumber', r."diaryNumber",
 						'createdAt', r."createdAt",
 						'Date', r."Date",
 						'Date_Custom_1', r."Date_Custom_1",

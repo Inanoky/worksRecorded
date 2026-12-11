@@ -186,6 +186,7 @@ export function RetainedLimeniDiary({
 								siteId={siteId}
 								bisEnabled={settings.bisEnabled}
 								constructionBisTools={constructionBisTools}
+								showRecordIds
 								organizationLanguage={settings.organizationLanguage}
 								limeniClientDiary
 								initialLimeniProject={projectData.snapshot ?? undefined}

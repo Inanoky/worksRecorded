@@ -17,6 +17,7 @@ export function DefaultProductionFlow({
 			siteId={siteId}
 			bisEnabled={bisEnabled}
 			constructionBisTools
+			showRecordIds
 			organizationLanguage={organizationLanguage}
 			initialFimaDiary={initialFimaDiary}
 			batchEditing

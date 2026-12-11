@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 
 export const diaryEditSelect = {
 	id: true,
+	diaryNumber: true,
 	createdAt: true,
 	Date: true,
 	Date_Custom_1: true,

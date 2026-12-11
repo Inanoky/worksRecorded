@@ -18,6 +18,7 @@ it("loads the latest diary days and photos in one database query", async () => {
 			rows: [
 				{
 					id: "record",
+					diaryNumber: 123,
 					createdAt: "2026-11-09T09:00:00.000Z",
 					Date: "2026-11-09T00:00:00.000Z",
 					Date_Custom_1: null,
@@ -44,9 +45,13 @@ it("loads the latest diary days and photos in one database query", async () => {
 	const snapshot = await readConstructionDiaryBootstrap("site", "org", 3);
 
 	expect(mockQueryRaw).toHaveBeenCalledTimes(1);
+	expect(mockQueryRaw.mock.calls[0]?.[0].sql).toContain(
+		`'diaryNumber', r."diaryNumber"`,
+	);
 	expect(snapshot.rows).toHaveLength(1);
 	expect(snapshot.rows[0]).toMatchObject({
 		id: "record",
+		diaryNumber: 123,
 		Location: "B68",
 		Works: "Concrete",
 		createdBy: "Test User",

@@ -769,6 +769,7 @@ model Documents {
 
 model sitediaryrecords {
   id              String    @id @default(uuid())
+  diaryNumber     Int       @unique @default(autoincrement())
   fimaNumber      Int?      @unique
   User            User?     @relation(fields: [userId], references: [id])
   userId          String?
