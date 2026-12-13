@@ -73,7 +73,9 @@ export async function loadOrganizationSettings() {
 		materialConfigurationTemplates,
 		materialConfigurationTemplateOptions,
 		currentLanguage,
-		tgemNotificationSettings,
+		tgemNotificationSettings: tgemNotificationSettings?.canManage
+			? tgemNotificationSettings
+			: null,
 	};
 }
 

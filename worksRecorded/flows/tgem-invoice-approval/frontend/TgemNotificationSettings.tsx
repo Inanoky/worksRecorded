@@ -189,6 +189,7 @@ export function TgemNotificationSettings({
 	const dirty =
 		JSON.stringify(settings) !== JSON.stringify(base) ||
 		JSON.stringify(recipients) !== JSON.stringify(baseRecipients);
+	if (!initial.canManage) return null;
 
 	return (
 		<section
@@ -200,9 +201,6 @@ export function TgemNotificationSettings({
 				{copy.title}
 			</h2>
 			<p className="mt-1 text-sm text-muted-foreground">{copy.description}</p>
-			{!initial.canManage ? (
-				<p className="mt-3 text-sm text-muted-foreground">{copy.admin}</p>
-			) : null}
 			{!initial.deliveryConfigured ? (
 				<output className="mt-3 text-sm text-amber-700 dark:text-amber-400">
 					{copy.service}

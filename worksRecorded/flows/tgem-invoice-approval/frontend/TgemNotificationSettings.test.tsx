@@ -215,25 +215,28 @@ describe("TGEM notification organization settings form", () => {
 			),
 		);
 	});
-	it("shows read-only settings to members without organization administrator access", () => {
-		const { container } = render(
+	it("hides settings for non-admin members and when administrator permission is lost", () => {
+		const { container, rerender } = render(
 			<TgemNotificationSettings
 				initial={{ ...data, canManage: false }}
 				language="en"
 			/>,
 		);
-		expect(
-			screen.getByText(
-				"Only an organization TGEM administrator can change these settings.",
-			),
-		).toBeInTheDocument();
-		expect(screen.getByLabelText("Send approval emails")).toBeDisabled();
-		expect(screen.getByLabelText("Send from")).toBeDisabled();
+		expect(container).toBeEmptyDOMElement();
+		rerender(<TgemNotificationSettings initial={data} language="en" />);
+		expect(screen.getByLabelText("Send approval emails")).toBeEnabled();
+		rerender(
+			<TgemNotificationSettings
+				initial={{ ...data, canManage: false }}
+				language="en"
+			/>,
+		);
+		expect(container).toBeEmptyDOMElement();
 		expect(
 			screen.queryByRole("button", { name: "Save notifications" }),
 		).not.toBeInTheDocument();
-		fireEvent.submit(container.querySelector("form") as HTMLFormElement);
 		expect(mockSave).not.toHaveBeenCalled();
+		expect(mockRetry).not.toHaveBeenCalled();
 	});
 	it("retries queued notifications only from an administrator's saved settings", async () => {
 		mockRetry.mockResolvedValue({ ok: true, started: 1, failed: 0 });

@@ -31,7 +31,7 @@ export function OrganizationSettingsView({
 	return (
 		<>
 			<OrganizationLanguageSwitcher currentLanguage={currentLanguage} />
-			{tgemNotificationSettings ? (
+			{tgemNotificationSettings?.canManage ? (
 				<TgemNotificationSettings
 					key={`${orgId}-${tgemNotificationSettings.revision}-${tgemNotificationSettings.canManage}-${tgemNotificationSettings.availableRecipients.map((recipient) => recipient.userId).join(",")}`}
 					initial={tgemNotificationSettings}

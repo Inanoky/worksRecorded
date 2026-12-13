@@ -4,6 +4,7 @@ import { MembersTable } from "@/components/settings/MembersTable";
 import { TGEM_ORGANIZATION_ID } from "@/lib/client-flows/constants";
 import { getFlowModuleUi } from "@/lib/flows/registry";
 import { resolveFlowModuleKeyForRuntime } from "@/lib/flows/resolve-flow-module-server";
+import { DEFAULT_TGEM_NOTIFICATION_SETTINGS } from "@/lib/tgem-invoice-approval/notification-settings";
 import { requireUser } from "@/lib/utils/requireUser";
 import { getOrganizationMaterialConfigurationTemplates } from "@/server/actions/material-configuration-template-actions";
 import {
@@ -49,6 +50,7 @@ jest.mock("@/server/actions/tgem-notification-settings-actions", () => ({
 	getTgemNotificationSettings: jest.fn(async () => ({
 		organizationId: "tgem-org",
 		revision: 0,
+		canManage: true,
 		recipients: [],
 		availableRecipients: [],
 	})),
@@ -104,6 +106,54 @@ it("simplifies only the specified TGEM organization and skips hidden-card querie
 	expect(getOrganizationWorkers).not.toHaveBeenCalled();
 	expect(getWhatsappReminderLogs).not.toHaveBeenCalled();
 	expect(getOrganizationMaterialConfigurationTemplates).not.toHaveBeenCalled();
+});
+
+it("omits notification configuration from settings data and hides it for non-admin members", async () => {
+	jest
+		.mocked(getOrganizationIdByUserId)
+		.mockResolvedValue(TGEM_ORGANIZATION_ID);
+	jest.mocked(getTgemNotificationSettings).mockResolvedValueOnce({
+		organizationId: TGEM_ORGANIZATION_ID,
+		revision: 0,
+		canManage: false,
+		deliveryConfigured: true,
+		settings: DEFAULT_TGEM_NOTIFICATION_SETTINGS,
+		recipients: [],
+		availableRecipients: [],
+	});
+	const data = await loadOrganizationSettings();
+	expect(data.tgemNotificationSettings).toBeNull();
+	render(<OrganizationSettingsView data={data} />);
+	expect(
+		screen.queryByText("TGEM approval notifications"),
+	).not.toBeInTheDocument();
+	expect(screen.getByText("Members")).toBeInTheDocument();
+	expect(screen.getByText("Language")).toBeInTheDocument();
+});
+
+it("hides cached notification settings whose server permission disallows editing", async () => {
+	jest
+		.mocked(getOrganizationIdByUserId)
+		.mockResolvedValue(TGEM_ORGANIZATION_ID);
+	const data = await loadOrganizationSettings();
+	expect(data.tgemNotificationSettings?.canManage).toBe(true);
+	const notificationSettings = data.tgemNotificationSettings;
+	if (!notificationSettings)
+		throw new Error("Expected editable notification settings");
+	render(
+		<OrganizationSettingsView
+			data={{
+				...data,
+				tgemNotificationSettings: {
+					...notificationSettings,
+					canManage: false,
+				},
+			}}
+		/>,
+	);
+	expect(
+		screen.queryByText("TGEM approval notifications"),
+	).not.toBeInTheDocument();
 });
 
 it("preserves other organizations even when they use the same flow", async () => {
