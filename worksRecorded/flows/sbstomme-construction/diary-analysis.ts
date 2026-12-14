@@ -23,6 +23,7 @@ export type DiaryEntry = {
   unit: string | null;
   status: "historical" | "pending" | "approved";
   sharedQuantity: boolean;
+  photoUrls?: string[];
 };
 
 export type DiarySnapshot = {

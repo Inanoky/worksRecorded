@@ -77,8 +77,8 @@ function AccessRoster({ siteId }: { siteId: string }) {
       <p className="flex items-stretch gap-3 rounded-md bg-amber-50 pr-4 text-amber-950 dark:bg-amber-950 dark:text-amber-100">
         <span className="w-2 shrink-0 rounded-l-md bg-[repeating-linear-gradient(-45deg,#fbbf24_0_6px,#78350f_6px_12px)]" />
         <span className="py-3">
-          <strong>Izmēģinājums.</strong> WhatsApp darbojas priekšskatījuma
-          režīmā. Stundu un fotoattēlu saglabāšana būs pieejama nākamajā posmā.
+          <strong>Izmēģinājums.</strong> Apstiprināta darbinieka WhatsApp
+          atskaite nonāk darbu žurnālā ar statusu «Gaida apstiprinājumu».
         </span>
       </p>
       {error && (

@@ -28,11 +28,11 @@ export async function GET(
   response.headers.set("Cache-Control", "no-store");
   response.cookies.set(
     localSbStommePreviewCookie,
-    stopping ? "" : localSbStommePreviewCookieValue(siteId, user.id),
+    stopping ? "" : localSbStommePreviewCookieValue(user.id),
     {
       httpOnly: true,
       sameSite: "lax",
-      path: projectPath,
+      path: "/dashboard/sites",
       ...(stopping ? { maxAge: 0 } : {}),
     },
   );

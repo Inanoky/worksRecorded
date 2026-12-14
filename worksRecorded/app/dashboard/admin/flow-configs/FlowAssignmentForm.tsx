@@ -7,7 +7,11 @@ import { toast } from "sonner";
 
 import { useRefreshSettings } from "@/components/settings/SettingsRefreshContext";
 import { Button } from "@/components/ui/button";
-import { isSbStommePilotOrganization } from "@/flows/sbstomme-construction/scope";
+import {
+  isSbStommePilotOrganization,
+  pilotSiteId,
+} from "@/flows/sbstomme-construction/scope";
+import type { FlowAssignmentRow } from "@/lib/flows/assignments-server";
 import { FLOW_MODULE_KEYS, type FlowModuleDefinition } from "@/lib/flows/types";
 import {
   type AssignFlowState,
@@ -27,9 +31,11 @@ type OrganizationOption = {
 export function FlowAssignmentForm({
   organizations,
   modules,
+  assignments,
 }: {
   organizations: OrganizationOption[];
   modules: FlowModuleDefinition[];
+  assignments: FlowAssignmentRow[];
 }) {
   const [organizationId, setOrganizationId] = useState("");
   const [flow, setFlow] = useState<string>(
@@ -37,6 +43,10 @@ export function FlowAssignmentForm({
   );
   const projects =
     organizations.find((org) => org.id === organizationId)?.sites ?? [];
+  const assignment = assignments.find(
+    (entry) => entry.enabled && entry.organizationId === organizationId,
+  );
+  const currentPilot = pilotSiteId(assignment ?? null) ?? "";
   const availableModules = modules.filter(
     (module) =>
       module.key !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION ||
@@ -81,15 +91,14 @@ export function FlowAssignmentForm({
       />
       {flow === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION && (
         <label className="block space-y-2 text-sm">
-          <span>Testa projekts</span>
+          <span>WhatsApp testa projekts (pēc izvēles)</span>
           <select
-            key={organizationId}
+            key={`${organizationId}:${currentPilot}`}
             name="pilotSiteId"
-            required
-            defaultValue=""
+            defaultValue={currentPilot}
             className="w-full rounded-md border bg-background px-3 py-2"
           >
-            <option value="">Izvēlieties projektu</option>
+            <option value="">Bez WhatsApp pilota</option>
             {projects.map((site) => (
               <option key={site.id} value={site.id}>
                 {site.name}
@@ -97,9 +106,8 @@ export function FlowAssignmentForm({
             ))}
           </select>
           <span className="block text-xs text-muted-foreground">
-            {projects.length
-              ? "Jūs kļūsiet par testa projekta vadītāju. Lai apturētu izmēģinājumu, izvēlieties Default Construction."
-              : "Izvēlieties savu organizāciju ar testa projektu."}
+            Darbu žurnāls būs sākumskats visos organizācijas projektos.
+            Izvēloties WhatsApp testa projektu, jūs kļūsiet par tā vadītāju.
           </span>
         </label>
       )}

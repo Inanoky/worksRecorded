@@ -25,7 +25,7 @@ async function sendWorkForm(
       interactive: {
         type: "flow",
         body: {
-          text: "Pārbaudiet, kā ievadīt stundas, paveikto darbu un testa fotoattēlus.",
+          text: "Norādiet stundas, paveikto darbu un fotoattēlus.",
         },
         action: {
           name: "flow",
@@ -81,14 +81,14 @@ export async function handleSbStommeWhatsapp(args: {
     return;
   }
   const body = access
-    ? `Piekļuve apstiprināta. Loma — ${roleNames[access.actor.role]}. Izmēģinājuma laikā stundas, darbi un fotoattēli netiek saglabāti.`
+    ? `Piekļuve apstiprināta. Loma — ${roleNames[access.actor.role]}.`
     : "Piekļuve projektam nav apstiprināta. Sazinieties ar darbu vai projekta vadītāju.";
   await sendMessage(
     args.recipient,
     args.principal.kind === "user"
       ? `${body} Lai mainītu projektu, rakstiet “Projekts”.`
       : formConfig
-        ? `${body} Lai pārbaudītu formu, rakstiet “Darbs”.`
+        ? `${body} Lai iesniegtu darbu, rakstiet “Darbs”.`
         : body,
   );
 }

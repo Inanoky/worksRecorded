@@ -1,5 +1,7 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
+import { z } from "zod";
+import { normalizeDiaryPhotoUrls } from "@/flows/default-construction/lib/diary-photos";
 import {
   DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY,
   normalizeDefaultConstructionForma2State,
@@ -22,7 +24,16 @@ type DiaryRecordSource = {
   Worker: { name: string | null; surname: string | null } | null;
   sbStommeApprovedAt: Date | null;
   sbStommeApprovedByUserId: string | null;
+  evalMetadata?: Prisma.JsonValue;
+  Photos?: string[];
 };
+
+const workFormMetadata = z.object({
+  sbStommeWorkForm: z.object({
+    documentId: z.string().min(1),
+    positionId: z.string().min(1),
+  }),
+});
 
 function positive(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) && value > 0
@@ -70,9 +81,20 @@ export function buildSbStommeDiary(args: {
   const workersByOccurrence = new Map<string, Set<string>>();
   const entriesWithOccurrence = args.records.map((row) => {
     const date = row.Date?.toISOString().slice(0, 10) ?? null;
-    const taskId = links.get(row.id) ?? null;
+    const form = workFormMetadata.safeParse(row.evalMetadata).data
+      ?.sbStommeWorkForm;
+    const capturedPositionId =
+      form &&
+      form.documentId === state.document?.id &&
+      taskIds.has(form.positionId)
+        ? form.positionId
+        : null;
+    const taskId = links.has(row.id)
+      ? (links.get(row.id) ?? null)
+      : capturedPositionId;
     const location = row.Location?.trim() || null;
     const workerId = row.workerId;
+    const photoUrls = normalizeDiaryPhotoUrls(row.Photos);
     const occurrence =
       taskId && date && location && workerId
         ? JSON.stringify([taskId, date, location.toLocaleLowerCase("lv")])
@@ -104,10 +126,13 @@ export function buildSbStommeDiary(args: {
         crewCount: positive(row.WorkersInvolved),
         minutes: hours === null ? null : Math.round(hours * 60),
         quantity: positive(
-          getForma2DiaryQuantity(row, args.siteDiaryRecordsMap ?? {}),
+          form
+            ? row.Amounts
+            : getForma2DiaryQuantity(row, args.siteDiaryRecordsMap ?? {}),
         ),
         unit: row.Units,
         status,
+        ...(photoUrls.length ? { photoUrls } : {}),
       },
     };
   });
@@ -158,6 +183,8 @@ export async function readSbStommeDiary(
         TimeInvolved: true,
         workerId: true,
         Worker: { select: { name: true, surname: true } },
+        evalMetadata: true,
+        Photos: true,
         sbStommeApprovedAt: true,
         sbStommeApprovedByUserId: true,
       },

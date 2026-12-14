@@ -58,7 +58,10 @@ const snapshot: DiarySnapshot = {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  jest.mocked(getSbStommeDiary).mockResolvedValue(snapshot);
+  jest.mocked(getSbStommeDiary).mockResolvedValue({
+    snapshot,
+    canManageTeam: true,
+  });
 });
 
 it("drills into one task, switches to the diary rows and still provides team access", async () => {
@@ -122,4 +125,21 @@ it("opens the standard diary from the secondary menu", async () => {
   expect(
     screen.queryByRole("menuitem", { name: "Beigt priekšskatījumu" }),
   ).toBeNull();
+});
+
+it("shows the same task and entry views for a project outside the WhatsApp pilot", async () => {
+  jest.mocked(getSbStommeDiary).mockResolvedValueOnce({
+    snapshot,
+    canManageTeam: false,
+  });
+  render(<SbStommeDiary siteId="another-project" />);
+
+  expect(await screen.findByText(snapshot.projectName)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Pa darbiem" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(screen.getByRole("button", { name: "Ieraksti" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Komanda" })).toBeNull();
+  expect(getSbStommeDiary).toHaveBeenCalledWith("another-project");
 });

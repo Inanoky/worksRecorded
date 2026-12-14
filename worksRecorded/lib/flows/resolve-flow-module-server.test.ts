@@ -12,7 +12,10 @@ import {
 	DEIVIDS_ORGANIZATION_ID,
 	TGEM_ORGANIZATION_ID,
 } from "@/lib/client-flows/constants";
-import { resolveFlowModuleKeyForRuntime } from "./resolve-flow-module-server";
+import {
+	resolveFlowModuleKeyForRuntime,
+	resolveProjectUiFlow,
+} from "./resolve-flow-module-server";
 
 beforeEach(() => {
 	jest.clearAllMocks();
@@ -108,8 +111,56 @@ describe("SB Stomme pilot", () => {
 	});
 
 	it.each([
+		["auto:pilot", "pilot", true],
+		["auto:pilot", "another-project", false],
+		["default:pilot", "new-project", false],
+		["auto:", "another-project", false],
+		["default:", "another-project", false],
+	])(
+		"shows the organization diary for %s / %s",
+		async (profile, siteId, sbStommePilot) => {
+			mockLoadResolutionData.mockResolvedValue({
+				assignment: { ...pilot, defaultConstructionProfile: profile },
+				configs: [],
+			});
+			await expect(
+				resolveProjectUiFlow({
+					organizationId: DEIVIDS_ORGANIZATION_ID,
+					siteId,
+				}),
+			).resolves.toEqual({
+				flowModuleKey: "sbstomme-construction",
+				sbStommePilot,
+			});
+			expect(mockResolveProductionConfig).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each([
+		[{ ...pilot, enabled: false }, DEIVIDS_ORGANIZATION_ID],
+		[pilot, "other-organization"],
+		[null, DEIVIDS_ORGANIZATION_ID],
+	])(
+		"keeps the normal project UI without an enabled matching assignment",
+		async (assignment, organizationId) => {
+			mockLoadResolutionData.mockResolvedValue({ assignment, configs: [] });
+			await expect(
+				resolveProjectUiFlow({
+					organizationId,
+					siteId: "another-project",
+				}),
+			).resolves.toEqual({
+				flowModuleKey: "default-construction",
+				sbStommePilot: false,
+			});
+		},
+	);
+
+	it.each([
 		{ enabled: false },
 		{ defaultConstructionProfile: null },
+		{ defaultConstructionProfile: "auto:" },
+		{ defaultConstructionProfile: "default:" },
 		{ defaultConstructionProfile: "all" },
 	])("requires an explicit enabled scope", async (override) => {
 		mockLoadResolutionData.mockResolvedValue({

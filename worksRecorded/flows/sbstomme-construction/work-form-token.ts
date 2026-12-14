@@ -10,6 +10,7 @@ const sessionSchema = z.object({
   siteId: z.string().min(1),
   workerId: z.string().min(1),
   expiresAt: z.number().int(),
+  nonce: z.string().uuid(),
 });
 
 type FlowConfig = { appSecret: string; flowId: string };
@@ -40,7 +41,7 @@ function signature(payload: string, config: FlowConfig) {
 }
 
 export function issueWorkFormToken(
-  scope: Omit<Session, "expiresAt">,
+  scope: Omit<Session, "expiresAt" | "nonce">,
   config: FlowConfig,
   now = Date.now(),
 ) {

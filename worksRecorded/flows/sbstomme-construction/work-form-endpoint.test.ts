@@ -14,17 +14,28 @@ import flow from "./work-report.lv.json";
 const mockTx = {
   site: { findUnique: jest.fn() },
   analytics: { findUnique: jest.fn() },
+  sitediaryrecords: { findFirst: jest.fn(), create: jest.fn() },
 };
 const mockAccess = jest.fn();
+const mockUploadPhotos = jest.fn();
+const mockDeletePhotos = jest.fn();
 
 jest.mock("@/lib/utils/db", () => ({
   prisma: {
     $transaction: (task: (tx: typeof mockTx) => unknown) => task(mockTx),
+    get sitediaryrecords() {
+      return mockTx.sitediaryrecords;
+    },
   },
 }));
 
 jest.mock("./access", () => ({
   approvedActor: (...args: unknown[]) => mockAccess(...args),
+}));
+
+jest.mock("./work-form-photos", () => ({
+  uploadWorkFormPhotos: (...args: unknown[]) => mockUploadPhotos(...args),
+  deleteWorkFormPhotos: (...args: unknown[]) => mockDeletePhotos(...args),
 }));
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", {
@@ -45,6 +56,7 @@ beforeEach(() => {
     ...originalEnv,
     META_APP_SECRET: config.appSecret,
     SBSTOMME_WHATSAPP_FLOW_ID: config.flowId,
+    SBSTOMME_WHATSAPP_FLOW_MODE: "published",
     PRIVATE_KEY: Buffer.from(
       privateKey.export({ type: "pkcs8", format: "pem" }),
     ).toString("base64"),
@@ -54,6 +66,9 @@ beforeEach(() => {
     actor: worker,
     organizationId: scope.organizationId,
   });
+  mockTx.sitediaryrecords.findFirst.mockResolvedValue(null);
+  mockTx.sitediaryrecords.create.mockResolvedValue({ diaryNumber: 8123 });
+  mockUploadPhotos.mockResolvedValue([]);
   mockTx.site.findUnique.mockResolvedValue({
     name: "Testa projekts",
     siteDiaryRecordsMap: {},
@@ -151,6 +166,15 @@ async function startReport() {
   const result = await exchange({ action: "INIT" }, token);
   const workScreen = flow.screens[0];
   expect(result.screen).toBe(workScreen.id);
+  const report = {
+    work_date: "2026-12-14",
+    hours: "8",
+    minutes: "15",
+    work: result.data.works[0].id,
+    location: result.data.locations[0].id,
+    quantity: "3,5",
+    quantity_kind: "units",
+  };
   return {
     result,
     submit: (data: Record<string, unknown> = {}) =>
@@ -158,16 +182,16 @@ async function startReport() {
         {
           action: "data_exchange",
           screen: workScreen.id,
-          data: {
-            work_date: "2026-12-14",
-            hours: "8",
-            minutes: "15",
-            work: result.data.works[0].id,
-            location: result.data.locations[0].id,
-            quantity: "3,5",
-            quantity_kind: "units",
-            ...data,
-          },
+          data: { ...report, ...data },
+        },
+        token,
+      ),
+    confirm: (confirmation: string, data: Record<string, unknown> = {}) =>
+      exchange(
+        {
+          action: "data_exchange",
+          screen: "REPORT_PREVIEW",
+          data: { ...report, ...data, confirmation },
         },
         token,
       ),
@@ -203,6 +227,124 @@ it("opens the configured project form and validates a ten-photo preview with rea
     work_and_quantity: "B11 · Montāža\n3,5 m²",
     location: "2. stāvs",
     photos: "Atlasītie fotoattēli (10)",
+    confirmation: expect.any(String),
+  });
+});
+
+it("saves the confirmed hours, work, quantity and photo together once for the locked project", async () => {
+  const { submit, confirm } = await startReport();
+  const photos = [{ media_id: "photo-1" }];
+  const file = { key: "attachment-1", url: "https://utfs.io/f/attachment-1" };
+  mockUploadPhotos.mockResolvedValue([file]);
+
+  const preview = await submit({ photos });
+  expect(preview.screen).toBe("REPORT_PREVIEW");
+  expect(mockTx.sitediaryrecords.create).not.toHaveBeenCalled();
+
+  const receipt = await confirm(preview.data.confirmation, { photos });
+  expect(receipt).toMatchObject({
+    screen: "REPORT_SAVED",
+    data: { diary_number: "8123" },
+  });
+  expect(flow.routing_model.REPORT_PREVIEW).toContain(receipt.screen);
+  expect(mockTx.sitediaryrecords.create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: expect.objectContaining({
+        id: expect.any(String),
+        organizationId: scope.organizationId,
+        siteId: scope.siteId,
+        workerId: scope.workerId,
+        Date: new Date("2026-12-14T00:00:00.000Z"),
+        Works: "Montāža",
+        Location: "2. stāvs",
+        TimeInvolved: 8.25,
+        WorkersInvolved: 1,
+        Amounts: 3.5,
+        Units: "m²",
+        sbStommeApprovedAt: null,
+        evalMetadata: {
+          sbStommeWorkForm: {
+            documentId: "doc",
+            positionId: "p1",
+            quantityKind: "units",
+          },
+        },
+        Photos: [file.url],
+        photoAttachments: {
+          create: [
+            expect.objectContaining({
+              URL: file.url,
+              fileUrl: file.url,
+              siteId: scope.siteId,
+              organizationId: scope.organizationId,
+              workerId: scope.workerId,
+            }),
+          ],
+        },
+      }),
+    }),
+  );
+  mockTx.sitediaryrecords.findFirst.mockResolvedValue({ diaryNumber: 8123 });
+  await expect(confirm(preview.data.confirmation, { photos })).resolves.toEqual(
+    receipt,
+  );
+  expect(mockTx.sitediaryrecords.create).toHaveBeenCalledTimes(1);
+  expect(mockUploadPhotos).toHaveBeenCalledTimes(1);
+});
+
+it("requires a fresh preview if the confirmed values differ", async () => {
+  const { submit, confirm } = await startReport();
+  const preview = await submit();
+  const result = await confirm(preview.data.confirmation, { quantity: "4" });
+  expect(result).toMatchObject({
+    screen: "REPORT_UNAVAILABLE",
+    data: { message: expect.stringContaining("ievadi vēlreiz") },
+  });
+  expect(mockUploadPhotos).not.toHaveBeenCalled();
+  expect(mockTx.sitediaryrecords.create).not.toHaveBeenCalled();
+});
+
+it("cannot confirm after the pilot worker grant has been revoked", async () => {
+  const { submit, confirm } = await startReport();
+  const preview = await submit();
+  mockAccess.mockResolvedValue(null);
+  const result = await confirm(preview.data.confirmation);
+  expect(result.screen).toBe("REPORT_UNAVAILABLE");
+  expect(mockUploadPhotos).not.toHaveBeenCalled();
+  expect(mockTx.sitediaryrecords.create).not.toHaveBeenCalled();
+});
+
+it("allows the worker to retry if a selected photo cannot be saved", async () => {
+  const { submit, confirm } = await startReport();
+  const photos = [{ media_id: "photo-1" }];
+  const preview = await submit({ photos });
+  mockUploadPhotos.mockRejectedValueOnce(new Error("test photo upload failed"));
+  const log = jest.spyOn(console, "error").mockImplementation(() => undefined);
+  const result = await confirm(preview.data.confirmation, { photos }).finally(
+    () => log.mockRestore(),
+  );
+  expect(result).toMatchObject({
+    screen: "REPORT_PREVIEW",
+    data: {
+      confirmation: preview.data.confirmation,
+      error_message: expect.any(String),
+    },
+  });
+  expect(mockTx.sitediaryrecords.create).not.toHaveBeenCalled();
+});
+
+it("exchanges the reviewed values with WorksRecorded on the final action", () => {
+  const review = flow.screens.find(({ id }) => id === "REPORT_PREVIEW");
+  expect(review?.layout.children.at(-1)).toMatchObject({
+    label: "Iesniegt atskaiti",
+    "on-click-action": {
+      name: "data_exchange",
+      payload: {
+        confirmation: `\${data.confirmation}`,
+        work_date: `\${screen.WORK_REPORT.form.work_date}`,
+        photos: `\${screen.WORK_REPORT.form.photos}`,
+      },
+    },
   });
 });
 

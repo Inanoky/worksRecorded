@@ -6,17 +6,38 @@ export function isSbStommePilotOrganization(organizationId?: string | null) {
   return organizationId === DEIVIDS_ORGANIZATION_ID;
 }
 
-export function pilotScope(siteId: string, previousDefault: boolean) {
-  return `${previousDefault ? "default" : "auto"}:${siteId}`;
+export function pilotScope(siteId: string | null, previousDefault: boolean) {
+  return `${previousDefault ? "default" : "auto"}:${siteId ?? ""}`;
 }
 
-export function pilotSiteId(assignment: FlowAssignmentRow) {
-  if (assignment.flowModuleKey !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION)
+export function pilotSiteId(
+  assignment: {
+    flowModuleKey: string;
+    defaultConstructionProfile?: string | null;
+  } | null,
+) {
+  if (assignment?.flowModuleKey !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION)
     return null;
   return (
     /^(auto|default):([^:]+)$/.exec(
       assignment.defaultConstructionProfile ?? "",
     )?.[2] ?? null
+  );
+}
+
+export function hasSbStommeAssignment(
+  assignment: {
+    organizationId: string;
+    flowModuleKey: string;
+    enabled: boolean;
+  } | null,
+  organizationId?: string | null,
+) {
+  return (
+    assignment?.enabled === true &&
+    assignment.flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION &&
+    assignment.organizationId === organizationId &&
+    isSbStommePilotOrganization(organizationId)
   );
 }
 
@@ -26,12 +47,7 @@ export function scopedAssignment(
 ) {
   if (assignment?.flowModuleKey !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION)
     return assignment;
-  if (
-    !assignment.enabled ||
-    !isSbStommePilotOrganization(context.organizationId) ||
-    assignment.organizationId !== context.organizationId
-  )
-    return null;
+  if (!hasSbStommeAssignment(assignment, context.organizationId)) return null;
   if (context.siteId && context.siteId === pilotSiteId(assignment))
     return assignment;
   return assignment.defaultConstructionProfile?.startsWith("default:")

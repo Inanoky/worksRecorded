@@ -1,4 +1,6 @@
 import "server-only";
+import { createHmac } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/utils/db";
 import {
@@ -10,9 +12,15 @@ import { approvedActor } from "./access";
 import {
   buildWorkFormCatalog,
   checkWorkForm,
+  type WorkFormSubmission,
   workFormData,
   workFormScreens,
 } from "./work-form";
+import {
+  deleteWorkFormPhotos,
+  type StoredWorkFormPhoto,
+  uploadWorkFormPhotos,
+} from "./work-form-photos";
 import { getWorkFormConfig, readWorkFormToken } from "./work-form-token";
 
 const envelopeSchema = z.object({
@@ -32,23 +40,230 @@ function unavailable(message: string) {
   return { screen: workFormScreens.unavailable, data: { message } };
 }
 
+const accessRevoked =
+  "Piekļuve projektam nav apstiprināta. Sazinieties ar darbu vadītāju.";
+const changedReport = "Ievade ir mainījusies. Pārbaudiet ievadi vēlreiz.";
+const saveFailed = "Atskaiti neizdevās saglabāt. Mēģiniet vēlreiz.";
+
+type WorkFormSession = NonNullable<ReturnType<typeof readWorkFormToken>>;
+type CheckedReport = Extract<
+  ReturnType<typeof checkWorkForm>,
+  { submission: WorkFormSubmission }
+>;
+
+function submissionKey({
+  nonce,
+  siteId,
+  organizationId,
+  workerId,
+}: WorkFormSession) {
+  return { id: nonce, siteId, organizationId, workerId };
+}
+
+const receiptFields = { diaryNumber: true, Photos: true } as const;
+
+function receipt(diaryNumber: number) {
+  return {
+    screen: workFormScreens.saved,
+    data: { diary_number: String(diaryNumber) },
+  };
+}
+
+function confirmationBody(
+  flowToken: string,
+  { photos, ...submission }: WorkFormSubmission,
+) {
+  return Buffer.from(
+    JSON.stringify([
+      "sbstomme-work-confirm",
+      flowToken,
+      submission,
+      photos.map(({ media_id }) => media_id),
+    ]),
+  );
+}
+
+function review(
+  checked: CheckedReport,
+  confirmation: string,
+  errorText?: string,
+) {
+  return {
+    screen: workFormScreens.preview,
+    data: {
+      ...checked.preview,
+      confirmation,
+      ...(errorText ? { error_message: errorText } : {}),
+    },
+  };
+}
+
+async function loadWorkCatalog(tx: Prisma.TransactionClient, siteId: string) {
+  const [site, analytics] = await Promise.all([
+    tx.site.findUnique({
+      where: { id: siteId },
+      select: {
+        name: true,
+        siteDiaryRecordsMap: true,
+        sitediarysettings: { select: { schema: true } },
+      },
+    }),
+    tx.analytics.findUnique({
+      where: { siteId },
+      select: { currentWeekProgress: true },
+    }),
+  ]);
+  return (
+    site &&
+    buildWorkFormCatalog({
+      name: site.name,
+      schema: site.sitediarysettings?.schema ?? null,
+      siteDiaryRecordsMap: site.siteDiaryRecordsMap,
+      analytics: analytics?.currentWeekProgress,
+    })
+  );
+}
+
+async function storeConfirmedReport(args: {
+  session: WorkFormSession;
+  flowToken: string;
+  checked: CheckedReport;
+  confirmation: string;
+  appSecret: string;
+  input: unknown;
+}) {
+  const { session, flowToken, checked, confirmation, appSecret, input } = args;
+  const key = submissionKey(session);
+  let uploaded: StoredWorkFormPhoto[];
+  try {
+    uploaded = await uploadWorkFormPhotos(
+      checked.submission.photos,
+      AbortSignal.timeout(8000),
+    );
+  } catch (error) {
+    console.error("SB Stomme photo upload failed", {
+      type: error instanceof Error ? error.name : "Unknown",
+    });
+    return review(checked, confirmation, saveFailed);
+  }
+
+  try {
+    const outcome = await prisma.$transaction(
+      async (tx) => {
+        const access = await approvedActor(
+          tx,
+          key.siteId,
+          { kind: "worker", id: key.workerId },
+          key.organizationId,
+        );
+        if (access?.actor.role !== "worker")
+          return { reply: unavailable(accessRevoked), created: false };
+
+        const saved = await tx.sitediaryrecords.findFirst({
+          where: key,
+          select: receiptFields,
+        });
+        if (saved) return { reply: receipt(saved.diaryNumber), created: false };
+
+        const catalog = await loadWorkCatalog(tx, key.siteId);
+        const verified = catalog && checkWorkForm(catalog, input);
+        if (
+          !catalog ||
+          !verified ||
+          !verified.submission ||
+          !hasValidMetaSignature(
+            confirmationBody(flowToken, verified.submission),
+            `sha256=${confirmation}`,
+            appSecret,
+          )
+        ) {
+          return { reply: unavailable(changedReport), created: false };
+        }
+
+        const { submission } = verified;
+        const date = new Date(`${submission.date}T00:00:00.000Z`);
+        const { diaryNumber } = await tx.sitediaryrecords.create({
+          data: {
+            ...key,
+            Date: date,
+            Works: submission.work,
+            Location: submission.location,
+            Amounts: submission.quantity,
+            Units: submission.unit,
+            WorkersInvolved: 1,
+            TimeInvolved: submission.minutes / 60,
+            sbStommeApprovedAt: null,
+            evalMetadata: {
+              sbStommeWorkForm: {
+                documentId: submission.documentId,
+                positionId: submission.positionId,
+                quantityKind: submission.quantityKind,
+              },
+            },
+            Photos: uploaded.map(({ url }) => url),
+            photoAttachments: {
+              create: uploaded.map(({ url }) => ({
+                siteId: key.siteId,
+                organizationId: key.organizationId,
+                workerId: key.workerId,
+                Date: date,
+                Location: submission.location,
+                URL: url,
+                fileUrl: url,
+                mediaPurpose: "site_diary",
+              })),
+            },
+          },
+          select: { diaryNumber: true },
+        });
+        return { reply: receipt(diaryNumber), created: true };
+      },
+      { isolationLevel: "Serializable" },
+    );
+
+    if (!outcome.created) await deleteWorkFormPhotos(uploaded);
+    return outcome.reply;
+  } catch (error) {
+    console.error("SB Stomme work report save failed", {
+      type: error instanceof Error ? error.name : "Unknown",
+    });
+    try {
+      const saved = await prisma.sitediaryrecords.findFirst({
+        where: key,
+        select: receiptFields,
+      });
+      await deleteWorkFormPhotos(
+        uploaded.filter(({ url }) => !saved?.Photos.includes(url)),
+      );
+      if (saved) return receipt(saved.diaryNumber);
+    } catch (lookupError) {
+      console.error("SB Stomme work report lookup failed", {
+        type: lookupError instanceof Error ? lookupError.name : "Unknown",
+      });
+    }
+    return review(checked, confirmation, saveFailed);
+  }
+}
+
 async function exchangeWorkForm(payload: z.infer<typeof payloadSchema>) {
   if (payload.action === "ping") return { data: { status: "active" } };
   if (typeof payload.data?.error === "string") {
     return { data: { acknowledged: true } };
   }
 
+  const flowToken = payload.flow_token;
   const config = getWorkFormConfig();
   const session =
-    config && payload.flow_token
-      ? readWorkFormToken(payload.flow_token, config)
-      : null;
-  if (!session)
+    config && flowToken ? readWorkFormToken(flowToken, config) : null;
+  if (!session || !flowToken || !config)
     return unavailable(
       "Atveriet jaunu formu WhatsApp sarunā ar komandu “Darbs”.",
     );
 
-  return prisma.$transaction(
+  const isReviewConfirmation =
+    payload.action === "data_exchange" &&
+    payload.screen === workFormScreens.preview;
+  const next = await prisma.$transaction(
     async (tx) => {
       const { organizationId, siteId, workerId } = session;
       const access = await approvedActor(
@@ -58,32 +273,16 @@ async function exchangeWorkForm(payload: z.infer<typeof payloadSchema>) {
         organizationId,
       );
       if (access?.actor.role !== "worker") {
-        return unavailable(
-          "Piekļuve projektam nav apstiprināta. Sazinieties ar darbu vadītāju.",
-        );
+        return unavailable(accessRevoked);
       }
-      const [site, analytics] = await Promise.all([
-        tx.site.findUnique({
-          where: { id: siteId },
-          select: {
-            name: true,
-            siteDiaryRecordsMap: true,
-            sitediarysettings: { select: { schema: true } },
-          },
-        }),
-        tx.analytics.findUnique({
-          where: { siteId },
-          select: { currentWeekProgress: true },
-        }),
-      ]);
-      const catalog =
-        site &&
-        buildWorkFormCatalog({
-          name: site.name,
-          schema: site.sitediarysettings?.schema ?? null,
-          siteDiaryRecordsMap: site.siteDiaryRecordsMap,
-          analytics: analytics?.currentWeekProgress,
+      if (isReviewConfirmation) {
+        const saved = await tx.sitediaryrecords.findFirst({
+          where: submissionKey(session),
+          select: receiptFields,
         });
+        if (saved) return receipt(saved.diaryNumber);
+      }
+      const catalog = await loadWorkCatalog(tx, siteId);
       if (!catalog) {
         return unavailable(
           "Pārbaudiet, vai projektam ir Forma 2 darbu pozīcijas un vietu saraksts (līdz 200 izvēlēm katrā).",
@@ -95,14 +294,43 @@ async function exchangeWorkForm(payload: z.infer<typeof payloadSchema>) {
       }
       if (
         payload.action === "data_exchange" &&
-        payload.screen === workFormScreens.work
+        (payload.screen === workFormScreens.work || isReviewConfirmation)
       ) {
         const result = checkWorkForm(catalog, payload.data);
-        if (result.preview)
-          return { screen: workFormScreens.preview, data: result.preview };
+        if (!result.submission) {
+          if (isReviewConfirmation) return unavailable(changedReport);
+          return {
+            screen: workFormScreens.work,
+            data: { ...workFormData(catalog), error_message: result.error },
+          };
+        }
+        const body = confirmationBody(flowToken, result.submission);
+        if (!isReviewConfirmation) {
+          return review(
+            result,
+            createHmac("sha256", config.appSecret).update(body).digest("hex"),
+          );
+        }
+        const confirmation = payload.data?.confirmation;
+        if (
+          typeof confirmation !== "string" ||
+          !hasValidMetaSignature(
+            body,
+            `sha256=${confirmation}`,
+            config.appSecret,
+          )
+        ) {
+          return unavailable(changedReport);
+        }
         return {
-          screen: workFormScreens.work,
-          data: { ...workFormData(catalog), error_message: result.error },
+          save: {
+            session,
+            flowToken,
+            checked: result,
+            confirmation,
+            appSecret: config.appSecret,
+            input: payload.data,
+          },
         };
       }
       return unavailable(
@@ -111,6 +339,7 @@ async function exchangeWorkForm(payload: z.infer<typeof payloadSchema>) {
     },
     { isolationLevel: "RepeatableRead" },
   );
+  return "save" in next && next.save ? storeConfirmedReport(next.save) : next;
 }
 
 export async function handleWorkFormEnvelope(

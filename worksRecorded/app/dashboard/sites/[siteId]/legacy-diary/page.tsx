@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { getWorkspaceRouteContext } from "@/components/projects/workspace-access";
 import SiteDiaryList from "@/components/sitediary/SiteDiaryList";
 import { getLocalSbStommePreviewHost } from "@/flows/sbstomme-construction/local-preview";
+import { resolveFlowModuleKeyForRuntime } from "@/lib/flows/resolve-flow-module-server";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 
 export default async function LegacyDiaryPage({
@@ -20,6 +21,10 @@ export default async function LegacyDiaryPage({
     !previewHost
   )
     notFound();
+  const diaryFlow = await resolveFlowModuleKeyForRuntime({
+    organizationId: descriptor.organizationId,
+    siteId,
+  });
 
   return (
     <>
@@ -37,7 +42,7 @@ export default async function LegacyDiaryPage({
         bisEnabled={false}
         showRecordIds
         organizationLanguage={organizationLanguage}
-        batchEditing={Boolean(previewHost)}
+        batchEditing={diaryFlow === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION}
       />
     </>
   );

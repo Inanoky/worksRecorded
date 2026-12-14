@@ -2,57 +2,70 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import { canAccessFlowConfigAdmin } from "@/lib/production-flow/config";
-import { isSbStommePilotOrganization, pilotScope, pilotSiteId } from "./scope";
+import { isSbStommePilotOrganization, pilotScope } from "./scope";
 
-export async function activatePilot(
+export async function assignSbStommeFlow(
   tx: Prisma.TransactionClient,
   organizationId: string,
-  siteId: string,
+  siteId: string | null,
   userId: string,
 ) {
   if (
-    !siteId ||
-    siteId.includes(":") ||
+    siteId?.includes(":") ||
     !isSbStommePilotOrganization(organizationId) ||
     !canAccessFlowConfigAdmin(userId)
   ) {
-    throw new Error("Izvēlieties savas organizācijas testa projektu.");
+    throw new Error("SB Stomme plūsmu var piešķirt tikai savā organizācijā.");
   }
-  const site = await tx.site.findFirst({
-    where: {
-      id: siteId,
-      organizationId,
-      organization: { users: { some: { id: userId, status: "active" } } },
-    },
-    select: { name: true },
-  });
-  if (!site) throw new Error("Izvēlieties savas organizācijas testa projektu.");
+  const site = siteId
+    ? await tx.site.findFirst({
+        where: {
+          id: siteId,
+          organizationId,
+          organization: { users: { some: { id: userId, status: "active" } } },
+        },
+        select: { name: true },
+      })
+    : null;
+  const canAssign = siteId
+    ? Boolean(site)
+    : Boolean(
+        await tx.user.findFirst({
+          where: { id: userId, organizationId, status: "active" },
+          select: { id: true },
+        }),
+      );
+  if (!canAssign) {
+    throw new Error(
+      "Pārbaudiet savu piekļuvi organizācijai un testa projektam.",
+    );
+  }
   const current = await tx.flowAssignment.findUnique({
     where: { organizationId },
   });
   if (
     current?.enabled &&
     current.flowModuleKey !== FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION &&
-    pilotSiteId(current) !== siteId
+    current.flowModuleKey !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION
   ) {
     throw new Error("Organizācijai jau ir cita aktīva plūsma.");
   }
   const previousDefault =
     current?.enabled &&
-    current.flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION;
+    (current.flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION ||
+      current.defaultConstructionProfile?.startsWith("default:"));
   const data = {
     enabled: true,
     flowModuleKey: FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION,
-    defaultConstructionProfile:
-      current?.enabled && pilotSiteId(current) === siteId
-        ? current.defaultConstructionProfile
-        : pilotScope(siteId, Boolean(previousDefault)),
+    defaultConstructionProfile: pilotScope(siteId, Boolean(previousDefault)),
   };
   await tx.flowAssignment.upsert({
     where: { organizationId },
     create: { organizationId, ...data },
     update: data,
   });
+  if (!siteId || !site) return null;
+
   const approval = {
     role: "project_manager" as const,
     approvedAt: new Date(),

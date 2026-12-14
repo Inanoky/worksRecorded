@@ -88,20 +88,17 @@ it("reads no diary records when the project lookup denies access", async () => {
   expect(readSbStommeDiary).not.toHaveBeenCalled();
 });
 
-it("requires the preview cookie to match the current project and user", async () => {
+it("previews any accessible project in the selected organization for the signed-in user", async () => {
   const { siteId, userId, host } = request;
   const workspace = { siteId, userId, organizationId: DEIVIDS_ORGANIZATION_ID };
   mockGetHostHeader.mockReturnValue(host);
   mockGetCookie.mockReturnValue({
-    value: localSbStommePreviewCookieValue(siteId, userId),
+    value: localSbStommePreviewCookieValue(userId),
   });
   mockFindPreviewSite.mockResolvedValue({ id: siteId });
 
   await expect(
     getLocalSbStommePreviewHost({ ...workspace, userId: "another-user" }),
-  ).resolves.toBeNull();
-  await expect(
-    getLocalSbStommePreviewHost({ ...workspace, siteId: "another-site" }),
   ).resolves.toBeNull();
   await expect(
     getLocalSbStommePreviewHost({
@@ -112,6 +109,16 @@ it("requires the preview cookie to match the current project and user", async ()
   expect(mockFindPreviewSite).not.toHaveBeenCalled();
 
   await expect(getLocalSbStommePreviewHost(workspace)).resolves.toBe(host);
+  const secondSite = { ...workspace, siteId: "another-site" };
+  await expect(getLocalSbStommePreviewHost(secondSite)).resolves.toBe(host);
+  expect(mockFindPreviewSite).toHaveBeenLastCalledWith({
+    where: {
+      id: secondSite.siteId,
+      organizationId: DEIVIDS_ORGANIZATION_ID,
+      organization: { users: { some: { id: userId, status: "active" } } },
+    },
+    select: { id: true },
+  });
   const project = { siteId, organizationId: workspace.organizationId };
   mockRequireUser.mockResolvedValue({ id: "another-user" });
   await expect(getLocalSbStommePreviewHost(project)).resolves.toBeNull();

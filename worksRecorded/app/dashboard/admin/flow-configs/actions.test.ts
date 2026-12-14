@@ -3,7 +3,7 @@ import { DEIVIDS_ORGANIZATION_ID } from "@/lib/client-flows/constants";
 const mockEnsureTgemAccessDefaults = jest.fn();
 const mockRemoveTgemUserAccessForOrganization = jest.fn();
 const mockPrisma = {
-	user: { findUnique: jest.fn(), update: jest.fn() },
+	user: { findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn() },
 	organization: { findUnique: jest.fn() },
 	flowAssignment: {
 		upsert: jest.fn(),
@@ -200,9 +200,39 @@ describe("switchUserOrganizationAction", () => {
 		expect(mockPrisma.flowAssignment.upsert).not.toHaveBeenCalled();
 	});
 
-	it("rejects an empty project, a foreign site, or overwriting another flow", async () => {
+	it("assigns the organization diary without activating WhatsApp or creating project roles", async () => {
 		const empty = pilotForm();
 		empty.delete("pilotSiteId");
+		mockPrisma.user.findFirst.mockResolvedValue({ id: userId });
+		await expect(
+			assignFlowToOrganizationAction(null, empty),
+		).resolves.toMatchObject({ ok: true });
+		expect(mockPrisma.user.findFirst).toHaveBeenCalledWith({
+			where: {
+				id: userId,
+				organizationId: DEIVIDS_ORGANIZATION_ID,
+				status: "active",
+			},
+			select: { id: true },
+		});
+		expect(mockPrisma.flowAssignment.upsert).toHaveBeenCalledWith(
+			expect.objectContaining({
+				create: {
+					organizationId: DEIVIDS_ORGANIZATION_ID,
+					enabled: true,
+					flowModuleKey: "sbstomme-construction",
+					defaultConstructionProfile: "auto:",
+				},
+			}),
+		);
+		expect(mockPrisma.site.findFirst).not.toHaveBeenCalled();
+		expect(mockPrisma.sbStommeProjectMember.upsert).not.toHaveBeenCalled();
+	});
+
+	it("rejects a user outside the organization, a foreign site, or overwriting another flow", async () => {
+		const empty = pilotForm();
+		empty.delete("pilotSiteId");
+		mockPrisma.user.findFirst.mockResolvedValue(null);
 		await expect(
 			assignFlowToOrganizationAction(null, empty),
 		).resolves.toMatchObject({ ok: false });
@@ -226,6 +256,7 @@ describe("switchUserOrganizationAction", () => {
 	it.each([
 		["auto:pilot", false],
 		["default:pilot", true],
+		["default:", true],
 	])("restores the previous assignment for %s", async (profile, enabled) => {
 		const form = pilotForm();
 		form.set("flowModuleKey", "default-construction");

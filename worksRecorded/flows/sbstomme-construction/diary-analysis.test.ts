@@ -36,6 +36,7 @@ function snapshot(
     analytics: {
       [DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY]: {
         document: {
+          id: "forma2-test",
           positions: [
             {
               id: "p1",
@@ -118,6 +119,40 @@ it("keeps historical crew duration visible while totaling only worker task time 
     status: "historical",
     minutes: 600,
     taskId: "p1",
+  });
+});
+
+it("links an unapproved WhatsApp report to its selected Forma 2 work and shows its saved photo", () => {
+  const { entries, tasks } = snapshot([
+    {
+      id: "unlinked",
+      sbStommeApprovedAt: null,
+      sbStommeApprovedByUserId: null,
+      TimeInvolved: 8.25,
+      Amounts: 35,
+      Units: "%",
+      Photos: ["https://utfs.io/f/work-photo"],
+      evalMetadata: {
+        sbStommeWorkForm: {
+          documentId: "forma2-test",
+          positionId: "p2",
+          quantityKind: "percent",
+        },
+      },
+    },
+  ]);
+  expect(entries[0]).toMatchObject({
+    taskId: "p2",
+    status: "pending",
+    minutes: 495,
+    quantity: 35,
+    unit: "%",
+    photoUrls: ["https://utfs.io/f/work-photo"],
+  });
+  expect(summarizeDiaryTasks(tasks, entries)[1]).toMatchObject({
+    approvedMinutes: null,
+    pendingMinutes: 495,
+    measured: null,
   });
 });
 

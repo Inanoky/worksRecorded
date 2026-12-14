@@ -10,6 +10,7 @@ const maxOptions = 200;
 export const workFormScreens = {
   work: "WORK_REPORT",
   preview: "REPORT_PREVIEW",
+  saved: "REPORT_SAVED",
   unavailable: "REPORT_UNAVAILABLE",
 } as const;
 
@@ -87,6 +88,9 @@ export function buildWorkFormCatalog(args: {
         label,
       );
       return {
+        documentId: document.id,
+        positionId: position.id,
+        name,
         label,
         unit,
         plannedQuantity: Number.isFinite(position.plannedQuantity)
@@ -144,9 +148,9 @@ const reportSchema = z.object({
   quantity,
   quantity_kind: z.enum(["units", "percent"]),
   photos: z
-    .array(z.object({ media_id: z.string().min(1) }))
+    .array(z.object({ media_id: z.string().min(1).max(128) }).passthrough())
     .max(10)
-    .optional(),
+    .nullish(),
 });
 
 export function workFormData(catalog: WorkFormCatalog) {
@@ -203,6 +207,18 @@ export function checkWorkForm(catalog: WorkFormCatalog, input: unknown) {
     return { error: "Viens fotoattēls pievienots vairākas reizes." };
   }
   return {
+    submission: {
+      documentId: work.documentId,
+      positionId: work.positionId,
+      work: work.name,
+      location: location.name,
+      date: report.work_date,
+      minutes: durationMinutes,
+      quantity: report.quantity,
+      quantityKind: report.quantity_kind,
+      unit,
+      photos: report.photos ?? [],
+    },
     preview: {
       project: catalog.project,
       date_and_time: `${report.work_date} · ${report.hours} h ${report.minutes} min`,
@@ -212,3 +228,7 @@ export function checkWorkForm(catalog: WorkFormCatalog, input: unknown) {
     },
   };
 }
+
+export type WorkFormSubmission = NonNullable<
+  ReturnType<typeof checkWorkForm>["submission"]
+>;

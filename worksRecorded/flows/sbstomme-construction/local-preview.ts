@@ -8,13 +8,11 @@ import { requireUser } from "@/lib/utils/requireUser";
 import { readSbStommeDiary } from "./diary-data";
 import { isSbStommePilotOrganization } from "./scope";
 
-export const localSbStommePreviewCookie = "wr-local-sbstomme-preview";
+export const localSbStommePreviewCookie =
+  "wr-local-sbstomme-organization-preview";
 
-export function localSbStommePreviewCookieValue(
-  siteId: string,
-  userId: string,
-) {
-  return `${siteId}:${userId}`;
+export function localSbStommePreviewCookieValue(userId: string) {
+  return `${DEIVIDS_ORGANIZATION_ID}:${userId}`;
 }
 
 export function canOpenLocalDiaryPreview(host: string | null) {
@@ -59,10 +57,9 @@ export const getLocalSbStommePreviewHost = cache(
     const host = (await headers()).get("host");
     if (!canOpenLocalDiaryPreview(host)) return null;
     const preview = (await cookies()).get(localSbStommePreviewCookie)?.value;
-    if (!preview?.startsWith(`${siteId}:`)) return null;
+    if (!preview?.startsWith(`${organizationId}:`)) return null;
     const viewerId = userId ?? (await requireUser()).id;
-    if (preview !== localSbStommePreviewCookieValue(siteId, viewerId))
-      return null;
+    if (preview !== localSbStommePreviewCookieValue(viewerId)) return null;
     return (await canAccessLocalSbStommeProject(siteId, viewerId))
       ? host
       : null;

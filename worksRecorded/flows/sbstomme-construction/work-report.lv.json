@@ -3,7 +3,8 @@
   "data_api_version": "3.0",
   "routing_model": {
     "WORK_REPORT": ["REPORT_PREVIEW", "REPORT_UNAVAILABLE"],
-    "REPORT_PREVIEW": [],
+    "REPORT_PREVIEW": ["REPORT_SAVED", "REPORT_UNAVAILABLE"],
+    "REPORT_SAVED": [],
     "REPORT_UNAVAILABLE": []
   },
   "screens": [
@@ -69,7 +70,7 @@
           },
           {
             "type": "TextBody",
-            "text": "Norādiet laiku, ko pavadījāt, veicot izvēlēto darbu. Izmantojiet testa datus."
+            "text": "Norādiet laiku, ko pavadījāt, veicot izvēlēto darbu."
           },
           {
             "type": "Form",
@@ -144,7 +145,7 @@
               {
                 "type": "PhotoPicker",
                 "name": "photos",
-                "label": "Testa fotoattēli",
+                "label": "Darba fotoattēli",
                 "photo-source": "camera_gallery",
                 "min-uploaded-photos": 0,
                 "max-uploaded-photos": 10
@@ -184,8 +185,6 @@
     {
       "id": "REPORT_PREVIEW",
       "title": "Darba priekšskatījums",
-      "terminal": true,
-      "success": true,
       "data": {
         "project": {
           "type": "string",
@@ -206,6 +205,10 @@
         "photos": {
           "type": "string",
           "__example__": "Atlasītie fotoattēli (2)"
+        },
+        "confirmation": {
+          "type": "string",
+          "__example__": "work-confirmation"
         }
       },
       "layout": {
@@ -233,19 +236,67 @@
           },
           {
             "type": "TextBody",
-            "text": "Šis ir priekšskatījums. Atskaites un fotoattēli netiek saglabāti WorksRecorded."
+            "text": "Pārbaudiet ievadi un iesniedziet atskaiti darbu vadītājam."
+          },
+          {
+            "type": "Footer",
+            "label": "Iesniegt atskaiti",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "confirmation": "${data.confirmation}",
+                "work_date": "${screen.WORK_REPORT.form.work_date}",
+                "hours": "${screen.WORK_REPORT.form.hours}",
+                "minutes": "${screen.WORK_REPORT.form.minutes}",
+                "work": "${screen.WORK_REPORT.form.work}",
+                "location": "${screen.WORK_REPORT.form.location}",
+                "quantity": "${screen.WORK_REPORT.form.quantity}",
+                "quantity_kind": "${screen.WORK_REPORT.form.quantity_kind}",
+                "photos": "${screen.WORK_REPORT.form.photos}"
+              }
+            }
+          }
+        ]
+      },
+      "refresh_on_back": true
+    },
+    {
+      "id": "REPORT_SAVED",
+      "title": "Atskaite iesniegta",
+      "terminal": true,
+      "data": {
+        "diary_number": {
+          "type": "string",
+          "__example__": "8123"
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "Atskaite iesniegta"
+          },
+          {
+            "type": "TextBody",
+            "text": "Žurnāla ieraksta numurs"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.diary_number}"
           },
           {
             "type": "Footer",
             "label": "Aizvērt",
             "on-click-action": {
               "name": "complete",
-              "payload": {}
+              "payload": {
+                "diary_number": "${data.diary_number}"
+              }
             }
           }
         ]
-      },
-      "refresh_on_back": true
+      }
     },
     {
       "id": "REPORT_UNAVAILABLE",

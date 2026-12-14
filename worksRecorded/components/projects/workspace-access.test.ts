@@ -12,7 +12,7 @@ jest.mock("@/lib/projects/authorized-project-site", () => ({
 	getAuthorizedProjectSite: (...args: unknown[]) => mockAccess(...args),
 }));
 jest.mock("@/lib/flows/resolve-flow-module-server", () => ({
-	resolveFlowModuleKeyForRuntime: (...args: unknown[]) => mockFlow(...args),
+	resolveProjectUiFlow: (...args: unknown[]) => mockFlow(...args),
 }));
 
 import { loadWorkspaceAccess } from "./workspace-access";
@@ -27,7 +27,10 @@ beforeEach(() => {
 		bisCaseId: "case",
 		siteDiaryRecordsMap: { otherSettings: { fimaCollaboration: true } },
 	});
-	mockFlow.mockResolvedValue("default-construction");
+	mockFlow.mockResolvedValue({
+		flowModuleKey: "default-construction",
+		sbStommePilot: false,
+	});
 });
 it("authorizes the user against the requested project and returns only workspace capabilities", async () => {
 	expect((await loadWorkspaceAccess("site")).descriptor).toEqual({
@@ -92,7 +95,10 @@ it("reports cold workspace access phases without changing the result", async () 
 });
 
 it("requires a project grant even when the web user belongs to the pilot organization", async () => {
-	mockFlow.mockResolvedValue("sbstomme-construction");
+	mockFlow.mockResolvedValue({
+		flowModuleKey: "sbstomme-construction",
+		sbStommePilot: true,
+	});
 	const access = await import("@/flows/sbstomme-construction/access");
 	const approval = jest.spyOn(access, "approvedActor").mockResolvedValue(null);
 	try {
@@ -109,6 +115,29 @@ it("requires a project grant even when the web user belongs to the pilot organiz
 				flowModuleKey: "sbstomme-construction",
 			},
 		});
+	} finally {
+		approval.mockRestore();
+	}
+});
+
+it("uses the SB Stomme workspace for a sibling project with its existing project access", async () => {
+	mockFlow.mockResolvedValue({
+		flowModuleKey: "sbstomme-construction",
+		sbStommePilot: false,
+	});
+	const access = await import("@/flows/sbstomme-construction/access");
+	const approval = jest.spyOn(access, "approvedActor").mockResolvedValue(null);
+	try {
+		await expect(loadWorkspaceAccess("sibling")).resolves.toMatchObject({
+			descriptor: {
+				siteId: "sibling",
+				flowModuleKey: "sbstomme-construction",
+				constructionWorkspace: false,
+				fimaActs: false,
+			},
+		});
+		expect(mockAccess).toHaveBeenCalledWith("user", "sibling");
+		expect(approval).not.toHaveBeenCalled();
 	} finally {
 		approval.mockRestore();
 	}

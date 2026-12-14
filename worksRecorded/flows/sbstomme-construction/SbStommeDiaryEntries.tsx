@@ -110,6 +110,23 @@ export function SbStommeDiaryEntries({
                           <span>{formatAmount(entry.crewCount, "cilv.")}</span>
                         )}
                     </div>
+                    {entry.photoUrls?.length ? (
+                      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
+                        {entry.photoUrls.map((url, index) => (
+                          <a
+                            key={url}
+                            href={url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-xs underline underline-offset-2"
+                          >
+                            {entry.photoUrls?.length === 1
+                              ? "Foto"
+                              : `Foto ${index + 1}`}
+                          </a>
+                        ))}
+                      </div>
+                    ) : null}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
                     {formatAmount(entry.quantity, entry.unit)}

@@ -54,17 +54,19 @@ export function SbStommeDiary(props: Props) {
 
 function DiaryPage({ siteId, initialView = "tasks", previewSnapshot }: Props) {
   const [view, setView] = useState<View>(initialView);
-  const [liveSnapshot, setSnapshot] = useState<DiarySnapshot>();
-  const snapshot = previewSnapshot ?? liveSnapshot;
+  const [liveDiary, setLiveDiary] =
+    useState<Awaited<ReturnType<typeof getSbStommeDiary>>>();
+  const snapshot = previewSnapshot ?? liveDiary?.snapshot;
+  const canManageTeam = !previewSnapshot && liveDiary?.canManageTeam;
   const [failed, setFailed] = useState(false);
   const projectPath = `/dashboard/sites/${siteId}`;
 
   const refresh = useCallback(async () => {
     setFailed(false);
     try {
-      setSnapshot(await getSbStommeDiary(siteId));
+      setLiveDiary(await getSbStommeDiary(siteId));
     } catch {
-      setSnapshot(undefined);
+      setLiveDiary(undefined);
       setFailed(true);
     }
   }, [siteId]);
@@ -98,7 +100,7 @@ function DiaryPage({ siteId, initialView = "tasks", previewSnapshot }: Props) {
           <fieldset className="flex flex-wrap gap-1">
             <legend className="sr-only">Žurnāla skats</legend>
             {views
-              .filter(({ id }) => !previewSnapshot || id !== "team")
+              .filter(({ id }) => canManageTeam || id !== "team")
               .map(({ id, title }) => (
                 <Button
                   key={id}

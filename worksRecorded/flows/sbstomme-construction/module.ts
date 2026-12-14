@@ -4,7 +4,7 @@ export const sbStommeConstructionFlowModule = {
   key: FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION,
   name: "SB Stomme Construction",
   description:
-    "Deivida organizācijas izmēģinājums ar darbu žurnālu, Forma 2 darba laika analīzi un projekta lomām.",
+    "Darbu žurnāls ar Forma 2 darba laika analīzi visos organizācijas projektos. WhatsApp testa projektā pieejama komandas piekļuves pārvaldība un darba ievades priekšskatījums.",
   category: "construction",
   clientFlowId: "default",
   configurableAreas: [
@@ -29,8 +29,8 @@ export const sbStommeConstructionFlowModule = {
       dashboard: {
         label: "Work diary",
         labelLv: "Darbu žurnāls",
-        description: "Task hours, diary entries and team access",
-        descriptionLv: "Darba laiks pa Forma 2 pozīcijām, ieraksti un komanda",
+        description: "Task hours and diary entries",
+        descriptionLv: "Darba laiks pa Forma 2 pozīcijām un žurnāla ieraksti",
       },
     },
   },

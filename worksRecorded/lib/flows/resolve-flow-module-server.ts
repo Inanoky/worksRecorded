@@ -1,6 +1,10 @@
 "use server";
 
-import { scopedAssignment } from "@/flows/sbstomme-construction/scope";
+import {
+  hasSbStommeAssignment,
+  pilotSiteId,
+  scopedAssignment,
+} from "@/flows/sbstomme-construction/scope";
 import { TGEM_ORGANIZATION_ID } from "@/lib/client-flows/constants";
 import { FLOW_MODULE_KEYS, type FlowModuleKey } from "@/lib/flows/types";
 import {
@@ -8,34 +12,63 @@ import {
   resolveProductionFlowConfigForRuntime,
 } from "@/lib/production-flow/config-server";
 
-export async function resolveFlowModuleKeyForRuntime(args: {
+type FlowContext = {
   organizationId?: string | null;
   siteId?: string | null;
-}): Promise<FlowModuleKey> {
+};
+
+async function resolveFlow(
+  args: FlowContext,
+  projectUi: boolean,
+): Promise<{ flowModuleKey: FlowModuleKey; sbStommePilot: boolean }> {
   if (args.organizationId === TGEM_ORGANIZATION_ID) {
-    return FLOW_MODULE_KEYS.TGEM_INVOICE_APPROVAL;
+    return {
+      flowModuleKey: FLOW_MODULE_KEYS.TGEM_INVOICE_APPROVAL,
+      sbStommePilot: false,
+    };
   }
 
   const resolutionData = await loadProductionFlowResolutionData(
     args.organizationId,
   );
-  const assignment = scopedAssignment(resolutionData.assignment, args);
+  const { assignment: organizationAssignment } = resolutionData;
+  const assignment =
+    projectUi &&
+    hasSbStommeAssignment(organizationAssignment, args.organizationId)
+      ? organizationAssignment
+      : scopedAssignment(organizationAssignment, args);
   if (assignment?.enabled) {
-    return assignment.flowModuleKey === FLOW_MODULE_KEYS.DEMO
-      ? FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION
-      : assignment.flowModuleKey;
+    return {
+      flowModuleKey:
+        assignment.flowModuleKey === FLOW_MODULE_KEYS.DEMO
+          ? FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION
+          : assignment.flowModuleKey,
+      sbStommePilot: Boolean(
+        args.siteId && pilotSiteId(assignment) === args.siteId,
+      ),
+    };
   }
 
   const productionConfig = await resolveProductionFlowConfigForRuntime(
     args,
     resolutionData,
   );
-  if (
-    productionConfig?.flowModuleKey &&
-    productionConfig.flowModuleKey !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION
-  ) {
-    return productionConfig.flowModuleKey;
-  }
+  return {
+    flowModuleKey:
+      productionConfig?.flowModuleKey &&
+      productionConfig.flowModuleKey !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION
+        ? productionConfig.flowModuleKey
+        : FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION,
+    sbStommePilot: false,
+  };
+}
 
-  return FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION;
+export async function resolveFlowModuleKeyForRuntime(args: FlowContext) {
+  return (await resolveFlow(args, false)).flowModuleKey;
+}
+
+export async function resolveProjectUiFlow(
+  args: FlowContext & { siteId: string },
+) {
+  return resolveFlow(args, true);
 }
