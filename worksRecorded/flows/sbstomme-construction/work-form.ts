@@ -1,11 +1,26 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { rigaDate } from "@/flows/default-construction/lib/diary-intake";
 import {
   DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY,
   normalizeDefaultConstructionForma2State,
 } from "@/flows/default-construction/lib/forma2-analytics";
+import { normalizeForma2QuantityUnit } from "@/flows/default-construction/lib/forma2-quantities";
 
 const maxOptions = 200;
+const quickDurations = [
+  15, 30, 45, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330, 360, 390, 420,
+  450, 480, 510, 540, 570, 600,
+];
+const amountFormat = new Intl.NumberFormat("lv-LV", {
+  maximumFractionDigits: 3,
+});
+const defaultQuantityFields = {
+  quantity_label: "Izpildītais apjoms",
+  quantity_hint: "Izvēlieties darbu, lai redzētu mērvienību.",
+  whole_units: false,
+};
+const workDate = z.string().date();
 
 export const workFormScreens = {
   work: "WORK_REPORT",
@@ -31,6 +46,31 @@ function flowOption(id: string, title: string) {
     title:
       characters.length <= 30 ? title : `${characters.slice(0, 29).join("")}…`,
   };
+}
+
+function quantityFields(unit: string, plannedQuantity: number | null) {
+  const wholeUnits = normalizeForma2QuantityUnit(unit) === "gab";
+  const shortUnit = Array.from(unit).slice(0, 12).join("");
+  const hint = wholeUnits
+    ? "Ievadiet veselu skaitli."
+    : "Decimāldaļai lietojiet komatu vai punktu.";
+  const planHint =
+    plannedQuantity === null
+      ? hint
+      : `${hint} Plānotais apjoms ${amountFormat.format(plannedQuantity)}.`;
+  return {
+    quantity_label: `Apjoms (${shortUnit})`,
+    quantity_hint: planHint.length <= 80 ? planHint : hint,
+    whole_units: wholeUnits,
+  };
+}
+
+function durationLabel(minutes: number) {
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return [hours ? `${hours} h` : "", remainder ? `${remainder} min` : ""]
+    .filter(Boolean)
+    .join(" ");
 }
 
 function getLocations(schema: string | null, settings: unknown) {
@@ -87,15 +127,18 @@ export function buildWorkFormCatalog(args: {
         JSON.stringify([document.id, position.id]),
         label,
       );
+      const plannedQuantity = Number.isFinite(position.plannedQuantity)
+        ? position.plannedQuantity
+        : null;
+      const quantityInput = quantityFields(unit, plannedQuantity);
       return {
         documentId: document.id,
         positionId: position.id,
         name,
         label,
         unit,
-        plannedQuantity: Number.isFinite(position.plannedQuantity)
-          ? position.plannedQuantity
-          : null,
+        plannedQuantity,
+        quantityInput,
         option: { ...option, description: unit.slice(0, 40) },
       };
     });
@@ -129,7 +172,7 @@ const integerText = z
   ])
   .transform(Number)
   .pipe(z.number().int().nonnegative());
-const quantity = z
+const quantityInput = z
   .union([
     z.number(),
     z
@@ -140,12 +183,15 @@ const quantity = z
   ])
   .pipe(z.number().positive().max(999999999.999));
 const reportSchema = z.object({
-  work_date: z.string().date(),
-  hours: integerText.pipe(z.number().max(24)),
-  minutes: integerText.pipe(z.number().max(59)),
+  work_date: workDate,
+  duration_choice: z.string().nullish(),
+  hours: z.unknown(),
+  minutes: z.unknown(),
   work: z.string().min(1),
   location: z.string().min(1),
-  quantity,
+  quantity: z.unknown(),
+  count_quantity: z.unknown(),
+  percent_quantity: z.unknown(),
   quantity_kind: z.enum(["units", "percent"]),
   photos: z
     .array(z.object({ media_id: z.string().min(1).max(128) }).passthrough())
@@ -153,12 +199,44 @@ const reportSchema = z.object({
     .nullish(),
 });
 
-export function workFormData(catalog: WorkFormCatalog) {
+export function workFormData(catalog: WorkFormCatalog, input?: unknown) {
+  const values = asRecord(input);
+  const work = catalog.work.find(({ option }) => option.id === values.work);
   return {
     project: catalog.project,
     works: catalog.work.map(({ option }) => option),
+    works_with_quantity: catalog.work.map(({ option, quantityInput }) => ({
+      ...option,
+      "on-select-action": { name: "update_data", payload: quantityInput },
+    })),
     locations: catalog.locations.map(({ option }) => option),
+    durations: [
+      ...quickDurations.map((minutes) => ({
+        id: String(minutes),
+        title: durationLabel(minutes),
+      })),
+      { id: "custom", title: "Cits ilgums" },
+    ],
+    default_date:
+      workDate.safeParse(values.work_date).data ?? rigaDate(new Date()),
+    default_quantity_kind:
+      values.quantity_kind === "percent" ? "percent" : "units",
+    ...(work?.quantityInput ?? defaultQuantityFields),
   };
+}
+
+function reportMinutes(report: z.infer<typeof reportSchema>) {
+  const choice = report.duration_choice;
+  if (choice && choice !== "custom") {
+    return quickDurations.find((minutes) => String(minutes) === choice) ?? null;
+  }
+  const hours = integerText.pipe(z.number().max(24)).safeParse(report.hours);
+  const minutes = integerText
+    .pipe(z.number().max(59))
+    .safeParse(report.minutes);
+  return hours.success && minutes.success
+    ? hours.data * 60 + minutes.data
+    : null;
 }
 
 export function checkWorkForm(catalog: WorkFormCatalog, input: unknown) {
@@ -169,8 +247,12 @@ export function checkWorkForm(catalog: WorkFormCatalog, input: unknown) {
     };
   }
   const report = parsed.data;
-  const durationMinutes = report.hours * 60 + report.minutes;
-  if (durationMinutes < 1 || durationMinutes > 24 * 60) {
+  const durationMinutes = reportMinutes(report);
+  if (
+    durationMinutes === null ||
+    durationMinutes < 1 ||
+    durationMinutes > 24 * 60
+  ) {
     return {
       error: "Darba laiks vienā atskaitē ir no 1 minūtes līdz 24 stundām.",
     };
@@ -184,23 +266,40 @@ export function checkWorkForm(catalog: WorkFormCatalog, input: unknown) {
       error: "Darba vai vietas izvēle ir mainījusies. Izvēlieties to vēlreiz.",
     };
   }
-  if (report.quantity_kind === "percent" && report.quantity > 100) {
-    return { error: "Apjoms procentos nedrīkst pārsniegt 100%." };
+  const percent = report.quantity_kind === "percent";
+  const amount = quantityInput.safeParse(
+    percent
+      ? (report.percent_quantity ?? report.quantity)
+      : work.quantityInput.whole_units
+        ? (report.count_quantity ?? report.quantity)
+        : report.quantity,
+  );
+  if (
+    percent &&
+    (!amount.success || !Number.isInteger(amount.data) || amount.data > 100)
+  ) {
+    return { error: "Ievadiet veselus procentus no 1 līdz 100." };
+  }
+  if (!amount.success)
+    return { error: "Ievadiet apjomu, kas lielāks par nulli." };
+  if (
+    !percent &&
+    work.quantityInput.whole_units &&
+    !Number.isInteger(amount.data)
+  ) {
+    return { error: `Mērvienībai ${work.unit} ievadiet veselu skaitli.` };
   }
   if (
-    report.quantity_kind === "units" &&
+    !percent &&
     work.plannedQuantity !== null &&
-    report.quantity > work.plannedQuantity
+    amount.data > work.plannedQuantity
   ) {
     return {
-      error: "Ievadītais apjoms pārsniedz šīs pozīcijas plānoto apjomu.",
+      error: `Apjoms pārsniedz šīs pozīcijas plānu (${amountFormat.format(work.plannedQuantity)} ${work.unit}).`,
     };
   }
 
-  const amount = new Intl.NumberFormat("lv-LV", {
-    maximumFractionDigits: 3,
-  }).format(report.quantity);
-  const unit = report.quantity_kind === "percent" ? "%" : work.unit;
+  const unit = percent ? "%" : work.unit;
   const photoCount = new Set(report.photos?.map((photo) => photo.media_id))
     .size;
   if (photoCount !== (report.photos?.length ?? 0)) {
@@ -214,15 +313,15 @@ export function checkWorkForm(catalog: WorkFormCatalog, input: unknown) {
       location: location.name,
       date: report.work_date,
       minutes: durationMinutes,
-      quantity: report.quantity,
+      quantity: amount.data,
       quantityKind: report.quantity_kind,
       unit,
       photos: report.photos ?? [],
     },
     preview: {
       project: catalog.project,
-      date_and_time: `${report.work_date} · ${report.hours} h ${report.minutes} min`,
-      work_and_quantity: `${work.label}\n${amount} ${unit}`,
+      date_and_time: `${report.work_date} · ${durationLabel(durationMinutes)}`,
+      work_and_quantity: `${work.label}\n${amountFormat.format(amount.data)} ${unit}`,
       location: location.name,
       photos: `Atlasītie fotoattēli (${photoCount})`,
     },

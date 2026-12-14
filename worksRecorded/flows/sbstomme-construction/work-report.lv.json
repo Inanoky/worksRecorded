@@ -16,7 +16,7 @@
           "type": "string",
           "__example__": "SB Stomme testa projekts"
         },
-        "works": {
+        "works_with_quantity": {
           "type": "array",
           "items": {
             "type": "object",
@@ -29,6 +29,28 @@
               },
               "description": {
                 "type": "string"
+              },
+              "on-select-action": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "payload": {
+                    "type": "object",
+                    "properties": {
+                      "quantity_label": {
+                        "type": "string"
+                      },
+                      "quantity_hint": {
+                        "type": "string"
+                      },
+                      "whole_units": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
               }
             }
           },
@@ -36,7 +58,28 @@
             {
               "id": "work-example",
               "title": "B11 · Veidņu montāža",
-              "description": "m²"
+              "description": "m²",
+              "on-select-action": {
+                "name": "update_data",
+                "payload": {
+                  "quantity_label": "Apjoms (m²)",
+                  "quantity_hint": "Decimāldaļai lietojiet komatu vai punktu. Plānotais apjoms 40.",
+                  "whole_units": false
+                }
+              }
+            },
+            {
+              "id": "piece-work-example",
+              "title": "B12 · Kolonnu montāža",
+              "description": "gab",
+              "on-select-action": {
+                "name": "update_data",
+                "payload": {
+                  "quantity_label": "Apjoms (gab)",
+                  "quantity_hint": "Ievadiet veselu skaitli. Plānotais apjoms 12.",
+                  "whole_units": true
+                }
+              }
             }
           ]
         },
@@ -59,6 +102,46 @@
               "title": "1. stāvs"
             }
           ]
+        },
+        "durations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            { "id": "30", "title": "30 min" },
+            { "id": "60", "title": "1 h" },
+            { "id": "450", "title": "7 h 30 min" },
+            { "id": "custom", "title": "Cits ilgums" }
+          ]
+        },
+        "default_date": {
+          "type": "string",
+          "__example__": "2026-12-15"
+        },
+        "default_quantity_kind": {
+          "type": "string",
+          "__example__": "units"
+        },
+        "quantity_label": {
+          "type": "string",
+          "__example__": "Izpildītais apjoms"
+        },
+        "quantity_hint": {
+          "type": "string",
+          "__example__": "Izvēlieties darbu, lai redzētu mērvienību."
+        },
+        "whole_units": {
+          "type": "boolean",
+          "__example__": false
         }
       },
       "layout": {
@@ -69,12 +152,14 @@
             "text": "${data.project}"
           },
           {
-            "type": "TextBody",
-            "text": "Norādiet laiku, ko pavadījāt, veicot izvēlēto darbu."
-          },
-          {
             "type": "Form",
             "name": "work_report",
+            "init-values": {
+              "work_date": "${data.default_date}",
+              "quantity_kind": "${data.default_quantity_kind}",
+              "hours": "0",
+              "minutes": "0"
+            },
             "children": [
               {
                 "type": "DatePicker",
@@ -83,30 +168,10 @@
                 "required": true
               },
               {
-                "type": "TextInput",
-                "name": "hours",
-                "label": "Stundas šim darbam",
-                "input-type": "number",
-                "pattern": "^([01]?[0-9]|2[0-4])$",
-                "helper-text": "Ievadiet no 0 līdz 24 stundām.",
-                "max-chars": 2,
-                "required": true
-              },
-              {
-                "type": "TextInput",
-                "name": "minutes",
-                "label": "Minūtes šim darbam",
-                "input-type": "number",
-                "pattern": "^[0-5]?[0-9]$",
-                "helper-text": "Ievadiet no 0 līdz 59 minūtēm.",
-                "max-chars": 2,
-                "required": true
-              },
-              {
                 "type": "Dropdown",
                 "name": "work",
                 "label": "Paveiktais darbs",
-                "data-source": "${data.works}",
+                "data-source": "${data.works_with_quantity}",
                 "required": true
               },
               {
@@ -117,17 +182,40 @@
                 "required": true
               },
               {
-                "type": "TextInput",
-                "name": "quantity",
-                "label": "Izpildītais apjoms",
-                "input-type": "text",
-                "pattern": "^[0-9]{1,9}([,.][0-9]{1,3})?$",
-                "helper-text": "Decimāldaļai var lietot komatu vai punktu.",
-                "max-chars": 13,
+                "type": "Dropdown",
+                "name": "duration_choice",
+                "label": "Darba ilgums",
+                "data-source": "${data.durations}",
                 "required": true
               },
               {
-                "type": "Dropdown",
+                "type": "If",
+                "condition": "${form.duration_choice} == 'custom'",
+                "then": [
+                  {
+                    "type": "TextInput",
+                    "name": "hours",
+                    "label": "Stundas",
+                    "input-type": "number",
+                    "pattern": "^([01]?[0-9]|2[0-4])$",
+                    "helper-text": "Ievadiet no 0 līdz 24 stundām.",
+                    "max-chars": 2,
+                    "required": true
+                  },
+                  {
+                    "type": "TextInput",
+                    "name": "minutes",
+                    "label": "Minūtes",
+                    "input-type": "number",
+                    "pattern": "^[0-5]?[0-9]$",
+                    "helper-text": "Ievadiet no 0 līdz 59 minūtēm.",
+                    "max-chars": 2,
+                    "required": true
+                  }
+                ]
+              },
+              {
+                "type": "RadioButtonsGroup",
                 "name": "quantity_kind",
                 "label": "Apjoma veids",
                 "data-source": [
@@ -143,12 +231,59 @@
                 "required": true
               },
               {
+                "type": "If",
+                "condition": "${form.quantity_kind} == 'percent'",
+                "then": [
+                  {
+                    "type": "TextInput",
+                    "name": "percent_quantity",
+                    "label": "Apjoms (%)",
+                    "input-type": "number",
+                    "pattern": "^([1-9][0-9]?|100)$",
+                    "helper-text": "Ievadiet veselu skaitli no 1 līdz 100.",
+                    "max-chars": 3,
+                    "required": true
+                  }
+                ],
+                "else": [
+                  {
+                    "type": "If",
+                    "condition": "${data.whole_units} == true",
+                    "then": [
+                      {
+                        "type": "TextInput",
+                        "name": "count_quantity",
+                        "label": "${data.quantity_label}",
+                        "input-type": "number",
+                        "pattern": "^[1-9][0-9]{0,8}$",
+                        "helper-text": "${data.quantity_hint}",
+                        "max-chars": 9,
+                        "required": true
+                      }
+                    ],
+                    "else": [
+                      {
+                        "type": "TextInput",
+                        "name": "quantity",
+                        "label": "${data.quantity_label}",
+                        "input-type": "text",
+                        "pattern": "^[0-9]{1,9}([,.][0-9]{1,3})?$",
+                        "helper-text": "${data.quantity_hint}",
+                        "max-chars": 13,
+                        "required": true
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
                 "type": "PhotoPicker",
                 "name": "photos",
                 "label": "Darba fotoattēli",
                 "photo-source": "camera_gallery",
                 "min-uploaded-photos": 0,
-                "max-uploaded-photos": 10
+                "max-uploaded-photos": 10,
+                "max-file-size-kb": 10240
               },
               {
                 "type": "Footer",
@@ -157,11 +292,14 @@
                   "name": "data_exchange",
                   "payload": {
                     "work_date": "${form.work_date}",
+                    "duration_choice": "${form.duration_choice}",
                     "hours": "${form.hours}",
                     "minutes": "${form.minutes}",
                     "work": "${form.work}",
                     "location": "${form.location}",
                     "quantity": "${form.quantity}",
+                    "count_quantity": "${form.count_quantity}",
+                    "percent_quantity": "${form.percent_quantity}",
                     "quantity_kind": "${form.quantity_kind}",
                     "photos": "${form.photos}"
                   }
@@ -173,11 +311,14 @@
       },
       "sensitive": [
         "work_date",
+        "duration_choice",
         "hours",
         "minutes",
         "work",
         "location",
         "quantity",
+        "count_quantity",
+        "percent_quantity",
         "quantity_kind",
         "photos"
       ]
@@ -246,11 +387,14 @@
               "payload": {
                 "confirmation": "${data.confirmation}",
                 "work_date": "${screen.WORK_REPORT.form.work_date}",
+                "duration_choice": "${screen.WORK_REPORT.form.duration_choice}",
                 "hours": "${screen.WORK_REPORT.form.hours}",
                 "minutes": "${screen.WORK_REPORT.form.minutes}",
                 "work": "${screen.WORK_REPORT.form.work}",
                 "location": "${screen.WORK_REPORT.form.location}",
                 "quantity": "${screen.WORK_REPORT.form.quantity}",
+                "count_quantity": "${screen.WORK_REPORT.form.count_quantity}",
+                "percent_quantity": "${screen.WORK_REPORT.form.percent_quantity}",
                 "quantity_kind": "${screen.WORK_REPORT.form.quantity_kind}",
                 "photos": "${screen.WORK_REPORT.form.photos}"
               }

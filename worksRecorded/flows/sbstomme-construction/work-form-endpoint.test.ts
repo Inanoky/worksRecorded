@@ -98,6 +98,14 @@ beforeEach(() => {
               kind: "mechanism",
               unit: "h",
             },
+            {
+              id: "p3",
+              code: "B12",
+              name: "Kolonnas",
+              kind: "work",
+              unit: "gab.",
+              plannedQuantity: 12,
+            },
           ],
         },
       },
@@ -200,13 +208,47 @@ async function startReport() {
 
 it("opens the configured project form and validates a ten-photo preview with real encrypted envelopes", async () => {
   const { result, submit } = await startReport();
-  expect(result.data).toEqual({
+  expect(result.data).toMatchObject({
     project: "Testa projekts",
-    works: [
-      { id: expect.any(String), title: "B11 · Montāža", description: "m²" },
+    default_quantity_kind: "units",
+    durations: expect.arrayContaining([
+      { id: "450", title: "7 h 30 min" },
+      { id: "custom", title: "Cits ilgums" },
+    ]),
+    works_with_quantity: [
+      {
+        id: expect.any(String),
+        title: "B11 · Montāža",
+        description: "m²",
+        "on-select-action": {
+          name: "update_data",
+          payload: { quantity_label: "Apjoms (m²)", whole_units: false },
+        },
+      },
+      {
+        id: expect.any(String),
+        title: "B12 · Kolonnas",
+        description: "gab.",
+        "on-select-action": {
+          name: "update_data",
+          payload: { quantity_label: "Apjoms (gab.)", whole_units: true },
+        },
+      },
     ],
     locations: [{ id: expect.any(String), title: "2. stāvs" }],
   });
+  expect(result.data.works).toEqual([
+    {
+      id: result.data.works_with_quantity[0].id,
+      title: "B11 · Montāža",
+      description: "m²",
+    },
+    {
+      id: result.data.works_with_quantity[1].id,
+      title: "B12 · Kolonnas",
+      description: "gab.",
+    },
+  ]);
   expect(mockAccess).toHaveBeenCalledWith(
     mockTx,
     scope.siteId,
@@ -228,6 +270,83 @@ it("opens the configured project form and validates a ten-photo preview with rea
     location: "2. stāvs",
     photos: "Atlasītie fotoattēli (10)",
     confirmation: expect.any(String),
+  });
+});
+
+it("prefills the Riga date after midnight even while UTC is on the previous day", async () => {
+  jest.useFakeTimers({ now: new Date("2026-12-14T22:30:00.000Z") });
+  try {
+    const { result } = await startReport();
+    expect(result.data.default_date).toBe("2026-12-15");
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it("confirms a quick duration and whole percent from the current form", async () => {
+  const { submit, confirm } = await startReport();
+  const values = {
+    duration_choice: "450",
+    hours: null,
+    minutes: null,
+    quantity_kind: "percent",
+    percent_quantity: "25",
+  };
+  const preview = await submit(values);
+  expect(preview).toMatchObject({
+    screen: "REPORT_PREVIEW",
+    data: {
+      date_and_time: "2026-12-14 · 7 h 30 min",
+      work_and_quantity: "B11 · Montāža\n25 %",
+    },
+  });
+  const receipt = await confirm(preview.data.confirmation, values);
+  expect(receipt.screen).toBe("REPORT_SAVED");
+  expect(mockTx.sitediaryrecords.create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: expect.objectContaining({
+        TimeInvolved: 7.5,
+        Amounts: 25,
+        Units: "%",
+      }),
+    }),
+  );
+});
+
+it("validates the selected task's unit and planned quantity with a custom duration", async () => {
+  const { result, submit } = await startReport();
+  const values = {
+    duration_choice: "custom",
+    hours: "1",
+    minutes: "7",
+    work: result.data.works[1].id,
+    quantity: null,
+  };
+
+  await expect(
+    submit({ ...values, count_quantity: "3,5" }),
+  ).resolves.toMatchObject({
+    screen: "WORK_REPORT",
+    data: {
+      error_message: "Mērvienībai gab. ievadiet veselu skaitli.",
+      default_date: "2026-12-14",
+      whole_units: true,
+    },
+  });
+  await expect(
+    submit({ ...values, count_quantity: "13" }),
+  ).resolves.toMatchObject({
+    screen: "WORK_REPORT",
+    data: { error_message: "Apjoms pārsniedz šīs pozīcijas plānu (12 gab.)." },
+  });
+  await expect(
+    submit({ ...values, count_quantity: "3" }),
+  ).resolves.toMatchObject({
+    screen: "REPORT_PREVIEW",
+    data: {
+      date_and_time: "2026-12-14 · 1 h 7 min",
+      work_and_quantity: "B12 · Kolonnas\n3 gab.",
+    },
   });
 });
 
@@ -342,10 +461,41 @@ it("exchanges the reviewed values with WorksRecorded on the final action", () =>
       payload: {
         confirmation: `\${data.confirmation}`,
         work_date: `\${screen.WORK_REPORT.form.work_date}`,
+        duration_choice: `\${screen.WORK_REPORT.form.duration_choice}`,
+        count_quantity: `\${screen.WORK_REPORT.form.count_quantity}`,
+        percent_quantity: `\${screen.WORK_REPORT.form.percent_quantity}`,
         photos: `\${screen.WORK_REPORT.form.photos}`,
       },
     },
   });
+});
+
+it("prefills the date and unit mode and validates percentages in WhatsApp", () => {
+  const form = flow.screens[0].layout.children.find(
+    ({ type }) => type === "Form",
+  );
+  if (!form || !("init-values" in form) || !("children" in form))
+    throw new Error("Missing work report form");
+  expect(form["init-values"]).toMatchObject({
+    work_date: `\${data.default_date}`,
+    quantity_kind: `\${data.default_quantity_kind}`,
+  });
+  const percent = form.children?.find(
+    (component) =>
+      "condition" in component &&
+      component.condition === `\${form.quantity_kind} == 'percent'`,
+  );
+  if (!percent || !("then" in percent))
+    throw new Error("Missing percent input");
+  expect(percent.then).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        name: "percent_quantity",
+        "input-type": "number",
+        pattern: "^([1-9][0-9]?|100)$",
+      }),
+    ]),
+  );
 });
 
 it.each([
@@ -355,6 +505,9 @@ it.each([
   { quantity: "4,5,6" },
   { quantity: "41" },
   { quantity: "101", quantity_kind: "percent" },
+  { percent_quantity: "5,5", quantity_kind: "percent" },
+  { percent_quantity: "0", quantity_kind: "percent" },
+  { duration_choice: "1441" },
   { location: "other-project" },
   { work: "deleted-position" },
   {

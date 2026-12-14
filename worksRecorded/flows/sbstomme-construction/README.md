@@ -27,7 +27,7 @@ Atveriet savas organizācijas projektu lokālajā izstrādes serverī un izvēli
 1. Pirms pārslēgšanas pārbaudiet divu organizācijas projektu sākumskatus.
 2. Sadaļā `/dashboard/admin/flow-configs` izvēlieties Deivida organizāciju un **SB Stomme Construction**. Sadaļā **WhatsApp testa projekts** var atstāt izvēli **Bez WhatsApp pilota**. Ja vajadzīgs WhatsApp izmēģinājums, izvēlieties tikai testam paredzētu projektu. Tā esošais WhatsApp žurnāls izmēģinājuma laikā nepieņems jaunus ierakstus.
 3. Pārlādējiet paneli. Abiem projektiem jāatver **Darbu žurnāls**, un **Vairāk** izvēlnē jābūt pieejamam standarta skatam. Ja ieslēdzāt WhatsApp pilotu, piesaistiet testa darbinieku izvēlētajam projektam un izmantojiet atsevišķu tālruņa numuru, jo Meta vispirms meklē darbinieku.
-4. Izmantojot testa numuru, pārbaudiet trīs stāvokļus. Pirms apstiprināšanas piekļuve ir liegta. Pēc apstiprināšanas WhatsApp atbildē redzama loma. Pēc atsaukšanas piekļuve atkal ir liegta. Nevienā gadījumā nedrīkst rasties darba ieraksti.
+4. Izmantojot testa numuru, pārbaudiet trīs stāvokļus. Pirms apstiprināšanas un pēc piekļuves atsaukšanas forma ir nepieejama. Ar apstiprinātu piekļuvi iesniedziet vienu testa atskaiti ar fotoattēlu un salīdziniet atgriezto numuru ar ierakstu darbu žurnālā.
 5. Vadītāja kontā WhatsApp ierakstiet **Projekts** un izvēlieties testa projektu. Pārbaudiet lomu, pēc tam ar **Projekts** atgriezieties iepriekšējā projektā. Meta tīmekļa āķa adrese paliek nemainīga.
 6. Lai apturētu izmēģinājumu, tai pašai organizācijai izvēlieties **Default Construction** un saglabājiet. Pārlādējiet paneli un pārbaudiet abus projektus. Iepriekš apstiprinātie dalībnieki paliek datubāzē un atkārtotas aktivizēšanas gadījumā atgūst piekļuvi. Pirms apturēšanas atsauciet nevajadzīgās tiesības.
 
@@ -42,7 +42,7 @@ npx tsx scripts/provision-sbstomme-whatsapp-flow.ts --waba-id <WABA_ID> --create
 
 Komanda izmanto `META_ACCESS_TOKEN` ar `whatsapp_business_management` atļauju. Konta ID var norādīt arī ar `SBSTOMME_WHATSAPP_WABA_ID`. Forma tiek izveidota statusā `DRAFT`, un Meta atbilde parāda formas ID un JSON validācijas rezultātu. Veidojot jaunu melnrakstu, izvietota galapunkta HTTPS adresi ar ceļu `/api/webhook/meta/flow/sbstomme` var norādīt ar `--endpoint-uri`. Formas datu apmaiņai vajadzīga WhatsApp numuram reģistrētās publiskās atslēgas privātā atslēga un lietotnes noslēpums. [Meta Flows API](https://www.postman.com/meta/whatsapp-business-platform/request/30jvxag/create-flow)
 
-2026. gada 14. decembrī WorksRecorded WhatsApp Business kontā izveidots MyOrg pilotam paredzētais melnraksts ar ID `3818887108273843`. Produkcijas galapunkts ir piesaistīts un Meta Health Check izdevās. Atjauninātajam formas JSON Meta redaktorā ir 0 validācijas kļūdu. Iesniegšanas kodam vēl nepieciešams produkcijas izvietojums un pārbaude telefonā. Pēc servera izvietošanas atjaunina formas JSON un publicē to esošajam Flow ID.
+MyOrg pilotam izmanto Meta melnrakstu `3818887108273843`, kas ir piesaistīts WorksRecorded produkcijas galapunktam. Ieviešot izmaiņas, vispirms izvietojiet servera kodu un pēc tam atjauniniet esošā melnraksta JSON. Pirms publicēšanas pārbaudiet iesniegšanu ar testa numuru.
 
 Pēc galapunkta izvietošanas piesaistiet esošo melnrakstu. Komanda pārbauda galapunktu ar parakstītu, šifrētu pieprasījumu, izmantojot sūtītāja publisko atslēgu. Pēc piesaistes tā nolasa saglabāto adresi un melnraksta statusu no Meta. [Meta formas metadatu API](https://www.postman.com/meta/whatsapp-business-platform/request/wkmr7hj/update-flow-metadata)
 
@@ -58,7 +58,9 @@ node --import tsx scripts/provision-sbstomme-whatsapp-flow.ts --waba-id 34346461
 | `SBSTOMME_WHATSAPP_FLOW_ID` | `3818887108273843` MyOrg pilota vidē. Tukša vērtība izslēdz formas atvēršanu. |
 | `SBSTOMME_WHATSAPP_FLOW_MODE` | Produkcijā pēc formas publicēšanas izmanto `published`. |
 
-Apstiprinātais testa darbinieks nosūta **Darbs**, ievada datumu, stundas, minūtes un vienu Forma 2 darbu izvēlētajā vietā. Apjomu var ievadīt mērvienībās vai procentos. Apjomu mērvienībās salīdzina ar pozīcijas plānoto apjomu. Darbinieks pārbauda ievadi un nospiež **Iesniegt atskaiti**. Tad darbu žurnālā saglabājas viens ieraksts ar statusu **Gaida apstiprinājumu**, piesaisti Forma 2 pozīcijai un atlasītajiem fotoattēliem. Atkārtoti nosūtot to pašu iesniegumu, forma atgriež esošo ieraksta numuru.
+Apstiprinātais testa darbinieks nosūta **Darbs**. Forma aizpilda šodienas datumu pēc Rīgas laika un piedāvā izvēlēties darba ilgumu vai ievadīt precīzas stundas un minūtes. Pēc Forma 2 darba izvēles apjoma laukā redzama tā mērvienība. Gabaliem forma pieņem veselus skaitļus, bet mērījumiem atļauj decimāldaļas. Pēc noklusējuma ir atlasīts **Darba mērvienībā**. Ja darbinieks izvēlas procentus, WhatsApp pārbauda, vai tie ir vesels skaitlis no 1 līdz 100. Serveris pārbauda izvēlēto pozīciju un salīdzina apjomu mērvienībās ar plānu.
+
+Ar **Pārbaudīt ievadi** var pārskatīt atskaiti. Nospiežot **Iesniegt atskaiti**, serveris saņem datus un atlasītos fotoattēlus, saglabā failus UploadThing un atgriež žurnāla ieraksta numuru. Darbu žurnāla skatā **Ieraksti** atskaite ir redzama ar statusu **Gaida apstiprinājumu**, Forma 2 piesaisti un fotoattēlu saitēm. Atkārtoti nosūtot to pašu iesniegumu, forma atgriež esošo numuru.
 
 Viena atskaite attiecas uz vienu darba pozīciju. Stundas redzamas darbu žurnālā pie izvēlētās Forma 2 pozīcijas. Vairāku darbu ievade vienā formā un atlikušā apjoma aprēķins ir atsevišķi soļi.
 

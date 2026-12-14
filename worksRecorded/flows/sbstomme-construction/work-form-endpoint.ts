@@ -44,6 +44,8 @@ const accessRevoked =
   "Piekļuve projektam nav apstiprināta. Sazinieties ar darbu vadītāju.";
 const changedReport = "Ievade ir mainījusies. Pārbaudiet ievadi vēlreiz.";
 const saveFailed = "Atskaiti neizdevās saglabāt. Mēģiniet vēlreiz.";
+const photosFailed =
+  "Fotoattēlus neizdevās saglabāt. Mēģiniet vēlreiz vai pievienojiet tos no jauna.";
 
 type WorkFormSession = NonNullable<ReturnType<typeof readWorkFormToken>>;
 type CheckedReport = Extract<
@@ -144,7 +146,7 @@ async function storeConfirmedReport(args: {
     console.error("SB Stomme photo upload failed", {
       type: error instanceof Error ? error.name : "Unknown",
     });
-    return review(checked, confirmation, saveFailed);
+    return review(checked, confirmation, photosFailed);
   }
 
   try {
@@ -301,7 +303,10 @@ async function exchangeWorkForm(payload: z.infer<typeof payloadSchema>) {
           if (isReviewConfirmation) return unavailable(changedReport);
           return {
             screen: workFormScreens.work,
-            data: { ...workFormData(catalog), error_message: result.error },
+            data: {
+              ...workFormData(catalog, payload.data),
+              error_message: result.error,
+            },
           };
         }
         const body = confirmationBody(flowToken, result.submission);
