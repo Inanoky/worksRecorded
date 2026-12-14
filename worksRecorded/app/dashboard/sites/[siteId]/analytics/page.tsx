@@ -2,6 +2,7 @@ import { withRetainedProjectPage } from "@/components/projects/withRetainedProje
 import { getWorkspaceAccess } from "@/components/projects/workspace-access";
 import { getDefaultConstructionForma2Results } from "@/flows/default-construction/backend/forma2-analytics-actions";
 import { DefaultConstructionForma2View } from "@/flows/default-construction/frontend/DefaultConstructionForma2View";
+import { getLocalSbStommePreviewHost } from "@/flows/sbstomme-construction/local-preview";
 import { getOrganizationLanguageByUserId } from "@/server/actions/shared-actions";
 
 async function AnalyticsPage({
@@ -12,9 +13,10 @@ async function AnalyticsPage({
 	const { siteId } = await params;
 	const workspace = await getWorkspaceAccess(siteId);
 	if (
-		workspace.fimaForma2 ||
-		workspace.visualPreload ||
-		workspace.constructionWorkspace
+		(workspace.fimaForma2 ||
+			workspace.visualPreload ||
+			workspace.constructionWorkspace) &&
+		!(await getLocalSbStommePreviewHost(workspace))
 	)
 		return null;
 	const [organizationLanguage, data] = await Promise.all([

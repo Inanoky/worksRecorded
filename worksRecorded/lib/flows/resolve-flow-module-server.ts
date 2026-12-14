@@ -1,5 +1,6 @@
 "use server";
 
+import { scopedAssignment } from "@/flows/sbstomme-construction/scope";
 import { TGEM_ORGANIZATION_ID } from "@/lib/client-flows/constants";
 import { FLOW_MODULE_KEYS, type FlowModuleKey } from "@/lib/flows/types";
 import {
@@ -15,8 +16,10 @@ export async function resolveFlowModuleKeyForRuntime(args: {
     return FLOW_MODULE_KEYS.TGEM_INVOICE_APPROVAL;
   }
 
-  const resolutionData = await loadProductionFlowResolutionData(args.organizationId);
-  const { assignment } = resolutionData;
+  const resolutionData = await loadProductionFlowResolutionData(
+    args.organizationId,
+  );
+  const assignment = scopedAssignment(resolutionData.assignment, args);
   if (assignment?.enabled) {
     return assignment.flowModuleKey === FLOW_MODULE_KEYS.DEMO
       ? FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION
@@ -27,7 +30,10 @@ export async function resolveFlowModuleKeyForRuntime(args: {
     args,
     resolutionData,
   );
-  if (productionConfig?.flowModuleKey) {
+  if (
+    productionConfig?.flowModuleKey &&
+    productionConfig.flowModuleKey !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION
+  ) {
     return productionConfig.flowModuleKey;
   }
 

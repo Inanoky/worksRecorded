@@ -93,6 +93,17 @@ const SprinklerAttendanceDashboard = dynamic<FlowDashboardProps>(
 	{ loading: flowLoading },
 );
 
+const SbStommeDiary = dynamic<{
+	siteId: string;
+	initialView?: "tasks" | "entries";
+}>(
+	() =>
+		import("@/flows/sbstomme-construction/frontend").then(
+			(module) => module.SbStommeDiary,
+		),
+	{ loading: diaryLoading },
+);
+
 const FimaDashboard = dynamic<FlowDashboardProps>(
 	() => import("@/flows/fima/frontend").then((module) => module.FimaDashboard),
 	{ loading: flowLoading },
@@ -111,6 +122,12 @@ function DefaultConstructionDiary(props: FlowSiteDiaryProps) {
 }
 
 export const FLOW_FRONTEND_MODULES: Record<string, FlowFrontendModule> = {
+	[FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION]: {
+		Dashboard: ({ siteId }) => <SbStommeDiary siteId={siteId} />,
+		SiteDiary: ({ siteId }) => (
+			<SbStommeDiary siteId={siteId} initialView="entries" />
+		),
+	},
 	[FLOW_MODULE_KEYS.DEMO]: {
 		Dashboard: DefaultConstructionDashboardFlow,
 		SiteDiary: DefaultConstructionDiary,

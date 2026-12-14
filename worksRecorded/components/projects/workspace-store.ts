@@ -27,6 +27,7 @@ export type ProjectWorkspace = {
 };
 export function retainProjectFlow(flow: FlowModuleKey) {
 	return (
+		flow !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION &&
 		flow !== FLOW_MODULE_KEYS.TGEM_INVOICE_APPROVAL &&
 		flow !== FLOW_MODULE_KEYS.ZTC_PRODUCTION
 	);

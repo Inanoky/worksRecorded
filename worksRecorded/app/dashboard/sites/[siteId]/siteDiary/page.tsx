@@ -9,6 +9,7 @@ import { getJoyRideSteps } from "@/components/joyride/JoyRideSteps";
 import TourRunner from "@/components/joyride/TourRunner";
 import { shouldShowSiteDiaryAiWidgetForFlowModule } from "@/lib/flows/registry";
 import { resolveFlowModuleKeyForRuntime } from "@/lib/flows/resolve-flow-module-server";
+import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import { requireUser } from "@/lib/utils/requireUser";
 import { orgCheck } from "@/server/actions/shared-actions";
 
@@ -23,6 +24,11 @@ async function Home({ params }: { params: { siteId: string } }) {
 		organizationId: siteCheck.organizationId ?? null,
 		siteId,
 	});
+	if (flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION) {
+		return (
+			<ClientFlowSiteDiary flowModuleKey={flowModuleKey} siteId={siteId} />
+		);
+	}
 	const showAiWidget = shouldShowSiteDiaryAiWidgetForFlowModule(flowModuleKey);
 
 	return (

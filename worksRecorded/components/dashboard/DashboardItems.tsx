@@ -798,7 +798,9 @@ function getProjectSwitchHref(projectId: string, pathname: string) {
 	const projectPath = /^\/dashboard\/sites\/[^/]+(?:\/([^?#]+))?/.exec(
 		pathname,
 	)?.[1];
-	return `/dashboard/sites/${projectId}/${projectPath || "dashboard"}`;
+	const destination =
+		projectPath === "legacy-diary" ? "dashboard" : projectPath;
+	return `/dashboard/sites/${projectId}/${destination || "dashboard"}`;
 }
 
 function isProjectOverviewRoute(projectId: string, pathname: string) {

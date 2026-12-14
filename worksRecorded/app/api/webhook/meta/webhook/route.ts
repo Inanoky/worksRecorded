@@ -13,6 +13,12 @@ import { getSiteManagerPhotoSavingAcknowledgement } from "@/flows/default-constr
 import { handleWorkerRoute } from "@/flows/default-production/backend";
 import { handleDefaultProductionQualityRoute } from "@/flows/default-production/backend/whatsapp-quality";
 import { handleDefaultProductionWorkerRoute } from "@/flows/default-production/backend/whatsapp-worker";
+import { handleSbStommeWhatsapp } from "@/flows/sbstomme-construction/backend";
+import {
+	getWorkFormConfig,
+	isWorkFormCommand,
+	SB_STOMME_WORK_FORM_TOKEN_PREFIX,
+} from "@/flows/sbstomme-construction/work-form-token";
 import {
 	handleZtcQualityRoute,
 	handleZtcWorkerRoute,
@@ -42,6 +48,7 @@ import { resolveWorkerFlowRuntime } from "@/lib/flows/worker-runtime-server";
 import { resolveAdvancedProductionWorkflowContextForWorker } from "@/lib/production-flow/runtime-server";
 import { prisma } from "@/lib/utils/db";
 import { getMetaGraphBaseUrl } from "@/lib/utils/whatsapp-helpers/meta/config";
+import { hasValidMetaSignature } from "@/lib/utils/whatsapp-helpers/meta/flow-crypto";
 import {
 	applyMetaUserIdUpdate,
 	extractMetaWebhookIdentity,
@@ -977,6 +984,7 @@ async function runWhatsappRoutingForMeta(args: {
 	message: any;
 	value: any;
 	businessPhoneNumberId: string;
+	startWorkForm: boolean;
 }) {
 	const { message, value, businessPhoneNumberId } = args;
 	const messageIdForLog = message?.id ?? null;
@@ -1033,6 +1041,7 @@ async function runResolvedWhatsappRoutingForMeta(args: {
 	value: any;
 	businessPhoneNumberId: string;
 	resolved: ResolvedWhatsAppIdentity;
+	startWorkForm: boolean;
 }) {
 	const routingStartedAt = Date.now();
 	const { message, value, businessPhoneNumberId, resolved } = args;
@@ -1099,6 +1108,21 @@ async function runResolvedWhatsappRoutingForMeta(args: {
 		const workerFlowRuntime = worker
 			? await resolveWorkerFlowRuntime(worker)
 			: null;
+		if (
+			worker &&
+			workerFlowRuntime?.flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION
+		) {
+			if (getString(formData, "TgemDraftButtonId")) return;
+			routeOutcome = "sbstomme_worker";
+			await handleSbStommeWhatsapp({
+				principal: { kind: "worker", id: worker.id },
+				organizationId: worker.organizationId,
+				siteId: worker.siteId,
+				recipient: resolved.replyTarget,
+				startWorkForm: args.startWorkForm,
+			});
+			return;
+		}
 		const usesAdvancedProductionWorkflow =
 			workerFlowRuntime?.productionConfig?.strategies.whatsappWorker ===
 			"ztc-worker-v1";
@@ -1435,11 +1459,26 @@ async function handleUserIdUpdate(args: {
 export async function POST(req: Request): Promise<Response> {
 	const webhookStartedAtMs = Date.now();
 	try {
-		const body = await req.json();
+		const workFormConfig = getWorkFormConfig();
+		const signature = workFormConfig
+			? (req.headers?.get("x-hub-signature-256") ?? null)
+			: null;
+		const rawBody = signature ? Buffer.from(await req.arrayBuffer()) : null;
+		const body = rawBody
+			? JSON.parse(new TextDecoder().decode(rawBody))
+			: await req.json();
 		const change = body?.entry?.[0]?.changes?.[0];
 		const value = change?.value;
 		const field = change?.field;
 		const messages = Array.isArray(value?.messages) ? value.messages : [];
+		const signedWorkFormRequest =
+			workFormConfig &&
+			rawBody &&
+			messages.some(
+				(message: any) =>
+					message?.type === "text" && isWorkFormCommand(message.text?.body),
+			) &&
+			hasValidMetaSignature(rawBody, signature, workFormConfig.appSecret);
 		const business_phone_number_id = value?.metadata?.phone_number_id;
 		const businessNumber = await getActiveWhatsAppBusinessNumber(
 			business_phone_number_id,
@@ -1449,6 +1488,18 @@ export async function POST(req: Request): Promise<Response> {
 			console.log("Meta dedicated-number webhook received", {
 				field,
 				phoneNumberId: business_phone_number_id,
+				messageCount: messages.length,
+			});
+		} else if (
+			messages.some(
+				(message: any) =>
+					typeof message?.interactive?.nfm_reply?.response_json === "string" &&
+					message.interactive.nfm_reply.response_json.includes(
+						SB_STOMME_WORK_FORM_TOKEN_PREFIX,
+					),
+			)
+		) {
+			console.log("Meta SB Stomme Flow response received", {
 				messageCount: messages.length,
 			});
 		} else {
@@ -1710,6 +1761,10 @@ export async function POST(req: Request): Promise<Response> {
 										message,
 										value,
 										businessPhoneNumberId: business_phone_number_id,
+										startWorkForm:
+											Boolean(signedWorkFormRequest) &&
+											message.type === "text" &&
+											isWorkFormCommand(message.text?.body),
 									}),
 							),
 					);

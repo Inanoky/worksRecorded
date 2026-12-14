@@ -108,6 +108,7 @@ model User {
   tgemNotificationRecipientSettings TgemApprovalNotificationRecipientSettings[]
   tgemOrganizationAccessMemberships TgemOrganizationAccessMembership[] @relation("TgemOrganizationAccessMember")
   tgemSiteAccessMemberships TgemSiteAccessMembership[] @relation("TgemSiteAccessMember")
+  sbStommeProjectMemberships SbStommeProjectMember[]
   tgemAccessAuditEvents TgemAccessAuditEvent[] @relation("TgemAccessAuditActor")
   organizationId String?
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -159,6 +160,7 @@ model Site {
   tgemInvoiceApprovalTemplates TgemInvoiceApprovalTemplate[]
   tgemInvoiceWorkflowManagers TgemInvoiceWorkflowManager[]
   tgemSiteAccessMemberships TgemSiteAccessMembership[]
+  sbStommeProjectMembers SbStommeProjectMember[]
   tgemAccessAuditEvents TgemAccessAuditEvent[]
   
   sitediarysettings sitediarysettings? //One site can have one site diary setting
@@ -802,6 +804,8 @@ model sitediaryrecords {
   archivedAt      DateTime?
   archiveReason   String?
   archivedByMessageId String?
+  sbStommeApprovedAt DateTime?
+  sbStommeApprovedByUserId String?
   Photos          String[]
   photoAttachments photos[]
    organizationId String?
@@ -1182,10 +1186,36 @@ model workers {
   reminderText   String?
   createdAt       DateTime  @default(now())
   whatsappIdentities WhatsAppIdentity[]
+  sbStommeProjectMemberships SbStommeProjectMember[]
 
   @@index([phone], map: "workers_phone_idx")
   @@index([organizationId, phone], map: "workers_org_phone_idx")
  
+}
+
+enum SbStommeProjectRole {
+  worker
+  foreman
+  project_manager
+}
+
+model SbStommeProjectMember {
+  id            String @id @default(uuid())
+  siteId        String
+  userId        String?
+  workerId      String?
+  role          SbStommeProjectRole
+  approvedAt    DateTime?
+  approvedByUserId String?
+
+  site   Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  user   User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  worker workers? @relation(fields: [workerId], references: [id], onDelete: Cascade)
+
+  @@unique([siteId, userId])
+  @@unique([siteId, workerId])
+  @@index([userId])
+  @@index([workerId])
 }
 
 model WhatsAppIdentity {
@@ -1232,6 +1262,8 @@ model timelog {
   wocation String?
   works String?
   photo String?
+  sbStommeApprovedAt DateTime?
+  sbStommeApprovedByUserId String?
   organizationId String?
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   createdAt       DateTime  @default(now())
@@ -1694,6 +1726,7 @@ model ProductionFlowConfigOverride {
 model FlowAssignment {
   organizationId String   @id
   flowModuleKey  String
+  defaultConstructionProfile String?
   enabled        Boolean  @default(true)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt

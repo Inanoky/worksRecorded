@@ -26,6 +26,15 @@ export async function loadFlowConfigs() {
 				id: true,
 				name: true,
 				_count: { select: { sites: true, users: true } },
+				sites: {
+					where: {
+						organization: {
+							users: { some: { id: user.id, status: "active" } },
+						},
+					},
+					select: { id: true, name: true },
+					orderBy: { name: "asc" },
+				},
 			},
 		}),
 		getFlowAssignments(),

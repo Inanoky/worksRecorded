@@ -1,0 +1,525 @@
+"use client";
+
+import { ChevronDown } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { getSbStommeDiary } from "@/server/actions/sbstomme-diary";
+import {
+  type DiaryPeriod,
+  type DiarySnapshot,
+  type DiaryTask,
+  entriesInPeriod,
+  sumEntryMinutes,
+  summarizeDiaryTasks,
+} from "./diary-analysis";
+import { SbStommeAccess } from "./SbStommeAccess";
+import {
+  formatAmount,
+  formatDuration,
+  SbStommeDiaryEntries,
+} from "./SbStommeDiaryEntries";
+
+type View = "tasks" | "entries" | "team";
+type TaskSummary = ReturnType<typeof summarizeDiaryTasks>[number];
+type Props = {
+  siteId: string;
+  initialView?: "tasks" | "entries";
+  previewSnapshot?: DiarySnapshot;
+};
+
+const views = [
+  { id: "tasks", title: "Pa darbiem" },
+  { id: "entries", title: "Ieraksti" },
+  { id: "team", title: "Komanda" },
+] as const;
+const allDates: DiaryPeriod = { from: "", through: "" };
+const fieldClass =
+  "h-9 min-w-0 rounded-md border bg-background px-2.5 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700";
+
+export function SbStommeDiary(props: Props) {
+  return (
+    <DiaryPage
+      key={`${props.siteId}:${props.previewSnapshot ? "preview" : "live"}`}
+      {...props}
+    />
+  );
+}
+
+function DiaryPage({ siteId, initialView = "tasks", previewSnapshot }: Props) {
+  const [view, setView] = useState<View>(initialView);
+  const [liveSnapshot, setSnapshot] = useState<DiarySnapshot>();
+  const snapshot = previewSnapshot ?? liveSnapshot;
+  const [failed, setFailed] = useState(false);
+  const projectPath = `/dashboard/sites/${siteId}`;
+
+  const refresh = useCallback(async () => {
+    setFailed(false);
+    try {
+      setSnapshot(await getSbStommeDiary(siteId));
+    } catch {
+      setSnapshot(undefined);
+      setFailed(true);
+    }
+  }, [siteId]);
+
+  useEffect(() => {
+    if (!previewSnapshot) void refresh();
+  }, [previewSnapshot, refresh]);
+
+  return (
+    <section className="mx-auto max-w-7xl space-y-6 p-4 sm:px-7 sm:py-7">
+      <header className="flex flex-col gap-5 border-b border-teal-900/20 pb-5 dark:border-teal-400/25 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <div className="mb-1.5 flex flex-wrap items-center gap-2">
+            <p className="text-xs font-semibold tracking-wide text-teal-800 dark:text-teal-300">
+              {snapshot?.projectName ?? "SB Stomme"}
+            </p>
+            {previewSnapshot ? (
+              <span className="rounded-md border bg-muted/40 px-2 py-0.5 text-xs">
+                Lokāls priekšskatījums · Lasīšanas režīms
+              </span>
+            ) : null}
+          </div>
+          <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+            Darbu žurnāls
+          </h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Darba laiks pa Forma 2 pozīcijām.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          <fieldset className="flex flex-wrap gap-1">
+            <legend className="sr-only">Žurnāla skats</legend>
+            {views
+              .filter(({ id }) => !previewSnapshot || id !== "team")
+              .map(({ id, title }) => (
+                <Button
+                  key={id}
+                  type="button"
+                  variant="ghost"
+                  aria-pressed={id === view}
+                  className={
+                    id === view
+                      ? "bg-teal-900 text-white hover:bg-teal-800 hover:text-white dark:bg-teal-200 dark:text-teal-950 dark:hover:bg-teal-100"
+                      : "text-muted-foreground"
+                  }
+                  onClick={() => setView(id)}
+                >
+                  {title}
+                </Button>
+              ))}
+          </fieldset>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                className="text-muted-foreground"
+              >
+                Vairāk
+                <ChevronDown aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem asChild>
+                <Link href={`${projectPath}/legacy-diary`} prefetch={false}>
+                  Standarta būvdarbu žurnāls
+                </Link>
+              </DropdownMenuItem>
+              {previewSnapshot ? (
+                <DropdownMenuItem asChild>
+                  <a href={`${projectPath}/sbstomme-preview?stop=1`}>
+                    Beigt priekšskatījumu
+                  </a>
+                </DropdownMenuItem>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </header>
+      {view === "team" ? (
+        <SbStommeAccess siteId={siteId} />
+      ) : failed ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-md border p-4 text-sm">
+          <p role="alert">
+            Žurnālu nevar ielādēt. Pārbaudiet projekta piekļuvi.
+          </p>
+          <Button type="button" size="sm" variant="outline" onClick={refresh}>
+            Mēģināt vēlreiz
+          </Button>
+        </div>
+      ) : snapshot ? (
+        <DiaryContent snapshot={snapshot} view={view} />
+      ) : (
+        <output className="block p-3 text-sm text-muted-foreground">
+          Ielādē žurnālu…
+        </output>
+      )}
+    </section>
+  );
+}
+
+function DiaryContent({
+  snapshot,
+  view,
+}: {
+  snapshot: DiarySnapshot;
+  view: "tasks" | "entries";
+}) {
+  const [period, setPeriod] = useState<DiaryPeriod>(allDates);
+  const [taskFilter, setTaskFilter] = useState("");
+  const [openTask, setOpenTask] = useState<string | null>(null);
+  const entries = useMemo(
+    () => entriesInPeriod(snapshot.entries, period),
+    [snapshot.entries, period],
+  );
+  const tasksById = useMemo(
+    () => new Map(snapshot.tasks.map((task) => [task.id, task])),
+    [snapshot.tasks],
+  );
+  const taskSummaries = useMemo(
+    () => summarizeDiaryTasks(snapshot.tasks, entries),
+    [snapshot.tasks, entries],
+  );
+  const taskEntries = entries.filter((entry) => entry.taskId !== null);
+  const historicalCount = entries.filter(
+    (entry) => entry.status === "historical" && entry.minutes !== null,
+  ).length;
+  const unlinkedCount = entries.length - taskEntries.length;
+  const filtered =
+    taskFilter === ""
+      ? entries
+      : entries.filter((entry) =>
+          taskFilter === "unlinked"
+            ? entry.taskId === null
+            : entry.taskId === taskFilter,
+        );
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
+        <label className="grid gap-1 text-xs font-medium">
+          <span>No datuma</span>
+          <input
+            type="date"
+            className={fieldClass}
+            value={period.from}
+            max={period.through || undefined}
+            onChange={(event) => {
+              const from = event.target.value;
+              setPeriod((current) => ({
+                ...current,
+                from,
+                through:
+                  current.through && current.through < from
+                    ? from
+                    : current.through,
+              }));
+            }}
+          />
+        </label>
+        <label className="grid gap-1 text-xs font-medium">
+          <span>Līdz datumam</span>
+          <input
+            type="date"
+            className={fieldClass}
+            value={period.through}
+            min={period.from || undefined}
+            onChange={(event) => {
+              const through = event.target.value;
+              setPeriod((current) => ({
+                ...current,
+                through,
+                from:
+                  through && current.from > through ? through : current.from,
+              }));
+            }}
+          />
+        </label>
+        <Button
+          type="button"
+          variant="ghost"
+          aria-pressed={!period.from && !period.through}
+          onClick={() => setPeriod(allDates)}
+        >
+          Viss periods
+        </Button>
+      </div>
+
+      <dl className="grid grid-cols-2 overflow-hidden rounded-lg border sm:grid-cols-4">
+        <Metric
+          label="Apstiprinātais laiks"
+          value={formatDuration(sumEntryMinutes(taskEntries, "approved"))}
+        />
+        <Metric
+          label="Gaida apstiprinājumu"
+          value={formatDuration(sumEntryMinutes(taskEntries, "pending"))}
+        />
+        <Metric label="Vēsturiskie ilgumi" value={String(historicalCount)} />
+        <Metric label="Ieraksti bez Forma 2" value={String(unlinkedCount)} />
+      </dl>
+
+      {view === "tasks" ? (
+        <div className="overflow-hidden rounded-lg border">
+          <div className="border-b bg-muted/35 px-4 py-3.5">
+            <h2 className="font-semibold">
+              Forma 2 darbi{" "}
+              <span className="ml-1 font-mono text-sm font-normal text-muted-foreground">
+                ({taskSummaries.length})
+              </span>
+            </h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Salīdzinājums ar normu izmanto apstiprinātus ierakstus ar
+              salīdzināmu apjomu.
+            </p>
+          </div>
+          {taskSummaries.length ? (
+            <ul className="divide-y">
+              {taskSummaries.map((task, index) => (
+                <TaskRow
+                  key={task.id}
+                  task={task}
+                  tasksById={tasksById}
+                  panelId={`sb-task-${index}`}
+                  open={openTask === task.id}
+                  onToggle={() =>
+                    setOpenTask((current) =>
+                      current === task.id ? null : task.id,
+                    )
+                  }
+                />
+              ))}
+            </ul>
+          ) : (
+            <p className="p-6 text-sm text-muted-foreground">
+              Projektam vēl nav darba pozīciju. Pievienojiet Forma 2, lai
+              grupētu ierakstus pa darbiem.
+            </p>
+          )}
+        </div>
+      ) : (
+        <div className="overflow-hidden rounded-lg border">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-muted/35 px-4 py-3">
+            <h2 className="font-semibold">
+              Darbu ieraksti{" "}
+              <span className="ml-1 font-mono text-sm font-normal text-muted-foreground">
+                ({filtered.length})
+              </span>
+            </h2>
+            <label className="grid max-w-full gap-1 text-xs font-medium">
+              <span>Forma 2 pozīcija</span>
+              <select
+                value={taskFilter}
+                className={fieldClass}
+                onChange={(event) => setTaskFilter(event.target.value)}
+              >
+                <option value="">Visi ieraksti</option>
+                <option value="unlinked">Bez Forma 2 pozīcijas</option>
+                {snapshot.tasks.map((task) => (
+                  <option key={task.id} value={task.id}>
+                    {task.code && `${task.code} · `}
+                    {task.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <SbStommeDiaryEntries
+            key={taskFilter}
+            entries={filtered}
+            showWork
+            tasks={tasksById}
+          />
+        </div>
+      )}
+      {historicalCount > 0 && (
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          Vēsturiskie ilgumi ir redzami pie sākotnējiem ierakstiem. Kopsummās
+          izmantojam darbinieku laikus ar Forma 2 piesaisti.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Metric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="border-r border-b px-4 py-3.5 even:border-r-0 nth-[n+3]:border-b-0 sm:border-b-0 sm:even:border-r sm:last:border-r-0">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="mt-1 font-mono text-lg font-semibold tracking-tight text-teal-900 dark:text-teal-200">
+        {value}
+      </dd>
+    </div>
+  );
+}
+
+function TaskRow({
+  task,
+  tasksById,
+  panelId,
+  open,
+  onToggle,
+}: {
+  task: TaskSummary;
+  tasksById: Map<string, DiaryTask>;
+  panelId: string;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const planned =
+    task.plannedQuantity === null || task.hoursPerUnit === null
+      ? null
+      : task.plannedQuantity * task.hoursPerUnit * 60;
+
+  return (
+    <li>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={onToggle}
+        className="grid w-full grid-cols-2 items-center gap-x-4 gap-y-3 px-4 py-3.5 text-left hover:bg-muted/25 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-teal-700 sm:grid-cols-[minmax(12rem,1.3fr)_minmax(7rem,.7fr)_minmax(8rem,.8fr)_minmax(8rem,1fr)]"
+      >
+        <span className="col-span-2 flex min-w-0 items-center gap-3 sm:col-span-1">
+          <span
+            aria-hidden="true"
+            className={`size-2 shrink-0 border-r-2 border-b-2 border-teal-800 dark:border-teal-300 ${open ? "rotate-45 -translate-y-0.5" : "-rotate-45"}`}
+          />
+          <span className="min-w-0">
+            {task.code && (
+              <span className="mb-0.5 block font-mono text-xs font-medium text-teal-800 dark:text-teal-300">
+                {task.code}
+              </span>
+            )}
+            <span className="block text-sm leading-tight font-semibold">
+              {task.name}
+            </span>
+            <span className="mt-1 block text-xs text-muted-foreground">
+              {task.entries.length} ier.{" "}
+              {task.historicalEntries > 0 &&
+                `· ${task.historicalEntries} vēsturiski`}
+            </span>
+          </span>
+        </span>
+        <span className="pl-5 sm:pl-0">
+          <span className="block text-xs text-muted-foreground">
+            Apstiprināts
+          </span>
+          <span className="font-mono text-sm font-semibold tabular-nums">
+            {formatDuration(task.approvedMinutes)}
+          </span>
+        </span>
+        <span>
+          <span className="block text-xs text-muted-foreground">
+            Forma 2 norma
+          </span>
+          <span className="font-mono text-sm tabular-nums">
+            {formatAmount(
+              task.hoursPerUnit,
+              task.unit ? `h/${task.unit}` : null,
+            )}
+          </span>
+        </span>
+        <span className="col-span-2 pl-5 sm:col-span-1 sm:pl-0">
+          {task.measured ? (
+            <HoursComparison measured={task.measured} />
+          ) : (
+            <>
+              <span className="block text-xs text-muted-foreground">
+                Plānots visam darbam
+              </span>
+              <span className="font-mono text-sm tabular-nums">
+                {formatDuration(planned)}
+              </span>
+            </>
+          )}
+        </span>
+      </button>
+      <div id={panelId} hidden={!open}>
+        {open && (
+          <div className="border-t bg-muted/20">
+            <div className="flex flex-wrap gap-x-4 gap-y-1 px-4 py-3 text-xs text-muted-foreground">
+              <span>
+                Plānotais apjoms {formatAmount(task.plannedQuantity, task.unit)}
+              </span>
+              <span>Plānotais laiks {formatDuration(planned)}</span>
+              {task.pendingMinutes !== null && (
+                <span>
+                  Gaida apstiprinājumu {formatDuration(task.pendingMinutes)}
+                </span>
+              )}
+              {task.measured && (
+                <span>
+                  Salīdzināmais apjoms{" "}
+                  {formatAmount(task.measured.quantity, task.unit)} no{" "}
+                  {task.measured.entryCount} ier.
+                </span>
+              )}
+            </div>
+            <SbStommeDiaryEntries
+              entries={task.entries}
+              showWork={false}
+              tasks={tasksById}
+            />
+          </div>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function HoursComparison({
+  measured,
+}: {
+  measured: NonNullable<TaskSummary["measured"]>;
+}) {
+  const maximum = Math.max(measured.minutes, measured.normMinutes);
+  const actual = (measured.minutes / maximum) * 100;
+  const target = (measured.normMinutes / maximum) * 100;
+  const delta = Math.round(measured.minutes - measured.normMinutes);
+  const deltaLabel =
+    delta === 0
+      ? "Atbilst normai"
+      : `${delta < 0 ? "−" : "+"}${formatDuration(Math.abs(delta))}`;
+
+  return (
+    <span className="block space-y-1.5">
+      <span className="block text-xs font-medium text-muted-foreground">
+        Fakts un norma
+      </span>
+      <span
+        aria-hidden="true"
+        className="relative block h-2 rounded-full bg-muted"
+      >
+        <span
+          style={{ width: `${actual}%` }}
+          className={`absolute inset-y-0 left-0 rounded-full ${delta > 0 ? "bg-amber-600 dark:bg-amber-400" : "bg-teal-700 dark:bg-teal-400"}`}
+        />
+        <span
+          style={{ left: `${target}%` }}
+          className="absolute -top-0.5 h-3 w-0.5 -translate-x-1/2 rounded bg-foreground"
+        />
+      </span>
+      <span className="block text-xs tabular-nums text-muted-foreground">
+        {formatDuration(measured.minutes)} /{" "}
+        {formatDuration(measured.normMinutes)}{" "}
+        <strong
+          className={
+            delta > 0
+              ? "text-amber-900 dark:text-amber-300"
+              : "text-teal-900 dark:text-teal-200"
+          }
+        >
+          {deltaLabel}
+        </strong>
+      </span>
+    </span>
+  );
+}

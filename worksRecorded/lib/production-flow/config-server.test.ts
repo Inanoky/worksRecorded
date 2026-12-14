@@ -1,3 +1,5 @@
+import { DEIVIDS_ORGANIZATION_ID } from "@/lib/client-flows/constants";
+
 const mockGetAssignment = jest.fn();
 const mockFindOverrides = jest.fn();
 
@@ -46,4 +48,36 @@ it("reuses preloaded resolution data without another database read", async () =>
 
 	expect(mockGetAssignment).not.toHaveBeenCalled();
 	expect(mockFindOverrides).not.toHaveBeenCalled();
+});
+
+it("suppresses production workers only in the pilot and preserves sibling strategies", async () => {
+	mockGetAssignment.mockResolvedValue({
+		organizationId: DEIVIDS_ORGANIZATION_ID,
+		enabled: true,
+		flowModuleKey: "sbstomme-construction",
+		defaultConstructionProfile: "auto:pilot",
+	});
+	mockFindOverrides.mockResolvedValue([
+		{
+			key: "other-production",
+			config: {
+				enabled: true,
+				siteIds: ["sibling"],
+				isDefault: false,
+				baseFlowKey: "default-production",
+			},
+		},
+	]);
+	await expect(
+		resolveProductionFlowConfigForRuntime({
+			organizationId: DEIVIDS_ORGANIZATION_ID,
+			siteId: "pilot",
+		}),
+	).resolves.toBeNull();
+	await expect(
+		resolveProductionFlowConfigForRuntime({
+			organizationId: DEIVIDS_ORGANIZATION_ID,
+			siteId: "sibling",
+		}),
+	).resolves.toMatchObject({ key: "other-production" });
 });

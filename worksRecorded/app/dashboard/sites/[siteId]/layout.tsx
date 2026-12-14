@@ -15,6 +15,7 @@ import {
 } from "@/flows/default-construction/lib/diary-review-pilot";
 import { VisualProjectView } from "@/flows/default-construction/visual/VisualProjectView";
 import { DEMO_SITE_ID } from "@/flows/demo/constants";
+import { getLocalSbStommePreviewHost } from "@/flows/sbstomme-construction/local-preview";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 
 export default async function ProjectLayout({
@@ -28,6 +29,11 @@ export default async function ProjectLayout({
 	if (siteId === DEMO_SITE_ID) redirect("/demo");
 	const { descriptor, siteDiaryRecordsMap } =
 		await getWorkspaceRouteContext(siteId);
+	if (
+		descriptor.flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION ||
+		(await getLocalSbStommePreviewHost(descriptor))
+	)
+		return children;
 	const reviewLink =
 		descriptor.flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION &&
 		!descriptor.fimaActs &&

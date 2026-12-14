@@ -90,3 +90,26 @@ it("reports cold workspace access phases without changing the result", async () 
 		"workspaceFlow",
 	]);
 });
+
+it("requires a project grant even when the web user belongs to the pilot organization", async () => {
+	mockFlow.mockResolvedValue("sbstomme-construction");
+	const access = await import("@/flows/sbstomme-construction/access");
+	const approval = jest.spyOn(access, "approvedActor").mockResolvedValue(null);
+	try {
+		await expect(loadWorkspaceAccess("site")).rejects.toThrow("not-found");
+		approval.mockResolvedValue({
+			organizationId: "org",
+			actor: { role: "foreman", siteId: "site", userId: "user" },
+		});
+		await expect(loadWorkspaceAccess("site")).resolves.toMatchObject({
+			descriptor: {
+				constructionWorkspace: false,
+				fimaActs: false,
+				fimaForma2: false,
+				flowModuleKey: "sbstomme-construction",
+			},
+		});
+	} finally {
+		approval.mockRestore();
+	}
+});

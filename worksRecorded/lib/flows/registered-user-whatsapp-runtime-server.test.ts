@@ -52,3 +52,30 @@ describe("registered WhatsApp user flow routing", () => {
 		expect(mockHandleTgemInvoiceWhatsappRoute).not.toHaveBeenCalled();
 	});
 });
+
+it("lets SB Stomme managers switch projects without starting a diary agent", async () => {
+	jest.clearAllMocks();
+	const selector = await import(
+		"@/lib/utils/whatsapp-helpers/shared/projectSelector"
+	);
+	const select = jest
+		.spyOn(selector, "handleProjectSelector")
+		.mockResolvedValue(true);
+	try {
+		const formData = new FormData();
+		formData.set("Body", "Projekts");
+		formData.set("NumMedia", "0");
+		await expect(
+			routeRegisteredWhatsappUserByFlow({
+				flowModuleKey: FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION,
+				from: "whatsapp:+37120000000",
+				formData,
+				user: { id: "u", lastSelectedSiteIdforWhatsapp: "site" },
+			}),
+		).resolves.toBe("sbstomme_manager");
+		expect(select).toHaveBeenCalledTimes(1);
+		expect(mockHandleSiteManagerRoute).not.toHaveBeenCalled();
+	} finally {
+		select.mockRestore();
+	}
+});

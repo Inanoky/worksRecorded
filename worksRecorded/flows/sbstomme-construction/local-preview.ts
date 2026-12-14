@@ -1,0 +1,96 @@
+import "server-only";
+import { cookies, headers } from "next/headers";
+import { cache } from "react";
+import { DEIVIDS_ORGANIZATION_ID } from "@/lib/client-flows/constants";
+import { isLocalhostHost } from "@/lib/production-flow/config";
+import { prisma } from "@/lib/utils/db";
+import { requireUser } from "@/lib/utils/requireUser";
+import { readSbStommeDiary } from "./diary-data";
+import { isSbStommePilotOrganization } from "./scope";
+
+export const localSbStommePreviewCookie = "wr-local-sbstomme-preview";
+
+export function localSbStommePreviewCookieValue(
+  siteId: string,
+  userId: string,
+) {
+  return `${siteId}:${userId}`;
+}
+
+export function canOpenLocalDiaryPreview(host: string | null) {
+  return process.env.NODE_ENV === "development" && isLocalhostHost(host);
+}
+
+function localPreviewSiteWhere(siteId: string, userId: string) {
+  return {
+    id: siteId,
+    organizationId: DEIVIDS_ORGANIZATION_ID,
+    organization: { users: { some: { id: userId, status: "active" } } },
+  };
+}
+
+export async function canAccessLocalSbStommeProject(
+  siteId: string,
+  userId: string,
+) {
+  return Boolean(
+    await prisma.site.findFirst({
+      where: localPreviewSiteWhere(siteId, userId),
+      select: { id: true },
+    }),
+  );
+}
+
+export const getLocalSbStommePreviewHost = cache(
+  async ({
+    siteId,
+    userId,
+    organizationId,
+  }: {
+    siteId: string;
+    userId?: string;
+    organizationId: string | null;
+  }) => {
+    if (
+      process.env.NODE_ENV !== "development" ||
+      !isSbStommePilotOrganization(organizationId)
+    )
+      return null;
+    const host = (await headers()).get("host");
+    if (!canOpenLocalDiaryPreview(host)) return null;
+    const preview = (await cookies()).get(localSbStommePreviewCookie)?.value;
+    if (!preview?.startsWith(`${siteId}:`)) return null;
+    const viewerId = userId ?? (await requireUser()).id;
+    if (preview !== localSbStommePreviewCookieValue(siteId, viewerId))
+      return null;
+    return (await canAccessLocalSbStommeProject(siteId, viewerId))
+      ? host
+      : null;
+  },
+);
+
+export async function readLocalSbStommeDiary({
+  host,
+  siteId,
+  userId,
+}: {
+  host: string | null;
+  siteId: string;
+  userId: string;
+}) {
+  if (!canOpenLocalDiaryPreview(host)) return null;
+
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+      const site = await tx.site.findFirst({
+        where: localPreviewSiteWhere(siteId, userId),
+        select: { id: true },
+      });
+      return site
+        ? readSbStommeDiary(tx, site.id, DEIVIDS_ORGANIZATION_ID)
+        : null;
+    },
+    { isolationLevel: "RepeatableRead" },
+  );
+}

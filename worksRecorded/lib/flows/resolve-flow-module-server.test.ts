@@ -8,7 +8,10 @@ jest.mock("@/lib/production-flow/config-server", () => ({
 		mockResolveProductionConfig(...args),
 }));
 
-import { TGEM_ORGANIZATION_ID } from "@/lib/client-flows/constants";
+import {
+	DEIVIDS_ORGANIZATION_ID,
+	TGEM_ORGANIZATION_ID,
+} from "@/lib/client-flows/constants";
 import { resolveFlowModuleKeyForRuntime } from "./resolve-flow-module-server";
 
 beforeEach(() => {
@@ -78,5 +81,102 @@ it("reuses loaded assignment and overrides for production fallback resolution", 
 it("keeps default construction as the final fallback", async () => {
 	await expect(
 		resolveFlowModuleKeyForRuntime({ organizationId: "org", siteId: "site" }),
+	).resolves.toBe("default-construction");
+});
+
+describe("SB Stomme pilot", () => {
+	const pilot = {
+		enabled: true,
+		organizationId: DEIVIDS_ORGANIZATION_ID,
+		flowModuleKey: "sbstomme-construction",
+		defaultConstructionProfile: "auto:pilot",
+	};
+
+	it.each([
+		[DEIVIDS_ORGANIZATION_ID, "pilot", "sbstomme-construction"],
+		[DEIVIDS_ORGANIZATION_ID, "other", "default-construction"],
+		["other", "pilot", "default-construction"],
+		[DEIVIDS_ORGANIZATION_ID, undefined, "default-construction"],
+	])("scopes %s / %s to %s", async (organizationId, siteId, flow) => {
+		mockLoadResolutionData.mockResolvedValue({
+			assignment: pilot,
+			configs: [],
+		});
+		await expect(
+			resolveFlowModuleKeyForRuntime({ organizationId, siteId }),
+		).resolves.toBe(flow);
+	});
+
+	it.each([
+		{ enabled: false },
+		{ defaultConstructionProfile: null },
+		{ defaultConstructionProfile: "all" },
+	])("requires an explicit enabled scope", async (override) => {
+		mockLoadResolutionData.mockResolvedValue({
+			assignment: { ...pilot, ...override },
+			configs: [],
+		});
+		await expect(
+			resolveFlowModuleKeyForRuntime({
+				organizationId: DEIVIDS_ORGANIZATION_ID,
+				siteId: "pilot",
+			}),
+		).resolves.toBe("default-construction");
+	});
+
+	it("preserves previous automatic production resolution on sibling projects", async () => {
+		mockLoadResolutionData.mockResolvedValue({
+			assignment: pilot,
+			configs: [],
+		});
+		mockResolveProductionConfig.mockResolvedValue({
+			flowModuleKey: "ztc-production",
+		});
+		await expect(
+			resolveFlowModuleKeyForRuntime({
+				organizationId: DEIVIDS_ORGANIZATION_ID,
+				siteId: "sibling",
+			}),
+		).resolves.toBe("ztc-production");
+		mockLoadResolutionData.mockResolvedValue({
+			assignment: { ...pilot, defaultConstructionProfile: "default:pilot" },
+			configs: [],
+		});
+		await expect(
+			resolveFlowModuleKeyForRuntime({
+				organizationId: DEIVIDS_ORGANIZATION_ID,
+				siteId: "sibling",
+			}),
+		).resolves.toBe("default-construction");
+	});
+
+	it("does not activate the pilot through a production override", async () => {
+		mockResolveProductionConfig.mockResolvedValue({
+			flowModuleKey: "sbstomme-construction",
+		});
+		await expect(
+			resolveFlowModuleKeyForRuntime({
+				organizationId: DEIVIDS_ORGANIZATION_ID,
+				siteId: "pilot",
+			}),
+		).resolves.toBe("default-construction");
+	});
+});
+
+it("ignores an otherwise valid SB Stomme assignment stored for another organization", async () => {
+	mockLoadResolutionData.mockResolvedValue({
+		assignment: {
+			organizationId: "other",
+			enabled: true,
+			flowModuleKey: "sbstomme-construction",
+			defaultConstructionProfile: "auto:pilot",
+		},
+		configs: [],
+	});
+	await expect(
+		resolveFlowModuleKeyForRuntime({
+			organizationId: "other",
+			siteId: "pilot",
+		}),
 	).resolves.toBe("default-construction");
 });

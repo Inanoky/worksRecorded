@@ -1,0 +1,155 @@
+"use client";
+
+import { useState } from "react";
+import type { DiaryEntry, DiaryTask } from "./diary-analysis";
+
+const number = new Intl.NumberFormat("lv-LV", { maximumFractionDigits: 3 });
+const batchSize = 25;
+
+const statuses = {
+  historical: "Vēsturisks",
+  pending: "Gaida apstiprinājumu",
+  approved: "Apstiprināts",
+} satisfies Record<DiaryEntry["status"], string>;
+
+export function formatDuration(minutes: number | null): string {
+  if (minutes === null) return "—";
+  const total = Math.round(minutes);
+  const hours = Math.floor(total / 60);
+  const remainder = total % 60;
+  if (!hours) return `${remainder} min`;
+  return remainder
+    ? `${number.format(hours)} h ${remainder} min`
+    : `${number.format(hours)} h`;
+}
+
+export function formatAmount(amount: number | null, unit: string | null) {
+  return amount === null
+    ? "—"
+    : `${number.format(amount)}${unit ? ` ${unit}` : ""}`;
+}
+
+export function formatDiaryDate(date: string | null) {
+  if (!date) return "Bez datuma";
+  const [year, month, day] = date.split("-");
+  return `${day}.${month}.${year}.`;
+}
+
+export function SbStommeDiaryEntries({
+  entries,
+  tasks,
+  showWork,
+}: {
+  entries: DiaryEntry[];
+  tasks: Map<string, DiaryTask>;
+  showWork: boolean;
+}) {
+  const [limit, setLimit] = useState(batchSize);
+  if (!entries.length) {
+    return (
+      <p className="p-6 text-sm text-muted-foreground">
+        Atlasītajā periodā ierakstu nav.
+      </p>
+    );
+  }
+
+  return (
+    <>
+      <div className="overflow-x-auto">
+        <table className="min-w-[34rem] w-full text-left text-sm">
+          <thead className="border-b bg-muted/50 text-xs font-medium text-muted-foreground">
+            <tr>
+              <th scope="col" className="px-4 py-2.5 font-medium">
+                Datums
+              </th>
+              <th scope="col" className="px-4 py-2.5 font-medium">
+                {showWork ? "Darbs un vieta" : "Vieta un darbinieks"}
+              </th>
+              <th scope="col" className="px-4 py-2.5 text-right font-medium">
+                Apjoms
+              </th>
+              <th scope="col" className="px-4 py-2.5 text-right font-medium">
+                Ilgums
+              </th>
+              <th scope="col" className="px-4 py-2.5 font-medium">
+                Statuss
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {entries.slice(0, limit).map((entry) => {
+              const task = entry.taskId ? tasks.get(entry.taskId) : undefined;
+              return (
+                <tr key={entry.id} className="align-top hover:bg-muted/20">
+                  <td className="px-4 py-3">
+                    <div className="whitespace-nowrap tabular-nums">
+                      {formatDiaryDate(entry.date)}
+                    </div>
+                    <div className="mt-1 font-mono text-[11px] text-muted-foreground">
+                      #{entry.number}
+                    </div>
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="font-medium">
+                      {showWork
+                        ? task?.name || entry.work || "Bez darba nosaukuma"
+                        : entry.location || "Bez vietas"}
+                    </div>
+                    <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                      {showWork && (
+                        <span>{entry.location || "Bez vietas"}</span>
+                      )}
+                      {showWork && !task && (
+                        <span className="text-amber-800 dark:text-amber-300">
+                          Bez Forma 2
+                        </span>
+                      )}
+                      {entry.workerName && <span>{entry.workerName}</span>}
+                      {entry.crewCount !== null &&
+                        entry.status === "historical" && (
+                          <span>{formatAmount(entry.crewCount, "cilv.")}</span>
+                        )}
+                    </div>
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
+                    {formatAmount(entry.quantity, entry.unit)}
+                    {entry.sharedQuantity && entry.status !== "historical" && (
+                      <div className="mt-1 text-xs text-amber-800 dark:text-amber-300">
+                        Kopīgs apjoms
+                      </div>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums">
+                    {formatDuration(entry.minutes)}
+                  </td>
+                  <td className="px-4 py-3 text-xs">
+                    <span
+                      className={
+                        entry.status === "approved"
+                          ? "rounded-sm bg-emerald-50 px-1.5 py-0.5 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
+                          : entry.status === "pending"
+                            ? "rounded-sm bg-amber-50 px-1.5 py-0.5 text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+                            : "text-muted-foreground"
+                      }
+                    >
+                      {statuses[entry.status]}
+                    </span>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {limit < entries.length && (
+        <button
+          type="button"
+          className="w-full border-t py-3 text-sm font-medium hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-inset"
+          onClick={() => setLimit((value) => value + batchSize)}
+        >
+          Rādīt vēl ierakstus ({entries.length - limit})
+        </button>
+      )}
+    </>
+  );
+}

@@ -11,6 +11,7 @@ import {
 	CardHeader,
 	CardTitle,
 } from "@/components/ui/card";
+import { pilotSiteId } from "@/flows/sbstomme-construction/scope";
 import type { FlowModuleDefinition } from "@/lib/flows/types";
 import { FlowAssignmentForm } from "./FlowAssignmentForm";
 import type { FlowConfigsData } from "./load-settings";
@@ -90,6 +91,8 @@ export function FlowConfigsView({ data }: { data: FlowConfigsData }) {
 												</Badge>
 												<Badge variant="outline">
 													{module?.name ?? assignment.flowModuleKey}
+													{pilotSiteId(assignment) &&
+														` · ${organization?.sites.find((site) => site.id === pilotSiteId(assignment))?.name ?? pilotSiteId(assignment)}`}
 												</Badge>
 											</div>
 										</div>

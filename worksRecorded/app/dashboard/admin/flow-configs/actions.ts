@@ -4,6 +4,9 @@ import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 
+import { activatePilot } from "@/flows/sbstomme-construction/pilot";
+import { isSbStommePilotOrganization } from "@/flows/sbstomme-construction/scope";
+import { resolveFlowModuleKeyForRuntime } from "@/lib/flows/resolve-flow-module-server";
 import { getFlowModuleByKey } from "@/lib/flows/registry";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import {
@@ -64,6 +67,9 @@ export async function assignFlowToOrganizationAction(
 
     const flowModule = getFlowModuleByKey(flowModuleKey);
     if (!flowModule) throw new Error("Unknown flow module.");
+    if (flowModule.key === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION && !isSbStommePilotOrganization(organizationId)) {
+      throw new Error("SB Stomme izmēģinājums ir pieejams Deivida organizācijā.");
+    }
 
     const organization = await prisma.organization.findUnique({
       where: { id: organizationId },
@@ -71,7 +77,36 @@ export async function assignFlowToOrganizationAction(
     });
     if (!organization) throw new Error("Organization not found.");
 
-    await prisma.$transaction(async (tx) => {
+    if (flowModule.key === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION) {
+      const siteId = String(formData.get("pilotSiteId") ?? "").trim();
+      if (!siteId) throw new Error("Izvēlieties testa projektu.");
+      const flow = await resolveFlowModuleKeyForRuntime({ organizationId, siteId });
+      if (flow !== FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION && flow !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION) {
+        throw new Error("Izmēģinājumam izvēlieties standarta būvniecības projektu.");
+      }
+      const name = await prisma.$transaction(
+        (tx) => activatePilot(tx, organizationId, siteId, actor.id),
+        { isolationLevel: "Serializable" },
+      );
+      revalidatePath("/dashboard", "layout");
+      return { ok: true, message: `SB Stomme izmēģinājums aktivizēts projektā “${name}”.` };
+    }
+
+    const stoppedPilot = await prisma.$transaction(async (tx) => {
+      if (flowModule.key === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION) {
+        const previous = await tx.flowAssignment.findUnique({ where: { organizationId } });
+        if (previous?.enabled && previous.flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION) {
+          await tx.flowAssignment.update({
+            where: { organizationId },
+            data: {
+              flowModuleKey: FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION,
+              enabled: previous.defaultConstructionProfile?.startsWith("default:") ?? false,
+              defaultConstructionProfile: null,
+            },
+          });
+          return true;
+        }
+      }
       await tx.flowAssignment.upsert({
         where: { organizationId: organization.id },
         create: {
@@ -89,6 +124,11 @@ export async function assignFlowToOrganizationAction(
         });
       }
     });
+
+    if (stoppedPilot) {
+      revalidatePath("/dashboard", "layout");
+      return { ok: true, message: "Izmēģinājums apturēts. Atjaunota iepriekšējā plūsma." };
+    }
 
     if (flowModule.productionConfigKey) {
       const baseFlow = getProductionFlowConfigByKey(flowModule.productionConfigKey);

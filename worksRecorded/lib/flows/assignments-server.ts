@@ -1,24 +1,27 @@
-"use server";
+import "server-only";
 
-import { prisma } from "@/lib/utils/db";
 import { getFlowModuleByKey } from "@/lib/flows/registry";
 import type { FlowModuleKey } from "@/lib/flows/types";
+import { prisma } from "@/lib/utils/db";
 
 export type FlowAssignmentRow = {
   organizationId: string;
   flowModuleKey: FlowModuleKey;
+  defaultConstructionProfile?: string | null;
   enabled: boolean;
   createdAt: Date;
   updatedAt: Date;
 };
 
-function normalizeAssignment(row: {
-  organizationId: string;
-  flowModuleKey: string;
-  enabled: boolean;
-  createdAt: Date;
-  updatedAt: Date;
-} | null): FlowAssignmentRow | null {
+function normalizeAssignment(
+  row: {
+    organizationId: string;
+    flowModuleKey: string;
+    enabled: boolean;
+    createdAt: Date;
+    updatedAt: Date;
+  } | null,
+): FlowAssignmentRow | null {
   if (!row) return null;
   if (!getFlowModuleByKey(row.flowModuleKey)) return null;
 
@@ -33,10 +36,14 @@ export async function getFlowAssignments() {
     orderBy: { updatedAt: "desc" },
   });
 
-  return rows.map(normalizeAssignment).filter((row): row is FlowAssignmentRow => Boolean(row));
+  return rows
+    .map(normalizeAssignment)
+    .filter((row): row is FlowAssignmentRow => Boolean(row));
 }
 
-export async function getFlowAssignmentForOrganization(organizationId?: string | null) {
+export async function getFlowAssignmentForOrganization(
+  organizationId?: string | null,
+) {
   if (!organizationId) return null;
   const row = await prisma.flowAssignment.findUnique({
     where: { organizationId },

@@ -1,9 +1,17 @@
+import { DEIVIDS_ORGANIZATION_ID } from "@/lib/client-flows/constants";
+
 const mockEnsureTgemAccessDefaults = jest.fn();
 const mockRemoveTgemUserAccessForOrganization = jest.fn();
 const mockPrisma = {
 	user: { findUnique: jest.fn(), update: jest.fn() },
 	organization: { findUnique: jest.fn() },
-	flowAssignment: { upsert: jest.fn() },
+	flowAssignment: {
+		upsert: jest.fn(),
+		findUnique: jest.fn(),
+		update: jest.fn(),
+	},
+	site: { findFirst: jest.fn() },
+	sbStommeProjectMember: { upsert: jest.fn() },
 	$transaction: jest.fn(),
 };
 
@@ -13,6 +21,9 @@ jest.mock("next/navigation", () => ({
 	notFound: jest.fn(() => {
 		throw new Error("NEXT_NOT_FOUND");
 	}),
+}));
+jest.mock("@/lib/flows/resolve-flow-module-server", () => ({
+	resolveFlowModuleKeyForRuntime: async () => "default-construction",
 }));
 jest.mock("@/lib/flows/registry", () => ({ getFlowModuleByKey: jest.fn() }));
 jest.mock("@/lib/tgem-invoice-approval/access", () => ({
@@ -128,6 +139,116 @@ describe("switchUserOrganizationAction", () => {
 			expect.objectContaining({ where: { id: selectedUserId } }),
 		);
 		expect(revalidatePath).not.toHaveBeenCalled();
+	});
+
+	function pilotForm() {
+		jest
+			.mocked(getFlowModuleByKey)
+			.mockReturnValue({ key: "sbstomme-construction" } as never);
+		const formData = new FormData();
+		formData.set("organizationId", DEIVIDS_ORGANIZATION_ID);
+		formData.set("flowModuleKey", "sbstomme-construction");
+		formData.set("pilotSiteId", "pilot");
+		return formData;
+	}
+
+	it("starts a single project pilot and grants the active admin project access atomically", async () => {
+		mockPrisma.site.findFirst.mockResolvedValue({ name: "Test" });
+		await expect(
+			assignFlowToOrganizationAction(null, pilotForm()),
+		).resolves.toMatchObject({ ok: true });
+		expect(mockPrisma.site.findFirst).toHaveBeenCalledWith(
+			expect.objectContaining({
+				where: {
+					id: "pilot",
+					organizationId: DEIVIDS_ORGANIZATION_ID,
+					organization: { users: { some: { id: userId, status: "active" } } },
+				},
+			}),
+		);
+		expect(mockPrisma.flowAssignment.upsert).toHaveBeenCalledWith(
+			expect.objectContaining({
+				create: {
+					organizationId: DEIVIDS_ORGANIZATION_ID,
+					flowModuleKey: "sbstomme-construction",
+					enabled: true,
+					defaultConstructionProfile: "auto:pilot",
+				},
+			}),
+		);
+		expect(mockPrisma.sbStommeProjectMember.upsert).toHaveBeenCalledWith(
+			expect.objectContaining({
+				create: {
+					siteId: "pilot",
+					userId,
+					role: "project_manager",
+					approvedAt: expect.any(Date),
+					approvedByUserId: userId,
+				},
+			}),
+		);
+		expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
+	});
+
+	it("rejects activation for another organization before assigning the pilot", async () => {
+		const formData = pilotForm();
+		formData.set("organizationId", "new-org");
+		await expect(
+			assignFlowToOrganizationAction(null, formData),
+		).resolves.toMatchObject({ ok: false });
+		expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+		expect(mockPrisma.flowAssignment.upsert).not.toHaveBeenCalled();
+	});
+
+	it("rejects an empty project, a foreign site, or overwriting another flow", async () => {
+		const empty = pilotForm();
+		empty.delete("pilotSiteId");
+		await expect(
+			assignFlowToOrganizationAction(null, empty),
+		).resolves.toMatchObject({ ok: false });
+		mockPrisma.site.findFirst
+			.mockResolvedValueOnce(null)
+			.mockResolvedValueOnce({ name: "Test" });
+		await expect(
+			assignFlowToOrganizationAction(null, pilotForm()),
+		).resolves.toMatchObject({ ok: false });
+		mockPrisma.flowAssignment.findUnique.mockResolvedValue({
+			flowModuleKey: "ztc-production",
+			enabled: true,
+		});
+		await expect(
+			assignFlowToOrganizationAction(null, pilotForm()),
+		).resolves.toMatchObject({ ok: false });
+		expect(mockPrisma.flowAssignment.upsert).not.toHaveBeenCalled();
+		expect(mockPrisma.sbStommeProjectMember.upsert).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		["auto:pilot", false],
+		["default:pilot", true],
+	])("restores the previous assignment for %s", async (profile, enabled) => {
+		const form = pilotForm();
+		form.set("flowModuleKey", "default-construction");
+		jest
+			.mocked(getFlowModuleByKey)
+			.mockReturnValue({ key: "default-construction" } as never);
+		mockPrisma.flowAssignment.findUnique.mockResolvedValue({
+			flowModuleKey: "sbstomme-construction",
+			enabled: true,
+			defaultConstructionProfile: profile,
+		});
+		await expect(
+			assignFlowToOrganizationAction(null, form),
+		).resolves.toMatchObject({ ok: true });
+		expect(mockPrisma.flowAssignment.update).toHaveBeenCalledWith({
+			where: { organizationId: DEIVIDS_ORGANIZATION_ID },
+			data: {
+				flowModuleKey: "default-construction",
+				enabled,
+				defaultConstructionProfile: null,
+			},
+		});
+		expect(mockPrisma.sbStommeProjectMember.upsert).not.toHaveBeenCalled();
 	});
 
 	it("assigns the TGEM flow and provisions defaults in one transaction", async () => {

@@ -690,6 +690,38 @@ it("shows opened Līmeni projects ahead of unvisited projects after a reload", a
 	window.localStorage.removeItem(key);
 });
 
+it("opens the selected project's main diary when switching from the standard diary", async () => {
+	mockPathname = "/dashboard/sites/sbstomme/legacy-diary";
+	seedProject("sb-stomme-nav", "sbstomme", "SB Stomme");
+	getProjectNavigationRuntimeForSiteMock.mockResolvedValueOnce({
+		productionConfig: null,
+		flowModuleKey: FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION,
+		siteName: "SB Stomme",
+	});
+	render(
+		<ProjectProvider userId="sb-stomme-nav">
+			<DashboardProjectNavigation
+				availableProjects={[
+					{ id: "sbstomme", name: "SB Stomme" },
+					{ id: "ordinary", name: "Cits projekts" },
+				]}
+				organizationLanguage="lv"
+			/>
+		</ProjectProvider>,
+	);
+
+	expect(
+		await screen.findByRole("link", { name: "Darbu žurnāls" }),
+	).toHaveAttribute("href", "/dashboard/sites/sbstomme/dashboard");
+	await userEvent
+		.setup()
+		.click(screen.getByRole("button", { name: "Mainīt projektu" }));
+	expect(screen.getByRole("menuitem", { name: "Cits projekts" })).toHaveAttribute(
+		"href",
+		"/dashboard/sites/ordinary/dashboard",
+	);
+});
+
 it("shows Acts for the enabled FIMA project and preserves the Acts route when switching projects", async () => {
   mockPathname = "/dashboard/sites/fima-acts/acts";
   seedProject("acts-nav", "fima-acts", "Olaine");

@@ -2,11 +2,13 @@ import "server-only";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
+import { approvedActor } from "@/flows/sbstomme-construction/access";
 import { isFimaDiary } from "@/lib/fima/diary-collaboration";
 import { resolveFlowModuleKeyForRuntime } from "@/lib/flows/resolve-flow-module-server";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import { createPerfTrace } from "@/lib/observability/perf";
 import { getAuthorizedProjectSite } from "@/lib/projects/authorized-project-site";
+import { prisma } from "@/lib/utils/db";
 import { requireUser } from "@/lib/utils/requireUser";
 import type { WorkspaceDescriptor } from "./workspace-store";
 
@@ -39,6 +41,12 @@ export async function loadWorkspaceAccess(
 			organizationId,
 		}),
 	);
+	const pilot = flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION;
+	if (
+		pilot &&
+		!(await approvedActor(prisma, siteId, { kind: "user", id: user.id }))
+	)
+		notFound();
 	const descriptor = {
 		siteId,
 		userId: user.id,
@@ -48,7 +56,9 @@ export async function loadWorkspaceAccess(
 		visualPreload:
 			organizationId === LIMENI_ORGANIZATION_ID &&
 			flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION,
-		fimaActs: Boolean(site.bisCaseId && isFimaDiary(site.siteDiaryRecordsMap)),
+		fimaActs:
+			!pilot &&
+			Boolean(site.bisCaseId && isFimaDiary(site.siteDiaryRecordsMap)),
 		fimaForma2:
 			flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION &&
 			isFimaDiary(site.siteDiaryRecordsMap),
