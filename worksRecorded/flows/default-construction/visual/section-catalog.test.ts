@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
 	sectionCatalogForProject,
 	sectionDrawingForProject,
@@ -110,6 +111,46 @@ it("loads all eight UPB BP-8 details only for the Hipokrātu iela 2 project", as
 		);
 	}
 	expect(await readSectionDrawing(project, "../../.env")).toBeNull();
+});
+
+it("keeps the NEWCOM details separate from UPB and the basement", async () => {
+	const project = "Hipokrātu iela 2, Rīga (NEWCOM) 1. un 3.k";
+	const codes = [
+		"GR100",
+		"GR200",
+		"GR210",
+		"GR211",
+		"GR220",
+		"GR230",
+		"GR240",
+		"GR300",
+		"GR600",
+	];
+	const config = { otherSettings: { [VISUAL_SECTIONS_KEY]: codes } };
+	expect(readVisualSections(config, project)).toEqual(codes);
+	expect(readVisualSections({}, project)).toEqual(codes);
+	for (const code of codes) {
+		const drawing = await readSectionDrawing(project, code);
+		expect(drawing).toMatchObject({
+			code,
+			sourcePage: 1,
+			sourceSha256:
+				"3a024dddb546b5a8859030d7ecf07aca7c65fc446879c010f48a180388b4f539",
+			sha256: createHash("sha256")
+				.update(drawing?.bytes ?? "")
+				.digest("hex"),
+		});
+		expect(drawing?.bytes.subarray(0, 8).toString("hex")).toBe(
+			"89504e470d0a1a0a",
+		);
+		expect(
+			sectionDrawingForProject("Hipokrātu iela 2, Rīga (UPB)", code),
+		).toBeUndefined();
+		expect(
+			sectionDrawingForProject("Hipokrātu iela pagrabs", code),
+		).toBeUndefined();
+	}
+	expect(await readSectionDrawing(project, "P-2.4")).toBeNull();
 });
 
 it("loads the three Siguldas floor build-ups for planning and WhatsApp task images", async () => {
