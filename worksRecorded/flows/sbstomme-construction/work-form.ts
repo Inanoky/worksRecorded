@@ -39,12 +39,17 @@ function cleanLabel(value: unknown) {
   return typeof value === "string" ? value.replace(/\s+/gu, " ").trim() : "";
 }
 
+function shortenOptionText(text: string, limit: number) {
+  const characters = Array.from(text);
+  return characters.length <= limit
+    ? text
+    : `${characters.slice(0, limit - 1).join("")}…`;
+}
+
 function flowOption(id: string, title: string) {
-  const characters = Array.from(title);
   return {
     id: createHash("sha256").update(id).digest("base64url").slice(0, 22),
-    title:
-      characters.length <= 30 ? title : `${characters.slice(0, 29).join("")}…`,
+    title: shortenOptionText(title, 30),
   };
 }
 
@@ -73,7 +78,10 @@ function durationLabel(minutes: number) {
     .join(" ");
 }
 
-function getLocations(schema: string | null, settings: unknown) {
+export function getProjectWorkLocations(
+  schema: string | null,
+  settings: unknown,
+) {
   let nodes: unknown;
   if (schema) {
     try {
@@ -142,9 +150,10 @@ export function buildWorkFormCatalog(args: {
         option: { ...option, description: unit.slice(0, 40) },
       };
     });
-  const locations = getLocations(args.schema, args.siteDiaryRecordsMap).map(
-    (name) => ({ name, option: flowOption(name, name) }),
-  );
+  const locations = getProjectWorkLocations(
+    args.schema,
+    args.siteDiaryRecordsMap,
+  ).map((name) => ({ name, option: flowOption(name, name) }));
   if (
     !work.length ||
     !locations.length ||
@@ -161,6 +170,14 @@ export function buildWorkFormCatalog(args: {
 }
 
 type WorkFormCatalog = NonNullable<ReturnType<typeof buildWorkFormCatalog>>;
+
+function selectedWorkData(work?: WorkFormCatalog["work"][number]) {
+  return {
+    ...(work?.quantityInput ?? defaultQuantityFields),
+    selected_work_name: work?.label ?? "Izvēlieties paveikto darbu.",
+    show_selected_work_name: Boolean(work && work.option.title !== work.label),
+  };
+}
 
 const integerText = z
   .union([
@@ -209,6 +226,16 @@ export function workFormData(catalog: WorkFormCatalog, input?: unknown) {
       ...option,
       "on-select-action": { name: "update_data", payload: quantityInput },
     })),
+    work_options: catalog.work.map((work) => {
+      const payload = selectedWorkData(work);
+      return {
+        ...work.option,
+        description: payload.show_selected_work_name
+          ? shortenOptionText(`${work.unit} · ${work.name}`, 300)
+          : work.option.description,
+        "on-select-action": { name: "update_data", payload },
+      };
+    }),
     locations: catalog.locations.map(({ option }) => option),
     durations: [
       ...quickDurations.map((minutes) => ({
@@ -221,7 +248,7 @@ export function workFormData(catalog: WorkFormCatalog, input?: unknown) {
       workDate.safeParse(values.work_date).data ?? rigaDate(new Date()),
     default_quantity_kind:
       values.quantity_kind === "percent" ? "percent" : "units",
-    ...(work?.quantityInput ?? defaultQuantityFields),
+    ...selectedWorkData(work),
   };
 }
 

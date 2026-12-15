@@ -5,6 +5,7 @@ import {
   summarizeDiaryTasks,
 } from "./diary-analysis";
 import { buildSbStommeDiary } from "./diary-data";
+import { diaryContentVersion } from "./diary-record";
 
 const day = new Date("2026-12-10T00:00:00Z");
 const baseRecord: Omit<
@@ -154,6 +155,50 @@ it("links an unapproved WhatsApp report to its selected Forma 2 work and shows i
     pendingMinutes: 495,
     measured: null,
   });
+});
+
+it("includes the foreman's own hours without a Forma 2 position and retains the author and notes", () => {
+  const { entries } = snapshot([
+    {
+      id: "own-hours",
+      workerId: null,
+      Worker: null,
+      userId: "foreman",
+      User: { firstName: "Anna", lastName: "Vadītāja" },
+      Works: "Objekta sagatavošana",
+      TimeInvolved: 3.25,
+      Comments: "Pārbaudīju objektu",
+      sbStommeApprovedAt: null,
+      sbStommeApprovedByUserId: null,
+      evalMetadata: {
+        sbStommeManagement: {
+          ownWork: true,
+          weather: "Sniegs",
+          position: null,
+        },
+      },
+    },
+  ]);
+  expect(entries[0]).toMatchObject({
+    workerName: "Anna Vadītāja",
+    minutes: 195,
+    taskId: null,
+    comments: "Pārbaudīju objektu",
+    weather: "Sniegs",
+    status: "pending",
+  });
+  expect(sumEntryMinutes(entries, "pending")).toBe(195);
+});
+
+it("shows an approval as pending again after the approved content changes in the normal diary", () => {
+  const record = { ...baseRecord, id: "report" };
+  const evalMetadata = { sbStommeApprovedVersion: diaryContentVersion(record) };
+  expect(snapshot([{ ...record, evalMetadata }]).entries[0]?.status).toBe(
+    "approved",
+  );
+  expect(
+    snapshot([{ ...record, evalMetadata, TimeInvolved: 4 }]).entries[0]?.status,
+  ).toBe("pending");
 });
 
 it("keeps shared quantities and mismatched units out of the norm comparison while adding approved hours", () => {

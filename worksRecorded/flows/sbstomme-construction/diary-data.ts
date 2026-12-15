@@ -1,6 +1,5 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
-import { z } from "zod";
 import { normalizeDiaryPhotoUrls } from "@/flows/default-construction/lib/diary-photos";
 import {
   DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY,
@@ -8,6 +7,14 @@ import {
 } from "@/flows/default-construction/lib/forma2-analytics";
 import { getForma2DiaryQuantity } from "@/flows/default-construction/lib/forma2-quantities";
 import type { DiaryEntry, DiarySnapshot, DiaryTask } from "./diary-analysis";
+import {
+  diaryEntryRevision,
+  diaryMetadata,
+  diaryRecordScope,
+  diaryReviewFields,
+  isDiaryApprovalCurrent,
+  isSubmittedDiaryWork,
+} from "./diary-record";
 
 type DiaryRecordSource = {
   id: string;
@@ -20,6 +27,9 @@ type DiaryRecordSource = {
   Comments_Custom_1: string | null;
   WorkersInvolved: number | null;
   TimeInvolved: number | null;
+  Comments?: string | null;
+  userId?: string | null;
+  User?: { firstName: string | null; lastName: string | null } | null;
   workerId: string | null;
   Worker: { name: string | null; surname: string | null } | null;
   sbStommeApprovedAt: Date | null;
@@ -27,13 +37,6 @@ type DiaryRecordSource = {
   evalMetadata?: Prisma.JsonValue;
   Photos?: string[];
 };
-
-const workFormMetadata = z.object({
-  sbStommeWorkForm: z.object({
-    documentId: z.string().min(1),
-    positionId: z.string().min(1),
-  }),
-});
 
 function positive(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) && value > 0
@@ -81,35 +84,47 @@ export function buildSbStommeDiary(args: {
   const workersByOccurrence = new Map<string, Set<string>>();
   const entriesWithOccurrence = args.records.map((row) => {
     const date = row.Date?.toISOString().slice(0, 10) ?? null;
-    const form = workFormMetadata.safeParse(row.evalMetadata).data
-      ?.sbStommeWorkForm;
+    const { management, form } = diaryMetadata(row);
+    const position =
+      management?.position === undefined ? form : management.position;
     const capturedPositionId =
-      form &&
-      form.documentId === state.document?.id &&
-      taskIds.has(form.positionId)
-        ? form.positionId
+      position &&
+      position.documentId === state.document?.id &&
+      taskIds.has(position.positionId)
+        ? position.positionId
         : null;
-    const taskId = links.has(row.id)
-      ? (links.get(row.id) ?? null)
-      : capturedPositionId;
+    const taskId =
+      management?.position === undefined && links.has(row.id)
+        ? (links.get(row.id) ?? null)
+        : capturedPositionId;
     const location = row.Location?.trim() || null;
-    const workerId = row.workerId;
+    const person = row.workerId
+      ? `worker:${row.workerId}`
+      : management?.ownWork && row.userId
+        ? `user:${row.userId}`
+        : null;
     const photoUrls = normalizeDiaryPhotoUrls(row.Photos);
     const occurrence =
-      taskId && date && location && workerId
+      taskId && date && location && person
         ? JSON.stringify([taskId, date, location.toLocaleLowerCase("lv")])
         : null;
-    if (occurrence && workerId) {
+    if (occurrence && person) {
       const workers = workersByOccurrence.get(occurrence) ?? new Set<string>();
-      workers.add(workerId);
+      workers.add(person);
       workersByOccurrence.set(occurrence, workers);
     }
     const hours = positive(row.TimeInvolved);
-    const status: DiaryEntry["status"] = !workerId
+    const submitted = isSubmittedDiaryWork(row);
+    const status: DiaryEntry["status"] = !submitted
       ? "historical"
-      : row.sbStommeApprovedAt && row.sbStommeApprovedByUserId
+      : isDiaryApprovalCurrent(row)
         ? "approved"
         : "pending";
+    const personName = row.Worker
+      ? [row.Worker.name, row.Worker.surname]
+      : management?.ownWork && row.User
+        ? [row.User.firstName, row.User.lastName]
+        : [];
     return {
       occurrence,
       entry: {
@@ -119,20 +134,20 @@ export function buildSbStommeDiary(args: {
         work: row.Works,
         taskId,
         location,
-        workerName: row.Worker
-          ? [row.Worker.name, row.Worker.surname].filter(Boolean).join(" ") ||
-            null
-          : null,
+        workerName: personName.filter(Boolean).join(" ") || null,
         crewCount: positive(row.WorkersInvolved),
         minutes: hours === null ? null : Math.round(hours * 60),
         quantity: positive(
-          form
+          form || management
             ? row.Amounts
             : getForma2DiaryQuantity(row, args.siteDiaryRecordsMap ?? {}),
         ),
         unit: row.Units,
         status,
         ...(photoUrls.length ? { photoUrls } : {}),
+        ...(row.Comments?.trim() ? { comments: row.Comments } : {}),
+        ...(management?.weather ? { weather: management.weather } : {}),
+        ...(submitted ? { revision: diaryEntryRevision(row) } : {}),
       },
     };
   });
@@ -161,32 +176,16 @@ export async function readSbStommeDiary(
       select: { currentWeekProgress: true },
     }),
     tx.sitediaryrecords.findMany({
-      where: {
-        siteId,
-        archivedAt: null,
-        OR: [{ organizationId }, { organizationId: null }],
-      },
+      where: diaryRecordScope(siteId, organizationId),
       orderBy: [
         { Date: { sort: "desc", nulls: "last" } },
         { diaryNumber: "desc" },
       ],
       select: {
-        id: true,
+        ...diaryReviewFields,
         diaryNumber: true,
-        Date: true,
-        Works: true,
-        Location: true,
-        Amounts: true,
-        Units: true,
-        Comments_Custom_1: true,
-        WorkersInvolved: true,
-        TimeInvolved: true,
-        workerId: true,
         Worker: { select: { name: true, surname: true } },
-        evalMetadata: true,
-        Photos: true,
-        sbStommeApprovedAt: true,
-        sbStommeApprovedByUserId: true,
+        User: { select: { firstName: true, lastName: true } },
       },
     }),
   ]);

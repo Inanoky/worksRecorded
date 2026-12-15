@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
 import type { DiaryEntry, DiaryTask } from "./diary-analysis";
 
 const number = new Intl.NumberFormat("lv-LV", { maximumFractionDigits: 3 });
@@ -11,6 +12,12 @@ const statuses = {
   pending: "Gaida apstiprinājumu",
   approved: "Apstiprināts",
 } satisfies Record<DiaryEntry["status"], string>;
+
+export type DiaryEntryActions = {
+  approving: string | null;
+  onEdit: (entry: DiaryEntry) => void;
+  onApprove: (entry: DiaryEntry) => void;
+};
 
 export function formatDuration(minutes: number | null): string {
   if (minutes === null) return "—";
@@ -39,10 +46,12 @@ export function SbStommeDiaryEntries({
   entries,
   tasks,
   showWork,
+  actions,
 }: {
   entries: DiaryEntry[];
   tasks: Map<string, DiaryTask>;
   showWork: boolean;
+  actions?: DiaryEntryActions;
 }) {
   const [limit, setLimit] = useState(batchSize);
   if (!entries.length) {
@@ -110,6 +119,16 @@ export function SbStommeDiaryEntries({
                           <span>{formatAmount(entry.crewCount, "cilv.")}</span>
                         )}
                     </div>
+                    {entry.comments && (
+                      <p className="mt-2 whitespace-pre-wrap break-words text-xs">
+                        {entry.comments}
+                      </p>
+                    )}
+                    {entry.weather && (
+                      <p className="mt-1 break-words text-xs text-muted-foreground">
+                        {entry.weather}
+                      </p>
+                    )}
                     {entry.photoUrls?.length ? (
                       <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
                         {entry.photoUrls.map((url, index) => (
@@ -151,6 +170,33 @@ export function SbStommeDiaryEntries({
                     >
                       {statuses[entry.status]}
                     </span>
+                    {actions &&
+                      entry.revision &&
+                      entry.status !== "historical" && (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={actions.approving === entry.id}
+                            onClick={() => actions.onEdit(entry)}
+                          >
+                            Labot
+                          </Button>
+                          {entry.status === "pending" && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={actions.approving !== null}
+                              onClick={() => actions.onApprove(entry)}
+                            >
+                              {actions.approving === entry.id
+                                ? "Apstiprina…"
+                                : "Apstiprināt"}
+                            </Button>
+                          )}
+                        </div>
+                      )}
                   </td>
                 </tr>
               );

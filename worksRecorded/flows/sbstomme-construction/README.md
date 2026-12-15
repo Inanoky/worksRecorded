@@ -5,7 +5,7 @@ Piešķirot Deivida organizācijai **SB Stomme Construction**, **Darbu žurnāls
 | Loma | Piešķiršana | Iespējas šajā posmā |
 | --- | --- | --- |
 | Darbinieks | Organizācijas darbinieks ar tālruņa numuru, piesaistīts testa projektam | Pēc apstiprināšanas var iesniegt darba atskaiti WhatsApp. |
-| Darbu vadītājs | Projekta vadītājs izvēlas aktīvu organizācijas lietotāju | Apstiprina darbiniekus un atsauc viņu piekļuvi. |
+| Darbu vadītājs | Projekta vadītājs izvēlas aktīvu organizācijas lietotāju | Pārvalda darbinieku piekļuvi, labo un apstiprina darba ierakstus, pievieno savas stundas. |
 | Projekta vadītājs | Pirmo lomu saņem plūsmu administrators, kurš aktivizē izmēģinājumu | Papildus piešķir un atsauc citu vadītāju lomas. Savu lomu mainīt nevar. |
 
 ## Vietējā pārbaude
@@ -13,10 +13,25 @@ Piešķirot Deivida organizācijai **SB Stomme Construction**, **Darbu žurnāls
 No lietotnes saknes palaidiet šīs pārbaudes. Meta API, autentifikācija un datubāze testos tiek aizstātas ar testa datiem.
 
 ```sh
-npx jest --watchman=false --runInBand sbstomme lib/flows/ lib/production-flow/config-server.test.ts test/meta-webhook-audio-replay.test.ts components/projects/workspace-access.test.ts components/projects/workspace-store.test.ts app/dashboard/admin/flow-configs
+npx jest --watchman=false --runInBand sbstomme lib/site-diary/site-day-weather.test.ts lib/flows/ lib/production-flow/config-server.test.ts test/meta-webhook-audio-replay.test.ts components/projects/workspace-access.test.ts components/projects/workspace-store.test.ts app/dashboard/admin/flow-configs
 ```
 
-Pārbaudes aptver žurnāla atvēršanu organizācijas projektos, WhatsApp izmēģinājuma piesaisti vienam projektam, sākotnējās plūsmas atjaunošanu, lomu piešķiršanu, piekļuves atsaukšanu un atkārtotu Meta ziņojumu apstrādi. Saglabāšanas testi pārbauda iesnieguma atkārtošanu, fotoattēlu pievienošanu, Forma 2 piesaisti un piekļuves atsaukšanu starp pārskatu un iesniegšanu. Darba ierakstu labošana, vadītāja apstiprināšanas darbība un labojumu vēsture jāievieš turpmākajos posmos.
+Pārbaudes aptver žurnāla atvēršanu organizācijas projektos, WhatsApp izmēģinājuma piesaisti vienam projektam, sākotnējās plūsmas atjaunošanu, lomu piešķiršanu, piekļuves atsaukšanu un atkārtotu Meta ziņojumu apstrādi. Saglabāšanas testi pārbauda iesnieguma atkārtošanu, fotoattēlu pievienošanu, Forma 2 piesaisti un piekļuves atsaukšanu starp pārskatu un iesniegšanu.
+
+## Darbu vadītāja pārbaudes statuss
+
+| Pārbaude | Rezultāts |
+| --- | --- |
+| Darbinieka iesniegtā darba apstiprināšana | Lokālie testi izturēti. Apstiprinājums saglabā lietotāju un laiku. Ja darbs mainījies kopš pārskata atvēršanas, vadītājam vispirms jāpārlasa dati. |
+| Iesniegtā darba labošana | Lokālie testi izturēti. Saglabāta darbinieka autorība un fotoattēli. Pēc labojuma darbs atkal gaida apstiprinājumu. |
+| Labojumu vēsture | Atvērts. Ierakstam saglabā pēdējā labojuma veicēju un laiku. |
+| Vadītāja paša darbs | Lokālie testi izturēti. **Jauns ieraksts** ļauj ievadīt stundas, vietu, komentārus un laikapstākļus. Darbu izvēlas no Forma 2 vai projekta noklusējuma saraksta, arī projektā, kuram vēl nav Forma 2. |
+| Laikapstākļi pēc darba datuma | Lokālie testi izturēti. Open‑Meteo 2026. gada 15. decembrim atgrieza 24 stundu datus Rīgas testa vietai. |
+| Google Maps ģeozona produkcijā | MyOrg pilotprojekta kartē konstatēta `BillingNotEnabledMapError`. Pārbaudes brīdī projektam nav saglabāta ģeozona vai koordinātu saite. Pēc Google Cloud norēķinu aktivizēšanas jāpārbauda ģeozonas uzzīmēšana un saglabāšana. |
+
+Apstiprināšana, labošana un paša darba ievade ir pieejama apstiprinātajiem darbu un projekta vadītājiem MyOrg pilotprojektā. Darbu var apstiprināt gan skatā **Ieraksti**, gan atvērtas Forma 2 pozīcijas ierakstu sarakstā.
+
+Poga **Ielasīt laikapstākļus** izmanto projekta ģeozonu vai tā saglabāto Maps saiti. Ja projektā vēl nav koordinātu, formā var ielīmēt pilno Google Maps saiti ar koordinātām vai ievadīt laikapstākļus ar roku. Pēc izvietošanas MyOrg pilotā vēl jāpārbauda viens reāls apstiprināšanas, labošanas un sava darba saglabāšanas cikls.
 
 ## Priekšskatījums lokālajā lietotnē
 

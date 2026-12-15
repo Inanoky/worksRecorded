@@ -24,6 +24,9 @@ export type DiaryEntry = {
   status: "historical" | "pending" | "approved";
   sharedQuantity: boolean;
   photoUrls?: string[];
+  comments?: string;
+  weather?: string;
+  revision?: string;
 };
 
 export type DiarySnapshot = {

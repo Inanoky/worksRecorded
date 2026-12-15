@@ -16,7 +16,7 @@
           "type": "string",
           "__example__": "SB Stomme testa projekts"
         },
-        "works_with_quantity": {
+        "work_options": {
           "type": "array",
           "items": {
             "type": "object",
@@ -47,6 +47,12 @@
                       },
                       "whole_units": {
                         "type": "boolean"
+                      },
+                      "selected_work_name": {
+                        "type": "string"
+                      },
+                      "show_selected_work_name": {
+                        "type": "boolean"
                       }
                     }
                   }
@@ -64,20 +70,24 @@
                 "payload": {
                   "quantity_label": "Apjoms (m²)",
                   "quantity_hint": "Decimāldaļai lietojiet komatu vai punktu. Plānotais apjoms 40.",
-                  "whole_units": false
+                  "whole_units": false,
+                  "selected_work_name": "B11 · Veidņu montāža",
+                  "show_selected_work_name": false
                 }
               }
             },
             {
               "id": "piece-work-example",
-              "title": "B12 · Kolonnu montāža",
-              "description": "gab",
+              "title": "B12 · Saliekamo dzelzsbetona…",
+              "description": "gab · Saliekamo dzelzsbetona kolonnu montāža un nostiprināšana",
               "on-select-action": {
                 "name": "update_data",
                 "payload": {
                   "quantity_label": "Apjoms (gab)",
                   "quantity_hint": "Ievadiet veselu skaitli. Plānotais apjoms 12.",
-                  "whole_units": true
+                  "whole_units": true,
+                  "selected_work_name": "B12 · Saliekamo dzelzsbetona kolonnu montāža un nostiprināšana",
+                  "show_selected_work_name": true
                 }
               }
             }
@@ -142,6 +152,14 @@
         "whole_units": {
           "type": "boolean",
           "__example__": false
+        },
+        "selected_work_name": {
+          "type": "string",
+          "__example__": "Izvēlieties paveikto darbu."
+        },
+        "show_selected_work_name": {
+          "type": "boolean",
+          "__example__": false
         }
       },
       "layout": {
@@ -171,8 +189,13 @@
                 "type": "Dropdown",
                 "name": "work",
                 "label": "Paveiktais darbs",
-                "data-source": "${data.works_with_quantity}",
+                "data-source": "${data.work_options}",
                 "required": true
+              },
+              {
+                "type": "TextBody",
+                "text": "${data.selected_work_name}",
+                "visible": "${data.show_selected_work_name}"
               },
               {
                 "type": "Dropdown",

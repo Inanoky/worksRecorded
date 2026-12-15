@@ -70,6 +70,24 @@ it("uses the project title as the address and reads stored coordinate links", ()
 	).toBeNull();
 });
 
+it.each([
+	"https://www.google.com/maps/search/?api=1&query=56.95%2C24.1",
+	"https://www.google.com/maps/@?api=1&map_action=map&center=56.95%2C24.1",
+	"https://maps.google.com/?q=56.95,24.1",
+	"https://maps.google.com/maps?ll=56.95,24.1&z=18",
+])("reads explicit coordinates from the Google Maps link %s", (url) => {
+	expect(siteWeatherMapLocation(url)).toEqual(location);
+});
+
+it.each([
+	"https://www.google.com/maps/search/?api=1&query=Rīga",
+	"https://www.google.com/maps/search/?api=1&query=56.95,190",
+	"https://www.google.com/maps/@56.95,24.1example",
+	"https://maps.example.com/maps/@56.95,24.1,18z",
+])("ignores links without valid coordinates from Google Maps: %s", (url) => {
+	expect(siteWeatherMapLocation(url)).toBeNull();
+});
+
 function registryResponse(records: object[]) {
 	weatherFetch.mockResolvedValue({
 		ok: true,

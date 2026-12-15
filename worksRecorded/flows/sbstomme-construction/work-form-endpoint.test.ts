@@ -273,6 +273,59 @@ it("opens the configured project form and validates a ten-photo preview with rea
   });
 });
 
+it("shows a long Forma 2 work name in the picker description and after selection", async () => {
+  const name = "Saliekamo dzelzsbetona kolonnu montāža un nostiprināšana";
+  const fullName = `B12 · ${name}`;
+  mockTx.analytics.findUnique.mockResolvedValue({
+    currentWeekProgress: {
+      [DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY]: {
+        document: {
+          id: "doc",
+          positions: [
+            {
+              id: "p1",
+              code: "B12",
+              name,
+              kind: "work",
+              unit: "m²",
+              plannedQuantity: 40,
+            },
+          ],
+        },
+      },
+    },
+  });
+
+  const { result, submit } = await startReport();
+  const [option] = result.data.work_options;
+  expect(Array.from(option.title)).toHaveLength(30);
+  expect(option).toMatchObject({
+    id: result.data.works_with_quantity[0].id,
+    description: `m² · ${name}`,
+    "on-select-action": {
+      name: "update_data",
+      payload: {
+        selected_work_name: fullName,
+        show_selected_work_name: true,
+        quantity_label: "Apjoms (m²)",
+      },
+    },
+  });
+  expect(result.data.show_selected_work_name).toBe(false);
+  await expect(submit({ quantity: "41" })).resolves.toMatchObject({
+    screen: "WORK_REPORT",
+    data: {
+      selected_work_name: fullName,
+      show_selected_work_name: true,
+      error_message: expect.any(String),
+    },
+  });
+  await expect(submit()).resolves.toMatchObject({
+    screen: "REPORT_PREVIEW",
+    data: { work_and_quantity: `${fullName}\n3,5 m²` },
+  });
+});
+
 it("prefills the Riga date after midnight even while UTC is on the previous day", async () => {
   jest.useFakeTimers({ now: new Date("2026-12-14T22:30:00.000Z") });
   try {

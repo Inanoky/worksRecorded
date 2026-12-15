@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Plus } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -10,8 +10,12 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { getSbStommeDiary } from "@/server/actions/sbstomme-diary";
 import {
+  approveSbStommeDiaryEntry,
+  getSbStommeDiary,
+} from "@/server/actions/sbstomme-diary";
+import {
+  type DiaryEntry,
   type DiaryPeriod,
   type DiarySnapshot,
   type DiaryTask,
@@ -20,7 +24,9 @@ import {
   summarizeDiaryTasks,
 } from "./diary-analysis";
 import { SbStommeAccess } from "./SbStommeAccess";
+import { SbStommeDiaryEditor } from "./SbStommeDiaryEditor";
 import {
+  type DiaryEntryActions,
   formatAmount,
   formatDuration,
   SbStommeDiaryEntries,
@@ -59,6 +65,9 @@ function DiaryPage({ siteId, initialView = "tasks", previewSnapshot }: Props) {
   const snapshot = previewSnapshot ?? liveDiary?.snapshot;
   const canManageTeam = !previewSnapshot && liveDiary?.canManageTeam;
   const [failed, setFailed] = useState(false);
+  const [editing, setEditing] = useState<string | null>();
+  const [approving, setApproving] = useState<string | null>(null);
+  const [actionError, setActionError] = useState("");
   const projectPath = `/dashboard/sites/${siteId}`;
 
   const refresh = useCallback(async () => {
@@ -74,6 +83,32 @@ function DiaryPage({ siteId, initialView = "tasks", previewSnapshot }: Props) {
   useEffect(() => {
     if (!previewSnapshot) void refresh();
   }, [previewSnapshot, refresh]);
+
+  function openEditor(entryId: string | null) {
+    setActionError("");
+    setEditing(entryId);
+  }
+
+  async function approve(entry: DiaryEntry) {
+    if (!entry.revision || approving) return;
+    setActionError("");
+    setApproving(entry.id);
+    try {
+      const result = await approveSbStommeDiaryEntry(
+        siteId,
+        entry.id,
+        entry.revision,
+      );
+      if (!result.ok) setActionError(result.message);
+      await refresh();
+    } catch {
+      setActionError(
+        "Ierakstu neizdevās apstiprināt. Atjaunojiet žurnālu un mēģiniet vēlreiz.",
+      );
+    } finally {
+      setApproving(null);
+    }
+  }
 
   return (
     <section className="mx-auto max-w-7xl space-y-6 p-4 sm:px-7 sm:py-7">
@@ -92,9 +127,6 @@ function DiaryPage({ siteId, initialView = "tasks", previewSnapshot }: Props) {
           <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
             Darbu žurnāls
           </h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Darba laiks pa Forma 2 pozīcijām.
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-1">
           <fieldset className="flex flex-wrap gap-1">
@@ -144,8 +176,19 @@ function DiaryPage({ siteId, initialView = "tasks", previewSnapshot }: Props) {
               ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
+          {canManageTeam && view !== "team" && (
+            <Button type="button" onClick={() => openEditor(null)}>
+              <Plus aria-hidden="true" />
+              Jauns ieraksts
+            </Button>
+          )}
         </div>
       </header>
+      {actionError && (
+        <p role="alert" className="text-sm text-destructive">
+          {actionError}
+        </p>
+      )}
       {view === "team" ? (
         <SbStommeAccess siteId={siteId} />
       ) : failed ? (
@@ -158,11 +201,36 @@ function DiaryPage({ siteId, initialView = "tasks", previewSnapshot }: Props) {
           </Button>
         </div>
       ) : snapshot ? (
-        <DiaryContent snapshot={snapshot} view={view} />
+        <DiaryContent
+          snapshot={snapshot}
+          view={view}
+          actions={
+            canManageTeam
+              ? {
+                  approving,
+                  onEdit: (entry) => openEditor(entry.id),
+                  onApprove: approve,
+                }
+              : undefined
+          }
+        />
       ) : (
         <output className="block p-3 text-sm text-muted-foreground">
           Ielādē žurnālu…
         </output>
+      )}
+      {canManageTeam && editing !== undefined && (
+        <SbStommeDiaryEditor
+          key={editing ?? "new"}
+          siteId={siteId}
+          entryId={editing ?? undefined}
+          onClose={() => setEditing(undefined)}
+          onSaved={() => {
+            if (editing === null) setView("entries");
+            setEditing(undefined);
+            void refresh();
+          }}
+        />
       )}
     </section>
   );
@@ -171,9 +239,11 @@ function DiaryPage({ siteId, initialView = "tasks", previewSnapshot }: Props) {
 function DiaryContent({
   snapshot,
   view,
+  actions,
 }: {
   snapshot: DiarySnapshot;
   view: "tasks" | "entries";
+  actions?: DiaryEntryActions;
 }) {
   const [period, setPeriod] = useState<DiaryPeriod>(allDates);
   const [taskFilter, setTaskFilter] = useState("");
@@ -190,11 +260,10 @@ function DiaryContent({
     () => summarizeDiaryTasks(snapshot.tasks, entries),
     [snapshot.tasks, entries],
   );
-  const taskEntries = entries.filter((entry) => entry.taskId !== null);
   const historicalCount = entries.filter(
     (entry) => entry.status === "historical" && entry.minutes !== null,
   ).length;
-  const unlinkedCount = entries.length - taskEntries.length;
+  const unlinkedCount = entries.filter((entry) => entry.taskId === null).length;
   const filtered =
     taskFilter === ""
       ? entries
@@ -258,11 +327,11 @@ function DiaryContent({
       <dl className="grid grid-cols-2 overflow-hidden rounded-lg border sm:grid-cols-4">
         <Metric
           label="Apstiprinātais laiks"
-          value={formatDuration(sumEntryMinutes(taskEntries, "approved"))}
+          value={formatDuration(sumEntryMinutes(entries, "approved"))}
         />
         <Metric
           label="Gaida apstiprinājumu"
-          value={formatDuration(sumEntryMinutes(taskEntries, "pending"))}
+          value={formatDuration(sumEntryMinutes(entries, "pending"))}
         />
         <Metric label="Vēsturiskie ilgumi" value={String(historicalCount)} />
         <Metric label="Ieraksti bez Forma 2" value={String(unlinkedCount)} />
@@ -291,6 +360,7 @@ function DiaryContent({
                   tasksById={tasksById}
                   panelId={`sb-task-${index}`}
                   open={openTask === task.id}
+                  actions={actions}
                   onToggle={() =>
                     setOpenTask((current) =>
                       current === task.id ? null : task.id,
@@ -338,13 +408,13 @@ function DiaryContent({
             entries={filtered}
             showWork
             tasks={tasksById}
+            actions={actions}
           />
         </div>
       )}
       {historicalCount > 0 && (
         <p className="text-xs leading-relaxed text-muted-foreground">
-          Vēsturiskie ilgumi ir redzami pie sākotnējiem ierakstiem. Kopsummās
-          izmantojam darbinieku laikus ar Forma 2 piesaisti.
+          Vēsturiskos ilgumus var apskatīt pie sākotnējiem ierakstiem.
         </p>
       )}
     </div>
@@ -368,12 +438,14 @@ function TaskRow({
   panelId,
   open,
   onToggle,
+  actions,
 }: {
   task: TaskSummary;
   tasksById: Map<string, DiaryTask>;
   panelId: string;
   open: boolean;
   onToggle: () => void;
+  actions?: DiaryEntryActions;
 }) {
   const planned =
     task.plannedQuantity === null || task.hoursPerUnit === null
@@ -469,6 +541,7 @@ function TaskRow({
               entries={task.entries}
               showWork={false}
               tasks={tasksById}
+              actions={actions}
             />
           </div>
         )}
