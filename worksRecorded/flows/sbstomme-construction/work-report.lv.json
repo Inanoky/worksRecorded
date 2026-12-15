@@ -34,7 +34,7 @@
                 "type": "object",
                 "properties": {
                   "name": {
-                    "type": "string"
+                    "const": "update_data"
                   },
                   "payload": {
                     "type": "object",
@@ -157,8 +157,8 @@
             "init-values": {
               "work_date": "${data.default_date}",
               "quantity_kind": "${data.default_quantity_kind}",
-              "hours": "0",
-              "minutes": "0"
+              "hours": 0,
+              "minutes": 0
             },
             "children": [
               {

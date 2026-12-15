@@ -479,6 +479,8 @@ it("prefills the date and unit mode and validates percentages in WhatsApp", () =
   expect(form["init-values"]).toMatchObject({
     work_date: `\${data.default_date}`,
     quantity_kind: `\${data.default_quantity_kind}`,
+    hours: 0,
+    minutes: 0,
   });
   const percent = form.children?.find(
     (component) =>
