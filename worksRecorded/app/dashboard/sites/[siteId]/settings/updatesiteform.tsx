@@ -2,15 +2,28 @@
 
 // worksRecorded\app\dashboard\sites\[siteId]\settings\updatesiteform.tsx
 
+import { useRouter } from "next/navigation";
 import { useContext, useTransition } from "react";
 import { toast } from "sonner";
 
-import GeoMap from "@/components/settings/geomap";
-import { SettingsRefreshContext } from "@/components/settings/SettingsRefreshContext";
-import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { SubmitButton } from "@/components/dashboard/SubmitButtons";
+import GeoMap from "@/components/settings/geomap";
+import { ProjectWeatherCoordinatesFields } from "@/components/settings/ProjectWeatherCoordinatesFields";
+import { SettingsRefreshContext } from "@/components/settings/SettingsRefreshContext";
+import {
+  Card,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  getSiteSettingsMessages,
+  getToastMessages,
+  normalizeOrganizationLanguage,
+} from "@/lib/dashboard-i18n";
+import type { WeatherCoordinates } from "@/lib/site-diary/site-day-weather";
 import { updateSiteAction } from "@/server/actions/shared-actions";
-import { getSiteSettingsMessages, getToastMessages, normalizeOrganizationLanguage } from "@/lib/dashboard-i18n";
 
 type Point = {
   lat: number;
@@ -26,6 +39,7 @@ type UpdateSiteFormProps = {
     geofenceMapLink: string;
   };
   parsedPolygon: Point[];
+  weatherCoordinates?: WeatherCoordinates | null;
   organizationLanguage?: string | null;
   hideSiteArea?: boolean;
 };
@@ -34,6 +48,7 @@ export function UpdateSiteForm({
   siteId,
   site,
   parsedPolygon,
+  weatherCoordinates,
   organizationLanguage,
   hideSiteArea = false,
 }: UpdateSiteFormProps) {
@@ -42,6 +57,7 @@ export function UpdateSiteForm({
   const toastMessages = getToastMessages(language);
   const [isPending, startTransition] = useTransition();
   const refresh = useContext(SettingsRefreshContext);
+  const router = useRouter();
 
   async function formAction(formData: FormData) {
     startTransition(async () => {
@@ -52,7 +68,8 @@ export function UpdateSiteForm({
           return;
         }
         toast.success(toastMessages.changesSaved);
-        refresh?.();
+        if (refresh) refresh();
+        else if (weatherCoordinates !== undefined) router.refresh();
       } catch (error) {
         console.error("Failed to update site", error);
         toast.error(toastMessages.failedSaveChanges);
@@ -126,6 +143,15 @@ export function UpdateSiteForm({
               disabled={isPending}
             />
           </div>
+
+          {weatherCoordinates !== undefined && (
+            <ProjectWeatherCoordinatesFields
+              key={`${siteId}:${weatherCoordinates?.latitude ?? ""},${weatherCoordinates?.longitude ?? ""}`}
+              coordinates={weatherCoordinates}
+              disabled={isPending}
+              latvian={language === "lv"}
+            />
+          )}
 
           {!hideSiteArea ? (
             <div>

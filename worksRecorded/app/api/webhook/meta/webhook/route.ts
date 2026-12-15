@@ -15,10 +15,10 @@ import { handleDefaultProductionQualityRoute } from "@/flows/default-production/
 import { handleDefaultProductionWorkerRoute } from "@/flows/default-production/backend/whatsapp-worker";
 import { handleSbStommeWhatsapp } from "@/flows/sbstomme-construction/backend";
 import {
-	getWorkFormConfig,
-	isWorkFormCommand,
-	SB_STOMME_WORK_FORM_TOKEN_PREFIX,
-} from "@/flows/sbstomme-construction/work-form-token";
+	readWorkerMenuAction,
+	type WorkerMenuAction,
+} from "@/flows/sbstomme-construction/worker-menu-actions";
+import { SB_STOMME_WORK_FORM_TOKEN_PREFIX } from "@/flows/sbstomme-construction/work-form-token";
 import {
 	handleZtcQualityRoute,
 	handleZtcWorkerRoute,
@@ -226,10 +226,6 @@ function isRoutableMetaMessage(message: any) {
 			typeof message.interactive.button_reply?.id === "string" &&
 			message.interactive.button_reply.id.startsWith("tgem:"))
 	);
-}
-
-function isReadableMetaMessage(message: any) {
-	return isRoutableMetaMessage(message) || message?.type === "contacts";
 }
 
 function logUnsupportedMetaMessage(message: any) {
@@ -984,7 +980,7 @@ async function runWhatsappRoutingForMeta(args: {
 	message: any;
 	value: any;
 	businessPhoneNumberId: string;
-	startWorkForm: boolean;
+	workerAction: WorkerMenuAction | null;
 }) {
 	const { message, value, businessPhoneNumberId } = args;
 	const messageIdForLog = message?.id ?? null;
@@ -1002,6 +998,8 @@ async function runWhatsappRoutingForMeta(args: {
 		hasWorker: Boolean(resolved.worker),
 		replyTarget: resolved.replyTarget,
 	});
+	if (message.type === "interactive" && args.workerAction)
+		return runResolvedWhatsappRoutingForMeta({ ...args, resolved });
 	let ztcFlow = false;
 	let flowResolutionError: unknown;
 	if (resolved.worker) {
@@ -1041,7 +1039,7 @@ async function runResolvedWhatsappRoutingForMeta(args: {
 	value: any;
 	businessPhoneNumberId: string;
 	resolved: ResolvedWhatsAppIdentity;
-	startWorkForm: boolean;
+	workerAction: WorkerMenuAction | null;
 }) {
 	const routingStartedAt = Date.now();
 	const { message, value, businessPhoneNumberId, resolved } = args;
@@ -1119,10 +1117,11 @@ async function runResolvedWhatsappRoutingForMeta(args: {
 				organizationId: worker.organizationId,
 				siteId: worker.siteId,
 				recipient: resolved.replyTarget,
-				startWorkForm: args.startWorkForm,
+				workerAction: args.workerAction,
 			});
 			return;
 		}
+		if (message.type === "interactive" && args.workerAction) return;
 		const usesAdvancedProductionWorkflow =
 			workerFlowRuntime?.productionConfig?.strategies.whatsappWorker ===
 			"ztc-worker-v1";
@@ -1459,8 +1458,8 @@ async function handleUserIdUpdate(args: {
 export async function POST(req: Request): Promise<Response> {
 	const webhookStartedAtMs = Date.now();
 	try {
-		const workFormConfig = getWorkFormConfig();
-		const signature = workFormConfig
+		const appSecret = process.env.META_APP_SECRET?.trim();
+		const signature = appSecret
 			? (req.headers?.get("x-hub-signature-256") ?? null)
 			: null;
 		const rawBody = signature ? Buffer.from(await req.arrayBuffer()) : null;
@@ -1471,14 +1470,8 @@ export async function POST(req: Request): Promise<Response> {
 		const value = change?.value;
 		const field = change?.field;
 		const messages = Array.isArray(value?.messages) ? value.messages : [];
-		const signedWorkFormRequest =
-			workFormConfig &&
-			rawBody &&
-			messages.some(
-				(message: any) =>
-					message?.type === "text" && isWorkFormCommand(message.text?.body),
-			) &&
-			hasValidMetaSignature(rawBody, signature, workFormConfig.appSecret);
+		const signedWorkerMenuRequest =
+			appSecret && rawBody && hasValidMetaSignature(rawBody, signature, appSecret);
 		const business_phone_number_id = value?.metadata?.phone_number_id;
 		const businessNumber = await getActiveWhatsAppBusinessNumber(
 			business_phone_number_id,
@@ -1609,12 +1602,16 @@ export async function POST(req: Request): Promise<Response> {
 			let processingError: unknown;
 			let retryUnretainedZtcMessage = false;
 			try {
-				if (!isReadableMetaMessage(message)) {
+				const workerAction = signedWorkerMenuRequest
+					? readWorkerMenuAction(message)
+					: null;
+				const shouldRoute = isRoutableMetaMessage(message) || workerAction !== null;
+				if (!shouldRoute && message?.type !== "contacts") {
 					logUnsupportedMetaMessage(message);
 					continue;
 				}
 
-				if (message.id && isRoutableMetaMessage(message)) {
+				if (message.id && shouldRoute) {
 					await sendMetaTypingIndicator(
 						business_phone_number_id,
 						message.id,
@@ -1736,7 +1733,7 @@ export async function POST(req: Request): Promise<Response> {
 				if (handledByBooking) continue;
 
 				// 2) Run the shared role-based WhatsApp routing.
-				if (isRoutableMetaMessage(message)) {
+				if (shouldRoute) {
 					await runWithWhatsappSourceContext(
 						{
 							webhookStartedAtMs,
@@ -1761,17 +1758,14 @@ export async function POST(req: Request): Promise<Response> {
 										message,
 										value,
 										businessPhoneNumberId: business_phone_number_id,
-										startWorkForm:
-											Boolean(signedWorkFormRequest) &&
-											message.type === "text" &&
-											isWorkFormCommand(message.text?.body),
+										workerAction,
 									}),
 							),
 					);
 				}
 
 				// 3) Mark message as read
-				if (message.id && isReadableMetaMessage(message)) {
+				if (message.id) {
 					await graphSendMessage(business_phone_number_id, {
 						messaging_product: "whatsapp",
 						status: "read",

@@ -7,14 +7,23 @@ import {
   randomBytes,
 } from "node:crypto";
 import { DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY } from "@/flows/default-construction/lib/forma2-analytics";
+import { sendMetaGraphMessage } from "@/lib/utils/whatsapp-helpers/meta/sender";
+import { runWithMetaReplyContext } from "@/lib/utils/whatsapp-helpers/shared/sender";
+import { handleSbStommeWhatsapp } from "./backend";
 import { handleWorkFormEnvelope } from "./work-form-endpoint";
 import { issueWorkFormToken } from "./work-form-token";
 import flow from "./work-report.lv.json";
+import { readWorkerMenuAction } from "./worker-menu-actions";
 
 const mockTx = {
   site: { findUnique: jest.fn() },
   analytics: { findUnique: jest.fn() },
-  sitediaryrecords: { findFirst: jest.fn(), create: jest.fn() },
+  sitediaryrecords: {
+    findFirst: jest.fn(),
+    findMany: jest.fn(),
+    create: jest.fn(),
+    update: jest.fn(),
+  },
 };
 const mockAccess = jest.fn();
 const mockUploadPhotos = jest.fn();
@@ -23,6 +32,9 @@ const mockDeletePhotos = jest.fn();
 jest.mock("@/lib/utils/db", () => ({
   prisma: {
     $transaction: (task: (tx: typeof mockTx) => unknown) => task(mockTx),
+    get site() {
+      return mockTx.site;
+    },
     get sitediaryrecords() {
       return mockTx.sitediaryrecords;
     },
@@ -36,6 +48,15 @@ jest.mock("./access", () => ({
 jest.mock("./work-form-photos", () => ({
   uploadWorkFormPhotos: (...args: unknown[]) => mockUploadPhotos(...args),
   deleteWorkFormPhotos: (...args: unknown[]) => mockDeletePhotos(...args),
+}));
+
+jest.mock("@/lib/utils/whatsapp-helpers/meta/sender", () => ({
+  sendMetaGraphMessage: jest.fn(),
+  buildMetaRecipientPayload: (to: string) => ({ to }),
+}));
+
+jest.mock("@/lib/utils/whatsapp-helpers/shared/projectSelector", () => ({
+  handleProjectSelector: jest.fn(),
 }));
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", {
@@ -169,8 +190,7 @@ async function exchange(
   return encrypted.decodeResponse(result.body);
 }
 
-async function startReport() {
-  const token = issueWorkFormToken(scope, config);
+async function startReport(token = issueWorkFormToken(scope, config)) {
   const result = await exchange({ action: "INIT" }, token);
   const workScreen = flow.screens[0];
   expect(result.screen).toBe(workScreen.id);
@@ -205,6 +225,336 @@ async function startReport() {
       ),
   };
 }
+
+type TestDiaryEntry = {
+  id: string;
+  diaryNumber: number;
+  siteId: string;
+  organizationId: string;
+  workerId: string;
+  Date: Date;
+  Works: string;
+  Amounts: number;
+  Photos: string[];
+  sbStommeApprovedAt: Date | null;
+  sbStommeApprovedByUserId: string | null;
+  archivedAt: Date | null;
+};
+
+function captureDiary() {
+  const entries: TestDiaryEntry[] = [];
+  function matching(entry: TestDiaryEntry, where: Record<string, unknown>) {
+    return Object.entries(where).every(([key, value]) => {
+      if (key === "evalMetadata") return true;
+      if (key === "diaryNumber" && typeof value === "object" && value)
+        return entry.diaryNumber < (value as { lt: number }).lt;
+      return entry[key as keyof TestDiaryEntry] === value;
+    });
+  }
+  mockTx.sitediaryrecords.findFirst.mockImplementation(
+    ({ where }) => entries.find((entry) => matching(entry, where)) ?? null,
+  );
+  mockTx.sitediaryrecords.findMany.mockImplementation(({ where, take }) =>
+    entries
+      .filter((entry) => matching(entry, where))
+      .reverse()
+      .slice(0, take),
+  );
+  mockTx.sitediaryrecords.create.mockImplementation(({ data }) => {
+    const entry = {
+      ...data,
+      diaryNumber: 8123 + entries.length,
+      archivedAt: null,
+      sbStommeApprovedByUserId: null,
+    };
+    entries.push(entry);
+    return entry;
+  });
+  mockTx.sitediaryrecords.update.mockImplementation(({ where, data }) => {
+    const entry = entries.find((entry) => matching(entry, where));
+    if (!entry)
+      throw Object.assign(new Error("Missing row"), { code: "P2025" });
+    Object.assign(entry, data);
+    return entry;
+  });
+  return entries;
+}
+
+async function sendWorkerMessage(
+  workerMessage: Parameters<typeof readWorkerMenuAction>[0],
+) {
+  const send = jest.mocked(sendMetaGraphMessage);
+  const before = send.mock.calls.length;
+  const args = {
+    principal: { kind: "worker" as const, id: scope.workerId },
+    organizationId: scope.organizationId,
+    siteId: scope.siteId,
+    recipient: "37120000001",
+    workerAction: readWorkerMenuAction(workerMessage),
+  };
+  await runWithMetaReplyContext({ businessPhoneNumberId: "test-phone" }, () =>
+    handleSbStommeWhatsapp(args),
+  );
+  expect(send.mock.calls).toHaveLength(before + 1);
+  return send.mock.calls[before][0].body.interactive as
+    | {
+        type: string;
+        action: { parameters?: { flow_token: string }; buttons?: unknown[] };
+      }
+    | undefined;
+}
+
+function tap(type: "button_reply" | "list_reply", id: string) {
+  return { type: "interactive", interactive: { type, [type]: { id } } };
+}
+
+function complete(flowToken: string, diaryNumber: string) {
+  return {
+    type: "interactive",
+    interactive: {
+      type: "nfm_reply",
+      nfm_reply: {
+        name: "flow",
+        response_json: JSON.stringify({
+          flow_token: flowToken,
+          diary_number: diaryNumber,
+        }),
+      },
+    },
+  };
+}
+
+const mainMenu = {
+  type: "button",
+  body: { text: "Ko vēlies darīt?" },
+  action: {
+    buttons: [
+      { type: "reply", reply: { id: "sbstomme:new", title: "Iesniegt darbu" } },
+      { type: "reply", reply: { id: "sbstomme:list", title: "Mani ieraksti" } },
+      { type: "reply", reply: { id: "sbstomme:help", title: "Palīdzība" } },
+    ],
+  },
+};
+
+it.each(["pending", "approved while open", "approved during save"] as const)(
+  "accepts a WhatsApp report and handles editing the same entry (%s)",
+  async (state) => {
+    const approvedWhileOpen = state !== "pending";
+    const entries = captureDiary();
+    expect(
+      await sendWorkerMessage({ type: "text", text: { body: "Sveiki" } }),
+    ).toEqual(mainMenu);
+
+    const form = await sendWorkerMessage(tap("button_reply", "sbstomme:new"));
+    expect(form?.type).toBe("flow");
+    const createToken = form?.action.parameters?.flow_token;
+    if (!createToken) throw new Error("Missing initial form token");
+    const report = await startReport(createToken);
+    const file = { key: "attachment-1", url: "https://utfs.io/f/attachment-1" };
+    mockUploadPhotos.mockResolvedValueOnce([file]);
+    const values = { quantity: "12", photos: [{ media_id: "photo-1" }] };
+    const preview = await report.submit(values);
+    const saved = await report.confirm(preview.data.confirmation, values);
+    expect(saved).toMatchObject({
+      screen: "REPORT_SAVED",
+      data: { diary_number: "8123" },
+    });
+    expect(await sendWorkerMessage(complete(createToken, "8123"))).toEqual(
+      mainMenu,
+    );
+
+    const list = await sendWorkerMessage(tap("button_reply", "sbstomme:list"));
+    expect(list).toMatchObject({
+      type: "list",
+      action: {
+        sections: [
+          {
+            rows: expect.arrayContaining([
+              {
+                id: "sbstomme:view:8123",
+                title: expect.stringContaining("8123"),
+                description: expect.stringMatching(
+                  /14\.12\.2026.*Montāža.*Gaida apstiprinājumu/,
+                ),
+              },
+            ]),
+          },
+        ],
+      },
+    });
+
+    const detail = await sendWorkerMessage(
+      tap("list_reply", "sbstomme:view:8123"),
+    );
+    expect(detail?.action.buttons).toContainEqual({
+      type: "reply",
+      reply: { id: "sbstomme:edit:8123", title: "Labot" },
+    });
+    const edit = await sendWorkerMessage(
+      tap("button_reply", "sbstomme:edit:8123"),
+    );
+    expect(edit?.type).toBe("flow");
+    const editToken = edit?.action.parameters?.flow_token;
+    if (!editToken) throw new Error("Missing edit form token");
+    const editing = await startReport(editToken);
+    expect(editing.result.data.init_values).toMatchObject({
+      work_date: "2026-12-14",
+      location: report.result.data.locations[0].id,
+      work: report.result.data.works[0].id,
+      quantity: "12",
+      hours: 8,
+      minutes: 15,
+      duration_choice: "custom",
+    });
+    const review = await editing.submit({ quantity: "10" });
+    expect(review).toMatchObject({
+      screen: "REPORT_PREVIEW",
+      data: { work_and_quantity: expect.stringContaining("10 m²") },
+    });
+    const approve = () => {
+      entries[0].sbStommeApprovedAt = new Date("2026-12-15T10:00:00Z");
+      entries[0].sbStommeApprovedByUserId = "manager";
+    };
+    if (state === "approved while open") approve();
+    if (state === "approved during save") {
+      mockTx.sitediaryrecords.update.mockImplementationOnce(() => {
+        approve();
+        throw Object.assign(new Error("Concurrent update"), { code: "P2034" });
+      });
+    }
+
+    const edited = await editing.confirm(review.data.confirmation, {
+      quantity: "10",
+    });
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      diaryNumber: 8123,
+      Amounts: approvedWhileOpen ? 12 : 10,
+      workerId: scope.workerId,
+      Photos: [file.url],
+    });
+    if (approvedWhileOpen) {
+      expect(edited).toMatchObject({
+        screen: "REPORT_UNAVAILABLE",
+        data: { message: expect.stringContaining("Apstiprināts") },
+      });
+      expect(mockTx.sitediaryrecords.update).toHaveBeenCalledTimes(
+        state === "approved during save" ? 1 : 0,
+      );
+      expect(entries[0].sbStommeApprovedByUserId).toBe("manager");
+    } else {
+      expect(edited).toEqual(saved);
+      expect(
+        await editing.confirm(review.data.confirmation, { quantity: "10" }),
+      ).toEqual(saved);
+      expect(mockTx.sitediaryrecords.update).toHaveBeenCalledTimes(1);
+      expect(await sendWorkerMessage(complete(editToken, "8123"))).toEqual(
+        mainMenu,
+      );
+    }
+  },
+);
+
+it("keeps list pages and edit links scoped to the current worker and pilot", async () => {
+  const entries = captureDiary();
+  for (let number = 1; number <= 10; number += 1) {
+    entries.push({
+      id: `own-${number}`,
+      ...scope,
+      diaryNumber: number,
+      archivedAt: null,
+      Date: new Date("2026-12-14T00:00:00.000Z"),
+      Works: "Montāža",
+      Amounts: 12,
+      Photos: [],
+      sbStommeApprovedAt: null,
+      sbStommeApprovedByUserId: null,
+    });
+  }
+  const approved = entries[0];
+  approved.sbStommeApprovedAt = new Date("2026-12-15T10:00:00Z");
+  approved.sbStommeApprovedByUserId = "manager";
+  entries.push(
+    {
+      ...entries[9],
+      id: "other-worker",
+      diaryNumber: 11,
+      workerId: "other-worker",
+    },
+    {
+      ...entries[9],
+      id: "other-project",
+      diaryNumber: 12,
+      siteId: "other-project",
+    },
+  );
+
+  expect(
+    await sendWorkerMessage({ type: "text", text: { body: " IZVĒLNE " } }),
+  ).toEqual(mainMenu);
+  expect(
+    await sendWorkerMessage(tap("button_reply", "sbstomme:help")),
+  ).toMatchObject({
+    type: "button",
+    body: {
+      text: expect.stringMatching(/Testa projekts.*vadītāja apstiprinājumam/s),
+    },
+    action: {
+      buttons: [
+        { type: "reply", reply: { id: "sbstomme:menu", title: "Izvēlne" } },
+      ],
+    },
+  });
+  expect(
+    await sendWorkerMessage(tap("button_reply", "sbstomme:list")),
+  ).toMatchObject({
+    action: {
+      sections: [
+        {
+          rows: [
+            ...[10, 9, 8, 7, 6, 5, 4, 3].map((number) =>
+              expect.objectContaining({ id: `sbstomme:view:${number}` }),
+            ),
+            { id: "sbstomme:before:3", title: "Vecāki ieraksti" },
+            { id: "sbstomme:menu", title: "Izvēlne" },
+          ],
+        },
+      ],
+    },
+  });
+  expect(
+    await sendWorkerMessage(tap("list_reply", "sbstomme:before:3")),
+  ).toMatchObject({
+    action: {
+      sections: [
+        {
+          rows: [
+            expect.objectContaining({ id: "sbstomme:view:2" }),
+            expect.objectContaining({
+              id: "sbstomme:view:1",
+              description: expect.stringContaining("Apstiprināts"),
+            }),
+            { id: "sbstomme:menu", title: "Izvēlne" },
+          ],
+        },
+      ],
+    },
+  });
+  const approvedDetails = await sendWorkerMessage(
+    tap("list_reply", "sbstomme:view:1"),
+  );
+  expect(approvedDetails?.action.buttons).toHaveLength(2);
+  expect(
+    await sendWorkerMessage(tap("button_reply", "sbstomme:edit:1")),
+  ).toMatchObject({ body: { text: expect.stringContaining("Apstiprināts") } });
+  for (const diaryNumber of [11, 12]) {
+    expect(
+      await sendWorkerMessage(
+        tap("button_reply", `sbstomme:edit:${diaryNumber}`),
+      ),
+    ).toMatchObject({ body: { text: "Ieraksts nav pieejams." } });
+  }
+});
 
 it("opens the configured project form and validates a ten-photo preview with real encrypted envelopes", async () => {
   const { result, submit } = await startReport();
@@ -508,7 +858,7 @@ it("allows the worker to retry if a selected photo cannot be saved", async () =>
 it("exchanges the reviewed values with WorksRecorded on the final action", () => {
   const review = flow.screens.find(({ id }) => id === "REPORT_PREVIEW");
   expect(review?.layout.children.at(-1)).toMatchObject({
-    label: "Iesniegt atskaiti",
+    label: "Saglabāt atskaiti",
     "on-click-action": {
       name: "data_exchange",
       payload: {
@@ -529,12 +879,7 @@ it("prefills the date and unit mode and validates percentages in WhatsApp", () =
   );
   if (!form || !("init-values" in form) || !("children" in form))
     throw new Error("Missing work report form");
-  expect(form["init-values"]).toMatchObject({
-    work_date: `\${data.default_date}`,
-    quantity_kind: `\${data.default_quantity_kind}`,
-    hours: 0,
-    minutes: 0,
-  });
+  expect(form["init-values"]).toBe(`\${data.init_values}`);
   const percent = form.children?.find(
     (component) =>
       "condition" in component &&

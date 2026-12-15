@@ -141,6 +141,27 @@
           "type": "string",
           "__example__": "units"
         },
+        "init_values": {
+          "type": "object",
+          "properties": {
+            "work_date": { "type": "string" },
+            "work": { "type": "string" },
+            "location": { "type": "string" },
+            "duration_choice": { "type": "string" },
+            "hours": { "type": "number" },
+            "minutes": { "type": "number" },
+            "quantity_kind": { "type": "string" },
+            "quantity": { "type": "string" },
+            "count_quantity": { "type": "number" },
+            "percent_quantity": { "type": "number" }
+          },
+          "__example__": {
+            "work_date": "2026-12-15",
+            "quantity_kind": "units",
+            "hours": 0,
+            "minutes": 0
+          }
+        },
         "quantity_label": {
           "type": "string",
           "__example__": "Izpildītais apjoms"
@@ -172,12 +193,7 @@
           {
             "type": "Form",
             "name": "work_report",
-            "init-values": {
-              "work_date": "${data.default_date}",
-              "quantity_kind": "${data.default_quantity_kind}",
-              "hours": 0,
-              "minutes": 0
-            },
+            "init-values": "${data.init_values}",
             "children": [
               {
                 "type": "DatePicker",
@@ -404,7 +420,7 @@
           },
           {
             "type": "Footer",
-            "label": "Iesniegt atskaiti",
+            "label": "Saglabāt atskaiti",
             "on-click-action": {
               "name": "data_exchange",
               "payload": {
@@ -425,11 +441,11 @@
           }
         ]
       },
-      "refresh_on_back": true
+      "refresh_on_back": false
     },
     {
       "id": "REPORT_SAVED",
-      "title": "Atskaite iesniegta",
+      "title": "Atskaite saglabāta",
       "terminal": true,
       "data": {
         "diary_number": {
@@ -442,7 +458,7 @@
         "children": [
           {
             "type": "TextHeading",
-            "text": "Atskaite iesniegta"
+            "text": "Atskaite saglabāta"
           },
           {
             "type": "TextBody",
@@ -454,7 +470,7 @@
           },
           {
             "type": "Footer",
-            "label": "Aizvērt",
+            "label": "Atgriezties čatā",
             "on-click-action": {
               "name": "complete",
               "payload": {

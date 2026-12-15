@@ -13,10 +13,14 @@ import {
 	getDefaultConstructionForma2Results,
 	saveDefaultConstructionForma2ActAssignments,
 	saveDefaultConstructionForma2Allocations,
+	updateDefaultConstructionForma2ContractPosition,
 } from "./forma2-analytics-actions";
 import { readAuthorizedForma2Results } from "./forma2-data-read";
 
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
+jest.mock("@/flows/sbstomme-construction/access", () => ({
+	approvedActor: jest.fn(),
+}));
 jest.mock("@/lib/utils/requireUser", () => ({
 	requireUser: jest.fn(async () => ({ id: "user" })),
 }));
@@ -171,6 +175,82 @@ describe("Forma 2 diary quantity loaders", () => {
 				"drawingQuantities",
 			]),
 		);
+	});
+
+	it("reads the existing Forma 2 estimate and its selected SB Stomme work for an approved foreman", async () => {
+		jest
+			.mocked(resolveFlowModuleKeyForRuntime)
+			.mockResolvedValueOnce("sbstomme-construction");
+		jest
+			.mocked(approvedActor)
+			.mockResolvedValueOnce({
+				actor: { role: "foreman", siteId: "site", userId: "user" },
+				organizationId: "org",
+			});
+		jest
+			.mocked(prisma.sitediaryrecords.findMany)
+			.mockResolvedValueOnce([
+				{
+					id: "sb-report",
+					Works: "Floor from WhatsApp",
+					Units: "m2",
+					Amounts: 18,
+					TimeInvolved: 2,
+					evalMetadata: {
+						sbStommeWorkForm: {
+							documentId: "document",
+							positionId: "position",
+						},
+					},
+				},
+			] as never);
+		const result = await getDefaultConstructionForma2Results("site");
+		expect(result.document).toMatchObject({ id: "document" });
+		expect(result.resultRows[0]).toMatchObject({
+			id: "position",
+			actualQuantity: 18,
+		});
+	});
+
+	it("restricts SB Stomme Forma 2 writes to approved project managers", async () => {
+		const input = {
+			siteId: "site",
+			positionId: "position",
+			plannedQuantity: 50,
+			plannedWorkCost: 0,
+			plannedMaterialCost: 0,
+			plannedMechanismCost: 0,
+			plannedTotalCost: 0,
+		};
+		jest
+			.mocked(resolveFlowModuleKeyForRuntime)
+			.mockResolvedValueOnce("sbstomme-construction");
+		jest
+			.mocked(approvedActor)
+			.mockResolvedValueOnce({
+				actor: { role: "foreman", siteId: "site", userId: "user" },
+				organizationId: "org",
+			});
+		await expect(
+			updateDefaultConstructionForma2ContractPosition(input),
+		).rejects.toThrow("Nav piekļuves Forma 2 labošanai");
+		expect(prisma.analytics.updateMany).not.toHaveBeenCalled();
+
+		jest
+			.mocked(resolveFlowModuleKeyForRuntime)
+			.mockResolvedValueOnce("sbstomme-construction");
+		jest
+			.mocked(approvedActor)
+			.mockResolvedValueOnce({
+				actor: { role: "project_manager", siteId: "site", userId: "user" },
+				organizationId: "org",
+			});
+		jest
+			.mocked(prisma.analytics.updateMany)
+			.mockResolvedValueOnce({ count: 1 });
+		await expect(
+			updateDefaultConstructionForma2ContractPosition(input),
+		).resolves.toMatchObject({ position: { plannedQuantity: 50 } });
 	});
 
 	it("keeps full spending sources when the general reader has no imported document", async () => {
@@ -779,3 +859,5 @@ describe("Forma 2 diary quantity loaders", () => {
 		expect(prisma.analytics.upsert).not.toHaveBeenCalled();
 	});
 });
+
+import { approvedActor } from "@/flows/sbstomme-construction/access";

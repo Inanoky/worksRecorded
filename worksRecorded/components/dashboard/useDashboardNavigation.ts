@@ -87,7 +87,8 @@ export function useDashboardNavigation({
 			? FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION
 			: null);
 	const showAnalytics =
-		activeFlowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION;
+		activeFlowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION ||
+		activeFlowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION;
 	const showVisual = runtime?.visualEnabled === true;
 	const showFimaActs =
 		fimaCollaborationEnabled && knownProject?.fimaActsEnabled === true;

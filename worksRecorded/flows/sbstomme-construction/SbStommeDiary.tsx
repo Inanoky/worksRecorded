@@ -99,8 +99,24 @@ function DiaryPage({ siteId, initialView = "tasks", previewSnapshot }: Props) {
         entry.id,
         entry.revision,
       );
-      if (!result.ok) setActionError(result.message);
-      await refresh();
+      if (!result.ok) {
+        setActionError(result.message);
+        return;
+      }
+      setLiveDiary(
+        (current) =>
+          current && {
+            ...current,
+            snapshot: {
+              ...current.snapshot,
+              entries: current.snapshot.entries.map((row) =>
+                row.id === entry.id && row.revision === entry.revision
+                  ? { ...row, status: "approved", revision: result.revision }
+                  : row,
+              ),
+            },
+          },
+      );
     } catch {
       setActionError(
         "Ierakstu neizdevās apstiprināt. Atjaunojiet žurnālu un mēģiniet vēlreiz.",
@@ -176,18 +192,25 @@ function DiaryPage({ siteId, initialView = "tasks", previewSnapshot }: Props) {
               ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
-          {canManageTeam && view !== "team" && (
-            <Button type="button" onClick={() => openEditor(null)}>
-              <Plus aria-hidden="true" />
-              Jauns ieraksts
-            </Button>
-          )}
         </div>
       </header>
       {actionError && (
-        <p role="alert" className="text-sm text-destructive">
-          {actionError}
-        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <p role="alert" className="text-sm text-destructive">
+            {actionError}
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setActionError("");
+              void refresh();
+            }}
+          >
+            Atjaunot žurnālu
+          </Button>
+        </div>
       )}
       {view === "team" ? (
         <SbStommeAccess siteId={siteId} />
@@ -204,6 +227,7 @@ function DiaryPage({ siteId, initialView = "tasks", previewSnapshot }: Props) {
         <DiaryContent
           snapshot={snapshot}
           view={view}
+          onCreate={canManageTeam ? () => openEditor(null) : undefined}
           actions={
             canManageTeam
               ? {
@@ -240,10 +264,12 @@ function DiaryContent({
   snapshot,
   view,
   actions,
+  onCreate,
 }: {
   snapshot: DiarySnapshot;
   view: "tasks" | "entries";
   actions?: DiaryEntryActions;
+  onCreate?: () => void;
 }) {
   const [period, setPeriod] = useState<DiaryPeriod>(allDates);
   const [taskFilter, setTaskFilter] = useState("");
@@ -272,6 +298,13 @@ function DiaryContent({
             ? entry.taskId === null
             : entry.taskId === taskFilter,
         );
+
+  const createButton = onCreate && (
+    <Button type="button" size="sm" onClick={onCreate}>
+      <Plus aria-hidden="true" />
+      Jauns ieraksts
+    </Button>
+  );
 
   return (
     <div className="space-y-5">
@@ -339,17 +372,20 @@ function DiaryContent({
 
       {view === "tasks" ? (
         <div className="overflow-hidden rounded-lg border">
-          <div className="border-b bg-muted/35 px-4 py-3.5">
-            <h2 className="font-semibold">
-              Forma 2 darbi{" "}
-              <span className="ml-1 font-mono text-sm font-normal text-muted-foreground">
-                ({taskSummaries.length})
-              </span>
-            </h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Salīdzinājums ar normu izmanto apstiprinātus ierakstus ar
-              salīdzināmu apjomu.
-            </p>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-muted/35 px-4 py-3.5">
+            <div>
+              <h2 className="font-semibold">
+                Forma 2 darbi{" "}
+                <span className="ml-1 font-mono text-sm font-normal text-muted-foreground">
+                  ({taskSummaries.length})
+                </span>
+              </h2>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Salīdzinājums ar normu izmanto apstiprinātus ierakstus ar
+                salīdzināmu apjomu.
+              </p>
+            </div>
+            {createButton}
           </div>
           {taskSummaries.length ? (
             <ul className="divide-y">
@@ -402,6 +438,7 @@ function DiaryContent({
                 ))}
               </select>
             </label>
+            {createButton}
           </div>
           <SbStommeDiaryEntries
             key={taskFilter}

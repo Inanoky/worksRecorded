@@ -351,10 +351,10 @@ describe("SB Stomme darbu vadītāja žurnāls", () => {
     expect(getSiteDayWeather).not.toHaveBeenCalled();
   });
 
-  it("uses a Google Maps coordinate link entered by the foreman if no project location is set", async () => {
+  it("uses coordinates saved in project settings ahead of the geofence", async () => {
     mockTx.site.findFirst.mockResolvedValue({
-      geofencePolygon: null,
-      geofenceMapLink: null,
+      geofencePolygon: [{ lat: 57, lng: 24 }],
+      geofenceMapLink: "https://maps.google.com/maps?ll=56.95,24.1",
     });
     jest
       .mocked(fetchSiteWeatherDay)
@@ -362,11 +362,7 @@ describe("SB Stomme darbu vadītāja žurnāls", () => {
         { hour: 10, temperatureC: 4, windSpeedMs: 2, precipitationMm: 0 },
       ]);
     await expect(
-      getSbStommeDiaryWeather(
-        "pilot",
-        "2026-12-15",
-        "https://maps.google.com/maps?ll=56.95,24.1",
-      ),
+      getSbStommeDiaryWeather("pilot", "2026-12-15"),
     ).resolves.toMatchObject({
       ok: true,
       weather: expect.stringContaining("4 °C"),
@@ -376,19 +372,17 @@ describe("SB Stomme darbu vadītāja žurnāls", () => {
       expect.any(String),
       { latitude: 56.95, longitude: 24.1 },
     );
-    await expect(
-      getSbStommeDiaryWeather(
-        "pilot",
-        "2026-12-15",
-        "https://maps.google.com/?q=Rīga",
-      ),
-    ).resolves.toMatchObject({ ok: false, needsLocation: true });
-    expect(fetchSiteWeatherDay).toHaveBeenCalledTimes(1);
+    expect(getSiteDayWeather).not.toHaveBeenCalled();
   });
 
-  it("uses the geofence before the map link and offers manual weather entry if the site has no location", async () => {
+  it("uses the geofence as a fallback and reports missing project coordinates", async () => {
     mockTx.site.findFirst.mockResolvedValueOnce({
-      geofencePolygon: [{ lat: 56.95, lng: 24.1 }],
+      geofencePolygon: [
+        { lat: 56.95, lng: 24.1 },
+        { lat: 56.94, lng: 24.1 },
+        { lat: 56.95, lng: 24.11 },
+      ],
+      geofenceMapLink: null,
     });
     jest.mocked(getSiteDayWeather).mockResolvedValueOnce({
       dayISO: "2026-12-15",

@@ -9,6 +9,8 @@ import {
   hasValidMetaSignature,
 } from "@/lib/utils/whatsapp-helpers/meta/flow-crypto";
 import { approvedActor } from "./access";
+import { diaryEntryRevision, diaryMetadata } from "./diary-record";
+import { canChangeEntry } from "./permissions";
 import {
   buildWorkFormCatalog,
   checkWorkForm,
@@ -21,6 +23,13 @@ import {
   type StoredWorkFormPhoto,
   uploadWorkFormPhotos,
 } from "./work-form-photos";
+import {
+  approvedReportMessage,
+  findWorkerReport,
+  lastReportEditNonce,
+  type WorkerReport,
+  workFormEditValues,
+} from "./work-form-report";
 import { getWorkFormConfig, readWorkFormToken } from "./work-form-token";
 
 const envelopeSchema = z.object({
@@ -46,6 +55,9 @@ const changedReport = "Ievade ir mainījusies. Pārbaudiet ievadi vēlreiz.";
 const saveFailed = "Atskaiti neizdevās saglabāt. Mēģiniet vēlreiz.";
 const photosFailed =
   "Fotoattēlus neizdevās saglabāt. Mēģiniet vēlreiz vai pievienojiet tos no jauna.";
+const tooManyPhotos = "Vienam ierakstam var pievienot līdz 10 fotoattēliem.";
+const entryChanged =
+  "Ieraksts ir mainījies. Atver to vēlreiz sadaļā “Mani ieraksti”.";
 
 type WorkFormSession = NonNullable<ReturnType<typeof readWorkFormToken>>;
 type CheckedReport = Extract<
@@ -62,13 +74,49 @@ function submissionKey({
   return { id: nonce, siteId, organizationId, workerId };
 }
 
-const receiptFields = { diaryNumber: true, Photos: true } as const;
-
 function receipt(diaryNumber: number) {
   return {
     screen: workFormScreens.saved,
     data: { diary_number: String(diaryNumber) },
   };
+}
+
+async function checkReportSession(
+  tx: Prisma.TransactionClient,
+  session: WorkFormSession,
+  checkReceipt: boolean,
+) {
+  const { organizationId, siteId, workerId } = session;
+  const access = await approvedActor(
+    tx,
+    siteId,
+    { kind: "worker", id: workerId },
+    organizationId,
+  );
+  if (access?.actor.role !== "worker")
+    return { reply: unavailable(accessRevoked) };
+
+  if (session.edit) {
+    const entry = await findWorkerReport(tx, session, { id: session.edit.id });
+    if (!entry || !diaryMetadata(entry).form)
+      return { reply: unavailable("Ieraksts nav pieejams.") };
+    if (checkReceipt && lastReportEditNonce(entry) === session.nonce)
+      return { reply: receipt(entry.diaryNumber) };
+    if (!canChangeEntry(access.actor, { ...entry, siteId }, "edit"))
+      return { reply: unavailable(approvedReportMessage(entry.diaryNumber)) };
+    if (diaryEntryRevision(entry) !== session.edit.revision)
+      return { reply: unavailable(entryChanged) };
+    return { entry };
+  }
+
+  if (checkReceipt) {
+    const saved = await tx.sitediaryrecords.findFirst({
+      where: submissionKey(session),
+      select: { diaryNumber: true },
+    });
+    if (saved) return { reply: receipt(saved.diaryNumber) };
+  }
+  return { entry: null };
 }
 
 function confirmationBody(
@@ -126,6 +174,100 @@ async function loadWorkCatalog(tx: Prisma.TransactionClient, siteId: string) {
   );
 }
 
+async function persistWorkReport(
+  tx: Prisma.TransactionClient,
+  session: WorkFormSession,
+  entry: WorkerReport | null,
+  submission: WorkFormSubmission,
+  uploaded: StoredWorkFormPhoto[],
+) {
+  const key = submissionKey(session);
+  const date =
+    entry?.Date?.toISOString().slice(0, 10) === submission.date
+      ? entry.Date
+      : new Date(`${submission.date}T00:00:00.000Z`);
+  const fields = {
+    Date: date,
+    Works: submission.work,
+    Location: submission.location,
+    Amounts: submission.quantity,
+    Units: submission.unit,
+    TimeInvolved: submission.minutes / 60,
+  };
+  const position = {
+    documentId: submission.documentId,
+    positionId: submission.positionId,
+  };
+  const formMetadata = { ...position, quantityKind: submission.quantityKind };
+  const photoUrls = uploaded.map(({ url }) => url);
+  const photoAttachments = uploaded.map(({ url }) => ({
+    siteId: key.siteId,
+    organizationId: key.organizationId,
+    workerId: key.workerId,
+    Date: date,
+    Location: submission.location,
+    URL: url,
+    fileUrl: url,
+    mediaPurpose: "site_diary",
+  }));
+
+  if (!entry)
+    return tx.sitediaryrecords.create({
+      data: {
+        ...key,
+        ...fields,
+        WorkersInvolved: 1,
+        sbStommeApprovedAt: null,
+        evalMetadata: { sbStommeWorkForm: formMetadata },
+        Photos: photoUrls,
+        photoAttachments: { create: photoAttachments },
+      },
+      select: { diaryNumber: true },
+    });
+
+  const { management, stored } = diaryMetadata(entry);
+  const rawManagement = stored.sbStommeManagement;
+  if (
+    entry.Date?.getTime() !== date.getTime() ||
+    entry.Location !== submission.location
+  ) {
+    await tx.photos.updateMany({
+      where: {
+        diaryRecordId: entry.id,
+        siteId: key.siteId,
+        organizationId: key.organizationId,
+      },
+      data: { Date: date, Location: submission.location },
+    });
+  }
+  return tx.sitediaryrecords.update({
+    where: { ...key, id: entry.id, archivedAt: null, sbStommeApprovedAt: null },
+    data: {
+      ...fields,
+      evalMetadata: {
+        ...stored,
+        ...(management?.position !== undefined &&
+        rawManagement &&
+        typeof rawManagement === "object" &&
+        !Array.isArray(rawManagement)
+          ? { sbStommeManagement: { ...rawManagement, position } }
+          : {}),
+        sbStommeWorkForm: {
+          ...formMetadata,
+          lastEdit: { nonce: session.nonce, savedAt: new Date().toISOString() },
+        },
+      },
+      ...(uploaded.length
+        ? {
+            Photos: [...entry.Photos, ...photoUrls],
+            photoAttachments: { create: photoAttachments },
+          }
+        : {}),
+    },
+    select: { diaryNumber: true },
+  });
+}
+
 async function storeConfirmedReport(args: {
   session: WorkFormSession;
   flowToken: string;
@@ -152,20 +294,8 @@ async function storeConfirmedReport(args: {
   try {
     const outcome = await prisma.$transaction(
       async (tx) => {
-        const access = await approvedActor(
-          tx,
-          key.siteId,
-          { kind: "worker", id: key.workerId },
-          key.organizationId,
-        );
-        if (access?.actor.role !== "worker")
-          return { reply: unavailable(accessRevoked), created: false };
-
-        const saved = await tx.sitediaryrecords.findFirst({
-          where: key,
-          select: receiptFields,
-        });
-        if (saved) return { reply: receipt(saved.diaryNumber), created: false };
+        const state = await checkReportSession(tx, session, true);
+        if (state.reply) return { reply: state.reply, saved: false };
 
         const catalog = await loadWorkCatalog(tx, key.siteId);
         const verified = catalog && checkWorkForm(catalog, input);
@@ -179,65 +309,47 @@ async function storeConfirmedReport(args: {
             appSecret,
           )
         ) {
-          return { reply: unavailable(changedReport), created: false };
+          return { reply: unavailable(changedReport), saved: false };
         }
 
-        const { submission } = verified;
-        const date = new Date(`${submission.date}T00:00:00.000Z`);
-        const { diaryNumber } = await tx.sitediaryrecords.create({
-          data: {
-            ...key,
-            Date: date,
-            Works: submission.work,
-            Location: submission.location,
-            Amounts: submission.quantity,
-            Units: submission.unit,
-            WorkersInvolved: 1,
-            TimeInvolved: submission.minutes / 60,
-            sbStommeApprovedAt: null,
-            evalMetadata: {
-              sbStommeWorkForm: {
-                documentId: submission.documentId,
-                positionId: submission.positionId,
-                quantityKind: submission.quantityKind,
-              },
-            },
-            Photos: uploaded.map(({ url }) => url),
-            photoAttachments: {
-              create: uploaded.map(({ url }) => ({
-                siteId: key.siteId,
-                organizationId: key.organizationId,
-                workerId: key.workerId,
-                Date: date,
-                Location: submission.location,
-                URL: url,
-                fileUrl: url,
-                mediaPurpose: "site_diary",
-              })),
-            },
-          },
-          select: { diaryNumber: true },
-        });
-        return { reply: receipt(diaryNumber), created: true };
+        if (state.entry && state.entry.Photos.length + uploaded.length > 10)
+          return {
+            reply: review(checked, confirmation, tooManyPhotos),
+            saved: false,
+          };
+        const { diaryNumber } = await persistWorkReport(
+          tx,
+          session,
+          state.entry,
+          verified.submission,
+          uploaded,
+        );
+        return { reply: receipt(diaryNumber), saved: true };
       },
       { isolationLevel: "Serializable" },
     );
 
-    if (!outcome.created) await deleteWorkFormPhotos(uploaded);
+    if (!outcome.saved && uploaded.length) await deleteWorkFormPhotos(uploaded);
     return outcome.reply;
   } catch (error) {
     console.error("SB Stomme work report save failed", {
       type: error instanceof Error ? error.name : "Unknown",
     });
     try {
-      const saved = await prisma.sitediaryrecords.findFirst({
-        where: key,
-        select: receiptFields,
-      });
-      await deleteWorkFormPhotos(
-        uploaded.filter(({ url }) => !saved?.Photos.includes(url)),
+      if (uploaded.length) {
+        const saved = await prisma.sitediaryrecords.findFirst({
+          where: { ...key, id: session.edit?.id ?? key.id },
+          select: { Photos: true },
+        });
+        await deleteWorkFormPhotos(
+          uploaded.filter(({ url }) => !saved?.Photos.includes(url)),
+        );
+      }
+      const state = await prisma.$transaction(
+        (tx) => checkReportSession(tx, session, true),
+        { isolationLevel: "RepeatableRead" },
       );
-      if (saved) return receipt(saved.diaryNumber);
+      if (state.reply) return state.reply;
     } catch (lookupError) {
       console.error("SB Stomme work report lookup failed", {
         type: lookupError instanceof Error ? lookupError.name : "Unknown",
@@ -267,24 +379,9 @@ async function exchangeWorkForm(payload: z.infer<typeof payloadSchema>) {
     payload.screen === workFormScreens.preview;
   const next = await prisma.$transaction(
     async (tx) => {
-      const { organizationId, siteId, workerId } = session;
-      const access = await approvedActor(
-        tx,
-        siteId,
-        { kind: "worker", id: workerId },
-        organizationId,
-      );
-      if (access?.actor.role !== "worker") {
-        return unavailable(accessRevoked);
-      }
-      if (isReviewConfirmation) {
-        const saved = await tx.sitediaryrecords.findFirst({
-          where: submissionKey(session),
-          select: receiptFields,
-        });
-        if (saved) return receipt(saved.diaryNumber);
-      }
-      const catalog = await loadWorkCatalog(tx, siteId);
+      const state = await checkReportSession(tx, session, isReviewConfirmation);
+      if (state.reply) return state.reply;
+      const catalog = await loadWorkCatalog(tx, session.siteId);
       if (!catalog) {
         return unavailable(
           "Pārbaudiet, vai projektam ir Forma 2 darbu pozīcijas un vietu saraksts (līdz 200 izvēlēm katrā).",
@@ -292,7 +389,13 @@ async function exchangeWorkForm(payload: z.infer<typeof payloadSchema>) {
       }
 
       if (payload.action === "INIT" || payload.action === "BACK") {
-        return { screen: workFormScreens.work, data: workFormData(catalog) };
+        return {
+          screen: workFormScreens.work,
+          data: workFormData(
+            catalog,
+            state.entry ? workFormEditValues(state.entry, catalog) : undefined,
+          ),
+        };
       }
       if (
         payload.action === "data_exchange" &&
@@ -310,10 +413,14 @@ async function exchangeWorkForm(payload: z.infer<typeof payloadSchema>) {
           };
         }
         const body = confirmationBody(flowToken, result.submission);
+        const exceedsPhotoLimit =
+          state.entry &&
+          state.entry.Photos.length + result.submission.photos.length > 10;
         if (!isReviewConfirmation) {
           return review(
             result,
             createHmac("sha256", config.appSecret).update(body).digest("hex"),
+            exceedsPhotoLimit ? tooManyPhotos : undefined,
           );
         }
         const confirmation = payload.data?.confirmation;
@@ -327,6 +434,8 @@ async function exchangeWorkForm(payload: z.infer<typeof payloadSchema>) {
         ) {
           return unavailable(changedReport);
         }
+        if (exceedsPhotoLimit)
+          return review(result, confirmation, tooManyPhotos);
         return {
           save: {
             session,

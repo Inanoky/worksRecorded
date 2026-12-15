@@ -67,6 +67,7 @@ function installRouteMocks(args?: {
     sbStommeProjectMember: { findFirst: jest.fn().mockResolvedValue(
       args?.pilot === "pending" ? null : { role: args?.pilot },
     ) },
+    sitediaryrecords: { findFirst: jest.fn() },
     whatsAppBusinessNumber: {
       findFirst: jest.fn().mockResolvedValue(args?.dedicatedNumber ? {
         id: "limeni-number",
@@ -314,6 +315,62 @@ describe("Meta webhook audio replay", () => {
     }
     expect(mocks.handleWorkerRoute).not.toHaveBeenCalled();
     expect(mocks.handleSiteManagerRoute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["worker", true, "button_reply", "button"],
+    ["worker", true, "list_reply", "button"],
+    ["worker", true, "nfm_reply", "button"],
+    ["worker", false, "button_reply", undefined],
+    ["pending", true, "button_reply", undefined],
+    [undefined, true, "button_reply", undefined],
+  ] as const)("routes signed SB Stomme menu replies only in the pilot (%s / %s / %s)", async (pilot, signed, replyType, expected) => {
+    const secret = "test-meta-app-secret";
+    process.env.META_APP_SECRET = secret;
+    const mocks = installRouteMocks({ pilot });
+    const { POST } = await import("@/app/api/webhook/meta/webhook/route");
+    const fixture = JSON.parse(JSON.stringify(siteManagerAudioFixture));
+    let reply: Record<string, unknown> = { id: "sbstomme:menu" };
+    if (replyType === "nfm_reply") {
+      const { getWorkFormConfig, issueWorkFormToken, readWorkFormToken } =
+        await import("@/flows/sbstomme-construction/work-form-token");
+      process.env.SBSTOMME_WHATSAPP_FLOW_ID = "test-flow";
+      process.env.PRIVATE_KEY = "unused-test-key";
+      const config = getWorkFormConfig();
+      if (!config) throw new Error("Missing test Flow config");
+      const flowToken = issueWorkFormToken({
+        organizationId: DEIVIDS_ORGANIZATION_ID,
+        siteId: "site-1",
+        workerId: "worker",
+      }, config);
+      mocks.prisma.sitediaryrecords.findFirst.mockResolvedValue({
+        id: readWorkFormToken(flowToken, config)?.nonce,
+        diaryNumber: 8123,
+      });
+      reply = { name: "flow", response_json: JSON.stringify({ flow_token: flowToken, diary_number: "8123" }) };
+    }
+    fixture.entry[0].changes[0].value.messages = [
+      {
+        id: "wamid.sbstomme.main-menu",
+        from: "37120000001",
+        type: "interactive",
+        interactive: { type: replyType, [replyType]: reply },
+      },
+    ];
+    const raw = Buffer.from(JSON.stringify(fixture));
+    const signature = createHmac("sha256", signed ? secret : "incorrect-secret")
+      .update(raw).digest("hex");
+    const request = {
+      headers: new Headers({ "x-hub-signature-256": `sha256=${signature}` }),
+      arrayBuffer: async () => raw,
+    } as unknown as Request;
+    expect((await POST(request)).status).toBe(200);
+    expect((await POST(request)).status).toBe(200);
+    expect(mocks.sendMetaGraphMessage).toHaveBeenCalledTimes(pilot && signed ? 1 : 0);
+    expect(mocks.sendMetaGraphMessage.mock.calls[0]?.[0].body.interactive?.type)
+      .toBe(expected);
+    expect(mocks.handleSiteManagerRoute).not.toHaveBeenCalled();
+    expect(mocks.handleWorkerRoute).not.toHaveBeenCalled();
   });
 
   it("routes TGEM reply buttons with their draft revision without a sender lock", async () => {

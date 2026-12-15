@@ -139,6 +139,8 @@ async function diaryEditorOptions(
       select: {
         siteDiaryRecordsMap: true,
         sitediarysettings: { select: { schema: true } },
+        geofencePolygon: true,
+        geofenceMapLink: true,
       },
     }),
     tx.analytics.findUnique({
@@ -191,6 +193,12 @@ async function diaryEditorOptions(
     }));
   return {
     works: [...forma2, ...defaults],
+    hasWeatherLocation: Boolean(
+      siteWeatherMapLocation(site.geofenceMapLink) ||
+        (Array.isArray(site.geofencePolygon)
+          ? site.geofencePolygon.length >= 3
+          : site.geofencePolygon),
+    ),
     locations: getProjectWorkLocations(
       site.sitediarysettings?.schema ?? null,
       config,
@@ -419,21 +427,32 @@ export async function approveSbStommeDiaryEntry(
         !canChangeEntry(actor, { ...record, siteId }, "approve")
       )
         return failed("Apstiprināšanai vajadzīgs iesniegts darba ieraksts.");
-      if (isDiaryApprovalCurrent(record)) return { ok: true as const };
-      if (revision !== diaryEntryRevision(record)) return failed(reportChanged);
+      const currentRevision = diaryEntryRevision(record);
+      const version = diaryContentVersion(record);
+      const approved = isDiaryApprovalCurrent(record);
+      if (
+        revision !== currentRevision &&
+        (!approved || revision.split(":", 1)[0] !== version)
+      )
+        return failed(reportChanged);
+      if (approved) return { ok: true as const, revision: currentRevision };
 
+      const approval = {
+        sbStommeApprovedAt: new Date(),
+        sbStommeApprovedByUserId: id,
+        evalMetadata: {
+          ...diaryMetadata(record).stored,
+          sbStommeApprovedVersion: version,
+        },
+      };
       await tx.sitediaryrecords.update({
         where: { id: record.id, ...where },
-        data: {
-          sbStommeApprovedAt: new Date(),
-          sbStommeApprovedByUserId: id,
-          evalMetadata: {
-            ...diaryMetadata(record).stored,
-            sbStommeApprovedVersion: diaryContentVersion(record),
-          },
-        },
+        data: approval,
       });
-      return { ok: true as const };
+      return {
+        ok: true as const,
+        revision: diaryEntryRevision({ ...record, ...approval }),
+      };
     },
     { isolationLevel: "Serializable" },
   );
@@ -464,11 +483,7 @@ function dailyWeatherText(hours: SiteDayWeatherHour[]) {
     .join(", ");
 }
 
-export async function getSbStommeDiaryWeather(
-  siteId: string,
-  date: string,
-  mapLink?: string,
-) {
+export async function getSbStommeDiaryWeather(siteId: string, date: string) {
   const { id } = await requireUser();
   const day = dateSchema.safeParse(date).data;
   if (!day) return failed("Izvēlieties darba datumu.");
@@ -482,6 +497,14 @@ export async function getSbStommeDiaryWeather(
   });
 
   try {
+    const point = siteWeatherMapLocation(site?.geofenceMapLink ?? null);
+    if (point) {
+      const text = dailyWeatherText(
+        await fetchSiteWeatherDay(day, plannerToday(), point),
+      );
+      if (text) return { ok: true as const, weather: text };
+      return failed("Izvēlētajam datumam laikapstākļu datu nav.");
+    }
     if (site?.geofencePolygon) {
       const { getSiteDayWeather } = await import("./site-diary-actions");
       const weather = await getSiteDayWeather({ siteId, dayISO: day });
@@ -489,24 +512,14 @@ export async function getSbStommeDiaryWeather(
       if (text) return { ok: true as const, weather: text };
       if (weather.unavailableReason === "provider")
         return failed("Laikapstākļu dati pašlaik nav pieejami.");
+      if (!weather.unavailableReason)
+        return failed("Izvēlētajam datumam laikapstākļu datu nav.");
     }
-    const enteredLink = z.string().trim().max(2048).safeParse(mapLink).data;
-    const point =
-      siteWeatherMapLocation(site?.geofenceMapLink ?? null) ??
-      siteWeatherMapLocation(enteredLink ?? null);
-    if (!point)
-      return {
-        ...failed(
-          "Ievadiet Google Maps saiti ar koordinātām vai ierakstiet laikapstākļus ar roku.",
-        ),
-        needsLocation: true as const,
-      };
-    const text = dailyWeatherText(
-      await fetchSiteWeatherDay(day, plannerToday(), point),
-    );
-    if (text) return { ok: true as const, weather: text };
   } catch {
     return failed("Laikapstākļu dati pašlaik nav pieejami.");
   }
-  return failed("Izvēlētajam datumam laikapstākļu datu nav.");
+  return {
+    ...failed("Laikapstākļu ielasīšanai vajadzīgas projekta koordinātas."),
+    needsLocation: true as const,
+  };
 }

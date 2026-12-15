@@ -4,6 +4,7 @@ import {
 } from "@/flows/default-construction/planner/model";
 
 export type WeatherCoordinates = { latitude: number; longitude: number };
+export const WEATHER_LOCATION_ANCHOR = "weather-location";
 
 export type SiteDayWeatherHour = {
 	hour: number;

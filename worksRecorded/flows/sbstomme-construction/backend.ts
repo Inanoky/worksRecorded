@@ -1,54 +1,18 @@
 import "server-only";
 import { prisma } from "@/lib/utils/db";
-import { sendMetaGraphMessage } from "@/lib/utils/whatsapp-helpers/meta/sender";
 import { handleProjectSelector } from "@/lib/utils/whatsapp-helpers/shared/projectSelector";
-import {
-  getMetaReplyContext,
-  sendMessage,
-} from "@/lib/utils/whatsapp-helpers/shared/sender";
+import { sendMessage } from "@/lib/utils/whatsapp-helpers/shared/sender";
 import { approvedActor, type Principal } from "./access";
 import { roleNames } from "./permissions";
-import { getWorkFormConfig, issueWorkFormToken } from "./work-form-token";
-
-async function sendWorkForm(
-  recipient: string,
-  config: NonNullable<ReturnType<typeof getWorkFormConfig>>,
-  scope: { organizationId: string; siteId: string; workerId: string },
-) {
-  const context = getMetaReplyContext();
-  if (!context) throw new Error("Missing Meta reply context");
-  await sendMetaGraphMessage({
-    businessPhoneNumberId: context.businessPhoneNumberId,
-    recipient,
-    body: {
-      type: "interactive",
-      interactive: {
-        type: "flow",
-        body: {
-          text: "Norādiet stundas, paveikto darbu un fotoattēlus.",
-        },
-        action: {
-          name: "flow",
-          parameters: {
-            flow_message_version: "3",
-            flow_id: config.flowId,
-            flow_token: issueWorkFormToken(scope, config),
-            flow_cta: "Atvērt darba formu",
-            flow_action: "data_exchange",
-            mode: config.mode,
-          },
-        },
-      },
-    },
-  });
-}
+import { handleWorkerMenuAction } from "./worker-menu";
+import type { WorkerMenuAction } from "./worker-menu-actions";
 
 export async function handleSbStommeWhatsapp(args: {
   principal: Principal;
   organizationId: string | null;
   siteId: string | null;
   recipient: string | null;
-  startWorkForm?: boolean;
+  workerAction?: WorkerMenuAction | null;
 }) {
   if (!args.recipient) return;
   const access =
@@ -60,22 +24,25 @@ export async function handleSbStommeWhatsapp(args: {
           args.organizationId,
         )
       : null;
-  const formConfig =
-    access?.actor.role === "worker" ? getWorkFormConfig() : null;
-  if (access?.actor.role === "worker" && args.startWorkForm && formConfig) {
+  if (access?.actor.role === "worker" && args.workerAction) {
     try {
-      await sendWorkForm(args.recipient, formConfig, {
-        organizationId: access.organizationId,
-        siteId: access.actor.siteId,
-        workerId: access.actor.workerId,
-      });
+      await handleWorkerMenuAction(
+        args.recipient,
+        {
+          organizationId: access.organizationId,
+          siteId: access.actor.siteId,
+          workerId: access.actor.workerId,
+        },
+        args.workerAction,
+      );
     } catch (error) {
-      console.error("Could not send SB Stomme WhatsApp form", {
+      console.error("SB Stomme WhatsApp menu action failed", {
+        action: args.workerAction.kind,
         type: error instanceof Error ? error.name : "Unknown",
       });
       await sendMessage(
         args.recipient,
-        "Formu nevar atvērt. Rakstiet “Darbs”, lai mēģinātu vēlreiz.",
+        "Darbību neizdevās pabeigt. Raksti “Izvēlne”, lai mēģinātu vēlreiz.",
       );
     }
     return;
@@ -87,8 +54,8 @@ export async function handleSbStommeWhatsapp(args: {
     args.recipient,
     args.principal.kind === "user"
       ? `${body} Lai mainītu projektu, rakstiet “Projekts”.`
-      : formConfig
-        ? `${body} Lai iesniegtu darbu, rakstiet “Darbs”.`
+      : access
+        ? `${body} Raksti “Izvēlne”, lai atvērtu darbību sarakstu.`
         : body,
   );
 }

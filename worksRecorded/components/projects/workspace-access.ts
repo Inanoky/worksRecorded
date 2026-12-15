@@ -41,10 +41,11 @@ export async function loadWorkspaceAccess(
 			organizationId,
 		}),
 	);
-	if (
-		sbStommePilot &&
-		!(await approvedActor(prisma, siteId, { kind: "user", id: user.id }))
-	)
+	const pilotActor = sbStommePilot
+		? (await approvedActor(prisma, siteId, { kind: "user", id: user.id }))
+				?.actor
+		: undefined;
+	if (sbStommePilot && (!pilotActor || pilotActor.role === "worker"))
 		notFound();
 	const sbStomme = flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION;
 	const descriptor = {
@@ -53,6 +54,9 @@ export async function loadWorkspaceAccess(
 		organizationId,
 		name: site.name,
 		flowModuleKey,
+		...(pilotActor && pilotActor.role !== "worker"
+			? { sbStommeRole: pilotActor.role }
+			: {}),
 		visualPreload:
 			organizationId === LIMENI_ORGANIZATION_ID &&
 			flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION,

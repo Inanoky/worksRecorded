@@ -354,6 +354,7 @@ function Forma2ResultsView({
 	locale,
 	organizationLanguage,
 	demo,
+	readOnly,
 	actCoverage,
 	onOpenActs,
 	getClientQuantityDetails,
@@ -364,6 +365,7 @@ function Forma2ResultsView({
 	locale: string;
 	organizationLanguage?: string | null;
 	demo: boolean;
+	readOnly: boolean;
 	actCoverage: Forma2Results["actCoverage"];
 	onOpenActs: (positionId: string) => void;
 	getClientQuantityDetails?: (
@@ -571,7 +573,7 @@ function Forma2ResultsView({
 													positionLabel
 												)}
 											</div>
-											{!demo ? (
+											{!demo && !readOnly ? (
 												<DefaultConstructionForma2ContractEditor
 													siteId={siteId}
 													row={row}
@@ -633,6 +635,7 @@ function Forma2ResultsView({
 											formatCurrency(row.actualWorkCost, locale)
 										) : (
 											<DefaultConstructionForma2CostBreakdown
+												readOnly={readOnly}
 												siteId={siteId}
 												positionId={row.id}
 												costType="work"
@@ -655,6 +658,7 @@ function Forma2ResultsView({
 											formatCurrency(row.actualMaterialCost, locale)
 										) : (
 											<DefaultConstructionForma2CostBreakdown
+												readOnly={readOnly}
 												siteId={siteId}
 												positionId={row.id}
 												costType="material"
@@ -688,6 +692,7 @@ function Forma2ResultsView({
 											formatCurrency(row.actualTotalCost, locale)
 										) : (
 											<DefaultConstructionForma2CostBreakdown
+												readOnly={readOnly}
 												siteId={siteId}
 												positionId={row.id}
 												costType="total"
@@ -734,11 +739,13 @@ export function DefaultConstructionForma2View({
 	organizationLanguage,
 	clientQuantities,
 	onActAssignmentsSaved,
+	readOnly = false,
 }: {
 	siteId: string;
 	data: Forma2Results;
 	organizationLanguage: string | null;
 	clientQuantities?: ClientQuantities;
+	readOnly?: boolean;
 	onActAssignmentsSaved?: React.ComponentProps<
 		typeof DefaultConstructionForma2ActAssignments
 	>["onSaved"];
@@ -775,11 +782,13 @@ export function DefaultConstructionForma2View({
 							: "Demo estimate. Positions, contract quantities and costs are examples. Execution and BIS acts come from the project."}
 					</p>
 				) : null}
-				<DefaultConstructionForma2Import
-					siteId={siteId}
-					organizationLanguage={organizationLanguage}
-					document={data.isDemo ? null : data.document}
-				/>
+				{!readOnly && (
+					<DefaultConstructionForma2Import
+						siteId={siteId}
+						organizationLanguage={organizationLanguage}
+						document={data.isDemo ? null : data.document}
+					/>
+				)}
 
 				<Card>
 					<CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -801,7 +810,7 @@ export function DefaultConstructionForma2View({
 							</CardDescription>
 						</div>
 						<div className="flex flex-wrap items-center gap-2">
-							{data.actCoverage ? (
+							{data.actCoverage && !readOnly ? (
 								<Button
 									type="button"
 									variant="outline"
@@ -828,6 +837,7 @@ export function DefaultConstructionForma2View({
 							locale={locale}
 							organizationLanguage={organizationLanguage}
 							demo={Boolean(data.isDemo)}
+							readOnly={readOnly}
 							actCoverage={data.actCoverage}
 							onOpenActs={setActPosition}
 							getClientQuantityDetails={
@@ -844,7 +854,7 @@ export function DefaultConstructionForma2View({
 						/>
 					</CardContent>
 				</Card>
-				{data.actCoverage && actPosition !== null ? (
+				{data.actCoverage && !readOnly && actPosition !== null ? (
 					<DefaultConstructionForma2ActAssignments
 						coverage={data.actCoverage}
 						positions={rows}

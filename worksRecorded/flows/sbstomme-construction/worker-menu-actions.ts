@@ -1,0 +1,89 @@
+import {
+  isWorkFormCommand,
+  SB_STOMME_WORK_FORM_TOKEN_PREFIX,
+} from "./work-form-token";
+
+export const workerMenuReplies = {
+  menu: { id: "sbstomme:menu", title: "Izvēlne" },
+  new: { id: "sbstomme:new", title: "Iesniegt darbu" },
+  list: { id: "sbstomme:list", title: "Mani ieraksti" },
+  help: { id: "sbstomme:help", title: "Palīdzība" },
+} as const;
+
+type RecordAction = "before" | "view" | "edit";
+
+export type WorkerMenuAction =
+  | { kind: keyof typeof workerMenuReplies }
+  | { kind: RecordAction; diaryNumber: number }
+  | { kind: "complete"; flowToken: string; diaryNumber: number };
+
+export function workerRecordReplyId(kind: RecordAction, diaryNumber: number) {
+  return `sbstomme:${kind}:${diaryNumber}`;
+}
+
+function parseDiaryNumber(value: unknown) {
+  if (typeof value !== "string" || !/^[1-9]\d{0,9}$/.test(value)) return null;
+  const number = Number(value);
+  return number <= 2_147_483_647 ? number : null;
+}
+
+function readFormCompletion(response: unknown): WorkerMenuAction | null {
+  if (typeof response !== "string" || response.length > 4096) return null;
+  try {
+    const data = JSON.parse(response);
+    const diaryNumber = parseDiaryNumber(data?.diary_number);
+    const flowToken = data?.flow_token;
+    if (
+      diaryNumber &&
+      typeof flowToken === "string" &&
+      flowToken.startsWith(SB_STOMME_WORK_FORM_TOKEN_PREFIX)
+    )
+      return { kind: "complete", flowToken, diaryNumber };
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export function readWorkerMenuAction(message: {
+  type?: string;
+  text?: { body?: unknown };
+  interactive?: {
+    type?: string;
+    button_reply?: { id?: unknown };
+    list_reply?: { id?: unknown };
+    nfm_reply?: { response_json?: unknown };
+  };
+}): WorkerMenuAction | null {
+  if (message?.type === "text") {
+    const body = message.text?.body;
+    if (isWorkFormCommand(body)) return { kind: "new" };
+    if (
+      typeof body === "string" &&
+      /^(sveiki|izvēlne|izvelne)$/i.test(body.trim())
+    )
+      return { kind: "menu" };
+  }
+  if (message?.type !== "interactive") return null;
+  const reply = message.interactive;
+  if (reply?.type === "nfm_reply")
+    return readFormCompletion(reply.nfm_reply?.response_json);
+  const id =
+    reply?.type === "button_reply"
+      ? reply.button_reply?.id
+      : reply?.type === "list_reply"
+        ? reply.list_reply?.id
+        : null;
+  if (typeof id !== "string" || id.length > 200) return null;
+  if (id === workerMenuReplies.menu.id) return { kind: "menu" };
+  if (id === workerMenuReplies.new.id) return { kind: "new" };
+  if (id === workerMenuReplies.list.id) return { kind: "list" };
+  if (id === workerMenuReplies.help.id) return { kind: "help" };
+  const match = /^sbstomme:(before|view|edit):(\d{1,10})$/.exec(id);
+  const diaryNumber = parseDiaryNumber(match?.[2]);
+  if (!diaryNumber || !match) return null;
+  const kind = match[1];
+  if (kind === "before" || kind === "view" || kind === "edit")
+    return { kind, diaryNumber };
+  return null;
+}

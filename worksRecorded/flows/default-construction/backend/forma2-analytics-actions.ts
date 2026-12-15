@@ -272,7 +272,7 @@ export async function getDefaultConstructionForma2Overview(siteId: string) {
 }
 
 export async function getDefaultConstructionForma2Results(siteId: string) {
-	return readForma2Results(siteId);
+	return readForma2Results(siteId, { sbStommeAccess: "read" });
 }
 
 export async function saveDefaultConstructionForma2ActAssignments(args: {
@@ -373,6 +373,7 @@ export async function getDefaultConstructionForma2PositionQuantityDetails(args: 
 		sourceScope: "allocated",
 		includeDiaryDetails: true,
 		includePilot: true,
+		sbStommeAccess: "read",
 	});
 	const view = buildForma2AnalyticsView({
 		positions: data.state.document?.positions ?? [],
@@ -397,6 +398,7 @@ export async function getDefaultConstructionForma2PositionCostDetails(args: {
 }) {
 	const data = await loadDefaultConstructionForma2Data(args.siteId, {
 		sourceScope: "allocated",
+		sbStommeAccess: "read",
 	});
 	return getForma2ClientCostDetails(
 		{
@@ -712,7 +714,7 @@ export async function saveDefaultConstructionForma2Import(args: {
 	sheetName: string;
 	positions: Forma2Position[];
 }) {
-	await requireDefaultConstructionSite(args.siteId);
+	await requireDefaultConstructionSite(args.siteId, "write");
 	const positions = normalizePositions(args.positions);
 	const documentId = crypto.randomUUID();
 	const syncResult = await prisma.$transaction(
@@ -788,8 +790,12 @@ export async function saveDefaultConstructionForma2Import(args: {
 	};
 }
 
-async function loadForma2SplitSource(siteId: string, sourceId: string) {
-	await requireDefaultConstructionSite(siteId);
+async function loadForma2SplitSource(
+	siteId: string,
+	sourceId: string,
+	access: "read" | "write",
+) {
+	await requireDefaultConstructionSite(siteId, access);
 	const [stored, row] = await Promise.all([
 		prisma.analytics.findUnique({
 			where: { siteId },
@@ -833,7 +839,7 @@ export async function getDefaultConstructionForma2SplitDetails(args: {
 	siteId: string;
 	sourceId: string;
 }) {
-	const data = await loadForma2SplitSource(args.siteId, args.sourceId);
+	const data = await loadForma2SplitSource(args.siteId, args.sourceId, "read");
 	return forma2MaterialSplitDetails(
 		data.source,
 		data.allocation,
@@ -849,7 +855,7 @@ export async function saveDefaultConstructionForma2Split(args: {
 	expectedQuantity: number | null;
 	expectedCost: number | null;
 }) {
-	const data = await loadForma2SplitSource(args.siteId, args.sourceId);
+	const data = await loadForma2SplitSource(args.siteId, args.sourceId, "write");
 	if (
 		JSON.stringify(data.allocation ?? null) !== args.expectedAllocation ||
 		data.source.quantity !== args.expectedQuantity ||
@@ -933,7 +939,7 @@ export async function saveDefaultConstructionForma2Allocations(args: {
 		overrideJournalPosition?: boolean;
 	}>;
 }) {
-	await requireDefaultConstructionSite(args.siteId);
+	await requireDefaultConstructionSite(args.siteId, "write");
 	if (
 		!Array.isArray(args.allocations) ||
 		args.allocations.length > MAX_ALLOCATIONS_PER_SAVE
@@ -1112,7 +1118,9 @@ export async function getDefaultConstructionForma2MaterialAssignments(args: {
 export async function runDefaultConstructionForma2AutoAssignment(
 	siteId: string,
 ) {
-	const data = await loadDefaultConstructionForma2Data(siteId);
+	const data = await loadDefaultConstructionForma2Data(siteId, {
+		sbStommeAccess: "write",
+	});
 	const positions = data.state.document?.positions;
 	if (!positions?.length)
 		throw new Error("Import Forma 2 before assigning records");
@@ -1554,7 +1562,7 @@ export async function updateDefaultConstructionForma2ContractPosition(args: {
 	plannedMechanismCost: number;
 	plannedTotalCost: number;
 }) {
-	await requireDefaultConstructionSite(args.siteId);
+	await requireDefaultConstructionSite(args.siteId, "write");
 	const positionId = text(args.positionId, 180);
 	const plannedQuantity = nullableNumber(args.plannedQuantity);
 	if (
@@ -1596,7 +1604,7 @@ export async function updateDefaultConstructionForma2ContractPosition(args: {
 }
 
 export async function clearDefaultConstructionForma2Import(siteId: string) {
-	await requireDefaultConstructionSite(siteId);
+	await requireDefaultConstructionSite(siteId, "write");
 	const result = await prisma.$transaction(
 		async (tx) => {
 			const [analyticsRow, site] = await Promise.all([

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,6 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { WEATHER_LOCATION_ANCHOR } from "@/lib/site-diary/site-day-weather";
 import {
   getSbStommeDiaryEditor,
   getSbStommeDiaryWeather,
@@ -50,7 +52,6 @@ export function SbStommeDiaryEditor({
   const [error, setError] = useState("");
   const [weatherError, setWeatherError] = useState("");
   const [needsWeatherLocation, setNeedsWeatherLocation] = useState(false);
-  const [weatherMapLink, setWeatherMapLink] = useState("");
   const [saving, setSaving] = useState(false);
   const [loadingWeather, setLoadingWeather] = useState(false);
   const fieldId = useId();
@@ -96,16 +97,10 @@ export function SbStommeDiaryEditor({
     setWeatherError("");
     setLoadingWeather(true);
     try {
-      const result = await getSbStommeDiaryWeather(
-        siteId,
-        draft.date,
-        weatherMapLink || undefined,
-      );
+      const result = await getSbStommeDiaryWeather(siteId, draft.date);
       if (result.ok) change("weather", result.weather);
-      else {
-        setWeatherError(result.message);
-        if ("needsLocation" in result) setNeedsWeatherLocation(true);
-      }
+      else if ("needsLocation" in result) setNeedsWeatherLocation(true);
+      else setWeatherError(result.message);
     } catch {
       setWeatherError(
         "Laikapstākļus nevar ielasīt. Varat tos ievadīt ar roku.",
@@ -141,6 +136,8 @@ export function SbStommeDiaryEditor({
   }
 
   const chosen = editor?.works.find((work) => work.id === draft?.workId);
+  const missingWeatherLocation =
+    editor?.hasWeatherLocation === false || needsWeatherLocation;
   return (
     <Dialog
       open
@@ -343,30 +340,26 @@ export function SbStommeDiaryEditor({
                     onChange={(event) => change("weather", event.target.value)}
                   />
                 </label>
-                {needsWeatherLocation && (
-                  <label
-                    htmlFor={`${fieldId}-weather-location`}
-                    className="grid gap-1.5 text-sm"
-                  >
-                    Google Maps saite ar koordinātām
-                    <Input
-                      id={`${fieldId}-weather-location`}
-                      inputMode="url"
-                      maxLength={2048}
-                      disabled={loadingWeather}
-                      value={weatherMapLink}
-                      onChange={(event) =>
-                        setWeatherMapLink(event.target.value)
-                      }
-                    />
-                  </label>
+                {missingWeatherLocation && (
+                  <p className="text-sm text-muted-foreground">
+                    Laikapstākļu ielasīšanai vajadzīgas projekta koordinātas.{" "}
+                    <Link
+                      href={`/dashboard/sites/${siteId}/settings#${WEATHER_LOCATION_ANCHOR}`}
+                      prefetch={false}
+                      className="font-medium text-foreground underline underline-offset-2"
+                    >
+                      Pievienot projekta koordinātas
+                    </Link>
+                  </p>
                 )}
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
                   className="justify-self-start"
-                  disabled={!draft.date || loadingWeather}
+                  disabled={
+                    !draft.date || loadingWeather || missingWeatherLocation
+                  }
                   onClick={loadWeather}
                 >
                   {loadingWeather

@@ -12,11 +12,12 @@ async function AnalyticsPage({
 }) {
 	const { siteId } = await params;
 	const workspace = await getWorkspaceAccess(siteId);
+	const preview = await getLocalSbStommePreviewHost(workspace);
 	if (
 		(workspace.fimaForma2 ||
 			workspace.visualPreload ||
 			workspace.constructionWorkspace) &&
-		!(await getLocalSbStommePreviewHost(workspace))
+		!preview
 	)
 		return null;
 	const [organizationLanguage, data] = await Promise.all([
@@ -28,6 +29,7 @@ async function AnalyticsPage({
 			siteId={siteId}
 			data={data}
 			organizationLanguage={organizationLanguage}
+			readOnly={Boolean(preview) || workspace.sbStommeRole === "foreman"}
 		/>
 	);
 }

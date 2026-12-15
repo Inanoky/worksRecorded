@@ -113,6 +113,7 @@ it("requires a project grant even when the web user belongs to the pilot organiz
 				fimaActs: false,
 				fimaForma2: false,
 				flowModuleKey: "sbstomme-construction",
+				sbStommeRole: "foreman",
 			},
 		});
 	} finally {

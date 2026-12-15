@@ -161,7 +161,7 @@ it("shows the same task and entry views for a project outside the WhatsApp pilot
   expect(getSbStommeDiary).toHaveBeenCalledWith("another-project");
 });
 
-it("lets a foreman approve a pending report from the journal and refreshes the status", async () => {
+it("updates the approved report and totals without reloading the diary", async () => {
   jest.mocked(getSbStommeDiary).mockResolvedValueOnce({
     snapshot: {
       ...snapshot,
@@ -175,7 +175,9 @@ it("lets a foreman approve a pending report from the journal and refreshes the s
     },
     canManageTeam: true,
   });
-  jest.mocked(approveSbStommeDiaryEntry).mockResolvedValue({ ok: true });
+  jest
+    .mocked(approveSbStommeDiaryEntry)
+    .mockResolvedValue({ ok: true, revision: "saved-revision" });
   render(<SbStommeDiary siteId="pilot" initialView="entries" />);
 
   const row = await screen.findByRole("row", { name: /Jānis Testa/ });
@@ -188,6 +190,44 @@ it("lets a foreman approve a pending report from the journal and refreshes the s
     ),
   );
   expect(await within(row).findByText("Apstiprināts")).toBeInTheDocument();
+  expect(
+    screen.getByText("Apstiprinātais laiks").parentElement?.textContent,
+  ).toContain("2 h 30 min");
+  expect(getSbStommeDiary).toHaveBeenCalledTimes(1);
+});
+
+it("links to project coordinates before weather lookup when no location is set", async () => {
+  jest.mocked(getSbStommeDiaryEditor).mockResolvedValue({
+    works: [],
+    locations: [],
+    today: "2026-12-15",
+    requestId: "02f00dad-bdb1-44d1-b281-86e4c381553c",
+    entry: null,
+    hasWeatherLocation: false,
+  });
+  render(<SbStommeDiary siteId="pilot" initialView="entries" />);
+
+  const heading = await screen.findByRole("heading", {
+    name: /Darbu ieraksti/,
+  });
+  if (!heading.parentElement) throw new Error("Missing diary table header");
+  fireEvent.click(
+    within(heading.parentElement).getByRole("button", {
+      name: "Jauns ieraksts",
+    }),
+  );
+  const dialog = await screen.findByRole("dialog", {
+    name: "Jauns darba ieraksts",
+  });
+  expect(
+    await within(dialog).findByRole("link", {
+      name: "Pievienot projekta koordinātas",
+    }),
+  ).toHaveAttribute("href", "/dashboard/sites/pilot/settings#weather-location");
+  expect(
+    within(dialog).getByRole("button", { name: "Ielasīt laikapstākļus" }),
+  ).toBeDisabled();
+  expect(getSbStommeDiaryWeather).not.toHaveBeenCalled();
 });
 
 it("lets a foreman correct an approved entry from its Forma 2 work", async () => {
@@ -219,6 +259,7 @@ it("lets a foreman correct an approved entry from its Forma 2 work", async () =>
     locations: [],
     today: "2026-12-15",
     requestId: "02f00dad-bdb1-44d1-b281-86e4c381553c",
+    hasWeatherLocation: true,
     entry: {
       date: "2026-12-14",
       workId: "current",
@@ -294,15 +335,11 @@ it("records own hours, a default work, comments and project weather from the sam
     locations: [],
     today: "2026-12-15",
     requestId: "02f00dad-bdb1-44d1-b281-86e4c381553c",
+    hasWeatherLocation: true,
     entry: null,
   });
   jest
     .mocked(getSbStommeDiaryWeather)
-    .mockResolvedValueOnce({
-      ok: false,
-      needsLocation: true,
-      message: "Norādiet koordinātas.",
-    })
     .mockResolvedValueOnce({ ok: true, weather: "−2 °C" });
   jest
     .mocked(saveSbStommeDiaryEntry)
@@ -330,23 +367,12 @@ it("records own hours, a default work, comments and project weather from the sam
   fireEvent.click(
     within(dialog).getByRole("button", { name: "Ielasīt laikapstākļus" }),
   );
-  const mapLink = "https://maps.google.com/maps?ll=56.95,24.1";
-  fireEvent.change(
-    await within(dialog).findByLabelText("Google Maps saite ar koordinātām"),
-    {
-      target: { value: mapLink },
-    },
-  );
-  fireEvent.click(
-    within(dialog).getByRole("button", { name: "Ielasīt laikapstākļus" }),
-  );
   await waitFor(() =>
     expect(within(dialog).getByLabelText("Laikapstākļi")).toHaveValue("−2 °C"),
   );
   expect(getSbStommeDiaryWeather).toHaveBeenLastCalledWith(
     "pilot",
     "2026-12-15",
-    mapLink,
   );
   fireEvent.click(within(dialog).getByRole("button", { name: "Saglabāt" }));
   await waitFor(() =>

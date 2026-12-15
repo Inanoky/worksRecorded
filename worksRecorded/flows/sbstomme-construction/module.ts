@@ -20,10 +20,8 @@ export const sbStommeConstructionFlowModule = {
       "acts",
       "izpildshemas",
       "spending",
-      "analytics",
       "timesheets",
       "BIS",
-      "settings",
     ],
     projectNavigation: {
       dashboard: {

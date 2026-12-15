@@ -321,6 +321,34 @@ describe("dashboard navigation", () => {
 		).toHaveAttribute("href", "/dashboard/sites/site-runtime/dashboard");
 	});
 
+	it("shows Forma 2 next to the SB Stomme diary and exposes project settings", async () => {
+		mockPathname = "/dashboard/sites/sb-pilot/dashboard";
+		seedProject("sb-user", "sb-pilot", "SB Stomme");
+		getProjectNavigationRuntimeForSiteMock.mockResolvedValue({
+			flowModuleKey: FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION,
+			productionConfig: null,
+			siteName: "SB Stomme",
+		});
+		render(
+			<ProjectProvider userId="sb-user">
+				<DashboardProjectNavigation organizationLanguage="lv" />
+			</ProjectProvider>,
+		);
+		const journal = await screen.findByRole("link", { name: "Darbu žurnāls" });
+		const forma2 = screen.getByRole("link", { name: "Forma 2" });
+		expect(forma2).toHaveAttribute(
+			"href",
+			"/dashboard/sites/sb-pilot/analytics",
+		);
+		expect(
+			journal.compareDocumentPosition(forma2) &
+				Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+		expect(
+			screen.getByRole("link", { name: "Projekta iestatījumi" }),
+		).toHaveAttribute("href", "/dashboard/sites/sb-pilot/settings");
+	});
+
 	it("uses the TGEM invoice label and description in project navigation", async () => {
 		const user = userEvent.setup();
 		mockPathname = "/dashboard/sites/site-tgem/dashboard";

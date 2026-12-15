@@ -219,6 +219,33 @@ const reportSchema = z.object({
 export function workFormData(catalog: WorkFormCatalog, input?: unknown) {
   const values = asRecord(input);
   const work = catalog.work.find(({ option }) => option.id === values.work);
+  const location = catalog.locations.find(
+    ({ option }) => option.id === values.location,
+  );
+  const date =
+    workDate.safeParse(values.work_date).data ?? rigaDate(new Date());
+  const percent = values.quantity_kind === "percent";
+  const quantityKind = percent ? "percent" : "units";
+  const hours =
+    integerText.pipe(z.number().max(24)).safeParse(values.hours).data ?? 0;
+  const minutes =
+    integerText.pipe(z.number().max(59)).safeParse(values.minutes).data ?? 0;
+  const quickDuration = quickDurations.find(
+    (value) => String(value) === values.duration_choice,
+  );
+  const duration = quickDuration
+    ? String(quickDuration)
+    : values.duration_choice === "custom" || hours + minutes > 0
+      ? "custom"
+      : undefined;
+  const wholeUnits = work?.quantityInput.whole_units;
+  const quantity = quantityInput.safeParse(
+    percent
+      ? (values.percent_quantity ?? values.quantity)
+      : wholeUnits
+        ? (values.count_quantity ?? values.quantity)
+        : values.quantity,
+  ).data;
   return {
     project: catalog.project,
     works: catalog.work.map(({ option }) => option),
@@ -244,10 +271,24 @@ export function workFormData(catalog: WorkFormCatalog, input?: unknown) {
       })),
       { id: "custom", title: "Cits ilgums" },
     ],
-    default_date:
-      workDate.safeParse(values.work_date).data ?? rigaDate(new Date()),
-    default_quantity_kind:
-      values.quantity_kind === "percent" ? "percent" : "units",
+    default_date: date,
+    default_quantity_kind: quantityKind,
+    init_values: {
+      work_date: date,
+      quantity_kind: quantityKind,
+      hours,
+      minutes,
+      ...(work ? { work: work.option.id } : {}),
+      ...(location ? { location: location.option.id } : {}),
+      ...(duration ? { duration_choice: duration } : {}),
+      ...(quantity === undefined
+        ? {}
+        : percent
+          ? { percent_quantity: quantity }
+          : wholeUnits
+            ? { count_quantity: quantity }
+            : { quantity: String(quantity) }),
+    },
     ...selectedWorkData(work),
   };
 }

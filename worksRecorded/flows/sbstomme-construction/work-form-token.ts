@@ -11,6 +11,9 @@ const sessionSchema = z.object({
   workerId: z.string().min(1),
   expiresAt: z.number().int(),
   nonce: z.string().uuid(),
+  edit: z
+    .object({ id: z.string().min(1), revision: z.string().min(1) })
+    .optional(),
 });
 
 type FlowConfig = { appSecret: string; flowId: string };
@@ -55,11 +58,7 @@ export function issueWorkFormToken(
   return `${SB_STOMME_WORK_FORM_TOKEN_PREFIX}${payload}.${signature(payload, config).toString("base64url")}`;
 }
 
-export function readWorkFormToken(
-  token: string,
-  config: FlowConfig,
-  now = Date.now(),
-) {
+export function verifyWorkFormToken(token: string, config: FlowConfig) {
   if (!token.startsWith(SB_STOMME_WORK_FORM_TOKEN_PREFIX)) return null;
   const parts = token
     .slice(SB_STOMME_WORK_FORM_TOKEN_PREFIX.length)
@@ -71,13 +70,21 @@ export function readWorkFormToken(
     return null;
 
   try {
-    const session = sessionSchema.parse(
+    return sessionSchema.parse(
       JSON.parse(Buffer.from(payload, "base64url").toString("utf8")),
     );
-    return now < session.expiresAt ? session : null;
   } catch {
     return null;
   }
+}
+
+export function readWorkFormToken(
+  token: string,
+  config: FlowConfig,
+  now = Date.now(),
+) {
+  const session = verifyWorkFormToken(token, config);
+  return session && now < session.expiresAt ? session : null;
 }
 
 export function isWorkFormCommand(value: unknown) {

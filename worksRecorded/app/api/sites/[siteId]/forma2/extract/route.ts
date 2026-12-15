@@ -1,9 +1,8 @@
 import { getKindeServerSession } from "@kinde-oss/kinde-auth-nextjs/server";
 import { NextResponse } from "next/server";
+import { requireForma2FlowAccess } from "@/flows/default-construction/backend/forma2-access";
 import { extractForma2WorkbookWithAi } from "@/flows/default-construction/backend/forma2-ai-extractor";
 import type { Forma2ExtractionStreamEvent } from "@/flows/default-construction/lib/forma2-extraction-progress";
-import { resolveFlowModuleKeyForRuntime } from "@/lib/flows/resolve-flow-module-server";
-import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import { orgCheck } from "@/server/actions/shared-actions";
 
 export const dynamic = "force-dynamic";
@@ -28,13 +27,16 @@ export async function POST(
 
 		const site = await orgCheck(user.id, siteId);
 		if (!site) return errorResponse("Not found", 404);
-		const flowModuleKey = await resolveFlowModuleKeyForRuntime({
-			organizationId: site.organizationId ?? null,
-			siteId,
-		});
-		if (flowModuleKey !== FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION) {
+		try {
+			await requireForma2FlowAccess(
+				user.id,
+				siteId,
+				site.organizationId,
+				"write",
+			);
+		} catch (error) {
 			return errorResponse(
-				"Forma 2 analytics is available only for Default Construction",
+				error instanceof Error ? error.message : "Nav piekļuves Forma 2.",
 				403,
 			);
 		}

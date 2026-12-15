@@ -10,7 +10,9 @@ import {
   DEFAULT_CONSTRUCTION_QUANTITY_PROFILE_KEY,
   enableDefaultConstructionQuantityProfile,
 } from "@/flows/default-construction/lib/quantity-plan-actual";
+import { approvedActor } from "@/flows/sbstomme-construction/access";
 import { getToastMessages } from "@/lib/dashboard-i18n";
+import { isWeatherLocation } from "@/lib/site-diary/site-day-weather";
 import { defaultProgram } from "@/lib/utils/DefaultProgram";
 import { prisma } from "@/lib/utils/db";
 import { requireInternationalPhoneForWhatsApp } from "@/lib/utils/phone/international-phone";
@@ -242,7 +244,35 @@ export async function updateSiteAction(formData: FormData) {
   const description = (formData.get("description") as string)?.trim();
   const subdirectory = (formData.get("subdirectory") as string)?.trim();
   const geofencePolygonRaw = (formData.get("geofencePolygon") as string) || "";
-  const geofenceMapLink = (formData.get("geofenceMapLink") as string) || "";
+  let geofenceMapLink = (formData.get("geofenceMapLink") as string) || "";
+  const latitude = String(formData.get("weatherLatitude") ?? "").trim();
+  const longitude = String(formData.get("weatherLongitude") ?? "").trim();
+  const updatesWeatherLocation =
+    formData.has("weatherLatitude") || formData.has("weatherLongitude");
+  if (updatesWeatherLocation) {
+    const decimal = /^[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)$/;
+    const point = {
+      latitude: decimal.test(latitude)
+        ? Number(latitude.replace(",", "."))
+        : Number.NaN,
+      longitude: decimal.test(longitude)
+        ? Number(longitude.replace(",", "."))
+        : Number.NaN,
+    };
+    if ((latitude || longitude) && !isWeatherLocation(point)) {
+      return {
+        success: false,
+        message: "Norādiet platumu no −90 līdz 90 un garumu no −180 līdz 180.",
+      };
+    }
+    const coordinate = new Intl.NumberFormat("en-US", {
+      useGrouping: false,
+      maximumFractionDigits: 9,
+    });
+    geofenceMapLink = isWeatherLocation(point)
+      ? `https://www.google.com/maps/@${coordinate.format(point.latitude)},${coordinate.format(point.longitude)},18z`
+      : "";
+  }
 
   console.log("[updateSiteAction] incoming payload", {
     siteId,
@@ -250,7 +280,7 @@ export async function updateSiteAction(formData: FormData) {
     hasDescription: Boolean(description),
     hasSubdirectory: Boolean(subdirectory),
     geofencePolygonRawLength: geofencePolygonRaw.length,
-    geofenceMapLink,
+    hasGeofenceMapLink: Boolean(geofenceMapLink),
   });
 
   if (!siteId || !name || !description || !subdirectory) {
@@ -291,11 +321,23 @@ export async function updateSiteAction(formData: FormData) {
 
   try {
     const user = await requireUser();
-    if (!(await orgCheck(user.id, siteId))) {
+    const site = await orgCheck(user.id, siteId);
+    if (!site) {
       return { success: false, message: "Project access denied" };
     }
+    if (updatesWeatherLocation) {
+      const approval = await approvedActor(
+        prisma,
+        siteId,
+        { kind: "user", id: user.id },
+        site.organizationId ?? undefined,
+      );
+      if (!approval || approval.actor.role === "worker") {
+        return { success: false, message: "Nav piekļuves projekta koordinātu labošanai." };
+      }
+    }
     await prisma.site.update({
-      where: { id: siteId },
+      where: { id: siteId, organizationId: site.organizationId },
       data: {
         name,
         description,
