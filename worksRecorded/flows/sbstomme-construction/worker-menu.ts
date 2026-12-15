@@ -54,8 +54,8 @@ function sendButtons(
   });
 }
 
-function sendMainMenu(recipient: string) {
-  return sendButtons(recipient, "Ko vēlies darīt?", [
+export function sendWorkerMenu(recipient: string, text = "Ko vēlies darīt?") {
+  return sendButtons(recipient, text, [
     workerMenuReplies.new,
     workerMenuReplies.list,
     workerMenuReplies.help,
@@ -177,8 +177,13 @@ async function sendReportDetails(
 ) {
   const entry = await findWorkerReport(prisma, scope, { diaryNumber });
   const navigation = [workerMenuReplies.list, workerMenuReplies.menu];
+  const editRecovery = [workerMenuReplies.new, ...navigation];
   if (!entry)
-    return sendButtons(recipient, "Ieraksts nav pieejams.", navigation);
+    return sendButtons(
+      recipient,
+      "Ieraksts nav pieejams.",
+      kind === "edit" ? editRecovery : navigation,
+    );
   const mayEdit = canChangeEntry(
     { role: "worker", ...scope },
     { ...entry, siteId: scope.siteId },
@@ -189,7 +194,7 @@ async function sendReportDetails(
       return sendButtons(
         recipient,
         approvedReportMessage(diaryNumber),
-        navigation,
+        editRecovery,
       );
     return sendWorkForm(recipient, scope, {
       id: entry.id,
@@ -219,7 +224,12 @@ export async function handleWorkerMenuAction(
 ) {
   switch (action.kind) {
     case "menu":
-      return sendMainMenu(recipient);
+      return sendWorkerMenu(
+        recipient,
+        action.showAccess
+          ? "Piekļuve apstiprināta. Ko vēlies darīt?"
+          : undefined,
+      );
     case "new":
       return sendWorkForm(recipient, scope);
     case "list":
@@ -262,7 +272,7 @@ export async function handleWorkerMenuAction(
         diaryNumber: action.diaryNumber,
       });
       if (entry?.id === (session.edit?.id ?? session.nonce))
-        return sendMainMenu(recipient);
+        return sendWorkerMenu(recipient);
     }
   }
 }

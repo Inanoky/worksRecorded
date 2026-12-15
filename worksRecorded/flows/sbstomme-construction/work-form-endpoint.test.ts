@@ -397,16 +397,25 @@ it.each(["pending", "approved while open", "approved during save"] as const)(
     const editToken = edit?.action.parameters?.flow_token;
     if (!editToken) throw new Error("Missing edit form token");
     const editing = await startReport(editToken);
-    expect(editing.result.data.init_values).toMatchObject({
-      work_date: "2026-12-14",
-      location: report.result.data.locations[0].id,
-      work: report.result.data.works[0].id,
-      quantity: "12",
-      hours: 8,
-      minutes: 15,
-      duration_choice: "custom",
+    expect(editing.result.data).toMatchObject({
+      form_title: "Labot ierakstu Nr. 8123",
+      saved_photos: "Jau pievienotie fotoattēli (1)",
+      show_saved_photos: true,
+      init_values: {
+        work_date: "2026-12-14",
+        location: report.result.data.locations[0].id,
+        work: report.result.data.works[0].id,
+        quantity: "12",
+        hours: 8,
+        minutes: 15,
+        duration_choice: "custom",
+      },
     });
-    const review = await editing.submit({ quantity: "10" });
+    const changedValues = {
+      ...editing.result.data.init_values,
+      quantity: "10",
+    };
+    const review = await editing.submit(changedValues);
     expect(review).toMatchObject({
       screen: "REPORT_PREVIEW",
       data: { work_and_quantity: expect.stringContaining("10 m²") },
@@ -423,9 +432,10 @@ it.each(["pending", "approved while open", "approved during save"] as const)(
       });
     }
 
-    const edited = await editing.confirm(review.data.confirmation, {
-      quantity: "10",
-    });
+    const edited = await editing.confirm(
+      review.data.confirmation,
+      changedValues,
+    );
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({
       diaryNumber: 8123,
@@ -445,7 +455,7 @@ it.each(["pending", "approved while open", "approved during save"] as const)(
     } else {
       expect(edited).toEqual(saved);
       expect(
-        await editing.confirm(review.data.confirmation, { quantity: "10" }),
+        await editing.confirm(review.data.confirmation, changedValues),
       ).toEqual(saved);
       expect(mockTx.sitediaryrecords.update).toHaveBeenCalledTimes(1);
       expect(await sendWorkerMessage(complete(editToken, "8123"))).toEqual(
@@ -454,6 +464,63 @@ it.each(["pending", "approved while open", "approved during save"] as const)(
     }
   },
 );
+
+it("creates a fresh report while a previous edit is unfinished or expired", async () => {
+  jest.useFakeTimers({ now: new Date("2026-12-15T12:00:00Z") });
+  try {
+    const entries = captureDiary();
+    const first = await startReport();
+    const original = { quantity: "12" };
+    const preview = await first.submit(original);
+    await first.confirm(preview.data.confirmation, original);
+
+    const edit = await sendWorkerMessage(
+      tap("button_reply", "sbstomme:edit:8123"),
+    );
+    const editToken = edit?.action.parameters?.flow_token;
+    if (!editToken) throw new Error("Missing edit form token");
+    const editing = await startReport(editToken);
+    expect(await editing.submit({ quantity: "10" })).toMatchObject({
+      screen: "REPORT_PREVIEW",
+    });
+
+    jest.advanceTimersByTime(20 * 60_000);
+    const launch = await sendWorkerMessage({
+      type: "text",
+      text: { body: "Darbs" },
+    });
+    const newToken = launch?.action.parameters?.flow_token;
+    if (!newToken) throw new Error("Missing new form token");
+    expect(newToken).not.toBe(editToken);
+    const fresh = await startReport(newToken);
+    expect(fresh.result.data.form_title).toBe("Darba ievade");
+    expect(fresh.result.data.init_values).toEqual({
+      work_date: "2026-12-15",
+      quantity_kind: "units",
+      hours: 0,
+      minutes: 0,
+    });
+
+    jest.advanceTimersByTime(11 * 60_000);
+    expect(await exchange({ action: "INIT" }, editToken)).toMatchObject({
+      screen: "REPORT_UNAVAILABLE",
+      data: {
+        message: expect.stringMatching(/Labojuma laiks.*“Mani ieraksti”/),
+      },
+    });
+    const freshValues = { quantity: "7" };
+    const freshPreview = await fresh.submit(freshValues);
+    expect(
+      await fresh.confirm(freshPreview.data.confirmation, freshValues),
+    ).toMatchObject({ screen: "REPORT_SAVED", data: { diary_number: "8124" } });
+    expect(entries).toMatchObject([
+      { diaryNumber: 8123, Amounts: 12 },
+      { diaryNumber: 8124, Amounts: 7 },
+    ]);
+  } finally {
+    jest.useRealTimers();
+  }
+});
 
 it("keeps list pages and edit links scoped to the current worker and pilot", async () => {
   const entries = captureDiary();
@@ -620,6 +687,8 @@ it("opens the configured project form and validates a ten-photo preview with rea
     location: "2. stāvs",
     photos: "Atlasītie fotoattēli (10)",
     confirmation: expect.any(String),
+    error_message: "",
+    show_error: false,
   });
 });
 
@@ -649,9 +718,10 @@ it("shows a long Forma 2 work name in the picker description and after selection
   const { result, submit } = await startReport();
   const [option] = result.data.work_options;
   expect(Array.from(option.title)).toHaveLength(30);
+  expect(result.data.works_with_quantity[0].description).toBe(name);
   expect(option).toMatchObject({
     id: result.data.works_with_quantity[0].id,
-    description: `m² · ${name}`,
+    description: name,
     "on-select-action": {
       name: "update_data",
       payload: {
@@ -668,6 +738,7 @@ it("shows a long Forma 2 work name in the picker description and after selection
       selected_work_name: fullName,
       show_selected_work_name: true,
       error_message: expect.any(String),
+      show_error: true,
     },
   });
   await expect(submit()).resolves.toMatchObject({
@@ -850,6 +921,7 @@ it("allows the worker to retry if a selected photo cannot be saved", async () =>
     data: {
       confirmation: preview.data.confirmation,
       error_message: expect.any(String),
+      show_error: true,
     },
   });
   expect(mockTx.sitediaryrecords.create).not.toHaveBeenCalled();
@@ -873,26 +945,29 @@ it("exchanges the reviewed values with WorksRecorded on the final action", () =>
   });
 });
 
-it("prefills the date and unit mode and validates percentages in WhatsApp", () => {
+it("binds saved values to each form input and validates the active quantity fields", () => {
   const form = flow.screens[0].layout.children.find(
     ({ type }) => type === "Form",
   );
   if (!form || !("init-values" in form) || !("children" in form))
     throw new Error("Missing work report form");
-  expect(form["init-values"]).toBe(`\${data.init_values}`);
-  const percent = form.children?.find(
-    (component) =>
-      "condition" in component &&
-      component.condition === `\${form.quantity_kind} == 'percent'`,
+  const initialFields = Object.keys(
+    flow.screens[0].data?.init_values?.properties ?? {},
   );
-  if (!percent || !("then" in percent))
-    throw new Error("Missing percent input");
-  expect(percent.then).toEqual(
+  expect(form["init-values"]).toEqual(
+    Object.fromEntries(
+      initialFields.map((field) => [field, `\${data.init_values.${field}}`]),
+    ),
+  );
+  const percentSelected = `\`\${form.quantity_kind} == 'percent'\``;
+  expect(form.children).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
         name: "percent_quantity",
         "input-type": "number",
         pattern: "^([1-9][0-9]?|100)$",
+        visible: percentSelected,
+        required: percentSelected,
       }),
     ]),
   );

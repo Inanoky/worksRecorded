@@ -4,7 +4,7 @@ import { handleProjectSelector } from "@/lib/utils/whatsapp-helpers/shared/proje
 import { sendMessage } from "@/lib/utils/whatsapp-helpers/shared/sender";
 import { approvedActor, type Principal } from "./access";
 import { roleNames } from "./permissions";
-import { handleWorkerMenuAction } from "./worker-menu";
+import { handleWorkerMenuAction, sendWorkerMenu } from "./worker-menu";
 import type { WorkerMenuAction } from "./worker-menu-actions";
 
 export async function handleSbStommeWhatsapp(args: {
@@ -40,9 +40,14 @@ export async function handleSbStommeWhatsapp(args: {
         action: args.workerAction.kind,
         type: error instanceof Error ? error.name : "Unknown",
       });
-      await sendMessage(
+      await sendWorkerMenu(
         args.recipient,
-        "Darbību neizdevās pabeigt. Raksti “Izvēlne”, lai mēģinātu vēlreiz.",
+        "Darbību neizdevās pabeigt. Ko vēlies darīt?",
+      ).catch(() =>
+        sendMessage(
+          args.recipient,
+          "Darbību neizdevās pabeigt. Raksti “Izvēlne”, lai mēģinātu vēlreiz.",
+        ),
       );
     }
     return;

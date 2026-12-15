@@ -13,7 +13,8 @@ export const workerMenuReplies = {
 type RecordAction = "before" | "view" | "edit";
 
 export type WorkerMenuAction =
-  | { kind: keyof typeof workerMenuReplies }
+  | { kind: "menu"; showAccess?: boolean }
+  | { kind: Exclude<keyof typeof workerMenuReplies, "menu"> }
   | { kind: RecordAction; diaryNumber: number }
   | { kind: "complete"; flowToken: string; diaryNumber: number };
 
@@ -58,12 +59,18 @@ export function readWorkerMenuAction(message: {
   if (message?.type === "text") {
     const body = message.text?.body;
     if (isWorkFormCommand(body)) return { kind: "new" };
-    if (
-      typeof body === "string" &&
-      /^(sveiki|izvēlne|izvelne)$/i.test(body.trim())
-    )
-      return { kind: "menu" };
+    if (typeof body !== "string") return null;
+    return {
+      kind: "menu",
+      showAccess: !/^(sveiki|izvēlne|izvelne)$/i.test(body.trim()),
+    };
   }
+  if (
+    message?.type === "image" ||
+    message?.type === "audio" ||
+    message?.type === "document"
+  )
+    return { kind: "menu", showAccess: true };
   if (message?.type !== "interactive") return null;
   const reply = message.interactive;
   if (reply?.type === "nfm_reply")

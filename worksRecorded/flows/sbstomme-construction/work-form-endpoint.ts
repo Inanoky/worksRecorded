@@ -30,7 +30,11 @@ import {
   type WorkerReport,
   workFormEditValues,
 } from "./work-form-report";
-import { getWorkFormConfig, readWorkFormToken } from "./work-form-token";
+import {
+  getWorkFormConfig,
+  readWorkFormToken,
+  verifyWorkFormToken,
+} from "./work-form-token";
 
 const envelopeSchema = z.object({
   encrypted_aes_key: z.string().min(1),
@@ -57,7 +61,9 @@ const photosFailed =
   "Fotoattēlus neizdevās saglabāt. Mēģiniet vēlreiz vai pievienojiet tos no jauna.";
 const tooManyPhotos = "Vienam ierakstam var pievienot līdz 10 fotoattēliem.";
 const entryChanged =
-  "Ieraksts ir mainījies. Atver to vēlreiz sadaļā “Mani ieraksti”.";
+  "Ieraksts ir mainījies. Atveriet to vēlreiz sadaļā “Mani ieraksti”. Jaunai atskaitei čatā rakstiet “Darbs”.";
+const editExpired =
+  "Labojuma laiks ir beidzies. Atveriet ierakstu vēlreiz sadaļā “Mani ieraksti”. Jaunai atskaitei čatā rakstiet “Darbs”.";
 
 type WorkFormSession = NonNullable<ReturnType<typeof readWorkFormToken>>;
 type CheckedReport = Extract<
@@ -133,6 +139,31 @@ function confirmationBody(
   );
 }
 
+function formFeedback(errorText?: string) {
+  return { error_message: errorText ?? "", show_error: Boolean(errorText) };
+}
+
+function renderWorkForm(
+  catalog: Parameters<typeof workFormData>[0],
+  entry: WorkerReport | null,
+  input?: unknown,
+  errorText?: string,
+) {
+  const savedPhotos = entry?.Photos.length ?? 0;
+  return {
+    screen: workFormScreens.work,
+    data: {
+      ...workFormData(catalog, input),
+      form_title: entry
+        ? `Labot ierakstu Nr. ${entry.diaryNumber}`
+        : "Darba ievade",
+      saved_photos: `Jau pievienotie fotoattēli (${savedPhotos})`,
+      show_saved_photos: savedPhotos > 0,
+      ...formFeedback(errorText),
+    },
+  };
+}
+
 function review(
   checked: CheckedReport,
   confirmation: string,
@@ -143,7 +174,7 @@ function review(
     data: {
       ...checked.preview,
       confirmation,
-      ...(errorText ? { error_message: errorText } : {}),
+      ...formFeedback(errorText),
     },
   };
 }
@@ -369,10 +400,15 @@ async function exchangeWorkForm(payload: z.infer<typeof payloadSchema>) {
   const config = getWorkFormConfig();
   const session =
     config && flowToken ? readWorkFormToken(flowToken, config) : null;
-  if (!session || !flowToken || !config)
+  if (!session || !flowToken || !config) {
+    const expired =
+      flowToken && config ? verifyWorkFormToken(flowToken, config) : null;
     return unavailable(
-      "Atveriet jaunu formu WhatsApp sarunā ar komandu “Darbs”.",
+      expired?.edit
+        ? editExpired
+        : "Atveriet jaunu formu WhatsApp sarunā ar komandu “Darbs”.",
     );
+  }
 
   const isReviewConfirmation =
     payload.action === "data_exchange" &&
@@ -389,13 +425,11 @@ async function exchangeWorkForm(payload: z.infer<typeof payloadSchema>) {
       }
 
       if (payload.action === "INIT" || payload.action === "BACK") {
-        return {
-          screen: workFormScreens.work,
-          data: workFormData(
-            catalog,
-            state.entry ? workFormEditValues(state.entry, catalog) : undefined,
-          ),
-        };
+        return renderWorkForm(
+          catalog,
+          state.entry,
+          state.entry ? workFormEditValues(state.entry, catalog) : undefined,
+        );
       }
       if (
         payload.action === "data_exchange" &&
@@ -404,13 +438,12 @@ async function exchangeWorkForm(payload: z.infer<typeof payloadSchema>) {
         const result = checkWorkForm(catalog, payload.data);
         if (!result.submission) {
           if (isReviewConfirmation) return unavailable(changedReport);
-          return {
-            screen: workFormScreens.work,
-            data: {
-              ...workFormData(catalog, payload.data),
-              error_message: result.error,
-            },
-          };
+          return renderWorkForm(
+            catalog,
+            state.entry,
+            payload.data,
+            result.error,
+          );
         }
         const body = confirmationBody(flowToken, result.submission);
         const exceedsPhotoLimit =

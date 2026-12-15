@@ -278,6 +278,65 @@ describe("Meta webhook audio replay", () => {
     );
   });
 
+  it.each(["worker", "pending"] as const)(
+    "replies to each signed SB Stomme message without a command (%s)",
+    async (pilot) => {
+      const secret = "test-meta-app-secret";
+      process.env.META_APP_SECRET = secret;
+      const mocks = installRouteMocks({ pilot });
+      const { POST } = await import("@/app/api/webhook/meta/webhook/route");
+      const fixture = JSON.parse(JSON.stringify(siteManagerAudioFixture));
+      const value = fixture.entry[0].changes[0].value;
+      value.messages.unshift(
+        ...["hello", "Šodien paveicu darbu"].map((body, index) => ({
+          id: `wamid.sbstomme.free-text-${index}`,
+          from: "37120000001",
+          type: "text",
+          text: { body },
+        })),
+      );
+      const raw = Buffer.from(JSON.stringify(fixture));
+      const signature = createHmac("sha256", secret).update(raw).digest("hex");
+      const request = {
+        headers: new Headers({ "x-hub-signature-256": `sha256=${signature}` }),
+        arrayBuffer: async () => raw,
+      } as unknown as Request;
+
+      expect((await POST(request)).status).toBe(200);
+      expect((await POST(request)).status).toBe(200);
+      expect(mocks.sendMetaGraphMessage).toHaveBeenCalledTimes(3);
+      for (const [{ body }] of mocks.sendMetaGraphMessage.mock.calls) {
+        if (pilot === "worker") {
+          expect(body.interactive).toEqual({
+            type: "button",
+            body: { text: "Piekļuve apstiprināta. Ko vēlies darīt?" },
+            action: {
+              buttons: [
+                {
+                  type: "reply",
+                  reply: { id: "sbstomme:new", title: "Iesniegt darbu" },
+                },
+                {
+                  type: "reply",
+                  reply: { id: "sbstomme:list", title: "Mani ieraksti" },
+                },
+                {
+                  type: "reply",
+                  reply: { id: "sbstomme:help", title: "Palīdzība" },
+                },
+              ],
+            },
+          });
+        } else {
+          expect(body.interactive).toBeUndefined();
+          expect(body.text.body).toContain("Piekļuve projektam nav apstiprināta.");
+        }
+      }
+      expect(mocks.handleWorkerRoute).not.toHaveBeenCalled();
+      expect(mocks.handleSiteManagerRoute).not.toHaveBeenCalled();
+    },
+  );
+
   it.each([
     ["worker", true, true],
     ["worker", false, false],

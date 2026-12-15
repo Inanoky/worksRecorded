@@ -147,7 +147,13 @@ export function buildWorkFormCatalog(args: {
         unit,
         plannedQuantity,
         quantityInput,
-        option: { ...option, description: unit.slice(0, 40) },
+        option: {
+          ...option,
+          description:
+            option.title === label
+              ? unit.slice(0, 40)
+              : shortenOptionText(name, 300),
+        },
       };
     });
   const locations = getProjectWorkLocations(
@@ -253,16 +259,13 @@ export function workFormData(catalog: WorkFormCatalog, input?: unknown) {
       ...option,
       "on-select-action": { name: "update_data", payload: quantityInput },
     })),
-    work_options: catalog.work.map((work) => {
-      const payload = selectedWorkData(work);
-      return {
-        ...work.option,
-        description: payload.show_selected_work_name
-          ? shortenOptionText(`${work.unit} · ${work.name}`, 300)
-          : work.option.description,
-        "on-select-action": { name: "update_data", payload },
-      };
-    }),
+    work_options: catalog.work.map((work) => ({
+      ...work.option,
+      "on-select-action": {
+        name: "update_data",
+        payload: selectedWorkData(work),
+      },
+    })),
     locations: catalog.locations.map(({ option }) => option),
     durations: [
       ...quickDurations.map((minutes) => ({
