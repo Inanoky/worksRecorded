@@ -36,6 +36,53 @@
           "type": "boolean",
           "__example__": false
         },
+        "copy": {
+          "type": "object",
+          "properties": {
+            "date": { "type": "string" },
+            "work": { "type": "string" },
+            "location": { "type": "string" },
+            "duration": { "type": "string" },
+            "hours": { "type": "string" },
+            "hoursHint": { "type": "string" },
+            "minutes": { "type": "string" },
+            "minutesHint": { "type": "string" },
+            "quantityKind": { "type": "string" },
+            "percent": { "type": "string" },
+            "percentHint": { "type": "string" },
+            "photos": { "type": "string" },
+            "review": { "type": "string" }
+          },
+          "__example__": {
+            "date": "Darba datums",
+            "work": "Paveiktais darbs",
+            "location": "Darba vieta",
+            "duration": "Darba ilgums",
+            "hours": "Stundas",
+            "hoursHint": "Ievadiet no 0 līdz 24 stundām.",
+            "minutes": "Minūtes",
+            "minutesHint": "Ievadiet no 0 līdz 59 minūtēm.",
+            "quantityKind": "Apjoma veids",
+            "percent": "Apjoms (%)",
+            "percentHint": "Ievadiet veselu skaitli no 1 līdz 100.",
+            "photos": "Darba fotoattēli",
+            "review": "Pārbaudīt ievadi"
+          }
+        },
+        "quantity_modes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string" }
+            }
+          },
+          "__example__": [
+            { "id": "units", "title": "Darba mērvienībā" },
+            { "id": "percent", "title": "Procentos no zonas" }
+          ]
+        },
         "work_options": {
           "type": "array",
           "items": {
@@ -84,7 +131,7 @@
             {
               "id": "work-example",
               "title": "B11 · Veidņu montāža",
-              "description": "m²",
+              "description": "m², Atlikums 40",
               "on-select-action": {
                 "name": "update_data",
                 "payload": {
@@ -99,7 +146,7 @@
             {
               "id": "piece-work-example",
               "title": "B12 · Saliekamo dzelzsbetona…",
-              "description": "Saliekamo dzelzsbetona kolonnu montāža un nostiprināšana",
+              "description": "gab, Saliekamo dzelzsbetona kolonnu montāža un nostiprināšana, Atlikums 12",
               "on-select-action": {
                 "name": "update_data",
                 "payload": {
@@ -107,7 +154,7 @@
                   "quantity_hint": "Ievadiet veselu skaitli. Plānotais apjoms 12.",
                   "whole_units": true,
                   "selected_work_name": "B12 · Saliekamo dzelzsbetona kolonnu montāža un nostiprināšana",
-                  "show_selected_work_name": true
+                  "show_selected_work_name": false
                 }
               }
             }
@@ -240,42 +287,37 @@
               {
                 "type": "DatePicker",
                 "name": "work_date",
-                "label": "Darba datums",
+                "label": "${data.copy.date}",
                 "required": true
               },
               {
                 "type": "Dropdown",
                 "name": "work",
-                "label": "Paveiktais darbs",
+                "label": "${data.copy.work}",
                 "data-source": "${data.work_options}",
                 "required": true
               },
               {
-                "type": "TextBody",
-                "text": "${data.selected_work_name}",
-                "visible": "${data.show_selected_work_name}"
-              },
-              {
                 "type": "Dropdown",
                 "name": "location",
-                "label": "Darba vieta",
+                "label": "${data.copy.location}",
                 "data-source": "${data.locations}",
                 "required": true
               },
               {
                 "type": "Dropdown",
                 "name": "duration_choice",
-                "label": "Darba ilgums",
+                "label": "${data.copy.duration}",
                 "data-source": "${data.durations}",
                 "required": true
               },
               {
                 "type": "TextInput",
                 "name": "hours",
-                "label": "Stundas",
+                "label": "${data.copy.hours}",
                 "input-type": "number",
                 "pattern": "^([01]?[0-9]|2[0-4])$",
-                "helper-text": "Ievadiet no 0 līdz 24 stundām.",
+                "helper-text": "${data.copy.hoursHint}",
                 "max-chars": 2,
                 "visible": "`${form.duration_choice} == 'custom'`",
                 "required": "`${form.duration_choice} == 'custom'`"
@@ -283,10 +325,10 @@
               {
                 "type": "TextInput",
                 "name": "minutes",
-                "label": "Minūtes",
+                "label": "${data.copy.minutes}",
                 "input-type": "number",
                 "pattern": "^[0-5]?[0-9]$",
-                "helper-text": "Ievadiet no 0 līdz 59 minūtēm.",
+                "helper-text": "${data.copy.minutesHint}",
                 "max-chars": 2,
                 "visible": "`${form.duration_choice} == 'custom'`",
                 "required": "`${form.duration_choice} == 'custom'`"
@@ -294,26 +336,17 @@
               {
                 "type": "RadioButtonsGroup",
                 "name": "quantity_kind",
-                "label": "Apjoma veids",
-                "data-source": [
-                  {
-                    "id": "units",
-                    "title": "Darba mērvienībā"
-                  },
-                  {
-                    "id": "percent",
-                    "title": "Procentos no zonas"
-                  }
-                ],
+                "label": "${data.copy.quantityKind}",
+                "data-source": "${data.quantity_modes}",
                 "required": true
               },
               {
                 "type": "TextInput",
                 "name": "percent_quantity",
-                "label": "Apjoms (%)",
+                "label": "${data.copy.percent}",
                 "input-type": "number",
                 "pattern": "^([1-9][0-9]?|100)$",
-                "helper-text": "Ievadiet veselu skaitli no 1 līdz 100.",
+                "helper-text": "${data.copy.percentHint}",
                 "max-chars": 3,
                 "visible": "`${form.quantity_kind} == 'percent'`",
                 "required": "`${form.quantity_kind} == 'percent'`"
@@ -348,7 +381,7 @@
               {
                 "type": "PhotoPicker",
                 "name": "photos",
-                "label": "Darba fotoattēli",
+                "label": "${data.copy.photos}",
                 "photo-source": "camera_gallery",
                 "min-uploaded-photos": 0,
                 "max-uploaded-photos": 10,
@@ -356,7 +389,7 @@
               },
               {
                 "type": "Footer",
-                "label": "Pārbaudīt ievadi",
+                "label": "${data.copy.review}",
                 "on-click-action": {
                   "name": "data_exchange",
                   "payload": {
@@ -394,8 +427,28 @@
     },
     {
       "id": "REPORT_PREVIEW",
-      "title": "Darba priekšskatījums",
+      "title": "${data.title}",
       "data": {
+        "title": {
+          "type": "string",
+          "__example__": "Labojuma priekšskatījums"
+        },
+        "instruction": {
+          "type": "string",
+          "__example__": "Pārbaudiet ievadi un iesniedziet atskaiti darbu vadītājam."
+        },
+        "save_label": {
+          "type": "string",
+          "__example__": "Saglabāt labojumu"
+        },
+        "changes": {
+          "type": "string",
+          "__example__": "Apjoms · 20 m² → 25 m²"
+        },
+        "show_changes": {
+          "type": "boolean",
+          "__example__": true
+        },
         "project": {
           "type": "string",
           "__example__": "SB Stomme testa projekts"
@@ -459,11 +512,16 @@
           },
           {
             "type": "TextBody",
-            "text": "Pārbaudiet ievadi un iesniedziet atskaiti darbu vadītājam."
+            "text": "${data.changes}",
+            "visible": "${data.show_changes}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.instruction}"
           },
           {
             "type": "Footer",
-            "label": "Saglabāt atskaiti",
+            "label": "${data.save_label}",
             "on-click-action": {
               "name": "data_exchange",
               "payload": {
@@ -488,32 +546,61 @@
     },
     {
       "id": "REPORT_SAVED",
-      "title": "Atskaite saglabāta",
+      "title": "${data.title}",
       "terminal": true,
       "data": {
         "diary_number": {
           "type": "string",
           "__example__": "8123"
+        },
+        "title": {
+          "type": "string",
+          "__example__": "Atskaite saglabāta"
+        },
+        "message": {
+          "type": "string",
+          "__example__": "Paldies! Šī ir tava pirmā šodienas atskaite."
+        },
+        "number_label": {
+          "type": "string",
+          "__example__": "Žurnāla ieraksta numurs"
+        },
+        "close_label": {
+          "type": "string",
+          "__example__": "Atgriezties čatā"
+        },
+        "changes": {
+          "type": "string",
+          "__example__": "Apjoms · 20 m² → 25 m²"
+        },
+        "show_changes": {
+          "type": "boolean",
+          "__example__": false
         }
       },
       "layout": {
         "type": "SingleColumnLayout",
         "children": [
           {
-            "type": "TextHeading",
-            "text": "Atskaite saglabāta"
+            "type": "TextBody",
+            "text": "${data.message}"
           },
           {
             "type": "TextBody",
-            "text": "Žurnāla ieraksta numurs"
+            "text": "${data.number_label}"
           },
           {
             "type": "TextBody",
             "text": "${data.diary_number}"
           },
           {
+            "type": "TextBody",
+            "text": "${data.changes}",
+            "visible": "${data.show_changes}"
+          },
+          {
             "type": "Footer",
-            "label": "Atgriezties čatā",
+            "label": "${data.close_label}",
             "on-click-action": {
               "name": "complete",
               "payload": {
@@ -526,13 +613,21 @@
     },
     {
       "id": "REPORT_UNAVAILABLE",
-      "title": "Forma nav pieejama",
+      "title": "${data.title}",
       "terminal": true,
       "success": false,
       "data": {
         "message": {
           "type": "string",
           "__example__": "Atveriet jaunu formu WhatsApp sarunā ar komandu “Darbs”."
+        },
+        "title": {
+          "type": "string",
+          "__example__": "Forma nav pieejama"
+        },
+        "close_label": {
+          "type": "string",
+          "__example__": "Atgriezties čatā"
         }
       },
       "layout": {
@@ -544,7 +639,7 @@
           },
           {
             "type": "Footer",
-            "label": "Atgriezties čatā",
+            "label": "${data.close_label}",
             "on-click-action": {
               "name": "complete",
               "payload": {}

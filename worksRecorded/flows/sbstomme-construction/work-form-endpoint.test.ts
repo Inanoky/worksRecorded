@@ -88,6 +88,7 @@ beforeEach(() => {
     organizationId: scope.organizationId,
   });
   mockTx.sitediaryrecords.findFirst.mockResolvedValue(null);
+  mockTx.sitediaryrecords.findMany.mockResolvedValue([]);
   mockTx.sitediaryrecords.create.mockResolvedValue({ diaryNumber: 8123 });
   mockUploadPhotos.mockResolvedValue([]);
   mockTx.site.findUnique.mockResolvedValue({
@@ -239,15 +240,27 @@ type TestDiaryEntry = {
   sbStommeApprovedAt: Date | null;
   sbStommeApprovedByUserId: string | null;
   archivedAt: Date | null;
+  createdAt: Date;
 };
 
 function captureDiary() {
   const entries: TestDiaryEntry[] = [];
-  function matching(entry: TestDiaryEntry, where: Record<string, unknown>) {
+  function matching(
+    entry: TestDiaryEntry,
+    where: Record<string, unknown>,
+  ): boolean {
     return Object.entries(where).every(([key, value]) => {
+      if (key === "OR" && Array.isArray(value))
+        return value.some((condition) => matching(entry, condition));
       if (key === "evalMetadata") return true;
       if (key === "diaryNumber" && typeof value === "object" && value)
         return entry.diaryNumber < (value as { lt: number }).lt;
+      if (key === "createdAt" && typeof value === "object" && value) {
+        const { gte, lt } = value as { gte: Date; lt: Date };
+        return entry.createdAt >= gte && entry.createdAt < lt;
+      }
+      if (typeof value === "object" && value && "not" in value)
+        return entry[key as keyof TestDiaryEntry] !== value.not;
       return entry[key as keyof TestDiaryEntry] === value;
     });
   }
@@ -266,6 +279,7 @@ function captureDiary() {
       diaryNumber: 8123 + entries.length,
       archivedAt: null,
       sbStommeApprovedByUserId: null,
+      createdAt: new Date(),
     };
     entries.push(entry);
     return entry;
@@ -453,14 +467,23 @@ it.each(["pending", "approved while open", "approved during save"] as const)(
       );
       expect(entries[0].sbStommeApprovedByUserId).toBe("manager");
     } else {
-      expect(edited).toEqual(saved);
+      expect(edited).toMatchObject({
+        screen: "REPORT_SAVED",
+        data: {
+          diary_number: "8123",
+          title: "Labojums saglabāts",
+          changes: "Apjoms · 12 m² → 10 m²",
+          show_changes: true,
+        },
+      });
       expect(
         await editing.confirm(review.data.confirmation, changedValues),
-      ).toEqual(saved);
+      ).toEqual(edited);
       expect(mockTx.sitediaryrecords.update).toHaveBeenCalledTimes(1);
-      expect(await sendWorkerMessage(complete(editToken, "8123"))).toEqual(
-        mainMenu,
-      );
+      expect(await sendWorkerMessage(complete(editToken, "8123"))).toEqual({
+        ...mainMenu,
+        body: { text: "Labojums saglabāts" },
+      });
     }
   },
 );
@@ -522,6 +545,125 @@ it("creates a fresh report while a previous edit is unfinished or expired", asyn
   }
 });
 
+it.each([
+  [
+    "en",
+    "Work",
+    "Open work form",
+    "Work date",
+    "Review work report",
+    "Report saved",
+  ],
+  [
+    "ru",
+    "Работа",
+    "Открыть форму",
+    "Дата работы",
+    "Проверка отчёта",
+    "Отчёт сохранён",
+  ],
+] as const)(
+  "opens, reviews and saves the flow in the worker's %s language",
+  async (language, command, cta, dateLabel, reviewTitle, savedTitle) => {
+    captureDiary();
+    mockAccess.mockResolvedValue({
+      actor: worker,
+      organizationId: scope.organizationId,
+      language,
+    });
+    const launch = await sendWorkerMessage({
+      type: "text",
+      text: { body: command },
+    });
+    const token = launch?.action.parameters?.flow_token;
+    if (!token) throw new Error("Missing localized form token");
+    expect(launch?.action.parameters).toMatchObject({ flow_cta: cta });
+    const report = await startReport(token);
+    expect(report.result.data.copy.date).toBe(dateLabel);
+    const preview = await report.submit();
+    expect(preview.data.title).toBe(reviewTitle);
+    expect(await report.confirm(preview.data.confirmation)).toMatchObject({
+      screen: "REPORT_SAVED",
+      data: { title: savedTitle },
+    });
+  },
+);
+
+it("thanks the worker according to the Riga submission day independently of the work date", async () => {
+  jest.useFakeTimers({ now: new Date("2026-12-14T21:59:00Z") });
+  try {
+    captureDiary();
+    const values = { work_date: "2026-12-13" };
+    const save = async () => {
+      const report = await startReport();
+      const preview = await report.submit(values);
+      return report.confirm(preview.data.confirmation, values);
+    };
+    const first = await save();
+    jest.advanceTimersByTime(2 * 60_000);
+    const nextDay = await save();
+    const additional = await save();
+    expect(first.data.message).toMatch(/pirmā šodienas/);
+    expect(nextDay.data.message).toMatch(/pirmā šodienas/);
+    expect(additional.data.message).toBe(
+      "Paldies! Arī šī atskaite ir saglabāta.",
+    );
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it("allows three workers to report one quantity without using the remaining budget again", async () => {
+  const entries = captureDiary();
+  const values = { quantity: "40" };
+  for (const workerId of ["worker", "worker-2", "worker-3"]) {
+    const report = await startReport(
+      issueWorkFormToken({ ...scope, workerId }, config),
+    );
+    const preview = await report.submit(values);
+    expect(
+      await report.confirm(preview.data.confirmation, values),
+    ).toMatchObject({
+      screen: "REPORT_SAVED",
+    });
+  }
+  const next = await startReport();
+  expect(next.result.data.work_options[0].description).toBe("m², Atlikums 0");
+  expect(await next.submit({ quantity: "1" })).toMatchObject({
+    screen: "WORK_REPORT",
+    data: { error_message: expect.stringContaining("atlikumu (0 m²)") },
+  });
+  expect(entries.map(({ workerId, Amounts }) => [workerId, Amounts])).toEqual([
+    ["worker", 40],
+    ["worker-2", 40],
+    ["worker-3", 40],
+  ]);
+});
+
+it("rechecks the remaining Forma 2 quantity after another report is saved", async () => {
+  const entries = captureDiary();
+  const first = await startReport();
+  const next = await startReport(
+    issueWorkFormToken({ ...scope, workerId: "worker-2" }, config),
+  );
+  const firstValues = { quantity: "25" };
+  const nextValues = { quantity: "25", work_date: "2026-12-15" };
+  const firstPreview = await first.submit(firstValues);
+  const nextPreview = await next.submit(nextValues);
+  expect(nextPreview.screen).toBe("REPORT_PREVIEW");
+
+  expect(
+    (await first.confirm(firstPreview.data.confirmation, firstValues)).screen,
+  ).toBe("REPORT_SAVED");
+  expect(
+    await next.confirm(nextPreview.data.confirmation, nextValues),
+  ).toMatchObject({
+    screen: "REPORT_UNAVAILABLE",
+    data: { message: expect.stringContaining("atlikumu (15 m²)") },
+  });
+  expect(entries).toHaveLength(1);
+});
+
 it("keeps list pages and edit links scoped to the current worker and pilot", async () => {
   const entries = captureDiary();
   for (let number = 1; number <= 10; number += 1) {
@@ -536,6 +678,7 @@ it("keeps list pages and edit links scoped to the current worker and pilot", asy
       Photos: [],
       sbStommeApprovedAt: null,
       sbStommeApprovedByUserId: null,
+      createdAt: new Date(),
     });
   }
   const approved = entries[0];
@@ -636,7 +779,7 @@ it("opens the configured project form and validates a ten-photo preview with rea
       {
         id: expect.any(String),
         title: "B11 · Montāža",
-        description: "m²",
+        description: "m², Atlikums 40",
         "on-select-action": {
           name: "update_data",
           payload: { quantity_label: "Apjoms (m²)", whole_units: false },
@@ -645,7 +788,7 @@ it("opens the configured project form and validates a ten-photo preview with rea
       {
         id: expect.any(String),
         title: "B12 · Kolonnas",
-        description: "gab.",
+        description: "gab., Atlikums 12",
         "on-select-action": {
           name: "update_data",
           payload: { quantity_label: "Apjoms (gab.)", whole_units: true },
@@ -658,12 +801,12 @@ it("opens the configured project form and validates a ten-photo preview with rea
     {
       id: result.data.works_with_quantity[0].id,
       title: "B11 · Montāža",
-      description: "m²",
+      description: "m², Atlikums 40",
     },
     {
       id: result.data.works_with_quantity[1].id,
       title: "B12 · Kolonnas",
-      description: "gab.",
+      description: "gab., Atlikums 12",
     },
   ]);
   expect(mockAccess).toHaveBeenCalledWith(
@@ -680,7 +823,7 @@ it("opens the configured project form and validates a ten-photo preview with rea
   });
   expect(flow.routing_model.WORK_REPORT).toContain(preview.screen);
   expect(preview.screen).toBe("REPORT_PREVIEW");
-  expect(preview.data).toEqual({
+  expect(preview.data).toMatchObject({
     project: "Testa projekts",
     date_and_time: "2026-12-14 · 8 h 15 min",
     work_and_quantity: "B11 · Montāža\n3,5 m²",
@@ -692,7 +835,7 @@ it("opens the configured project form and validates a ten-photo preview with rea
   });
 });
 
-it("shows a long Forma 2 work name in the picker description and after selection", async () => {
+it("shows the unit, full name and remaining amount in the picker", async () => {
   const name = "Saliekamo dzelzsbetona kolonnu montāža un nostiprināšana";
   const fullName = `B12 · ${name}`;
   mockTx.analytics.findUnique.mockResolvedValue({
@@ -718,15 +861,16 @@ it("shows a long Forma 2 work name in the picker description and after selection
   const { result, submit } = await startReport();
   const [option] = result.data.work_options;
   expect(Array.from(option.title)).toHaveLength(30);
-  expect(result.data.works_with_quantity[0].description).toBe(name);
+  const description = `m², ${name}, Atlikums 40`;
+  expect(result.data.works_with_quantity[0].description).toBe(description);
   expect(option).toMatchObject({
     id: result.data.works_with_quantity[0].id,
-    description: name,
+    description,
     "on-select-action": {
       name: "update_data",
       payload: {
         selected_work_name: fullName,
-        show_selected_work_name: true,
+        show_selected_work_name: false,
         quantity_label: "Apjoms (m²)",
       },
     },
@@ -736,7 +880,7 @@ it("shows a long Forma 2 work name in the picker description and after selection
     screen: "WORK_REPORT",
     data: {
       selected_work_name: fullName,
-      show_selected_work_name: true,
+      show_selected_work_name: false,
       error_message: expect.any(String),
       show_error: true,
     },
@@ -860,6 +1004,7 @@ it("saves the confirmed hours, work, quantity and photo together once for the lo
             documentId: "doc",
             positionId: "p1",
             quantityKind: "units",
+            firstToday: true,
           },
         },
         Photos: [file.url],
@@ -930,7 +1075,7 @@ it("allows the worker to retry if a selected photo cannot be saved", async () =>
 it("exchanges the reviewed values with WorksRecorded on the final action", () => {
   const review = flow.screens.find(({ id }) => id === "REPORT_PREVIEW");
   expect(review?.layout.children.at(-1)).toMatchObject({
-    label: "Saglabāt atskaiti",
+    label: `\${data.save_label}`,
     "on-click-action": {
       name: "data_exchange",
       payload: {
@@ -1001,7 +1146,7 @@ it("rechecks the pilot grant before returning project data or accepting the form
   mockTx.site.findUnique.mockClear();
   const result = await submit();
   expect(result.screen).toBe("REPORT_UNAVAILABLE");
-  expect(Object.keys(result.data)).toEqual(["message"]);
+  expect(Object.keys(result.data)).toEqual(["message", "title", "close_label"]);
   expect(mockTx.site.findUnique).not.toHaveBeenCalled();
 });
 

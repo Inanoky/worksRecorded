@@ -7,6 +7,11 @@ import {
   canManageMember,
   projectPermissions,
 } from "@/flows/sbstomme-construction/permissions";
+import {
+  type WorkerLanguage,
+  workerLanguage,
+  workerLanguageSchema,
+} from "@/flows/sbstomme-construction/whatsapp-language";
 import { prisma } from "@/lib/utils/db";
 import { requireUser } from "@/lib/utils/requireUser";
 
@@ -58,8 +63,12 @@ export async function getSbStommeTeam(siteId: string) {
           surname: true,
           phone: true,
           sbStommeProjectMemberships: {
-            ...memberships,
-            where: { ...memberships.where, userId: null, role: "worker" },
+            where: { siteId, userId: null, role: "worker" },
+            select: {
+              approvedAt: true,
+              approvedByUserId: true,
+              whatsappLanguage: true,
+            },
           },
         },
       });
@@ -87,15 +96,20 @@ export async function getSbStommeTeam(siteId: string) {
       return {
         actor,
         permissions: projectPermissions(actor),
-        workers: workers.map((worker) => ({
-          id: worker.id,
-          name:
-            [worker.name, worker.surname].filter(Boolean).join(" ") ||
-            "Darbinieks",
-          phone: worker.phone,
-          approvedAt:
-            worker.sbStommeProjectMemberships.at(0)?.approvedAt ?? null,
-        })),
+        workers: workers.map((worker) => {
+          const membership = worker.sbStommeProjectMemberships.at(0);
+          return {
+            id: worker.id,
+            name:
+              [worker.name, worker.surname].filter(Boolean).join(" ") ||
+              "Darbinieks",
+            phone: worker.phone,
+            approvedAt: membership?.approvedByUserId
+              ? membership.approvedAt
+              : null,
+            whatsappLanguage: workerLanguage(membership?.whatsappLanguage),
+          };
+        }),
         users: users.map((user) => ({
           id: user.id,
           name:
@@ -107,6 +121,38 @@ export async function getSbStommeTeam(siteId: string) {
       };
     },
     { isolationLevel: "RepeatableRead" },
+  );
+}
+
+export async function setSbStommeWorkerLanguage(
+  siteId: string,
+  workerId: string,
+  language: WorkerLanguage,
+) {
+  const { id } = await requireUser();
+  const whatsappLanguage = workerLanguageSchema.parse(language);
+  await prisma.$transaction(
+    async (tx) => {
+      const { organizationId, actor } = await manager(tx, siteId, id);
+      if (!canManageMember(actor, { kind: "worker", id: workerId }))
+        throw new Error("Valodu nevar mainīt.");
+      const worker = await tx.workers.findFirst({
+        where: { id: workerId, siteId, organizationId },
+        select: { id: true },
+      });
+      if (!worker) throw new Error("Darbinieks nav pieejams.");
+      await tx.sbStommeProjectMember.upsert({
+        where: { siteId_workerId: { siteId, workerId: worker.id } },
+        create: {
+          siteId,
+          workerId: worker.id,
+          role: "worker",
+          whatsappLanguage,
+        },
+        update: { whatsappLanguage },
+      });
+    },
+    { isolationLevel: "Serializable" },
   );
 }
 

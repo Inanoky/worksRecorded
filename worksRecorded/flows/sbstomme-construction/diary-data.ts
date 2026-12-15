@@ -7,6 +7,7 @@ import {
 } from "@/flows/default-construction/lib/forma2-analytics";
 import { getForma2DiaryQuantity } from "@/flows/default-construction/lib/forma2-quantities";
 import type { DiaryEntry, DiarySnapshot, DiaryTask } from "./diary-analysis";
+import { readDiaryEditHistory } from "./diary-edit-history";
 import {
   diaryEntryRevision,
   diaryMetadata,
@@ -15,6 +16,9 @@ import {
   isDiaryApprovalCurrent,
   isSubmittedDiaryWork,
 } from "./diary-record";
+import { sharedWorkerQuantities } from "./shared-work";
+import { workerReportEditedAt } from "./work-form-report";
+import { workQuantityUsage } from "./work-quantity-budget";
 
 type DiaryRecordSource = {
   id: string;
@@ -31,7 +35,7 @@ type DiaryRecordSource = {
   userId?: string | null;
   User?: { firstName: string | null; lastName: string | null } | null;
   workerId: string | null;
-  Worker: { name: string | null; surname: string | null } | null;
+  Worker?: { name: string | null; surname: string | null } | null;
   sbStommeApprovedAt: Date | null;
   sbStommeApprovedByUserId: string | null;
   evalMetadata?: Prisma.JsonValue;
@@ -46,14 +50,21 @@ function positive(value: unknown): number | null {
 
 export function buildSbStommeDiary(args: {
   projectName: string;
-  siteDiaryRecordsMap: Record<string, unknown> | null;
+  siteDiaryRecordsMap: unknown;
   analytics: unknown;
   records: DiaryRecordSource[];
 }): DiarySnapshot {
+  const config = args.siteDiaryRecordsMap;
+  const siteDiaryRecordsMap =
+    config && typeof config === "object" && !Array.isArray(config)
+      ? config
+      : {};
   const root = args.analytics as Record<string, unknown> | null;
   const state = normalizeDefaultConstructionForma2State(
     root?.[DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY],
   );
+  const usage =
+    state.document && workQuantityUsage(args.records, state.document.id);
   const tasks: DiaryTask[] = (state.document?.positions ?? [])
     .filter(
       (position) => position.kind === "work" && position.id && position.name,
@@ -65,6 +76,12 @@ export function buildSbStommeDiary(args: {
       unit: position.unit ?? "",
       plannedQuantity: positive(position.plannedQuantity),
       hoursPerUnit: positive(position.laborNormHoursPerUnit),
+      quantityBudget:
+        usage?.budgetFor(
+          position.id,
+          position.unit ?? "",
+          position.plannedQuantity,
+        ) ?? null,
     }));
   const taskIds = new Set(tasks.map((task) => task.id));
   const links = new Map<string, string | null>();
@@ -82,6 +99,7 @@ export function buildSbStommeDiary(args: {
   }
 
   const workersByOccurrence = new Map<string, Set<string>>();
+  const quantityShares = sharedWorkerQuantities(args.records);
   const entriesWithOccurrence = args.records.map((row) => {
     const date = row.Date?.toISOString().slice(0, 10) ?? null;
     const { management, form } = diaryMetadata(row);
@@ -105,7 +123,7 @@ export function buildSbStommeDiary(args: {
         : null;
     const photoUrls = normalizeDiaryPhotoUrls(row.Photos);
     const occurrence =
-      taskId && date && location && person
+      !form && taskId && date && location && person
         ? JSON.stringify([taskId, date, location.toLocaleLowerCase("lv")])
         : null;
     if (occurrence && person) {
@@ -115,6 +133,9 @@ export function buildSbStommeDiary(args: {
     }
     const hours = positive(row.TimeInvolved);
     const submitted = isSubmittedDiaryWork(row);
+    const editHistory = readDiaryEditHistory(row);
+    const editedAt = editHistory.at(-1)?.at ?? workerReportEditedAt(row);
+    const quantityShare = quantityShares.get(row.id);
     const status: DiaryEntry["status"] = !submitted
       ? "historical"
       : isDiaryApprovalCurrent(row)
@@ -140,10 +161,13 @@ export function buildSbStommeDiary(args: {
         quantity: positive(
           form || management
             ? row.Amounts
-            : getForma2DiaryQuantity(row, args.siteDiaryRecordsMap ?? {}),
+            : getForma2DiaryQuantity(row, siteDiaryRecordsMap),
         ),
         unit: row.Units,
         status,
+        ...(quantityShare === undefined ? {} : { quantityShare }),
+        ...(editedAt ? { editedAt } : {}),
+        ...(editHistory.length ? { editHistory } : {}),
         ...(photoUrls.length ? { photoUrls } : {}),
         ...(row.Comments?.trim() ? { comments: row.Comments } : {}),
         ...(management?.weather ? { weather: management.weather } : {}),
@@ -154,6 +178,7 @@ export function buildSbStommeDiary(args: {
   const entries = entriesWithOccurrence.map(({ entry, occurrence }) => ({
     ...entry,
     sharedQuantity:
+      entry.quantityShare !== undefined ||
       (entry.crewCount ?? 1) > 1 ||
       (occurrence !== null &&
         (workersByOccurrence.get(occurrence)?.size ?? 0) > 1),
@@ -189,13 +214,9 @@ export async function readSbStommeDiary(
       },
     }),
   ]);
-  const config = site.siteDiaryRecordsMap;
   return buildSbStommeDiary({
     projectName: site.name,
-    siteDiaryRecordsMap:
-      config && typeof config === "object" && !Array.isArray(config)
-        ? config
-        : null,
+    siteDiaryRecordsMap: site.siteDiaryRecordsMap,
     analytics: analytics?.currentWeekProgress,
     records,
   });

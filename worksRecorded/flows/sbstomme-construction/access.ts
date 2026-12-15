@@ -2,6 +2,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import type { ProjectActor } from "./permissions";
 import { isSbStommePilotOrganization, pilotSiteId } from "./scope";
+import { workerLanguage } from "./whatsapp-language";
 
 export type Principal = { kind: "user" | "worker"; id: string };
 
@@ -45,7 +46,7 @@ export async function approvedActor(
             worker: { organizationId, siteId },
           }),
     },
-    select: { role: true },
+    select: { role: true, whatsappLanguage: principal.kind === "worker" },
   });
   if (!member) return null;
   let actor: ProjectActor;
@@ -54,5 +55,11 @@ export async function approvedActor(
   } else if (member.role !== "worker" && principal.kind === "user") {
     actor = { role: member.role, siteId, userId: principal.id };
   } else return null;
-  return { organizationId, actor };
+  return {
+    organizationId,
+    actor,
+    ...(actor.role === "worker"
+      ? { language: workerLanguage(member.whatsappLanguage) }
+      : {}),
+  };
 }

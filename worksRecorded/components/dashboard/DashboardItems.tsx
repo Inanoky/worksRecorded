@@ -47,6 +47,7 @@ export function DashboardItems({
 	organizationLanguage,
 	canAccessAiEvals = false,
 	canAccessFlowConfigAdmin = false,
+	canAccessSbStommeOwner = false,
 	flowModuleKey = null,
 }: {
 	userEmail?: string | null;
@@ -54,6 +55,7 @@ export function DashboardItems({
 	organizationLanguage?: string | null;
 	canAccessAiEvals?: boolean;
 	canAccessFlowConfigAdmin?: boolean;
+	canAccessSbStommeOwner?: boolean;
 	flowModuleKey?: FlowModuleKey | null;
 }) {
 	const pathname = usePathname();
@@ -63,6 +65,7 @@ export function DashboardItems({
 			getNavLinks(organizationLanguage, {
 				canAccessAiEvals,
 				canAccessFlowConfigAdmin,
+				canAccessSbStommeOwner,
 				flowModuleKey,
 				organizationId,
 			}).map((item) => ({
@@ -72,6 +75,7 @@ export function DashboardItems({
 		[
 			canAccessAiEvals,
 			canAccessFlowConfigAdmin,
+			canAccessSbStommeOwner,
 			flowModuleKey,
 			organizationId,
 			organizationLanguage,

@@ -4,6 +4,7 @@ import { handleProjectSelector } from "@/lib/utils/whatsapp-helpers/shared/proje
 import { sendMessage } from "@/lib/utils/whatsapp-helpers/shared/sender";
 import { approvedActor, type Principal } from "./access";
 import { roleNames } from "./permissions";
+import { workerLanguage, workerText } from "./whatsapp-language";
 import { handleWorkerMenuAction, sendWorkerMenu } from "./worker-menu";
 import type { WorkerMenuAction } from "./worker-menu-actions";
 
@@ -25,6 +26,7 @@ export async function handleSbStommeWhatsapp(args: {
         )
       : null;
   if (access?.actor.role === "worker" && args.workerAction) {
+    const language = workerLanguage(access.language);
     try {
       await handleWorkerMenuAction(
         args.recipient,
@@ -32,6 +34,7 @@ export async function handleSbStommeWhatsapp(args: {
           organizationId: access.organizationId,
           siteId: access.actor.siteId,
           workerId: access.actor.workerId,
+          language,
         },
         args.workerAction,
       );
@@ -42,11 +45,12 @@ export async function handleSbStommeWhatsapp(args: {
       });
       await sendWorkerMenu(
         args.recipient,
-        "Darbību neizdevās pabeigt. Ko vēlies darīt?",
+        language,
+        `${workerText(language, "actionFailed")} ${workerText(language, "chooseAction")}`,
       ).catch(() =>
         sendMessage(
           args.recipient,
-          "Darbību neizdevās pabeigt. Raksti “Izvēlne”, lai mēģinātu vēlreiz.",
+          `${workerText(language, "actionFailed")} ${workerText(language, "startForm")}`,
         ),
       );
     }

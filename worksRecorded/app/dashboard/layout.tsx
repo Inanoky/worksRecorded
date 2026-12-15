@@ -44,6 +44,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { DiarySaveProvider } from "@/flows/default-construction/frontend/DiarySaveProvider";
 import { LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
+import { getSbStommeOwnerAccess } from "@/flows/sbstomme-construction/owner-access";
 import { ZtcNavigationProvider, ZtcNavigationViewport } from "@/flows/ztc-production/frontend/ZtcNavigation";
 import { isAiEvalUiEnabled } from "@/lib/ai-evals/local-gate";
 import { isBbbuveOrganization } from "@/lib/branding/bbbuve";
@@ -77,6 +78,9 @@ export default async function DashboardLayout({
 	const email = account?.email ?? null;
 	const organizationLanguage = account?.organization?.orgLanguage ?? "en";
 	const accountOrganizationId = account?.organizationId ?? null;
+	const canAccessSbStommeOwner = Boolean(
+		await getSbStommeOwnerAccess(userId, accountOrganizationId),
+	);
 	const t = getDashboardMessages(organizationLanguage);
 	const canAccessAiEvals = hasAiEvalAccess(userId) && isAiEvalUiEnabled();
 	const requestHeaders = await headers();
@@ -211,6 +215,7 @@ export default async function DashboardLayout({
 									organizationLanguage={organizationLanguage}
 									canAccessAiEvals={canAccessAiEvals}
 									canAccessFlowConfigAdmin={canAccessFlowConfigs}
+									canAccessSbStommeOwner={canAccessSbStommeOwner}
 									flowModuleKey={flowModuleKey}
 									availableProjects={headerProjects}
 									fimaCollaborationEnabled={fimaCollaborationEnabled}
@@ -242,6 +247,7 @@ export default async function DashboardLayout({
 									organizationLanguage={organizationLanguage}
 									canAccessAiEvals={canAccessAiEvals}
 									canAccessFlowConfigAdmin={canAccessFlowConfigs}
+									canAccessSbStommeOwner={canAccessSbStommeOwner}
 									flowModuleKey={flowModuleKey}
 								/>
 							</nav>

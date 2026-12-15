@@ -90,13 +90,25 @@ Apstiprinātais testa darbinieks nosūta **Sveiki** vai **Izvēlne**. WhatsApp r
 
 Ar **Pārbaudīt ievadi** var pārskatīt atskaiti. Nospiežot **Saglabāt atskaiti**, serveris saglabā datus un atlasītos fotoattēlus un parāda žurnāla ieraksta numuru. Poga **Atgriezties čatā** atver izvēlni. Darbu žurnāla skatā **Ieraksti** atskaite ir redzama ar statusu **Gaida apstiprinājumu**, Forma 2 piesaisti un fotoattēlu saitēm. Atkārtoti nosūtot to pašu iesniegumu, forma atgriež esošo numuru.
 
-Viena atskaite attiecas uz vienu darba pozīciju. Stundas redzamas darbu žurnālā pie izvēlētās Forma 2 pozīcijas. Vairāku darbu ievade vienā formā un atlikušā apjoma aprēķins ir atsevišķi soļi.
+Viena atskaite attiecas uz vienu darba pozīciju. Stundas redzamas darbu žurnālā pie izvēlētās Forma 2 pozīcijas.
+
+## Forma 2 pozīcijas apjoma limits
+
+Aktīvās Forma 2 tāmes pozīcijā atlikumu samazina ar to sasaistītie SB Stomme ieraksti no WhatsApp un vadītāja žurnāla ievades, arī tie, kas vēl gaida apstiprinājumu. Limitu rēķina pozīcijas mērvienībā. WhatsApp un darbu žurnālā rādās brīdinājums, kad atlikuši 10 % vai mazāk. Jauna darba apjomu virs 100 % serveris noraida, pārbaudot atlikumu arī galīgās saglabāšanas laikā. Darbu žurnāls parāda pārsniegumu, ja pozīcijas plāns vēlāk samazināts zem jau iesniegtā apjoma.
+
+Pilotā kopīgu WhatsApp darbu atpazīst pēc vienādas Forma 2 pozīcijas, darba datuma, vietas, mērvienības un apjoma. Ja trīs darbinieki iesniedz vienu kopīgu 100 m² darbu, tas izmanto 100 m² no plāna, un katram saglabājas savas stundas. Procenti no zonas joprojām ir ziņojums par zonas izpildi. Tos var pieskaitīt plānotajam apjomam pēc tam, kad ir zināms zonas apjoms attiecīgajā mērvienībā. Ja vienā vietā vienā datumā var būt divi atšķirīgi darbi ar vienādu apjomu, identisku pieteikumu atšķiršanai vajadzīga skaidra piesaiste kopīgā darba ierakstam.
 
 ## Darba laiks pa Forma 2 pozīcijām
 
 Atveriet darbu žurnālu un izvēlieties datumu intervālu. Skatā **Pa darbiem** atveriet Forma 2 pozīciju, lai redzētu tās saistītos ierakstus. Skatā **Ieraksti** var atlasīt arī rindas bez Forma 2 piesaistes.
 
 Apstiprinātais un gaidošais laiks tiek rādīts pa pozīcijām. Vēsturiskos ilgumus var apskatīt pie ierakstiem. Dienas vai brigādes ilgums kopsummās netiek pieskaitīts darbinieku laikam. Normas salīdzinājumā iekļauj apstiprinātus darbinieku ierakstus, kuru apjoms ir zināms, atbilst pozīcijas mērvienībai un nav ziņots kā kopīgs. Atšķirība ir salīdzināmais faktiskais laiks mīnus apjoms, kas reizināts ar Forma 2 laika normu.
+
+## Projektu izvēle WhatsApp
+
+Paredzētā secība ir **Iesniegt darbu → Projekts → Darbs un vieta → Pārskats**. Ja darbiniekam ir viens apstiprināts projekts, var uzreiz atvērt darba formu. Vairāku projektu gadījumā izvēlnē jāparāda tikai darbiniekam piešķirtie projekti. Darba forma un tās parakstītā sesija paliek piesaistīta izvēlētajam projektam, arī ja darbinieks pēc tam atver citu atskaiti.
+
+Lomas tabula jau atļauj vienam darbiniekam piesaistīt vairākus projektus. Vispirms jāpārveido pilota piešķiršana un piekļuves pārbaude, kas šobrīd balstās uz vienu testa projektu un `workers.siteId`. Pieņemšanas pārbaudē viens testa darbinieks vienā dienā iesniedz darbus divos MyOrg projektos. Katrā izvēlnē ir attiecīgā projekta Forma 2 pozīcijas un vietas, un saglabātie ieraksti izmanto attiecīgā projekta atlikumu. Jāpārbauda arī piekļuves atsaukšana pēc formas atvēršanas.
 
 ## Izolācija
 

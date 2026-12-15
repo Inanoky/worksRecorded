@@ -1,5 +1,6 @@
 import "server-only";
 import { approvedActor } from "@/flows/sbstomme-construction/access";
+import { getSbStommeOwnerAccess } from "@/flows/sbstomme-construction/owner-access";
 import { projectPermissions } from "@/flows/sbstomme-construction/permissions";
 import { resolveFlowModuleKeyForRuntime } from "@/lib/flows/resolve-flow-module-server";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
@@ -12,6 +13,13 @@ export async function requireForma2FlowAccess(
 	sbStommeAccess?: "read" | "write",
 ) {
 	const flow = await resolveFlowModuleKeyForRuntime({ siteId, organizationId });
+	if (
+		flow !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION &&
+		sbStommeAccess === "read" &&
+		(await getSbStommeOwnerAccess(userId, organizationId))
+	) {
+		return { sbStomme: true };
+	}
 	if (flow === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION)
 		return { sbStomme: false };
 

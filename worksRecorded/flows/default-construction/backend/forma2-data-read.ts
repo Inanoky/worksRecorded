@@ -26,6 +26,7 @@ import {
 	diaryMetadata,
 	diaryRecordScope,
 } from "@/flows/sbstomme-construction/diary-record";
+import { sharedWorkerQuantities } from "@/flows/sbstomme-construction/shared-work";
 import {
 	type FimaActDiaryRecord,
 	type FimaActSite,
@@ -366,6 +367,7 @@ export async function loadDefaultConstructionForma2Data(
 						Photos: options.includeDiaryDetails === true,
 						TimeInvolved: true,
 						evalMetadata: true,
+						workerId: Boolean(sbStommeOrganizationId),
 					},
 				}),
 			),
@@ -420,6 +422,9 @@ export async function loadDefaultConstructionForma2Data(
 	const measured = await measure("drawingQuantities", () =>
 		measuredQuantitiesFor(siteId, config, options.includeDrawingQuantities),
 	);
+	const quantityShares = sbStommeOrganizationId
+		? sharedWorkerQuantities(workRows)
+		: null;
 	const workSources: Forma2ActualSource[] = workRows
 		.filter((row) => text(row.Works))
 		.map((row) => {
@@ -436,13 +441,17 @@ export async function loadDefaultConstructionForma2Data(
 					? nullableNumber(row.TimeInvolved)
 					: recordedHours;
 			const unit = text(row.Units, 40);
+			const quantityShare = quantityShares?.get(row.id);
 			const drawingQuantity =
+				quantityShare === undefined &&
 				usesForma2DrawingQuantities(config) &&
 				normalizeForma2QuantityUnit(unit) === "m2";
+			const reportedQuantity =
+				quantityShare ?? parseDefaultConstructionQuantity(row.Amounts);
 			const quantity = drawingQuantity
 				? (measured.get(row.id)?.quantity ?? null)
 				: capture?.form || capture?.management
-					? parseDefaultConstructionQuantity(row.Amounts)
+					? reportedQuantity
 					: getForma2DiaryQuantity(row, config);
 			const cost = calculateDefaultConstructionWorkCost({
 				setting,
@@ -466,7 +475,7 @@ export async function loadDefaultConstructionForma2Data(
 				date: isoDate(row.Date),
 				unit,
 				quantity,
-				reportedQuantity: parseDefaultConstructionQuantity(row.Amounts),
+				reportedQuantity,
 				...(drawingQuantity ? { quantitySource: "drawing" as const } : {}),
 				...(config.otherSettings?.beginSalaryAllocation?.costSource ===
 				"begin-report"

@@ -2,12 +2,20 @@ import "server-only";
 import { prisma } from "@/lib/utils/db";
 import { sendMetaGraphMessage } from "@/lib/utils/whatsapp-helpers/meta/sender";
 import { getMetaReplyContext } from "@/lib/utils/whatsapp-helpers/shared/sender";
+import { summarizeDiaryChanges } from "./diary-change-display";
+import { readDiaryEditHistory } from "./diary-edit-history";
 import { diaryEntryRevision } from "./diary-record";
 import { canChangeEntry } from "./permissions";
+import {
+  type WorkerLanguage,
+  workerLocale,
+  workerText,
+} from "./whatsapp-language";
 import {
   approvedReportMessage,
   findWorkerReport,
   type WorkerReportScope,
+  workerReportEditedAt,
   workerReportWhere,
 } from "./work-form-report";
 import {
@@ -22,12 +30,28 @@ import {
 } from "./worker-menu-actions";
 
 const pageSize = 8;
-const reportDate = new Intl.DateTimeFormat("lv-LV", {
-  timeZone: "Europe/Riga",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
+type MenuScope = WorkerReportScope & { language: WorkerLanguage };
+
+function replies(language: WorkerLanguage) {
+  return {
+    menu: {
+      id: workerMenuReplies.menu.id,
+      title: workerText(language, "menu"),
+    },
+    new: {
+      id: workerMenuReplies.new.id,
+      title: workerText(language, "submitWork"),
+    },
+    list: {
+      id: workerMenuReplies.list.id,
+      title: workerText(language, "myReports"),
+    },
+    help: {
+      id: workerMenuReplies.help.id,
+      title: workerText(language, "help"),
+    },
+  };
+}
 
 async function sendInteractive(
   recipient: string,
@@ -54,31 +78,35 @@ function sendButtons(
   });
 }
 
-export function sendWorkerMenu(recipient: string, text = "Ko vēlies darīt?") {
+export function sendWorkerMenu(
+  recipient: string,
+  language: WorkerLanguage,
+  text = workerText(language, "chooseAction"),
+) {
+  const buttons = replies(language);
   return sendButtons(recipient, text, [
-    workerMenuReplies.new,
-    workerMenuReplies.list,
-    workerMenuReplies.help,
+    buttons.new,
+    buttons.list,
+    buttons.help,
   ]);
 }
 
 function sendWorkForm(
   recipient: string,
-  scope: WorkerReportScope,
+  scope: MenuScope,
   edit?: { id: string; revision: string },
 ) {
   const config = getWorkFormConfig();
+  const { language } = scope;
   if (!config) {
-    return sendButtons(recipient, "Darba forma pašlaik nav pieejama.", [
-      workerMenuReplies.menu,
+    return sendButtons(recipient, workerText(language, "formUnavailable"), [
+      replies(language).menu,
     ]);
   }
   return sendInteractive(recipient, {
     type: "flow",
     body: {
-      text: edit
-        ? "Pārbaudi un labo iesniegtā darba datus."
-        : "Norādi stundas, paveikto darbu un fotoattēlus.",
+      text: workerText(language, edit ? "editInvite" : "formInvite"),
     },
     action: {
       name: "flow",
@@ -86,7 +114,7 @@ function sendWorkForm(
         flow_message_version: "3",
         flow_id: config.flowId,
         flow_token: issueWorkFormToken({ ...scope, edit }, config),
-        flow_cta: edit ? "Atvērt labojumu" : "Atvērt darba formu",
+        flow_cta: workerText(language, edit ? "openEdit" : "openForm"),
         flow_action: "data_exchange",
         mode: config.mode,
       },
@@ -94,27 +122,46 @@ function sendWorkForm(
   });
 }
 
-function workTitle(work: string | null, limit: number) {
-  const text = work?.replace(/\s+/gu, " ").trim() || "Darbs";
+function shorten(text: string, limit: number) {
   const characters = Array.from(text);
   return characters.length <= limit
     ? text
     : `${characters.slice(0, limit - 1).join("")}…`;
 }
 
-function status(approvedAt: Date | null) {
-  return approvedAt ? "Apstiprināts" : "Gaida apstiprinājumu";
+function workTitle(
+  language: WorkerLanguage,
+  work: string | null,
+  limit: number,
+) {
+  return shorten(
+    work?.replace(/\s+/gu, " ").trim() || workerText(language, "noWork"),
+    limit,
+  );
 }
 
-function dateLabel(date: Date | null) {
-  return date ? reportDate.format(date) : "Datums nav norādīts";
+function status(language: WorkerLanguage, approvedAt: Date | null) {
+  return workerText(language, approvedAt ? "approved" : "awaitingApproval");
+}
+
+function dateLabel(language: WorkerLanguage, date: Date | null) {
+  return date
+    ? new Intl.DateTimeFormat(workerLocale(language), {
+        timeZone: "Europe/Riga",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(date)
+    : workerText(language, "noDate");
 }
 
 async function sendReportList(
   recipient: string,
-  scope: WorkerReportScope,
+  scope: MenuScope,
   before?: number,
 ) {
+  const { language } = scope;
+  const buttons = replies(language);
   const entries = await prisma.sitediaryrecords.findMany({
     where: {
       ...workerReportWhere(scope),
@@ -125,6 +172,7 @@ async function sendReportList(
       Date: true,
       Works: true,
       sbStommeApprovedAt: true,
+      evalMetadata: true,
     },
     orderBy: { diaryNumber: "desc" },
     take: pageSize + 1,
@@ -132,56 +180,64 @@ async function sendReportList(
   if (!entries.length) {
     return sendButtons(
       recipient,
-      before ? "Vecāku ierakstu nav." : "Tev vēl nav iesniegtu darbu.",
-      [
-        ...(before ? [workerMenuReplies.list] : [workerMenuReplies.new]),
-        workerMenuReplies.menu,
-      ],
+      workerText(language, before ? "noOlderReports" : "noReports"),
+      [before ? buttons.list : buttons.new, buttons.menu],
     );
   }
   const page = entries.slice(0, pageSize);
   const rows: { id: string; title: string; description?: string }[] = page.map(
     (entry) => {
-      const date = dateLabel(entry.Date);
-      const state = status(entry.sbStommeApprovedAt);
-      const work = workTitle(entry.Works, 72 - date.length - state.length - 6);
+      const date = dateLabel(language, entry.Date);
+      const state = status(language, entry.sbStommeApprovedAt);
+      const edited = workerReportEditedAt(entry)
+        ? ` · ${workerText(language, "edited")}`
+        : "";
+      const work = workTitle(
+        language,
+        entry.Works,
+        72 - date.length - state.length - edited.length - 6,
+      );
       return {
         id: workerRecordReplyId("view", entry.diaryNumber),
-        title: `Ieraksts Nr. ${entry.diaryNumber}`,
-        description: `${date} · ${work} · ${state}`,
+        title: workerText(language, "reportNumber", {
+          number: entry.diaryNumber,
+        }),
+        description: `${date} · ${work} · ${state}${edited}`,
       };
     },
   );
   if (entries.length > pageSize) {
     rows.push({
       id: workerRecordReplyId("before", page[page.length - 1].diaryNumber),
-      title: "Vecāki ieraksti",
+      title: workerText(language, "olderReports"),
     });
   }
-  rows.push(workerMenuReplies.menu);
+  rows.push(buttons.menu);
   return sendInteractive(recipient, {
     type: "list",
-    body: { text: "Izvēlies iesniegto darbu." },
+    body: { text: workerText(language, "chooseReport") },
     action: {
-      button: "Mani ieraksti",
-      sections: [{ title: "Mani ieraksti", rows }],
+      button: buttons.list.title,
+      sections: [{ title: buttons.list.title, rows }],
     },
   });
 }
 
 async function sendReportDetails(
   recipient: string,
-  scope: WorkerReportScope,
+  scope: MenuScope,
   kind: "view" | "edit",
   diaryNumber: number,
 ) {
+  const { language } = scope;
+  const buttons = replies(language);
   const entry = await findWorkerReport(prisma, scope, { diaryNumber });
-  const navigation = [workerMenuReplies.list, workerMenuReplies.menu];
-  const editRecovery = [workerMenuReplies.new, ...navigation];
+  const navigation = [buttons.list, buttons.menu];
+  const editRecovery = [buttons.new, ...navigation];
   if (!entry)
     return sendButtons(
       recipient,
-      "Ieraksts nav pieejams.",
+      workerText(language, "entryUnavailable"),
       kind === "edit" ? editRecovery : navigation,
     );
   const mayEdit = canChangeEntry(
@@ -193,7 +249,7 @@ async function sendReportDetails(
     if (!mayEdit)
       return sendButtons(
         recipient,
-        approvedReportMessage(diaryNumber),
+        approvedReportMessage(diaryNumber, language),
         editRecovery,
       );
     return sendWorkForm(recipient, scope, {
@@ -201,33 +257,47 @@ async function sendReportDetails(
       revision: diaryEntryRevision(entry),
     });
   }
-  return sendButtons(
-    recipient,
-    [
-      `Ieraksts Nr. ${diaryNumber} · ${dateLabel(entry.Date)}`,
-      workTitle(entry.Works, 650),
-      status(entry.sbStommeApprovedAt),
-    ].join("\n"),
-    [
-      ...(mayEdit
-        ? [{ id: workerRecordReplyId("edit", diaryNumber), title: "Labot" }]
-        : []),
-      ...navigation,
-    ],
-  );
+  const latestEdit = readDiaryEditHistory(entry).at(-1);
+  const editedAt = workerReportEditedAt(entry);
+  const details = [
+    `${workerText(language, "reportNumber", { number: diaryNumber })} · ${dateLabel(language, entry.Date)}`,
+    workTitle(language, entry.Works, 650),
+    status(language, entry.sbStommeApprovedAt),
+    ...(editedAt
+      ? [
+          `${workerText(language, "edited")} · ${dateLabel(language, new Date(editedAt))}`,
+        ]
+      : []),
+    ...(latestEdit
+      ? [summarizeDiaryChanges(language, latestEdit.changes)]
+      : []),
+  ];
+  return sendButtons(recipient, shorten(details.join("\n"), 1024), [
+    ...(mayEdit
+      ? [
+          {
+            id: workerRecordReplyId("edit", diaryNumber),
+            title: workerText(language, "edit"),
+          },
+        ]
+      : []),
+    ...navigation,
+  ]);
 }
 
 export async function handleWorkerMenuAction(
   recipient: string,
-  scope: WorkerReportScope,
+  scope: MenuScope,
   action: WorkerMenuAction,
 ) {
+  const { language } = scope;
   switch (action.kind) {
     case "menu":
       return sendWorkerMenu(
         recipient,
+        language,
         action.showAccess
-          ? "Piekļuve apstiprināta. Ko vēlies darīt?"
+          ? `${workerText(language, "accessApproved")} ${workerText(language, "chooseAction")}`
           : undefined,
       );
     case "new":
@@ -252,10 +322,12 @@ export async function handleWorkerMenuAction(
       return sendButtons(
         recipient,
         [
-          `Tavs projekts — ${site?.name.slice(0, 200) || "SB Stomme"}.`,
-          "Lai labotu iesniegumu, atver “Mani ieraksti”, izvēlies darbu un nospied “Labot”. Labot vari līdz vadītāja apstiprinājumam.",
+          workerText(language, "projectHelp", {
+            project: site?.name.slice(0, 200) || "SB Stomme",
+          }),
+          workerText(language, "editHelp"),
         ].join("\n\n"),
-        [workerMenuReplies.menu],
+        [replies(language).menu],
       );
     }
     case "complete": {
@@ -272,7 +344,11 @@ export async function handleWorkerMenuAction(
         diaryNumber: action.diaryNumber,
       });
       if (entry?.id === (session.edit?.id ?? session.nonce))
-        return sendWorkerMenu(recipient);
+        return sendWorkerMenu(
+          recipient,
+          language,
+          session.edit ? workerText(language, "editedTitle") : undefined,
+        );
     }
   }
 }

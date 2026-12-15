@@ -37,6 +37,7 @@ type DashboardNavigationOptions = {
 	organizationLanguage?: string | null;
 	canAccessAiEvals?: boolean;
 	canAccessFlowConfigAdmin?: boolean;
+	canAccessSbStommeOwner?: boolean;
 	flowModuleKey?: FlowModuleKey | null;
 };
 
@@ -56,6 +57,7 @@ export function useDashboardNavigation({
 	organizationLanguage,
 	canAccessAiEvals = false,
 	canAccessFlowConfigAdmin = false,
+	canAccessSbStommeOwner = false,
 	flowModuleKey = null,
 }: DashboardNavigationOptions) {
 	const { projectId, projectName, setProject } = useProject();
@@ -102,6 +104,7 @@ export function useDashboardNavigation({
 			getNavLinks(organizationLanguage, {
 				canAccessAiEvals,
 				canAccessFlowConfigAdmin,
+				canAccessSbStommeOwner,
 				flowModuleKey,
 				organizationId,
 			}).map((item) => ({
@@ -111,6 +114,7 @@ export function useDashboardNavigation({
 		[
 			canAccessAiEvals,
 			canAccessFlowConfigAdmin,
+			canAccessSbStommeOwner,
 			flowModuleKey,
 			organizationId,
 			organizationLanguage,
@@ -224,7 +228,9 @@ export function useDashboardNavigation({
 
 	useEffect(() => {
 		const isAboveProject =
-			pathname === "/dashboard" || pathname === "/dashboard/sites";
+			pathname === "/dashboard" ||
+			pathname === "/dashboard/sites" ||
+			pathname === "/dashboard/owner";
 		if (isAboveProject && (projectId || projectName)) setProject("", "");
 	}, [pathname, projectId, projectName, setProject]);
 

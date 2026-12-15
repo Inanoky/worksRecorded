@@ -51,6 +51,7 @@ export function getNavLinks(
 	options?: {
 		canAccessAiEvals?: boolean;
 		canAccessFlowConfigAdmin?: boolean;
+		canAccessSbStommeOwner?: boolean;
 		flowModuleKey?: FlowModuleKey | null;
 		organizationId?: string | null;
 	},
@@ -63,6 +64,9 @@ export function getNavLinks(
 		options.organizationId === LIMENI_ORGANIZATION_ID;
 
 	const links: GlobalNavLink[] = [
+		...(options?.canAccessSbStommeOwner
+			? [{ name: "Owner", href: "/dashboard/owner", icon: ChartNoAxesCombined }]
+			: []),
 		...(isTgem
 			? []
 			: [{ name: t.projects, href: "/dashboard/sites", icon: HardHat }]),

@@ -13,6 +13,7 @@ import { getDefaultConstructionProductivitySettings } from "@/flows/default-cons
 import { plannerToday } from "@/flows/default-construction/planner/model";
 import { approvedActor } from "@/flows/sbstomme-construction/access";
 import { readSbStommeDiary } from "@/flows/sbstomme-construction/diary-data";
+import { appendDiaryEdit } from "@/flows/sbstomme-construction/diary-edit-history";
 import {
   type DiaryPosition,
   diaryContentVersion,
@@ -29,6 +30,11 @@ import {
   pilotSiteId,
 } from "@/flows/sbstomme-construction/scope";
 import { getProjectWorkLocations } from "@/flows/sbstomme-construction/work-form";
+import {
+  fitsWorkQuantityBudget,
+  readWorkQuantityReports,
+  workQuantityUsage,
+} from "@/flows/sbstomme-construction/work-quantity-budget";
 import { getAuthorizedProjectSite } from "@/lib/projects/authorized-project-site";
 import {
   fetchSiteWeatherDay,
@@ -255,12 +261,11 @@ export async function getSbStommeDiaryEditor(siteId: string, entryId?: string) {
   );
 }
 
-function validAmount(amount: number | null, unit: string, cap: number | null) {
+function validAmount(amount: number | null, unit: string) {
   if (amount === null) return true;
   if (unit === "%") return amount <= 100;
   return (
-    (cap === null || amount <= cap) &&
-    (normalizeForma2QuantityUnit(unit) !== "gab" || Number.isInteger(amount))
+    normalizeForma2QuantityUnit(unit) !== "gab" || Number.isInteger(amount)
   );
 }
 
@@ -268,7 +273,8 @@ export async function saveSbStommeDiaryEntry(
   siteId: string,
   values: SbStommeDiaryInput,
 ) {
-  const { id } = await requireUser();
+  const { id, given_name, family_name } = await requireUser();
+  const editorName = [given_name, family_name].filter(Boolean).join(" ").trim();
   const input = editSchema.safeParse(values).data;
   if (!input) return failed("Pārbaudiet darba datumu, ilgumu un apjomu.");
 
@@ -332,17 +338,71 @@ export async function saveSbStommeDiaryEntry(
         contract && input.unit !== "%"
           ? contract.unit
           : input.unit || choice?.unit || null;
-      if (!validAmount(input.amount, unit ?? "", contract?.cap ?? null))
+      if (!validAmount(input.amount, unit ?? ""))
         return failed(
           "Pārbaudiet ievadīto apjomu un izvēlētās pozīcijas plānu.",
         );
+
+      if (
+        contract?.position &&
+        contract.cap !== null &&
+        unit &&
+        input.amount !== null &&
+        input.amount > 0 &&
+        normalizeForma2QuantityUnit(unit) ===
+          normalizeForma2QuantityUnit(contract.unit)
+      ) {
+        const reports = await readWorkQuantityReports(
+          tx,
+          { siteId, organizationId },
+          { excludingId: record?.id, positionId: contract.position.positionId },
+        );
+        const usage = workQuantityUsage(reports, contract.position.documentId);
+        const budget = usage.budgetFor(
+          contract.position.positionId,
+          unit,
+          contract.cap,
+        );
+        if (
+          budget &&
+          !fitsWorkQuantityBudget(
+            budget,
+            usage.occurrences,
+            {
+              position: contract.position,
+              date: input.date,
+              location: input.location,
+              quantity: input.amount,
+              unit,
+              shared: Boolean(record?.workerId && previous.form),
+            },
+            record,
+          )
+        ) {
+          const remaining = new Intl.NumberFormat("lv-LV", {
+            maximumFractionDigits: 6,
+          }).format(budget.remaining);
+          return failed(`Atlikušais apjoms ${remaining} ${unit}.`);
+        }
+      }
 
       const location = input.location || null;
       const date =
         record?.Date?.toISOString().slice(0, 10) === input.date
           ? record.Date
           : new Date(`${input.date}T00:00:00.000Z`);
-      const data = {
+      const savedAt = new Date().toISOString();
+      const metadata = {
+        ...previous.stored,
+        sbStommeManagement: {
+          ownWork: record ? (previous.management?.ownWork ?? false) : true,
+          weather: input.weather || null,
+          ...(position === undefined ? {} : { position }),
+          savedByUserId: id,
+          savedAt,
+        },
+      };
+      const fields = {
         Date: date,
         Works: choice?.name ?? record?.Works ?? null,
         Location: location,
@@ -350,15 +410,20 @@ export async function saveSbStommeDiaryEntry(
         Amounts: input.amount,
         Units: unit,
         Comments: input.comments || null,
+      };
+      const history = record
+        ? appendDiaryEdit(
+            record,
+            { ...record, ...fields, evalMetadata: metadata },
+            { kind: "user", id, ...(editorName ? { name: editorName } : {}) },
+            savedAt,
+          )
+        : [];
+      const data = {
+        ...fields,
         evalMetadata: {
-          ...previous.stored,
-          sbStommeManagement: {
-            ownWork: record ? (previous.management?.ownWork ?? false) : true,
-            weather: input.weather || null,
-            ...(position === undefined ? {} : { position }),
-            savedByUserId: id,
-            savedAt: new Date().toISOString(),
-          },
+          ...metadata,
+          ...(history.length ? { sbStommeEditHistory: history } : {}),
         },
         sbStommeApprovedAt: null,
         sbStommeApprovedByUserId: null,

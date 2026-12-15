@@ -19,6 +19,7 @@ const mockTx = {
   analytics: { findUnique: jest.fn() },
   sitediaryrecords: {
     findFirst: jest.fn(),
+    findMany: jest.fn(),
     create: jest.fn(),
     update: jest.fn(),
   },
@@ -58,6 +59,7 @@ const snapshot = { projectName: "Project", tasks: [], entries: [] };
 
 beforeEach(() => {
   jest.resetAllMocks();
+  mockTx.sitediaryrecords.findMany.mockResolvedValue([]);
   jest.mocked(getAuthorizedProjectSite).mockResolvedValue({
     id: "project",
     name: "Project",
@@ -262,6 +264,17 @@ describe("SB Stomme darbu vadītāja žurnāls", () => {
       Comments: "Darbs pabeigts",
       sbStommeApprovedAt: null,
       sbStommeApprovedByUserId: null,
+      evalMetadata: {
+        sbStommeEditHistory: [
+          expect.objectContaining({
+            actor: { kind: "user", id: "viewer" },
+            changes: expect.arrayContaining([
+              expect.objectContaining({ field: "duration", after: 195 }),
+              expect.objectContaining({ field: "quantity", after: "3 gab" }),
+            ]),
+          }),
+        ],
+      },
     });
     expect(edited).not.toHaveProperty("workerId");
     expect(edited).not.toHaveProperty("userId");
@@ -315,6 +328,28 @@ describe("SB Stomme darbu vadītāja žurnāls", () => {
       "Nav piekļuves",
     );
     expect(mockTx.sitediaryrecords.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects a web quantity that would use volume already reserved by a worker report", async () => {
+    mockTx.sitediaryrecords.findFirst.mockResolvedValue(null);
+    mockTx.sitediaryrecords.findMany.mockResolvedValue([
+      { ...record, Amounts: 3 },
+    ]);
+    await expect(
+      saveSbStommeDiaryEntry("pilot", { ...entryInput, amount: "2" }),
+    ).resolves.toMatchObject({
+      ok: false,
+      message: expect.stringContaining("Atlikušais apjoms 1 gab"),
+    });
+    expect(mockTx.sitediaryrecords.create).not.toHaveBeenCalled();
+    expect(mockTx.sitediaryrecords.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          siteId: "pilot",
+          organizationId: DEIVIDS_ORGANIZATION_ID,
+        }),
+      }),
+    );
   });
 
   it("does not offer an approval to an unapproved user or for a report without a completed work entry", async () => {

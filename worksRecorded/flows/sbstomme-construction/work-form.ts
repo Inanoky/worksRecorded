@@ -6,20 +6,38 @@ import {
   normalizeDefaultConstructionForma2State,
 } from "@/flows/default-construction/lib/forma2-analytics";
 import { normalizeForma2QuantityUnit } from "@/flows/default-construction/lib/forma2-quantities";
+import {
+  type WorkerLanguage,
+  workerLocale,
+  workerText,
+} from "./whatsapp-language";
+import {
+  fitsWorkQuantityBudget,
+  type QuantityReport,
+  type WorkQuantityBudget,
+  workQuantityUsage,
+} from "./work-quantity-budget";
 
 const maxOptions = 200;
 const quickDurations = [
   15, 30, 45, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330, 360, 390, 420,
   450, 480, 510, 540, 570, 600,
 ];
-const amountFormat = new Intl.NumberFormat("lv-LV", {
-  maximumFractionDigits: 3,
-});
-const defaultQuantityFields = {
-  quantity_label: "Izpildītais apjoms",
-  quantity_hint: "Izvēlieties darbu, lai redzētu mērvienību.",
-  whole_units: false,
-};
+const workLabels = {
+  date: "dateLabel",
+  work: "workLabel",
+  location: "locationLabel",
+  duration: "durationLabel",
+  hours: "hoursLabel",
+  hoursHint: "hoursHint",
+  minutes: "minutesLabel",
+  minutesHint: "minutesHint",
+  quantityKind: "quantityKind",
+  percent: "percentLabel",
+  percentHint: "percentHint",
+  photos: "photosLabel",
+  review: "previewButton",
+} as const;
 const workDate = z.string().date();
 
 export const workFormScreens = {
@@ -53,27 +71,40 @@ function flowOption(id: string, title: string) {
   };
 }
 
-function quantityFields(unit: string, plannedQuantity: number | null) {
+function quantityFields(
+  language: WorkerLanguage,
+  unit: string,
+  plannedQuantity: number | null,
+  amountFormat: Intl.NumberFormat,
+  budget: WorkQuantityBudget | null,
+) {
   const wholeUnits = normalizeForma2QuantityUnit(unit) === "gab";
   const shortUnit = Array.from(unit).slice(0, 12).join("");
-  const hint = wholeUnits
-    ? "Ievadiet veselu skaitli."
-    : "Decimāldaļai lietojiet komatu vai punktu.";
+  const hint = workerText(language, wholeUnits ? "integerHint" : "decimalHint");
   const planHint =
     plannedQuantity === null
       ? hint
-      : `${hint} Plānotais apjoms ${amountFormat.format(plannedQuantity)}.`;
+      : `${hint} ${workerText(language, "planned", { amount: amountFormat.format(plannedQuantity) })}`;
+  const budgetHint =
+    budget?.status === "near"
+      ? `${workerText(language, "nearQuantityLimit")}. ${workerText(language, "remaining", { amount: amountFormat.format(budget.remaining) })} ${shortUnit}.`
+      : budget?.status === "full" || budget?.status === "over"
+        ? workerText(language, "quantityLimitReached")
+        : planHint;
   return {
-    quantity_label: `Apjoms (${shortUnit})`,
-    quantity_hint: planHint.length <= 80 ? planHint : hint,
+    quantity_label: workerText(language, "quantityLabel", { unit: shortUnit }),
+    quantity_hint: budgetHint.length <= 80 ? budgetHint : hint,
     whole_units: wholeUnits,
   };
 }
 
-function durationLabel(minutes: number) {
+function durationLabel(language: WorkerLanguage, minutes: number) {
   const hours = Math.floor(minutes / 60);
   const remainder = minutes % 60;
-  return [hours ? `${hours} h` : "", remainder ? `${remainder} min` : ""]
+  return [
+    hours ? `${hours} ${workerText(language, "hoursUnit")}` : "",
+    remainder ? `${remainder} ${workerText(language, "minutesUnit")}` : "",
+  ]
     .filter(Boolean)
     .join(" ");
 }
@@ -111,11 +142,21 @@ export function buildWorkFormCatalog(args: {
   schema: string | null;
   siteDiaryRecordsMap: unknown;
   analytics: unknown;
+  language?: WorkerLanguage;
+  records?: QuantityReport[];
 }) {
   const { document } = normalizeDefaultConstructionForma2State(
     asRecord(args.analytics)[DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY],
   );
   if (!document) return null;
+  const language = args.language ?? "lv";
+  const amountFormat = new Intl.NumberFormat(workerLocale(language), {
+    maximumFractionDigits: 3,
+  });
+  const { occurrences, budgetFor } = workQuantityUsage(
+    args.records ?? [],
+    document.id,
+  );
 
   const work = document.positions
     .filter(
@@ -138,7 +179,24 @@ export function buildWorkFormCatalog(args: {
       const plannedQuantity = Number.isFinite(position.plannedQuantity)
         ? position.plannedQuantity
         : null;
-      const quantityInput = quantityFields(unit, plannedQuantity);
+      const budget = budgetFor(position.id, unit, plannedQuantity);
+      const remaining = budget?.remaining ?? null;
+      const quantityInput = quantityFields(
+        language,
+        unit,
+        plannedQuantity,
+        amountFormat,
+        budget,
+      );
+      const unitDescription = shortenOptionText(unit, 40);
+      const remainingDescription =
+        remaining === null
+          ? ""
+          : `, ${workerText(language, "remaining", { amount: amountFormat.format(remaining) })}${budget?.status === "near" ? `, ${workerText(language, "nearQuantityLimit")}` : ""}`;
+      const nameDescription =
+        option.title === label
+          ? ""
+          : `, ${shortenOptionText(name, 298 - Array.from(unitDescription + remainingDescription).length)}`;
       return {
         documentId: document.id,
         positionId: position.id,
@@ -146,13 +204,12 @@ export function buildWorkFormCatalog(args: {
         label,
         unit,
         plannedQuantity,
+        remaining,
+        budget,
         quantityInput,
         option: {
           ...option,
-          description:
-            option.title === label
-              ? unit.slice(0, 40)
-              : shortenOptionText(name, 300),
+          description: `${unitDescription}${nameDescription}${remainingDescription}`,
         },
       };
     });
@@ -170,6 +227,9 @@ export function buildWorkFormCatalog(args: {
   }
   return {
     project: args.name.trim().slice(0, 200) || "SB Stomme",
+    language,
+    amountFormat,
+    occurrences,
     work,
     locations,
   };
@@ -177,11 +237,18 @@ export function buildWorkFormCatalog(args: {
 
 type WorkFormCatalog = NonNullable<ReturnType<typeof buildWorkFormCatalog>>;
 
-function selectedWorkData(work?: WorkFormCatalog["work"][number]) {
+function selectedWorkData(
+  language: WorkerLanguage,
+  work?: WorkFormCatalog["work"][number],
+) {
   return {
-    ...(work?.quantityInput ?? defaultQuantityFields),
-    selected_work_name: work?.label ?? "Izvēlieties paveikto darbu.",
-    show_selected_work_name: Boolean(work && work.option.title !== work.label),
+    ...(work?.quantityInput ?? {
+      quantity_label: workerText(language, "defaultQuantity"),
+      quantity_hint: workerText(language, "chooseWorkForUnit"),
+      whole_units: false,
+    }),
+    selected_work_name: work?.label ?? workerText(language, "workLabel"),
+    show_selected_work_name: false,
   };
 }
 
@@ -223,6 +290,7 @@ const reportSchema = z.object({
 });
 
 export function workFormData(catalog: WorkFormCatalog, input?: unknown) {
+  const { language } = catalog;
   const values = asRecord(input);
   const work = catalog.work.find(({ option }) => option.id === values.work);
   const location = catalog.locations.find(
@@ -254,6 +322,16 @@ export function workFormData(catalog: WorkFormCatalog, input?: unknown) {
   ).data;
   return {
     project: catalog.project,
+    copy: Object.fromEntries(
+      Object.entries(workLabels).map(([field, caption]) => [
+        field,
+        workerText(language, caption),
+      ]),
+    ),
+    quantity_modes: [
+      { id: "units", title: workerText(language, "units") },
+      { id: "percent", title: workerText(language, "percent") },
+    ],
     works: catalog.work.map(({ option }) => option),
     works_with_quantity: catalog.work.map(({ option, quantityInput }) => ({
       ...option,
@@ -263,16 +341,16 @@ export function workFormData(catalog: WorkFormCatalog, input?: unknown) {
       ...work.option,
       "on-select-action": {
         name: "update_data",
-        payload: selectedWorkData(work),
+        payload: selectedWorkData(language, work),
       },
     })),
     locations: catalog.locations.map(({ option }) => option),
     durations: [
       ...quickDurations.map((minutes) => ({
         id: String(minutes),
-        title: durationLabel(minutes),
+        title: durationLabel(language, minutes),
       })),
-      { id: "custom", title: "Cits ilgums" },
+      { id: "custom", title: workerText(language, "customDuration") },
     ],
     default_date: date,
     default_quantity_kind: quantityKind,
@@ -292,7 +370,7 @@ export function workFormData(catalog: WorkFormCatalog, input?: unknown) {
             ? { count_quantity: quantity }
             : { quantity: String(quantity) }),
     },
-    ...selectedWorkData(work),
+    ...selectedWorkData(language, work),
   };
 }
 
@@ -310,11 +388,16 @@ function reportMinutes(report: z.infer<typeof reportSchema>) {
     : null;
 }
 
-export function checkWorkForm(catalog: WorkFormCatalog, input: unknown) {
+export function checkWorkForm(
+  catalog: WorkFormCatalog,
+  input: unknown,
+  previous?: QuantityReport | null,
+) {
+  const { language, amountFormat } = catalog;
   const parsed = reportSchema.safeParse(input);
   if (!parsed.success) {
     return {
-      error: "Pārbaudiet datumu, stundas, apjomu un fotoattēlu skaitu.",
+      error: workerText(language, "wrongInput"),
     };
   }
   const report = parsed.data;
@@ -325,7 +408,7 @@ export function checkWorkForm(catalog: WorkFormCatalog, input: unknown) {
     durationMinutes > 24 * 60
   ) {
     return {
-      error: "Darba laiks vienā atskaitē ir no 1 minūtes līdz 24 stundām.",
+      error: workerText(language, "wrongDuration"),
     };
   }
   const work = catalog.work.find(({ option }) => option.id === report.work);
@@ -334,7 +417,7 @@ export function checkWorkForm(catalog: WorkFormCatalog, input: unknown) {
   );
   if (!work || !location) {
     return {
-      error: "Darba vai vietas izvēle ir mainījusies. Izvēlieties to vēlreiz.",
+      error: workerText(language, "workOrPlaceChanged"),
     };
   }
   const percent = report.quantity_kind === "percent";
@@ -349,32 +432,53 @@ export function checkWorkForm(catalog: WorkFormCatalog, input: unknown) {
     percent &&
     (!amount.success || !Number.isInteger(amount.data) || amount.data > 100)
   ) {
-    return { error: "Ievadiet veselus procentus no 1 līdz 100." };
+    return { error: workerText(language, "wrongPercent") };
   }
-  if (!amount.success)
-    return { error: "Ievadiet apjomu, kas lielāks par nulli." };
+  if (!amount.success) return { error: workerText(language, "wrongAmount") };
   if (
     !percent &&
     work.quantityInput.whole_units &&
     !Number.isInteger(amount.data)
   ) {
-    return { error: `Mērvienībai ${work.unit} ievadiet veselu skaitli.` };
+    return { error: workerText(language, "wrongInteger", { unit: work.unit }) };
   }
+  const unit = percent ? "%" : work.unit;
   if (
     !percent &&
+    work.budget &&
     work.plannedQuantity !== null &&
-    amount.data > work.plannedQuantity
+    !fitsWorkQuantityBudget(
+      work.budget,
+      catalog.occurrences,
+      {
+        position: work,
+        date: report.work_date,
+        location: location.name,
+        quantity: amount.data,
+        unit,
+        shared: true,
+      },
+      previous,
+    )
   ) {
+    const exceedsPlan = amount.data > work.plannedQuantity;
     return {
-      error: `Apjoms pārsniedz šīs pozīcijas plānu (${amountFormat.format(work.plannedQuantity)} ${work.unit}).`,
+      error: workerText(
+        language,
+        exceedsPlan ? "exceedsPlan" : "exceedsRemaining",
+        {
+          amount: amountFormat.format(
+            exceedsPlan ? work.plannedQuantity : work.budget.remaining,
+          ),
+          unit,
+        },
+      ),
     };
   }
-
-  const unit = percent ? "%" : work.unit;
   const photoCount = new Set(report.photos?.map((photo) => photo.media_id))
     .size;
   if (photoCount !== (report.photos?.length ?? 0)) {
-    return { error: "Viens fotoattēls pievienots vairākas reizes." };
+    return { error: workerText(language, "repeatedPhoto") };
   }
   return {
     submission: {
@@ -391,10 +495,10 @@ export function checkWorkForm(catalog: WorkFormCatalog, input: unknown) {
     },
     preview: {
       project: catalog.project,
-      date_and_time: `${report.work_date} · ${durationLabel(durationMinutes)}`,
+      date_and_time: `${report.work_date} · ${durationLabel(language, durationMinutes)}`,
       work_and_quantity: `${work.label}\n${amountFormat.format(amount.data)} ${unit}`,
       location: location.name,
-      photos: `Atlasītie fotoattēli (${photoCount})`,
+      photos: workerText(language, "chosenPhotos", { count: photoCount }),
     },
   };
 }

@@ -221,6 +221,48 @@ it("keeps shared quantities and mismatched units out of the norm comparison whil
   ).toBe(true);
 });
 
+it("counts a matching WhatsApp quantity once and allocates it by worker hours", () => {
+  const form = {
+    sbStommeWorkForm: { documentId: "forma2-test", positionId: "p1" },
+  };
+  const { entries, tasks } = snapshot([
+    {
+      id: "original",
+      workerId: "one",
+      Amounts: 10,
+      TimeInvolved: 1,
+      evalMetadata: form,
+    },
+    {
+      id: "shared",
+      workerId: "two",
+      Amounts: 10,
+      TimeInvolved: 2,
+      evalMetadata: form,
+    },
+    {
+      id: "worker-three",
+      workerId: "three",
+      Amounts: 10,
+      TimeInvolved: 1,
+      evalMetadata: form,
+    },
+    {
+      id: "different-quantity",
+      workerId: "four",
+      Amounts: 11,
+      TimeInvolved: 1,
+      evalMetadata: form,
+    },
+  ]);
+  expect(entries.slice(0, 3).map((entry) => entry.quantityShare)).toEqual([
+    2.5, 5, 2.5,
+  ]);
+  expect(entries.slice(0, 3).every((entry) => entry.sharedQuantity)).toBe(true);
+  expect(entries[3]).toMatchObject({ quantity: 11, sharedQuantity: false });
+  expect(summarizeDiaryTasks(tasks, entries)[0].measured?.quantity).toBe(21);
+});
+
 it("leaves unlinked and split diary records separate and includes both date endpoints", () => {
   const { entries, tasks } = snapshot(
     [

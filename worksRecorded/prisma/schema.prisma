@@ -1207,6 +1207,7 @@ model SbStommeProjectMember {
   role          SbStommeProjectRole
   approvedAt    DateTime?
   approvedByUserId String?
+  whatsappLanguage String @default("lv")
 
   site   Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
   user   User?    @relation(fields: [userId], references: [id], onDelete: Cascade)

@@ -6,10 +6,11 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   getSbStommeTeam,
-  type MemberChange,
   setSbStommeMember,
+  setSbStommeWorkerLanguage,
 } from "@/server/actions/sbstomme-access";
 import { roleNames } from "./permissions";
+import { workerLanguage, workerLanguageLabels } from "./whatsapp-language";
 
 type Team = Awaited<ReturnType<typeof getSbStommeTeam>>;
 
@@ -40,15 +41,15 @@ function AccessRoster({ siteId }: { siteId: string }) {
     void refresh();
   }, [refresh]);
 
-  async function change(input: MemberChange) {
+  async function change(save: () => Promise<void>) {
     setBusy(true);
     setError("");
     try {
-      await setSbStommeMember(siteId, input);
+      await save();
       await refresh();
     } catch {
       setError(
-        "Neizdevās mainīt piekļuvi. Atjaunojiet sarakstu un mēģiniet vēlreiz.",
+        "Neizdevās saglabāt izmaiņas. Atjaunojiet sarakstu un mēģiniet vēlreiz.",
       );
       setBusy(false);
     }
@@ -129,16 +130,45 @@ function AccessRoster({ siteId }: { siteId: string }) {
                       Nav apstiprināts
                     </span>
                   )}
+                  <label className="flex items-center gap-2 text-xs">
+                    WhatsApp valoda
+                    <select
+                      className="rounded-md border bg-background px-2 py-1.5"
+                      aria-label={`WhatsApp valoda · ${worker.name}`}
+                      disabled={busy}
+                      value={worker.whatsappLanguage}
+                      onChange={(event) => {
+                        const language = workerLanguage(event.target.value);
+                        void change(() =>
+                          setSbStommeWorkerLanguage(
+                            siteId,
+                            worker.id,
+                            language,
+                          ),
+                        );
+                      }}
+                    >
+                      {Object.entries(workerLanguageLabels).map(
+                        ([id, label]) => (
+                          <option key={id} value={id}>
+                            {label}
+                          </option>
+                        ),
+                      )}
+                    </select>
+                  </label>
                   <Button
                     size="sm"
                     variant={worker.approvedAt ? "outline" : "default"}
                     disabled={busy || (!worker.approvedAt && !worker.phone)}
                     onClick={() =>
-                      change({
-                        kind: "worker",
-                        id: worker.id,
-                        role: worker.approvedAt ? null : "worker",
-                      })
+                      change(() =>
+                        setSbStommeMember(siteId, {
+                          kind: "worker",
+                          id: worker.id,
+                          role: worker.approvedAt ? null : "worker",
+                        }),
+                      )
                     }
                   >
                     {worker.approvedAt ? "Atsaukt piekļuvi" : "Apstiprināt"}
@@ -176,14 +206,16 @@ function AccessRoster({ siteId }: { siteId: string }) {
                         value={user.role ?? ""}
                         onChange={(event) => {
                           const role = event.target.value;
-                          change({
-                            kind: "user",
-                            id: user.id,
-                            role:
-                              role === "foreman" || role === "project_manager"
-                                ? role
-                                : null,
-                          });
+                          void change(() =>
+                            setSbStommeMember(siteId, {
+                              kind: "user",
+                              id: user.id,
+                              role:
+                                role === "foreman" || role === "project_manager"
+                                  ? role
+                                  : null,
+                            }),
+                          );
                         }}
                       >
                         <option value="">Bez piekļuves</option>

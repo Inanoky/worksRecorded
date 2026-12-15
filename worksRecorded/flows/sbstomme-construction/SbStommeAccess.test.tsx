@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import {
   getSbStommeTeam,
   setSbStommeMember,
+  setSbStommeWorkerLanguage,
 } from "@/server/actions/sbstomme-access";
 import { projectPermissions } from "./permissions";
 import { SbStommeAccess } from "./SbStommeAccess";
@@ -9,6 +10,7 @@ import { SbStommeAccess } from "./SbStommeAccess";
 jest.mock("@/server/actions/sbstomme-access", () => ({
   getSbStommeTeam: jest.fn(),
   setSbStommeMember: jest.fn(),
+  setSbStommeWorkerLanguage: jest.fn(),
 }));
 
 const actor = {
@@ -20,7 +22,13 @@ const team = {
   actor,
   permissions: projectPermissions(actor),
   workers: [
-    { id: "worker", name: "Jānis", phone: "+37120000001", approvedAt: null },
+    {
+      id: "worker",
+      name: "Jānis",
+      phone: "+37120000001",
+      approvedAt: null,
+      whatsappLanguage: "lv" as const,
+    },
   ],
   users: [
     {
@@ -64,7 +72,9 @@ it("approves a worker, reloads the roster and allows revocation", async () => {
 
 it("protects the current manager and clears the roster on loss of access", async () => {
   render(<SbStommeAccess siteId="pilot" />);
-  expect(await screen.findAllByRole("combobox")).toHaveLength(1);
+  expect(
+    await screen.findAllByRole("combobox", { name: /Loma projektā/ }),
+  ).toHaveLength(1);
   jest.mocked(getSbStommeTeam).mockRejectedValueOnce(new Error("denied"));
   fireEvent.change(screen.getByLabelText("Loma projektā · Ieva"), {
     target: { value: "foreman" },
@@ -78,4 +88,24 @@ it("protects the current manager and clears the roster on loss of access", async
   await waitFor(() =>
     expect(screen.queryByText("Jānis")).not.toBeInTheDocument(),
   );
+});
+
+it("sets the worker's WhatsApp language separately from approval", async () => {
+  render(<SbStommeAccess siteId="pilot" />);
+  const language = await screen.findByLabelText("WhatsApp valoda · Jānis");
+  jest.mocked(getSbStommeTeam).mockResolvedValueOnce({
+    ...team,
+    workers: [{ ...team.workers[0], whatsappLanguage: "ru" }],
+  });
+  fireEvent.change(language, { target: { value: "ru" } });
+  expect(setSbStommeWorkerLanguage).toHaveBeenCalledWith(
+    "pilot",
+    "worker",
+    "ru",
+  );
+  expect(setSbStommeMember).not.toHaveBeenCalled();
+  await waitFor(() => expect(language).toHaveValue("ru"));
+  expect(
+    await screen.findByRole("button", { name: "Apstiprināt" }),
+  ).toBeEnabled();
 });

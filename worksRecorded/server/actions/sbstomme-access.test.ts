@@ -18,7 +18,11 @@ jest.mock("@/lib/utils/requireUser", () => ({
   requireUser: async () => ({ id: "actor" }),
 }));
 
-import { getSbStommeTeam, setSbStommeMember } from "./sbstomme-access";
+import {
+  getSbStommeTeam,
+  setSbStommeMember,
+  setSbStommeWorkerLanguage,
+} from "./sbstomme-access";
 
 const worker = { kind: "worker", role: "worker", id: "w" } as const;
 const user = { kind: "user", role: "foreman", id: "u" } as const;
@@ -82,6 +86,26 @@ it("revokes without deleting the worker or unrelated project access", async () =
     where: { siteId: "site", workerId: "w", userId: null },
     data: { approvedAt: null, approvedByUserId: null },
   });
+});
+
+it("persists a pilot worker language without granting or revoking access", async () => {
+  await setSbStommeWorkerLanguage("site", "w", "en");
+  expect(mockDb.sbStommeProjectMember.upsert).toHaveBeenCalledWith({
+    where: { siteId_workerId: { siteId: "site", workerId: "w" } },
+    create: {
+      siteId: "site",
+      workerId: "w",
+      role: "worker",
+      whatsappLanguage: "en",
+    },
+    update: { whatsappLanguage: "en" },
+  });
+  await expect(setSbStommeWorkerLanguage("other", "w", "ru")).rejects.toThrow();
+  mockDb.workers.findFirst.mockResolvedValue(null);
+  await expect(
+    setSbStommeWorkerLanguage("site", "foreign", "ru"),
+  ).rejects.toThrow();
+  expect(mockDb.sbStommeProjectMember.upsert).toHaveBeenCalledTimes(1);
 });
 
 it("keeps the web roster and role grants away from foremen", async () => {

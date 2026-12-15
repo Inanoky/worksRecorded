@@ -1,6 +1,7 @@
 import "server-only";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
+import { workerLanguageSchema } from "./whatsapp-language";
 
 export const SB_STOMME_WORK_FORM_TOKEN_PREFIX = "sbstomme-work.";
 const sessionLifetimeMs = 30 * 60 * 1000;
@@ -11,6 +12,7 @@ const sessionSchema = z.object({
   workerId: z.string().min(1),
   expiresAt: z.number().int(),
   nonce: z.string().uuid(),
+  language: workerLanguageSchema.optional(),
   edit: z
     .object({ id: z.string().min(1), revision: z.string().min(1) })
     .optional(),
@@ -88,5 +90,7 @@ export function readWorkFormToken(
 }
 
 export function isWorkFormCommand(value: unknown) {
-  return typeof value === "string" && value.trim().toLowerCase() === "darbs";
+  return (
+    typeof value === "string" && /^(darbs|work|работа)$/iu.test(value.trim())
+  );
 }

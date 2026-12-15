@@ -1,6 +1,12 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
-import { diaryMetadata, diaryReviewFields } from "./diary-record";
+import { readDiaryEditHistory } from "./diary-edit-history";
+import {
+  type DiaryReviewMetadata,
+  diaryMetadata,
+  diaryReviewFields,
+} from "./diary-record";
+import { type WorkerLanguage, workerText } from "./whatsapp-language";
 import type { buildWorkFormCatalog } from "./work-form";
 
 export type WorkerReportScope = {
@@ -9,17 +15,23 @@ export type WorkerReportScope = {
   workerId: string;
 };
 
-export function workerReportWhere(scope: WorkerReportScope) {
+export function projectWorkerReportsWhere(
+  scope: Pick<WorkerReportScope, "organizationId" | "siteId">,
+) {
   return {
     organizationId: scope.organizationId,
     siteId: scope.siteId,
-    workerId: scope.workerId,
+    workerId: { not: null },
     archivedAt: null,
     evalMetadata: {
       path: ["sbStommeWorkForm", "positionId"],
       not: Prisma.AnyNull,
     },
   };
+}
+
+export function workerReportWhere(scope: WorkerReportScope) {
+  return { ...projectWorkerReportsWhere(scope), workerId: scope.workerId };
 }
 
 export function findWorkerReport(
@@ -37,14 +49,26 @@ export type WorkerReport = NonNullable<
   Awaited<ReturnType<typeof findWorkerReport>>
 >;
 
-export function lastReportEditNonce(entry: WorkerReport) {
+export function workerReportMetadata(entry: DiaryReviewMetadata) {
   const form = diaryMetadata(entry).stored.sbStommeWorkForm;
-  const edit =
-    form && typeof form === "object" && !Array.isArray(form)
-      ? form.lastEdit
-      : null;
-  return edit && typeof edit === "object" && !Array.isArray(edit)
-    ? edit.nonce
+  return form && typeof form === "object" && !Array.isArray(form) ? form : {};
+}
+
+export function lastReportEdit(entry: DiaryReviewMetadata) {
+  const { lastEdit } = workerReportMetadata(entry);
+  return lastEdit && typeof lastEdit === "object" && !Array.isArray(lastEdit)
+    ? lastEdit
+    : null;
+}
+
+export function workerReportEditedAt(entry: DiaryReviewMetadata) {
+  const latest = readDiaryEditHistory(entry).at(-1);
+  if (latest) return latest.at;
+  const edit = lastReportEdit(entry);
+  return edit?.changed !== false &&
+    typeof edit?.savedAt === "string" &&
+    Number.isFinite(Date.parse(edit.savedAt))
+    ? edit.savedAt
     : null;
 }
 
@@ -78,6 +102,9 @@ export function workFormEditValues(
   };
 }
 
-export function approvedReportMessage(diaryNumber: number) {
-  return `Ieraksts Nr. ${diaryNumber} · Apstiprināts. Labojumus vairs nevar saglabāt.`;
+export function approvedReportMessage(
+  diaryNumber: number,
+  language: WorkerLanguage,
+) {
+  return workerText(language, "entryApproved", { number: diaryNumber });
 }

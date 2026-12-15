@@ -80,6 +80,35 @@ beforeEach(() => {
   });
 });
 
+it("shows the worker's saved changes in the journal", async () => {
+  const at = "2026-12-15T12:00:00.000Z";
+  jest.mocked(getSbStommeDiary).mockResolvedValueOnce({
+    snapshot: {
+      ...snapshot,
+      entries: [
+        {
+          ...snapshot.entries[0],
+          editedAt: at,
+          editHistory: [
+            {
+              at,
+              actor: { kind: "worker", id: "worker" },
+              changes: [{ field: "quantity", before: "1 gab", after: "2 gab" }],
+            },
+          ],
+        },
+        snapshot.entries[1],
+      ],
+    },
+    canManageTeam: true,
+  });
+  render(<SbStommeDiary siteId="pilot" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Ieraksti" }));
+  const row = await screen.findByRole("row", { name: /Jānis Testa/ });
+  fireEvent.click(within(row).getByText(/Labots/));
+  expect(within(row).getByText("Apjoms 1 gab → 2 gab")).toBeInTheDocument();
+});
+
 it("drills into one task, switches to the diary rows and still provides team access", async () => {
   render(<SbStommeDiary siteId="pilot" />);
   const task = await screen.findByRole("button", { name: /Veidņu montāža/ });

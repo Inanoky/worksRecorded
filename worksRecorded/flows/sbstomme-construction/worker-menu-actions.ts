@@ -62,7 +62,9 @@ export function readWorkerMenuAction(message: {
     if (typeof body !== "string") return null;
     return {
       kind: "menu",
-      showAccess: !/^(sveiki|izvēlne|izvelne)$/i.test(body.trim()),
+      showAccess: !/^(sveiki|izvēlne|izvelne|menu|меню|привет)$/iu.test(
+        body.trim(),
+      ),
     };
   }
   if (

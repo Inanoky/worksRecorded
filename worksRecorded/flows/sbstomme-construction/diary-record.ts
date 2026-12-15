@@ -16,6 +16,8 @@ const managementSchema = z.object({
 
 export type DiaryPosition = z.infer<typeof positionSchema>;
 
+export type DiaryReviewMetadata = { evalMetadata?: Prisma.JsonValue };
+
 type ReviewContent = {
   id: string;
   Date: Date | null;
@@ -55,14 +57,17 @@ export const diaryReviewFields = {
 } as const;
 
 export function diaryRecordScope(siteId: string, organizationId: string) {
+  return { siteId, ...diaryRecordVisibility(organizationId) };
+}
+
+export function diaryRecordVisibility(organizationId: string) {
   return {
-    siteId,
     archivedAt: null,
     OR: [{ organizationId }, { organizationId: null }],
   };
 }
 
-export function diaryMetadata(record: Pick<ReviewContent, "evalMetadata">) {
+export function diaryMetadata(record: DiaryReviewMetadata) {
   const raw = record.evalMetadata;
   const stored =
     raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};

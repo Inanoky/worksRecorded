@@ -3,9 +3,15 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { DiaryEntry, DiaryTask } from "./diary-analysis";
+import { diaryChangeLabel, diaryChangeValue } from "./diary-change-display";
+import { formatAmount, formatDiaryDate, formatDuration } from "./diary-format";
 
-const number = new Intl.NumberFormat("lv-LV", { maximumFractionDigits: 3 });
 const batchSize = 25;
+const editedTime = new Intl.DateTimeFormat("lv-LV", {
+  dateStyle: "short",
+  timeStyle: "short",
+  timeZone: "Europe/Riga",
+});
 
 const statuses = {
   historical: "Vēsturisks",
@@ -18,29 +24,6 @@ export type DiaryEntryActions = {
   onEdit: (entry: DiaryEntry) => void;
   onApprove: (entry: DiaryEntry) => void;
 };
-
-export function formatDuration(minutes: number | null): string {
-  if (minutes === null) return "—";
-  const total = Math.round(minutes);
-  const hours = Math.floor(total / 60);
-  const remainder = total % 60;
-  if (!hours) return `${remainder} min`;
-  return remainder
-    ? `${number.format(hours)} h ${remainder} min`
-    : `${number.format(hours)} h`;
-}
-
-export function formatAmount(amount: number | null, unit: string | null) {
-  return amount === null
-    ? "—"
-    : `${number.format(amount)}${unit ? ` ${unit}` : ""}`;
-}
-
-export function formatDiaryDate(date: string | null) {
-  if (!date) return "Bez datuma";
-  const [year, month, day] = date.split("-");
-  return `${day}.${month}.${year}.`;
-}
 
 export function SbStommeDiaryEntries({
   entries,
@@ -151,7 +134,9 @@ export function SbStommeDiaryEntries({
                     {formatAmount(entry.quantity, entry.unit)}
                     {entry.sharedQuantity && entry.status !== "historical" && (
                       <div className="mt-1 text-xs text-amber-800 dark:text-amber-300">
-                        Kopīgs apjoms
+                        {entry.quantityShare === undefined
+                          ? "Kopīgs apjoms"
+                          : `Daļa ${formatAmount(entry.quantityShare, entry.unit)}`}
                       </div>
                     )}
                   </td>
@@ -170,6 +155,40 @@ export function SbStommeDiaryEntries({
                     >
                       {statuses[entry.status]}
                     </span>
+                    {entry.editedAt &&
+                      (entry.editHistory?.length ? (
+                        <details className="mt-2">
+                          <summary className="cursor-pointer font-medium text-muted-foreground">
+                            Labots {editedTime.format(new Date(entry.editedAt))}
+                          </summary>
+                          {entry.editHistory?.map((edit, index) => (
+                            <div key={`${edit.at}-${index}`} className="mt-2">
+                              <p className="font-medium">
+                                {editedTime.format(new Date(edit.at))},{" "}
+                                {edit.actor.name ||
+                                  (edit.actor.kind === "worker"
+                                    ? entry.workerName || "Darbinieks"
+                                    : "Vadītājs")}
+                              </p>
+                              <ul className="mt-1 space-y-0.5">
+                                {edit.changes.map(
+                                  ({ field, before, after }) => (
+                                    <li key={field} className="break-words">
+                                      {diaryChangeLabel("lv", field)}{" "}
+                                      {diaryChangeValue("lv", field, before)} →{" "}
+                                      {diaryChangeValue("lv", field, after)}
+                                    </li>
+                                  ),
+                                )}
+                              </ul>
+                            </div>
+                          ))}
+                        </details>
+                      ) : (
+                        <p className="mt-2 text-muted-foreground">
+                          Labots {editedTime.format(new Date(entry.editedAt))}
+                        </p>
+                      ))}
                     {actions &&
                       entry.revision &&
                       entry.status !== "historical" && (

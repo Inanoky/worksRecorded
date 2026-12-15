@@ -1,4 +1,10 @@
-import { getForma2QuantityExclusion } from "@/flows/default-construction/lib/forma2-quantities";
+import {
+  getForma2QuantityComparison,
+  getForma2QuantityExclusion,
+  normalizeForma2QuantityUnit,
+} from "@/flows/default-construction/lib/forma2-quantities";
+import type { DiaryEdit } from "./diary-edit-history";
+import type { WorkQuantityBudget } from "./work-quantity-budget";
 
 export type DiaryTask = {
   id: string;
@@ -7,6 +13,7 @@ export type DiaryTask = {
   unit: string;
   plannedQuantity: number | null;
   hoursPerUnit: number | null;
+  quantityBudget?: WorkQuantityBudget | null;
 };
 
 export type DiaryEntry = {
@@ -23,6 +30,9 @@ export type DiaryEntry = {
   unit: string | null;
   status: "historical" | "pending" | "approved";
   sharedQuantity: boolean;
+  quantityShare?: number;
+  editedAt?: string;
+  editHistory?: DiaryEdit[];
   photoUrls?: string[];
   comments?: string;
   weather?: string;
@@ -60,6 +70,17 @@ export function sumEntryMinutes(
   return total;
 }
 
+function approvedWorkQuantity(entry: DiaryEntry, task: DiaryTask) {
+  const quantity =
+    entry.quantityShare ?? (entry.sharedQuantity ? null : entry.quantity);
+  return entry.status === "approved" &&
+    quantity !== null &&
+    quantity > 0 &&
+    !getForma2QuantityExclusion(quantity, entry.unit ?? "", task.unit)
+    ? quantity
+    : null;
+}
+
 function measuredWork(task: DiaryTask, entries: DiaryEntry[]) {
   if (task.hoursPerUnit === null) return null;
   let quantity = 0;
@@ -67,16 +88,9 @@ function measuredWork(task: DiaryTask, entries: DiaryEntry[]) {
   let entryCount = 0;
 
   for (const entry of entries) {
-    if (
-      entry.status !== "approved" ||
-      entry.minutes === null ||
-      entry.sharedQuantity ||
-      entry.quantity === null ||
-      entry.quantity <= 0 ||
-      getForma2QuantityExclusion(entry.quantity, entry.unit ?? "", task.unit)
-    )
-      continue;
-    quantity += entry.quantity;
+    const share = approvedWorkQuantity(entry, task);
+    if (share === null || entry.minutes === null) continue;
+    quantity += share;
     minutes += entry.minutes;
     entryCount += 1;
   }
@@ -88,6 +102,50 @@ function measuredWork(task: DiaryTask, entries: DiaryEntry[]) {
         entryCount,
       }
     : null;
+}
+
+export function summarizeProjectProgress({ tasks, entries }: DiarySnapshot) {
+  const planned = new Map(
+    tasks
+      .filter(
+        (task) =>
+          task.plannedQuantity !== null && normalizeForma2QuantityUnit(task.unit),
+      )
+      .map((task) => [task.id, task]),
+  );
+  const quantities = new Map<string, number>();
+  const workEntries = entries.filter((entry) => entry.work?.trim());
+  let latestEntryDate: string | null = null;
+  let pendingCount = 0;
+
+  for (const entry of workEntries) {
+    if (entry.date && (!latestEntryDate || entry.date > latestEntryDate))
+      latestEntryDate = entry.date;
+    if (entry.status === "pending") pendingCount += 1;
+
+    const task = entry.taskId ? planned.get(entry.taskId) : undefined;
+    if (!task) continue;
+    const quantity = approvedWorkQuantity(entry, task);
+    if (quantity !== null)
+      quantities.set(task.id, (quantities.get(task.id) ?? 0) + quantity);
+  }
+
+  let finishedPositions = 0;
+  for (const [taskId, quantity] of quantities) {
+    const contract = planned.get(taskId)?.plannedQuantity ?? null;
+    if (getForma2QuantityComparison(quantity, contract) !== "below")
+      finishedPositions += 1;
+  }
+
+  return {
+    latestEntryDate,
+    entryCount: workEntries.length,
+    approvedMinutes: sumEntryMinutes(workEntries, "approved"),
+    pendingCount,
+    plannedPositions: planned.size,
+    finishedPositions,
+    startedPositions: quantities.size - finishedPositions,
+  };
 }
 
 export function summarizeDiaryTasks(tasks: DiaryTask[], entries: DiaryEntry[]) {

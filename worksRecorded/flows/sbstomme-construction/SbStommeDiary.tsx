@@ -23,12 +23,11 @@ import {
   sumEntryMinutes,
   summarizeDiaryTasks,
 } from "./diary-analysis";
+import { formatAmount, formatDuration } from "./diary-format";
 import { SbStommeAccess } from "./SbStommeAccess";
 import { SbStommeDiaryEditor } from "./SbStommeDiaryEditor";
 import {
   type DiaryEntryActions,
-  formatAmount,
-  formatDuration,
   SbStommeDiaryEntries,
 } from "./SbStommeDiaryEntries";
 
@@ -488,6 +487,7 @@ function TaskRow({
     task.plannedQuantity === null || task.hoursPerUnit === null
       ? null
       : task.plannedQuantity * task.hoursPerUnit * 60;
+  const quantityBudget = task.quantityBudget;
 
   return (
     <li>
@@ -517,6 +517,15 @@ function TaskRow({
               {task.historicalEntries > 0 &&
                 `· ${task.historicalEntries} vēsturiski`}
             </span>
+            {quantityBudget && quantityBudget.status !== "available" && (
+              <span className="mt-1 block text-xs font-medium text-red-700 dark:text-red-300">
+                {quantityBudget.status === "over"
+                  ? `Apjoms pārsniegts par ${formatAmount(quantityBudget.over, task.unit)}`
+                  : quantityBudget.status === "full"
+                    ? "Apjoma limits sasniegts"
+                    : `Tuvojas limits · atlikums ${formatAmount(quantityBudget.remaining, task.unit)}`}
+              </span>
+            )}
           </span>
         </span>
         <span className="pl-5 sm:pl-0">

@@ -1,3 +1,5 @@
+import { getSbStommeOwnerAccess } from "@/flows/sbstomme-construction/owner-access";
+import { DEIVIDS_ORGANIZATION_ID } from "@/lib/client-flows/constants";
 import { resolveFlowModuleKeyForRuntime } from "@/lib/flows/resolve-flow-module-server";
 import { prisma } from "@/lib/utils/db";
 import { requireUser } from "@/lib/utils/requireUser";
@@ -6,6 +8,7 @@ import type { Forma2Position } from "../lib/forma2-analytics";
 import * as drawingQuantities from "../lib/forma2-drawing-quantities";
 import { enableDefaultConstructionQuantityProfile } from "../lib/quantity-plan-actual";
 import { loadFimaActRecords } from "./fima-acts";
+import { requireForma2FlowAccess } from "./forma2-access";
 import {
 	getDefaultConstructionForma2MappingPage,
 	getDefaultConstructionForma2PositionCostDetails,
@@ -20,6 +23,9 @@ import { readAuthorizedForma2Results } from "./forma2-data-read";
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/flows/sbstomme-construction/access", () => ({
 	approvedActor: jest.fn(),
+}));
+jest.mock("@/flows/sbstomme-construction/owner-access", () => ({
+	getSbStommeOwnerAccess: jest.fn(async () => null),
 }));
 jest.mock("@/lib/utils/requireUser", () => ({
 	requireUser: jest.fn(async () => ({ id: "user" })),
@@ -144,6 +150,34 @@ describe("Forma 2 diary quantity loaders", () => {
 		expect(requireUser).not.toHaveBeenCalled();
 		expect(orgCheck).not.toHaveBeenCalled();
 		expect(resolveFlowModuleKeyForRuntime).not.toHaveBeenCalled();
+	});
+
+	it("reads an Owner's non-pilot report with SB Stomme diary scope", async () => {
+		const organizationId = DEIVIDS_ORGANIZATION_ID;
+		jest.mocked(orgCheck).mockResolvedValueOnce({ organizationId } as never);
+		jest.mocked(getSbStommeOwnerAccess).mockResolvedValueOnce({ organizationId });
+
+		await getDefaultConstructionForma2Results("other-site");
+
+		expect(getSbStommeOwnerAccess).toHaveBeenCalledWith("user", organizationId);
+		expect(prisma.sitediaryrecords.findMany).toHaveBeenCalledWith(
+			expect.objectContaining({
+				where: expect.objectContaining({
+					siteId: "other-site",
+					archivedAt: null,
+					OR: [{ organizationId }, { organizationId: null }],
+				}),
+			}),
+		);
+	});
+
+	it("keeps Owner report access out of the Forma 2 write path", async () => {
+		jest.mocked(resolveFlowModuleKeyForRuntime).mockResolvedValueOnce("ztc-production");
+
+		await expect(
+			requireForma2FlowAccess("user", "other-site", DEIVIDS_ORGANIZATION_ID, "write"),
+		).rejects.toThrow("Forma 2 analytics is available only for Default Construction");
+		expect(getSbStommeOwnerAccess).not.toHaveBeenCalled();
 	});
 
 	it("preserves imported results and measures sources while reusing authorized context", async () => {
