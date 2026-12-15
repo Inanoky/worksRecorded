@@ -113,6 +113,8 @@ describe("SB Stomme pilot", () => {
 	it.each([
 		["auto:pilot", "pilot", true],
 		["auto:pilot", "another-project", false],
+		["auto:pilot,pilot-b", "pilot-b", true],
+		["auto:pilot,pilot-b", "another-project", false],
 		["default:pilot", "new-project", false],
 		["auto:", "another-project", false],
 		["default:", "another-project", false],
@@ -177,12 +179,21 @@ describe("SB Stomme pilot", () => {
 
 	it("preserves previous automatic production resolution on sibling projects", async () => {
 		mockLoadResolutionData.mockResolvedValue({
-			assignment: pilot,
+			assignment: {
+				...pilot,
+				defaultConstructionProfile: "auto:pilot,pilot-b",
+			},
 			configs: [],
 		});
 		mockResolveProductionConfig.mockResolvedValue({
 			flowModuleKey: "ztc-production",
 		});
+		await expect(
+			resolveFlowModuleKeyForRuntime({
+				organizationId: DEIVIDS_ORGANIZATION_ID,
+				siteId: "pilot-b",
+			}),
+		).resolves.toBe("sbstomme-construction");
 		await expect(
 			resolveFlowModuleKeyForRuntime({
 				organizationId: DEIVIDS_ORGANIZATION_ID,

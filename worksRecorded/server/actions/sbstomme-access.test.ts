@@ -1,3 +1,4 @@
+import { listApprovedSbStommeWorkerProjects } from "@/flows/sbstomme-construction/access";
 import { DEIVIDS_ORGANIZATION_ID } from "@/lib/client-flows/constants";
 
 const mockDb = {
@@ -6,6 +7,7 @@ const mockDb = {
   flowAssignment: { findUnique: jest.fn() },
   sbStommeProjectMember: {
     findFirst: jest.fn(),
+    findMany: jest.fn(),
     upsert: jest.fn(),
     updateMany: jest.fn(),
   },
@@ -34,6 +36,7 @@ beforeEach(() => {
     organizationId: DEIVIDS_ORGANIZATION_ID,
   });
   mockDb.flowAssignment.findUnique.mockResolvedValue({
+    organizationId: DEIVIDS_ORGANIZATION_ID,
     enabled: true,
     flowModuleKey: "sbstomme-construction",
     defaultConstructionProfile: "auto:site",
@@ -61,8 +64,15 @@ it("checks active project membership and records who approved the worker", async
     expect.objectContaining({
       where: {
         id: "w",
-        siteId: "site",
         organizationId: DEIVIDS_ORGANIZATION_ID,
+        OR: [
+          { siteId: "site" },
+          {
+            sbStommeProjectMemberships: {
+              some: { siteId: "site", role: "worker", userId: null },
+            },
+          },
+        ],
       },
     }),
   );
@@ -86,6 +96,80 @@ it("revokes without deleting the worker or unrelated project access", async () =
     where: { siteId: "site", workerId: "w", userId: null },
     data: { approvedAt: null, approvedByUserId: null },
   });
+});
+
+it("lets a project manager approve the same organization worker in a second pilot project", async () => {
+  mockDb.flowAssignment.findUnique.mockResolvedValue({
+    organizationId: DEIVIDS_ORGANIZATION_ID,
+    enabled: true,
+    flowModuleKey: "sbstomme-construction",
+    defaultConstructionProfile: "auto:site,second",
+  });
+  mockDb.sbStommeProjectMember.findFirst.mockResolvedValue({
+    role: "project_manager",
+  });
+  mockDb.workers.findFirst.mockResolvedValue({
+    id: "w",
+    siteId: "site",
+    phone: "123",
+  });
+  await setSbStommeMember("second", worker);
+  expect(mockDb.workers.findFirst).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: { id: "w", organizationId: DEIVIDS_ORGANIZATION_ID },
+    }),
+  );
+  expect(mockDb.sbStommeProjectMember.upsert).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: { siteId_workerId: { siteId: "second", workerId: "w" } },
+      create: expect.objectContaining({
+        approvedByUserId: "actor",
+        approvedAt: expect.any(Date),
+      }),
+    }),
+  );
+});
+
+it("lists only the worker's approved MyOrg memberships in the enabled pilot projects", async () => {
+  mockDb.flowAssignment.findUnique.mockResolvedValue({
+    organizationId: DEIVIDS_ORGANIZATION_ID,
+    enabled: true,
+    flowModuleKey: "sbstomme-construction",
+    defaultConstructionProfile: "auto:site,second",
+  });
+  const db = mockDb as unknown as Parameters<
+    typeof listApprovedSbStommeWorkerProjects
+  >[0];
+  await expect(
+    listApprovedSbStommeWorkerProjects(db, "another-org", "w"),
+  ).resolves.toEqual([]);
+  expect(mockDb.flowAssignment.findUnique).not.toHaveBeenCalled();
+  mockDb.sbStommeProjectMember.findMany.mockResolvedValue([
+    {
+      siteId: "second",
+      site: { name: "Otrais projekts" },
+      whatsappLanguage: "en",
+    },
+  ]);
+  await expect(
+    listApprovedSbStommeWorkerProjects(db, DEIVIDS_ORGANIZATION_ID, "w"),
+  ).resolves.toEqual([
+    { id: "second", name: "Otrais projekts", language: "en" },
+  ]);
+  expect(mockDb.sbStommeProjectMember.findMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: {
+        siteId: { in: ["site", "second"] },
+        workerId: "w",
+        userId: null,
+        role: "worker",
+        worker: { organizationId: DEIVIDS_ORGANIZATION_ID },
+        site: { organizationId: DEIVIDS_ORGANIZATION_ID },
+        approvedAt: { not: null },
+        approvedByUserId: { not: null },
+      },
+    }),
+  );
 });
 
 it("persists a pilot worker language without granting or revoking access", async () => {

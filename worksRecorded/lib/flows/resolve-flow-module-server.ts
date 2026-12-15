@@ -2,7 +2,7 @@
 
 import {
   hasSbStommeAssignment,
-  pilotSiteId,
+  pilotSiteIds,
   scopedAssignment,
 } from "@/flows/sbstomme-construction/scope";
 import { TGEM_ORGANIZATION_ID } from "@/lib/client-flows/constants";
@@ -44,7 +44,7 @@ async function resolveFlow(
           ? FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION
           : assignment.flowModuleKey,
       sbStommePilot: Boolean(
-        args.siteId && pilotSiteId(assignment) === args.siteId,
+        args.siteId && pilotSiteIds(assignment).includes(args.siteId),
       ),
     };
   }

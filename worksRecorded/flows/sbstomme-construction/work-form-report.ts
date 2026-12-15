@@ -15,12 +15,17 @@ export type WorkerReportScope = {
   workerId: string;
 };
 
+type WorkerReportProjects = Omit<WorkerReportScope, "siteId"> & {
+  siteId: string | string[];
+};
+
 export function projectWorkerReportsWhere(
-  scope: Pick<WorkerReportScope, "organizationId" | "siteId">,
+  scope: Pick<WorkerReportProjects, "organizationId" | "siteId">,
 ) {
   return {
     organizationId: scope.organizationId,
-    siteId: scope.siteId,
+    siteId:
+      typeof scope.siteId === "string" ? scope.siteId : { in: scope.siteId },
     workerId: { not: null },
     archivedAt: null,
     evalMetadata: {
@@ -30,18 +35,18 @@ export function projectWorkerReportsWhere(
   };
 }
 
-export function workerReportWhere(scope: WorkerReportScope) {
+export function workerReportWhere(scope: WorkerReportProjects) {
   return { ...projectWorkerReportsWhere(scope), workerId: scope.workerId };
 }
 
 export function findWorkerReport(
   db: Prisma.TransactionClient,
-  scope: WorkerReportScope,
+  scope: WorkerReportProjects,
   key: { id: string } | { diaryNumber: number },
 ) {
   return db.sitediaryrecords.findFirst({
     where: { ...workerReportWhere(scope), ...key },
-    select: { ...diaryReviewFields, diaryNumber: true },
+    select: { ...diaryReviewFields, diaryNumber: true, siteId: true },
   });
 }
 

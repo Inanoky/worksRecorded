@@ -2,9 +2,14 @@ import "server-only";
 import { prisma } from "@/lib/utils/db";
 import { handleProjectSelector } from "@/lib/utils/whatsapp-helpers/shared/projectSelector";
 import { sendMessage } from "@/lib/utils/whatsapp-helpers/shared/sender";
-import { approvedActor, type Principal } from "./access";
+import {
+  type ApprovedWorkerProject,
+  approvedActor,
+  listApprovedSbStommeWorkerProjects,
+  type Principal,
+} from "./access";
 import { roleNames } from "./permissions";
-import { workerLanguage, workerText } from "./whatsapp-language";
+import { workerText } from "./whatsapp-language";
 import { handleWorkerMenuAction, sendWorkerMenu } from "./worker-menu";
 import type { WorkerMenuAction } from "./worker-menu-actions";
 
@@ -14,56 +19,69 @@ export async function handleSbStommeWhatsapp(args: {
   siteId: string | null;
   recipient: string | null;
   workerAction?: WorkerMenuAction | null;
+  workerProjects?: ApprovedWorkerProject[];
 }) {
-  if (!args.recipient) return;
-  const access =
-    args.organizationId && args.siteId
-      ? await approvedActor(
+  const { principal, organizationId, siteId, recipient, workerAction } = args;
+  if (!recipient) return;
+  const projects =
+    principal.kind === "worker"
+      ? (args.workerProjects ??
+        (await listApprovedSbStommeWorkerProjects(
           prisma,
-          args.siteId,
-          args.principal,
-          args.organizationId,
-        )
-      : null;
-  if (access?.actor.role === "worker" && args.workerAction) {
-    const language = workerLanguage(access.language);
+          organizationId,
+          principal.id,
+        )))
+      : [];
+  if (
+    principal.kind === "worker" &&
+    organizationId &&
+    projects.length &&
+    workerAction
+  ) {
+    const language = (projects.find(({ id }) => id === siteId) ?? projects[0])
+      .language;
     try {
       await handleWorkerMenuAction(
-        args.recipient,
+        recipient,
         {
-          organizationId: access.organizationId,
-          siteId: access.actor.siteId,
-          workerId: access.actor.workerId,
+          organizationId,
+          workerId: principal.id,
           language,
+          projects,
         },
-        args.workerAction,
+        workerAction,
       );
     } catch (error) {
       console.error("SB Stomme WhatsApp menu action failed", {
-        action: args.workerAction.kind,
+        action: workerAction.kind,
         type: error instanceof Error ? error.name : "Unknown",
       });
       await sendWorkerMenu(
-        args.recipient,
+        recipient,
         language,
         `${workerText(language, "actionFailed")} ${workerText(language, "chooseAction")}`,
       ).catch(() =>
         sendMessage(
-          args.recipient,
+          recipient,
           `${workerText(language, "actionFailed")} ${workerText(language, "startForm")}`,
         ),
       );
     }
     return;
   }
-  const body = access
-    ? `Piekļuve apstiprināta. Loma — ${roleNames[access.actor.role]}.`
+  const access =
+    principal.kind === "user" && organizationId && siteId
+      ? await approvedActor(prisma, siteId, principal, organizationId)
+      : null;
+  const role = access?.actor.role ?? (projects.length ? "worker" : null);
+  const body = role
+    ? `Piekļuve apstiprināta. Loma — ${roleNames[role]}.`
     : "Piekļuve projektam nav apstiprināta. Sazinieties ar darbu vai projekta vadītāju.";
   await sendMessage(
-    args.recipient,
-    args.principal.kind === "user"
+    recipient,
+    principal.kind === "user"
       ? `${body} Lai mainītu projektu, rakstiet “Projekts”.`
-      : access
+      : role
         ? `${body} Raksti “Izvēlne”, lai atvērtu darbību sarakstu.`
         : body,
   );

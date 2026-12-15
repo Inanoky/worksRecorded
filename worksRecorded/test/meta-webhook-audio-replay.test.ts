@@ -52,6 +52,7 @@ function installRouteMocks(args?: {
   dedicatedNumber?: boolean;
   tgem?: boolean;
   pilot?: "worker" | "foreman" | "pending";
+  pilotHomeOutside?: boolean;
 }) {
   const handleSiteManagerRoute = args?.routeError
     ? jest.fn().mockRejectedValue(args.routeError)
@@ -62,11 +63,15 @@ function installRouteMocks(args?: {
   const prisma = {
     site: { findUnique: jest.fn().mockResolvedValue({ organizationId: DEIVIDS_ORGANIZATION_ID }) },
     flowAssignment: { findUnique: jest.fn().mockResolvedValue({
+      organizationId: DEIVIDS_ORGANIZATION_ID,
       enabled: true, flowModuleKey: "sbstomme-construction", defaultConstructionProfile: "auto:site-1",
     }) },
-    sbStommeProjectMember: { findFirst: jest.fn().mockResolvedValue(
-      args?.pilot === "pending" ? null : { role: args?.pilot },
-    ) },
+    sbStommeProjectMember: {
+      findFirst: jest.fn().mockResolvedValue(args?.pilot === "pending" ? null : { role: args?.pilot }),
+      findMany: jest.fn().mockResolvedValue(args?.pilot === "worker" ? [
+        { siteId: "site-1", site: { name: "MyOrg testa projekts" }, whatsappLanguage: "lv" },
+      ] : []),
+    },
     sitediaryrecords: { findFirst: jest.fn() },
     whatsAppBusinessNumber: {
       findFirst: jest.fn().mockResolvedValue(args?.dedicatedNumber ? {
@@ -122,7 +127,8 @@ function installRouteMocks(args?: {
       organizationId: args?.pilot ? DEIVIDS_ORGANIZATION_ID : "org",
     },
     worker: args?.pilot && args.pilot !== "foreman" ? {
-      id: "worker", organizationId: DEIVIDS_ORGANIZATION_ID, siteId: "site-1", phone: "37120000001",
+      id: "worker", organizationId: DEIVIDS_ORGANIZATION_ID,
+      siteId: args.pilotHomeOutside ? "other-site" : "site-1", phone: "37120000001",
     } : args?.ztcRole ? {
       id: "ztc-worker-1", organizationId: "ztc-org", siteId: "ztc-site",
       phone: "37120000001", name: "Test", surname: "Worker", role: args.ztcRole,
@@ -200,7 +206,8 @@ function installRouteMocks(args?: {
   }));
   jest.doMock("@/lib/flows/worker-runtime-server", () => ({
     resolveWorkerFlowRuntime: jest.fn().mockResolvedValue(args?.pilot ? {
-      flowModuleKey: "sbstomme-construction", productionConfig: null,
+      flowModuleKey: args.pilotHomeOutside ? "default-construction" : "sbstomme-construction",
+      productionConfig: null,
     } : args?.ztcRole ? {
       flowModuleKey: "ztc-production",
       productionConfig: {
@@ -271,7 +278,8 @@ describe("Meta webhook audio replay", () => {
     expect(mocks.handleWorkerRoute).not.toHaveBeenCalled();
     expect(mocks.handleZtcWorkerRoute).not.toHaveBeenCalled();
     expect(mocks.handleTgemInvoiceWhatsappRoute).not.toHaveBeenCalled();
-    expect(mocks.prisma.sbStommeProjectMember.findFirst).toHaveBeenCalledTimes(1);
+    const membership = mocks.prisma.sbStommeProjectMember;
+    expect(pilot === "foreman" ? membership.findFirst : membership.findMany).toHaveBeenCalledTimes(1);
     expect(mocks.sendMetaGraphMessage).toHaveBeenCalledTimes(1);
     expect(mocks.sendMetaGraphMessage.mock.calls[0][0].body.text.body).toContain(
       pilot === "pending" ? "nav apstiprināta" : pilot === "foreman" ? "Darbu vadītājs" : "Darbinieks",
@@ -338,16 +346,17 @@ describe("Meta webhook audio replay", () => {
   );
 
   it.each([
-    ["worker", true, true],
-    ["worker", false, false],
-    ["pending", true, false],
-  ] as const)("issues a distinct SB Stomme form only for signed pilot launches by approved workers (%s / %s)", async (pilot, signed, expected) => {
+    ["worker", true, true, false],
+    ["worker", true, true, true],
+    ["worker", false, false, false],
+    ["pending", true, false, false],
+  ] as const)("issues a distinct SB Stomme form only for signed pilot launches (%s / signed %s / expected %s / outside home %s)", async (pilot, signed, expected, pilotHomeOutside) => {
     const flowId = "3818887108273843";
     process.env.META_APP_SECRET = "test-meta-app-secret";
     process.env.SBSTOMME_WHATSAPP_FLOW_ID = flowId;
     process.env.SBSTOMME_WHATSAPP_FLOW_MODE = "draft";
     process.env.PRIVATE_KEY = "test-key-not-used-by-launch";
-    const mocks = installRouteMocks({ pilot });
+    const mocks = installRouteMocks({ pilot, pilotHomeOutside });
     const { POST } = await import("@/app/api/webhook/meta/webhook/route");
     const fixture = JSON.parse(JSON.stringify(siteManagerAudioFixture));
     fixture.entry[0].changes[0].value.messages = [

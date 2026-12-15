@@ -1,10 +1,68 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
 import type { ProjectActor } from "./permissions";
-import { isSbStommePilotOrganization, pilotSiteId } from "./scope";
-import { workerLanguage } from "./whatsapp-language";
+import {
+  hasSbStommeAssignment,
+  isSbStommePilotOrganization,
+  pilotSiteIds,
+} from "./scope";
+import { type WorkerLanguage, workerLanguage } from "./whatsapp-language";
 
 export type Principal = { kind: "user" | "worker"; id: string };
+
+export type ApprovedWorkerProject = {
+  id: string;
+  name: string;
+  language: WorkerLanguage;
+};
+
+function workerGrant(organizationId: string, workerId: string) {
+  return {
+    userId: null,
+    workerId,
+    role: "worker" as const,
+    worker: { organizationId },
+  };
+}
+
+export async function listApprovedSbStommeWorkerProjects(
+  db: Prisma.TransactionClient,
+  organizationId: string | null,
+  workerId: string,
+): Promise<ApprovedWorkerProject[]> {
+  if (
+    !organizationId ||
+    !workerId ||
+    !isSbStommePilotOrganization(organizationId)
+  )
+    return [];
+  const assignment = await db.flowAssignment.findUnique({
+    where: { organizationId },
+  });
+  if (!hasSbStommeAssignment(assignment, organizationId)) return [];
+  const siteIds = pilotSiteIds(assignment);
+  if (!siteIds.length) return [];
+  const grants = await db.sbStommeProjectMember.findMany({
+    where: {
+      ...workerGrant(organizationId, workerId),
+      siteId: { in: siteIds },
+      site: { organizationId },
+      approvedAt: { not: null },
+      approvedByUserId: { not: null },
+    },
+    orderBy: [{ site: { name: "asc" } }, { siteId: "asc" }],
+    select: {
+      siteId: true,
+      site: { select: { name: true } },
+      whatsappLanguage: true,
+    },
+  });
+  return grants.map(({ siteId, site, whatsappLanguage }) => ({
+    id: siteId,
+    name: site.name,
+    language: workerLanguage(whatsappLanguage),
+  }));
+}
 
 export async function approvedActor(
   db: Prisma.TransactionClient,
@@ -28,7 +86,8 @@ export async function approvedActor(
   const assignment = await db.flowAssignment.findUnique({
     where: { organizationId },
   });
-  if (!assignment?.enabled || pilotSiteId(assignment) !== siteId) return null;
+  if (!assignment?.enabled || !pilotSiteIds(assignment).includes(siteId))
+    return null;
   const member = await db.sbStommeProjectMember.findFirst({
     where: {
       siteId,
@@ -40,11 +99,7 @@ export async function approvedActor(
             workerId: null,
             user: { organizationId, status: "active" },
           }
-        : {
-            workerId: principal.id,
-            userId: null,
-            worker: { organizationId, siteId },
-          }),
+        : workerGrant(organizationId, principal.id)),
     },
     select: { role: true, whatsappLanguage: principal.kind === "worker" },
   });

@@ -9,7 +9,7 @@ import { useRefreshSettings } from "@/components/settings/SettingsRefreshContext
 import { Button } from "@/components/ui/button";
 import {
   isSbStommePilotOrganization,
-  pilotSiteId,
+  pilotSiteIds,
 } from "@/flows/sbstomme-construction/scope";
 import type { FlowAssignmentRow } from "@/lib/flows/assignments-server";
 import { FLOW_MODULE_KEYS, type FlowModuleDefinition } from "@/lib/flows/types";
@@ -46,7 +46,7 @@ export function FlowAssignmentForm({
   const assignment = assignments.find(
     (entry) => entry.enabled && entry.organizationId === organizationId,
   );
-  const currentPilot = pilotSiteId(assignment ?? null) ?? "";
+  const currentPilots = pilotSiteIds(assignment ?? null);
   const availableModules = modules.filter(
     (module) =>
       module.key !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION ||
@@ -90,26 +90,34 @@ export function FlowAssignmentForm({
         onChange={setFlow}
       />
       {flow === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION && (
-        <label className="block space-y-2 text-sm">
-          <span>WhatsApp testa projekts (pēc izvēles)</span>
-          <select
-            key={`${organizationId}:${currentPilot}`}
-            name="pilotSiteId"
-            defaultValue={currentPilot}
-            className="w-full rounded-md border bg-background px-3 py-2"
-          >
-            <option value="">Bez WhatsApp pilota</option>
+        <fieldset
+          key={`${organizationId}:${currentPilots.join(",")}`}
+          className="space-y-2 text-sm"
+        >
+          <legend className="mb-1 font-medium">WhatsApp testa projekti</legend>
+          <div className="max-h-52 space-y-1 overflow-y-auto rounded-md border px-3 py-2">
             {projects.map((site) => (
-              <option key={site.id} value={site.id}>
+              <label key={site.id} className="flex items-center gap-2 py-1">
+                <input
+                  type="checkbox"
+                  name="pilotSiteId"
+                  value={site.id}
+                  defaultChecked={currentPilots.includes(site.id)}
+                />
                 {site.name}
-              </option>
+              </label>
             ))}
-          </select>
+            {!projects.length && (
+              <span className="text-muted-foreground">
+                Organizācijā vēl nav projektu.
+              </span>
+            )}
+          </div>
           <span className="block text-xs text-muted-foreground">
             Darbu žurnāls būs sākumskats visos organizācijas projektos.
-            Izvēloties WhatsApp testa projektu, jūs kļūsiet par tā vadītāju.
+            Atzīmētajos projektos saņemsiet projekta vadītāja tiesības.
           </span>
-        </label>
+        </fieldset>
       )}
       <SaveButton />
     </form>

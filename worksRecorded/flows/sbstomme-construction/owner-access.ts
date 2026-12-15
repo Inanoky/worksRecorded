@@ -5,7 +5,7 @@ import { prisma } from "@/lib/utils/db";
 import {
   hasSbStommeAssignment,
   isSbStommePilotOrganization,
-  pilotSiteId,
+  pilotSiteIds,
 } from "./scope";
 
 export async function readSbStommeOwnerAccess(
@@ -29,12 +29,12 @@ export async function readSbStommeOwnerAccess(
     },
   });
   if (!hasSbStommeAssignment(assignment, organizationId)) return null;
-  const siteId = pilotSiteId(assignment);
-  if (!siteId) return null;
+  const siteIds = pilotSiteIds(assignment);
+  if (!siteIds.length) return null;
 
   const member = await db.sbStommeProjectMember.findFirst({
     where: {
-      siteId,
+      siteId: { in: siteIds },
       userId,
       workerId: null,
       role: "project_manager",

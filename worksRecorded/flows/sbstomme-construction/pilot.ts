@@ -7,28 +7,30 @@ import { isSbStommePilotOrganization, pilotScope } from "./scope";
 export async function assignSbStommeFlow(
   tx: Prisma.TransactionClient,
   organizationId: string,
-  siteId: string | null,
+  siteIds: readonly string[],
   userId: string,
 ) {
   if (
-    siteId?.includes(":") ||
+    siteIds.some((siteId) => !siteId || /[:,]/.test(siteId)) ||
     !isSbStommePilotOrganization(organizationId) ||
     !canAccessFlowConfigAdmin(userId)
   ) {
     throw new Error("SB Stomme plūsmu var piešķirt tikai savā organizācijā.");
   }
-  const site = siteId
-    ? await tx.site.findFirst({
+  const sites = await Promise.all(
+    siteIds.map((siteId) =>
+      tx.site.findFirst({
         where: {
           id: siteId,
           organizationId,
           organization: { users: { some: { id: userId, status: "active" } } },
         },
         select: { name: true },
-      })
-    : null;
-  const canAssign = siteId
-    ? Boolean(site)
+      }),
+    ),
+  );
+  const canAssign = siteIds.length
+    ? sites.every(Boolean)
     : Boolean(
         await tx.user.findFirst({
           where: { id: userId, organizationId, status: "active" },
@@ -57,24 +59,26 @@ export async function assignSbStommeFlow(
   const data = {
     enabled: true,
     flowModuleKey: FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION,
-    defaultConstructionProfile: pilotScope(siteId, Boolean(previousDefault)),
+    defaultConstructionProfile: pilotScope(siteIds, Boolean(previousDefault)),
   };
   await tx.flowAssignment.upsert({
     where: { organizationId },
     create: { organizationId, ...data },
     update: data,
   });
-  if (!siteId || !site) return null;
-
   const approval = {
     role: "project_manager" as const,
     approvedAt: new Date(),
     approvedByUserId: userId,
   };
-  await tx.sbStommeProjectMember.upsert({
-    where: { siteId_userId: { siteId, userId } },
-    create: { siteId, userId, ...approval },
-    update: { ...approval, workerId: null },
-  });
-  return site.name;
+  await Promise.all(
+    siteIds.map((siteId) =>
+      tx.sbStommeProjectMember.upsert({
+        where: { siteId_userId: { siteId, userId } },
+        create: { siteId, userId, ...approval },
+        update: { ...approval, workerId: null },
+      }),
+    ),
+  );
+  return sites.flatMap((site) => (site ? [site.name] : []));
 }

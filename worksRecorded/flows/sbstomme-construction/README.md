@@ -1,12 +1,12 @@
 # SB Stomme darbu žurnāls un WhatsApp izmēģinājums
 
-Piešķirot Deivida organizācijai **SB Stomme Construction**, **Darbu žurnāls** ar Forma 2 pozīcijām kļūst par sākumskatu visos tās projektos, arī vēlāk izveidotajos. Izvēlnē **Vairāk** var atvērt **Standarta būvdarbu žurnālu**. WhatsApp izmēģinājumu var ieslēgt vienam izvēlētam projektam, kurā apstiprinātie vadītāji pārvalda piekļuvi skatā **Komanda**. Pēc formas iestatīšanas apstiprinātie darbinieki var iesniegt atskaites ar darba laiku, apjomu un fotoattēliem.
+Piešķirot Deivida organizācijai **SB Stomme Construction**, **Darbu žurnāls** ar Forma 2 pozīcijām kļūst par sākumskatu visos tās projektos, arī vēlāk izveidotajos. Izvēlnē **Vairāk** var atvērt **Standarta būvdarbu žurnālu**. WhatsApp izmēģinājumu var ieslēgt izvēlētajos MyOrg projektos, kuros vadītāji pārvalda piekļuvi skatā **Komanda**. Apstiprinātie darbinieki var iesniegt atskaites ar darba laiku, apjomu un fotoattēliem.
 
 | Loma | Piešķiršana | Iespējas šajā posmā |
 | --- | --- | --- |
-| Darbinieks | Organizācijas darbinieks ar tālruņa numuru, piesaistīts testa projektam | Pēc apstiprināšanas var iesniegt darbu WhatsApp, apskatīt savus iesniegumus un labot darbu līdz vadītāja apstiprinājumam. |
+| Darbinieks | Esošs organizācijas darbinieks ar tālruņa numuru un apstiprinājumu katrā testa projektā | Var iesniegt darbu WhatsApp, apskatīt savus iesniegumus un labot darbu līdz vadītāja apstiprinājumam. |
 | Darbu vadītājs | Projekta vadītājs izvēlas aktīvu organizācijas lietotāju | Pārvalda darbinieku piekļuvi, labo un apstiprina darba ierakstus, pievieno savas stundas. |
-| Projekta vadītājs | Pirmo lomu saņem plūsmu administrators, kurš aktivizē izmēģinājumu | Papildus piešķir un atsauc citu vadītāju lomas. Savu lomu mainīt nevar. |
+| Projekta vadītājs | Pirmo lomu saņem plūsmu administrators, kurš aktivizē izmēģinājumu | Var piesaistīt projektam esošu organizācijas darbinieku, kā arī piešķirt un atsaukt citu vadītāju lomas. Savu lomu mainīt nevar. |
 
 ## Vietējā pārbaude
 
@@ -16,14 +16,15 @@ No lietotnes saknes palaidiet šīs pārbaudes. Meta API, autentifikācija un da
 npx jest --watchman=false --runInBand sbstomme lib/site-diary/site-day-weather.test.ts lib/flows/ lib/production-flow/config-server.test.ts test/meta-webhook-audio-replay.test.ts components/projects/workspace-access.test.ts components/projects/workspace-store.test.ts app/dashboard/admin/flow-configs
 ```
 
-Pārbaudes aptver žurnāla atvēršanu organizācijas projektos, WhatsApp izmēģinājuma piesaisti vienam projektam, sākotnējās plūsmas atjaunošanu, lomu piešķiršanu, piekļuves atsaukšanu un atkārtotu Meta ziņojumu apstrādi. Saglabāšanas testi pārbauda iesnieguma atkārtošanu, fotoattēlu pievienošanu, Forma 2 piesaisti un piekļuves atsaukšanu starp pārskatu un iesniegšanu.
+Pārbaudes aptver žurnāla atvēršanu organizācijas projektos, WhatsApp izmēģinājuma piesaisti vairākiem projektiem, sākotnējās plūsmas atjaunošanu, lomu piešķiršanu, piekļuves atsaukšanu un atkārtotu Meta ziņojumu apstrādi. Saglabāšanas testi pārbauda iesnieguma atkārtošanu, fotoattēlu pievienošanu, Forma 2 piesaisti un piekļuves atsaukšanu starp pārskatu un iesniegšanu.
 
 ## Darbinieka WhatsApp izvēlnes pārbaudes statuss
 
 | Scenārijs | Rezultāts |
 | --- | --- |
 | **Sveiki** vai **Izvēlne**, darba iesniegšana un atgriešanās izvēlnē | Lokālie pieņemšanas testi izturēti, tostarp ar izolētu PostgreSQL. |
-| **Mani ieraksti**, **Vecāki ieraksti** un **Palīdzība** | Lokālie testi izturēti. Sarakstā ir tikai darbinieka iesniegumi no pilotprojekta. |
+| **Projekta izvēle** un divas atskaites vienā datumā | Pieņemšanas testi izturēti, tostarp ar izolētu PostgreSQL un diviem sintētiskiem MyOrg projektiem. Katrā formā ielādējas sava Forma 2 un vietas. Neapstiprinātie projekti izvēlnē nerādās. Piekļuves atsaukšana pirms iesniegšanas aptur saglabāšanu. |
+| **Mani ieraksti**, **Vecāki ieraksti** un **Palīdzība** | Lokālie testi izturēti. Sarakstā ir tikai darbinieka iesniegumi no apstiprinātajiem pilotprojektiem. |
 | **Labot**, mainot apjomu no 12 uz 10 | Lokālie testi izturēti, tostarp ar izolētu PostgreSQL. Žurnālā saglabājas viens ieraksts ar to pašu numuru, darbinieku un esošajiem fotoattēliem. |
 | Vadītājs apstiprina darbu, kamēr atvērta labojuma forma | Lokālie testi izturēti, tostarp ar izolētu PostgreSQL. WhatsApp forma parāda statusu **Apstiprināts** un apjoms saglabājas. |
 | MyOrg testa tālrunis | Atvērts. Jāizvieto servera izmaiņas un jāatjaunina un jāpārbauda Meta melnraksta JSON. |
@@ -53,11 +54,12 @@ Atveriet savas organizācijas projektu lokālajā izstrādes serverī un izvēli
 ## Pārbaude pēc izvietošanas
 
 1. Pirms pārslēgšanas pārbaudiet divu organizācijas projektu sākumskatus.
-2. Sadaļā `/dashboard/admin/flow-configs` izvēlieties Deivida organizāciju un **SB Stomme Construction**. Sadaļā **WhatsApp testa projekts** var atstāt izvēli **Bez WhatsApp pilota**. Ja vajadzīgs WhatsApp izmēģinājums, izvēlieties tikai testam paredzētu projektu. Tā esošais WhatsApp žurnāls izmēģinājuma laikā nepieņems jaunus ierakstus.
-3. Pārlādējiet paneli. Abiem projektiem jāatver **Darbu žurnāls**, un **Vairāk** izvēlnē jābūt pieejamam standarta skatam. Ja ieslēdzāt WhatsApp pilotu, piesaistiet testa darbinieku izvēlētajam projektam un izmantojiet atsevišķu tālruņa numuru, jo Meta vispirms meklē darbinieku.
-4. No MyOrg testa numura nosūtiet **Sveiki**. Ar piešķirtu piekļuvi iesniedziet darbu ar apjomu 12 un fotoattēlu. Atgriezieties izvēlnē, atveriet **Mani ieraksti** un izlabojiet apjomu uz 10. Darbu žurnālā jāsaglabājas vienam ierakstam ar to pašu numuru un fotoattēlu. Vēlreiz atveriet labojumu un tikmēr apstipriniet darbu vadītāja skatā. Saglabājot formu, jāparādās statusam **Apstiprināts**. Pārbaudiet, ka pirms piekļuves piešķiršanas un pēc atsaukšanas formas poga darbu neatver.
-5. Vadītāja kontā WhatsApp ierakstiet **Projekts** un izvēlieties testa projektu. Pārbaudiet lomu, pēc tam ar **Projekts** atgriezieties iepriekšējā projektā. Meta tīmekļa āķa adrese paliek nemainīga.
-6. Lai apturētu izmēģinājumu, tai pašai organizācijai izvēlieties **Default Construction** un saglabājiet. Pārlādējiet paneli un pārbaudiet abus projektus. Iepriekš apstiprinātie dalībnieki paliek datubāzē un atkārtotas aktivizēšanas gadījumā atgūst piekļuvi. Pirms apturēšanas atsauciet nevajadzīgās tiesības.
+2. Sadaļā `/dashboard/admin/flow-configs` izvēlieties Deivida organizāciju un **SB Stomme Construction**. Sadaļā **WhatsApp testa projekti** atzīmējiet divus testam paredzētus projektus. Tukša izvēle izslēdz WhatsApp izmēģinājumu. Aktīvajos pilotprojektos WhatsApp atskaitēm izmanto SB Stomme plūsmu.
+3. Abos projektos atveriet **Darbu žurnāls → Komanda** un apstipriniet vienu un to pašu testa darbinieku. Katrā projektā sagatavojiet Forma 2 darba pozīciju un vietu ar atšķirīgu nosaukumu.
+4. No MyOrg testa numura nosūtiet **Darbs**. Izvēlieties pirmo projektu un iesniedziet atskaiti. Vēlreiz nosūtiet **Darbs** un iesniedziet atskaiti otrajā projektā ar to pašu darba datumu. Pārbaudiet katra projekta darbus, vietas un atsevišķo ierakstu žurnālā. Sadaļā **Mani ieraksti** atveriet vienu atskaiti un pārbaudiet, ka labošana atver tās projekta formu. Atsauciet piekļuvi otrajam projektam un pārbaudiet, ka jaunā forma atver pirmo projektu uzreiz.
+5. Testa projektā iesniedziet darbu ar fotoattēlu. Atveriet **Mani ieraksti** un samaziniet apjomu. Žurnālā saglabājas viens ieraksts ar to pašu numuru un fotoattēlu. Vēlreiz atveriet labojumu un tikmēr apstipriniet darbu vadītāja skatā. Saglabājot formu, jāparādās statusam **Apstiprināts**.
+6. Vadītāja kontā WhatsApp ierakstiet **Projekts** un izvēlieties testa projektu. Pārbaudiet lomu, pēc tam ar **Projekts** atgriezieties iepriekšējā projektā. Meta tīmekļa āķa adrese paliek nemainīga.
+7. Lai apturētu izmēģinājumu, tai pašai organizācijai izvēlieties **Default Construction** un saglabājiet. Pārlādējiet paneli un pārbaudiet abus projektus. Iepriekš apstiprinātie dalībnieki paliek datubāzē un atkārtotas aktivizēšanas gadījumā atgūst piekļuvi. Pirms apturēšanas atsauciet nevajadzīgās tiesības.
 
 ## WhatsApp darba formas priekšskatījums
 
@@ -106,12 +108,12 @@ Apstiprinātais un gaidošais laiks tiek rādīts pa pozīcijām. Vēsturiskos i
 
 ## Projektu izvēle WhatsApp
 
-Paredzētā secība ir **Iesniegt darbu → Projekts → Darbs un vieta → Pārskats**. Ja darbiniekam ir viens apstiprināts projekts, var uzreiz atvērt darba formu. Vairāku projektu gadījumā izvēlnē jāparāda tikai darbiniekam piešķirtie projekti. Darba forma un tās parakstītā sesija paliek piesaistīta izvēlētajam projektam, arī ja darbinieks pēc tam atver citu atskaiti.
+Secība ir **Iesniegt darbu → Projekts → Darbs un vieta → Pārskats**. Ja darbiniekam ir viens apstiprināts projekts, uzreiz atveras darba forma. Vairāku projektu gadījumā izvēlnē parādās MyOrg pilotprojekti, kuros darbinieks ir apstiprināts skatā **Komanda**. Pēc projekta izvēles serveris ielādē tā darbu un vietu sarakstu un piesaista izvēlēto projektu parakstītai formas sesijai.
 
-Lomas tabula jau atļauj vienam darbiniekam piesaistīt vairākus projektus. Vispirms jāpārveido pilota piešķiršana un piekļuves pārbaude, kas šobrīd balstās uz vienu testa projektu un `workers.siteId`. Pieņemšanas pārbaudē viens testa darbinieks vienā dienā iesniedz darbus divos MyOrg projektos. Katrā izvēlnē ir attiecīgā projekta Forma 2 pozīcijas un vietas, un saglabātie ieraksti izmanto attiecīgā projekta atlikumu. Jāpārbauda arī piekļuves atsaukšana pēc formas atvēršanas.
+Viena darbinieka kontu var apstiprināt vairākos projektos. Serveris pārbauda dalību pirms datu ielādes un saglabāšanas. Katrs iesniegums nonāk sava projekta žurnālā un izmanto tā Forma 2 atlikumu. Ja atļauju atsauc aizpildīšanas laikā, forma noraida iesniegumu.
 
 ## Izolācija
 
-`FlowAssignment.flowModuleKey` organizācijas projektu skatam ir `sbstomme-construction`. Esošais lauks `defaultConstructionProfile` saglabā iepriekšējo plūsmu un izvēles WhatsApp testa projektu. Prefikss `auto:` saglabā automātisko plūsmu, bet `default:` saglabā skaidri piešķirto standarta būvniecības plūsmu. Ja aiz prefiksa ir projekta ID, tajā darbojas WhatsApp izmēģinājums un piekļuvi pārbauda pēc apstiprinātās projekta lomas. Pārējos projektos darbojas ierastā organizācijas piekļuve un WhatsApp plūsma.
+`FlowAssignment.flowModuleKey` organizācijas projektu skatam ir `sbstomme-construction`. Lauks `defaultConstructionProfile` saglabā iepriekšējo plūsmu un WhatsApp testa projektu ID, atdalītus ar komatu. Prefikss `auto:` saglabā automātisko plūsmu. Prefikss `default:` saglabā skaidri piešķirto standarta būvniecības plūsmu. WhatsApp izmēģinājums darbojas uzskaitītajos projektos. Tajos piekļuvi nosaka apstiprinātā projekta loma.
 
 Izmēģinājums izmanto kopīgo datubāzi un esošo `SbStommeProjectMember` tabulu. Pirms saglabāšanas serveris pārbauda parakstīto formas sesiju, darbinieka projekta dalību un apstiprināto piekļuvi. Ierakstam izmanto sesijā piesaistīto organizāciju, projektu un darbinieku.

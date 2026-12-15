@@ -83,30 +83,40 @@ export async function assignFlowToOrganizationAction(
     if (!organization) throw new Error("Organization not found.");
 
     if (flowModule.key === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION) {
-      const siteId = String(formData.get("pilotSiteId") ?? "").trim() || null;
-      if (siteId) {
-        const flow = await resolveFlowModuleKeyForRuntime({
-          organizationId,
-          siteId,
-        });
-        if (
-          flow !== FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION &&
-          flow !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION
-        ) {
-          throw new Error(
-            "WhatsApp izmēģinājumam izvēlieties standarta būvniecības projektu.",
-          );
-        }
+      const siteIds = [
+        ...new Set(
+          formData
+            .getAll("pilotSiteId")
+            .map(String)
+            .map((id) => id.trim())
+            .filter(Boolean),
+        ),
+      ];
+      const flows = await Promise.all(
+        siteIds.map((siteId) =>
+          resolveFlowModuleKeyForRuntime({ organizationId, siteId }),
+        ),
+      );
+      if (
+        flows.some(
+          (flow) =>
+            flow !== FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION &&
+            flow !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION,
+        )
+      ) {
+        throw new Error(
+          "WhatsApp izmēģinājumam izvēlieties standarta būvniecības projektus.",
+        );
       }
-      const name = await prisma.$transaction(
-        (tx) => assignSbStommeFlow(tx, organizationId, siteId, actor.id),
+      const names = await prisma.$transaction(
+        (tx) => assignSbStommeFlow(tx, organizationId, siteIds, actor.id),
         { isolationLevel: "Serializable" },
       );
       revalidatePath("/dashboard", "layout");
       return {
         ok: true,
-        message: name
-          ? `Darbu žurnāls ieslēgts visiem organizācijas projektiem. WhatsApp pilots darbojas projektā “${name}”.`
+        message: names.length
+          ? `Darbu žurnāls ieslēgts visiem organizācijas projektiem. WhatsApp pilota projekti ir ${names.map((name) => `“${name}”`).join(", ")}.`
           : "Darbu žurnāls ieslēgts visiem organizācijas projektiem.",
       };
     }

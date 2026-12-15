@@ -27,6 +27,28 @@ const translations = {
     "What would you like to do?",
     "Что вы хотите сделать?",
   ],
+  chooseWorkProject: [
+    "Izvēlieties projektu",
+    "Choose a project",
+    "Выберите проект",
+  ],
+  projectLabel: ["Projekts", "Project", "Проект"],
+  continueToWork: ["Turpināt", "Continue", "Продолжить"],
+  projectNotApproved: [
+    "Izvēlieties projektu no apstiprinātajiem projektiem.",
+    "Choose one of your approved projects.",
+    "Выберите один из одобренных проектов.",
+  ],
+  noApprovedProjects: [
+    "Jums nav apstiprinātu projektu. Sazinieties ar darbu vadītāju.",
+    "You have no approved projects. Contact your supervisor.",
+    "У вас нет одобренных проектов. Свяжитесь с руководителем.",
+  ],
+  projectsHelp: [
+    "Iesniedzot darbu, vispirms izvēlieties projektu un tad tajā paveikto darbu.",
+    "When submitting work, choose the project first and then the work you completed.",
+    "При отправке отчёта сначала выберите проект, затем выполненную работу.",
+  ],
   accessApproved: [
     "Piekļuve apstiprināta.",
     "Access approved.",
@@ -229,9 +251,9 @@ const translations = {
   savedTitle: ["Atskaite saglabāta", "Report saved", "Отчёт сохранён"],
   editedTitle: ["Labojums saglabāts", "Changes saved", "Правки сохранены"],
   firstToday: [
-    "Paldies! Šī ir tava pirmā šodienas atskaite.",
-    "Thank you! This is your first report today.",
-    "Спасибо! Это ваш первый отчёт сегодня.",
+    "Paldies! Šī ir tava pirmā šodienas atskaite šajā projektā.",
+    "Thank you! This is your first report in this project today.",
+    "Спасибо! Это ваш первый отчёт в этом проекте сегодня.",
   ],
   moreToday: [
     "Paldies! Arī šī atskaite ir saglabāta.",

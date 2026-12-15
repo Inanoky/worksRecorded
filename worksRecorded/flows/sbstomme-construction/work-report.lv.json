@@ -2,6 +2,7 @@
   "version": "7.3",
   "data_api_version": "3.0",
   "routing_model": {
+    "PROJECT_SELECT": ["WORK_REPORT", "REPORT_UNAVAILABLE"],
     "WORK_REPORT": ["REPORT_PREVIEW", "REPORT_UNAVAILABLE"],
     "REPORT_PREVIEW": ["REPORT_SAVED", "REPORT_UNAVAILABLE"],
     "REPORT_SAVED": [],
@@ -9,9 +10,87 @@
   },
   "screens": [
     {
+      "id": "PROJECT_SELECT",
+      "title": "${data.title}",
+      "refresh_on_back": true,
+      "data": {
+        "title": {
+          "type": "string",
+          "__example__": "Izvēlies projektu"
+        },
+        "project_label": {
+          "type": "string",
+          "__example__": "Projekts"
+        },
+        "continue_label": {
+          "type": "string",
+          "__example__": "Turpināt"
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string" }
+            }
+          },
+          "__example__": [
+            { "id": "project-a", "title": "MyOrg A" },
+            { "id": "project-b", "title": "MyOrg B" }
+          ]
+        },
+        "error_message": {
+          "type": "string",
+          "__example__": "Piekļuve šim projektam nav apstiprināta."
+        },
+        "show_error": {
+          "type": "boolean",
+          "__example__": false
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextBody",
+            "text": "${data.error_message}",
+            "visible": "${data.show_error}"
+          },
+          {
+            "type": "Form",
+            "name": "project_choice",
+            "children": [
+              {
+                "type": "Dropdown",
+                "name": "project_id",
+                "label": "${data.project_label}",
+                "data-source": "${data.projects}",
+                "required": true
+              },
+              {
+                "type": "Footer",
+                "label": "${data.continue_label}",
+                "on-click-action": {
+                  "name": "data_exchange",
+                  "payload": {
+                    "project_id": "${form.project_id}"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "WORK_REPORT",
       "title": "${data.form_title}",
       "data": {
+        "project_token": {
+          "type": "string",
+          "__example__": "project-selection-token"
+        },
         "form_title": {
           "type": "string",
           "__example__": "Labot ierakstu Nr. 8123"
@@ -393,6 +472,7 @@
                 "on-click-action": {
                   "name": "data_exchange",
                   "payload": {
+                    "project_token": "${data.project_token}",
                     "work_date": "${form.work_date}",
                     "duration_choice": "${form.duration_choice}",
                     "hours": "${form.hours}",
@@ -429,6 +509,10 @@
       "id": "REPORT_PREVIEW",
       "title": "${data.title}",
       "data": {
+        "project_token": {
+          "type": "string",
+          "__example__": "project-selection-token"
+        },
         "title": {
           "type": "string",
           "__example__": "Labojuma priekšskatījums"
@@ -525,6 +609,7 @@
             "on-click-action": {
               "name": "data_exchange",
               "payload": {
+                "project_token": "${data.project_token}",
                 "confirmation": "${data.confirmation}",
                 "work_date": "${screen.WORK_REPORT.form.work_date}",
                 "duration_choice": "${screen.WORK_REPORT.form.duration_choice}",
@@ -549,6 +634,10 @@
       "title": "${data.title}",
       "terminal": true,
       "data": {
+        "project_token": {
+          "type": "string",
+          "__example__": "project-selection-token"
+        },
         "diary_number": {
           "type": "string",
           "__example__": "8123"
@@ -559,7 +648,7 @@
         },
         "message": {
           "type": "string",
-          "__example__": "Paldies! Šī ir tava pirmā šodienas atskaite."
+          "__example__": "Paldies! Šī ir tava pirmā šodienas atskaite šajā projektā."
         },
         "number_label": {
           "type": "string",
@@ -604,6 +693,7 @@
             "on-click-action": {
               "name": "complete",
               "payload": {
+                "project_token": "${data.project_token}",
                 "diary_number": "${data.diary_number}"
               }
             }

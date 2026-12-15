@@ -53,13 +53,17 @@ it.each([
 });
 
 it("requires the approved project manager membership in the current pilot", async () => {
+  mockTx.flowAssignment.findUnique.mockResolvedValue({
+    ...assignment,
+    defaultConstructionProfile: "auto:pilot,second",
+  });
   mockTx.sbStommeProjectMember.findFirst.mockResolvedValue(null);
   await expect(
     getSbStommeOwnerProjects(userId, organizationId),
   ).resolves.toBeNull();
   expect(mockTx.sbStommeProjectMember.findFirst).toHaveBeenCalledWith({
     where: {
-      siteId: "pilot",
+      siteId: { in: ["pilot", "second"] },
       userId,
       workerId: null,
       role: "project_manager",

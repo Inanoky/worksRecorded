@@ -200,6 +200,30 @@ describe("switchUserOrganizationAction", () => {
 		expect(mockPrisma.flowAssignment.upsert).not.toHaveBeenCalled();
 	});
 
+	it("activates only the chosen MyOrg projects and grants the admin access to each", async () => {
+		const form = pilotForm();
+		form.append("pilotSiteId", "pilot-b");
+		mockPrisma.site.findFirst
+			.mockResolvedValueOnce({ name: "MyOrg A" })
+			.mockResolvedValueOnce({ name: "MyOrg B" });
+		await expect(
+			assignFlowToOrganizationAction(null, form),
+		).resolves.toMatchObject({ ok: true });
+		expect(mockPrisma.flowAssignment.upsert).toHaveBeenCalledWith(
+			expect.objectContaining({
+				update: expect.objectContaining({
+					defaultConstructionProfile: "auto:pilot,pilot-b",
+				}),
+			}),
+		);
+		expect(mockPrisma.sbStommeProjectMember.upsert).toHaveBeenCalledTimes(2);
+		expect(mockPrisma.sbStommeProjectMember.upsert).toHaveBeenCalledWith(
+			expect.objectContaining({
+				where: { siteId_userId: { siteId: "pilot-b", userId } },
+			}),
+		);
+	});
+
 	it("assigns the organization diary without activating WhatsApp or creating project roles", async () => {
 		const empty = pilotForm();
 		empty.delete("pilotSiteId");

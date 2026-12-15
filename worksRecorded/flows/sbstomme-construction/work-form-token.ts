@@ -6,20 +6,33 @@ import { workerLanguageSchema } from "./whatsapp-language";
 export const SB_STOMME_WORK_FORM_TOKEN_PREFIX = "sbstomme-work.";
 const sessionLifetimeMs = 30 * 60 * 1000;
 
-const sessionSchema = z.object({
+const sessionBase = z.object({
   organizationId: z.string().min(1),
-  siteId: z.string().min(1),
   workerId: z.string().min(1),
   expiresAt: z.number().int(),
   nonce: z.string().uuid(),
   language: workerLanguageSchema.optional(),
+});
+
+const projectSessionSchema = sessionBase.extend({
+  siteId: z.null(),
+  edit: z.undefined().optional(),
+});
+const siteSessionSchema = sessionBase.extend({
+  siteId: z.string().min(1),
   edit: z
     .object({ id: z.string().min(1), revision: z.string().min(1) })
     .optional(),
 });
+const sessionSchema = z.union([siteSessionSchema, projectSessionSchema]);
 
 type FlowConfig = { appSecret: string; flowId: string };
 type Session = z.infer<typeof sessionSchema>;
+type ProjectSession = z.infer<typeof projectSessionSchema>;
+export type SiteWorkFormSession = z.infer<typeof siteSessionSchema>;
+type SessionScope =
+  | Omit<SiteWorkFormSession, "expiresAt" | "nonce">
+  | Omit<ProjectSession, "expiresAt" | "nonce">;
 
 export function getWorkFormConfig() {
   const flowId = process.env.SBSTOMME_WHATSAPP_FLOW_ID?.trim();
@@ -46,18 +59,52 @@ function signature(payload: string, config: FlowConfig) {
 }
 
 export function issueWorkFormToken(
-  scope: Omit<Session, "expiresAt" | "nonce">,
+  scope: SessionScope,
   config: FlowConfig,
   now = Date.now(),
 ) {
-  const payload = Buffer.from(
-    JSON.stringify({
-      ...scope,
-      expiresAt: now + sessionLifetimeMs,
-      nonce: randomUUID(),
-    }),
-  ).toString("base64url");
+  return signSession(
+    { ...scope, expiresAt: now + sessionLifetimeMs, nonce: randomUUID() },
+    config,
+  );
+}
+
+function signSession(session: Session, config: FlowConfig) {
+  const payload = Buffer.from(JSON.stringify(session)).toString("base64url");
   return `${SB_STOMME_WORK_FORM_TOKEN_PREFIX}${payload}.${signature(payload, config).toString("base64url")}`;
+}
+
+export function selectWorkFormProject(
+  session: ProjectSession,
+  project: { id: string; language?: ProjectSession["language"] },
+  config: FlowConfig,
+) {
+  const selected: SiteWorkFormSession = {
+    ...session,
+    siteId: project.id,
+    language: project.language ?? session.language,
+  };
+  return { ...selected, projectToken: signSession(selected, config) };
+}
+
+export function getSelectedWorkFormSession(
+  root: Session,
+  projectToken: unknown,
+  config: FlowConfig,
+): (SiteWorkFormSession & { projectToken?: string }) | null {
+  if (root.siteId !== null) return root;
+  if (typeof projectToken !== "string") return null;
+  const selected = verifyWorkFormToken(projectToken, config);
+  if (
+    !selected?.siteId ||
+    selected.edit ||
+    selected.nonce !== root.nonce ||
+    selected.expiresAt !== root.expiresAt ||
+    selected.organizationId !== root.organizationId ||
+    selected.workerId !== root.workerId
+  )
+    return null;
+  return { ...selected, projectToken };
 }
 
 export function verifyWorkFormToken(token: string, config: FlowConfig) {

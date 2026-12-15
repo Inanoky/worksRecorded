@@ -5,6 +5,7 @@ import { z } from "zod";
 import { approvedActor } from "@/flows/sbstomme-construction/access";
 import {
   canManageMember,
+  type ManagerRole,
   projectPermissions,
 } from "@/flows/sbstomme-construction/permissions";
 import {
@@ -29,6 +30,26 @@ const changeSchema = z.discriminatedUnion("kind", [
 ]);
 
 export type MemberChange = z.infer<typeof changeSchema>;
+
+function availableWorkers(
+  organizationId: string,
+  siteId: string,
+  role: ManagerRole,
+): Prisma.workersWhereInput {
+  return role === "project_manager"
+    ? { organizationId }
+    : {
+        organizationId,
+        OR: [
+          { siteId },
+          {
+            sbStommeProjectMemberships: {
+              some: { siteId, role: "worker", userId: null },
+            },
+          },
+        ],
+      };
+}
 
 async function manager(
   db: Prisma.TransactionClient,
@@ -55,7 +76,7 @@ export async function getSbStommeTeam(siteId: string) {
         select: { role: true, approvedAt: true },
       };
       const workers = await tx.workers.findMany({
-        where: { organizationId, siteId },
+        where: availableWorkers(organizationId, siteId, actor.role),
         orderBy: [{ surname: "asc" }, { name: "asc" }],
         select: {
           id: true,
@@ -137,7 +158,10 @@ export async function setSbStommeWorkerLanguage(
       if (!canManageMember(actor, { kind: "worker", id: workerId }))
         throw new Error("Valodu nevar mainīt.");
       const worker = await tx.workers.findFirst({
-        where: { id: workerId, siteId, organizationId },
+        where: {
+          id: workerId,
+          ...availableWorkers(organizationId, siteId, actor.role),
+        },
         select: { id: true },
       });
       if (!worker) throw new Error("Darbinieks nav pieejams.");
@@ -167,7 +191,10 @@ export async function setSbStommeMember(siteId: string, input: MemberChange) {
       const worker = target.kind === "worker";
       const person = worker
         ? await tx.workers.findFirst({
-            where: { id: target.id, siteId, organizationId },
+            where: {
+              id: target.id,
+              ...availableWorkers(organizationId, siteId, actor.role),
+            },
             select: { id: true, phone: true },
           })
         : await tx.user.findFirst({

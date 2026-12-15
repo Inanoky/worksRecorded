@@ -41,6 +41,7 @@ const workLabels = {
 const workDate = z.string().date();
 
 export const workFormScreens = {
+  project: "PROJECT_SELECT",
   work: "WORK_REPORT",
   preview: "REPORT_PREVIEW",
   saved: "REPORT_SAVED",
@@ -57,7 +58,7 @@ function cleanLabel(value: unknown) {
   return typeof value === "string" ? value.replace(/\s+/gu, " ").trim() : "";
 }
 
-function shortenOptionText(text: string, limit: number) {
+export function shortenOptionText(text: string, limit: number) {
   const characters = Array.from(text);
   return characters.length <= limit
     ? text

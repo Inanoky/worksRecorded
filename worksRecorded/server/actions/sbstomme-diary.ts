@@ -27,7 +27,7 @@ import {
 import { canChangeEntry } from "@/flows/sbstomme-construction/permissions";
 import {
   hasSbStommeAssignment,
-  pilotSiteId,
+  pilotSiteIds,
 } from "@/flows/sbstomme-construction/scope";
 import { getProjectWorkLocations } from "@/flows/sbstomme-construction/work-form";
 import {
@@ -59,7 +59,7 @@ export async function getSbStommeDiary(siteId: string) {
         throw new Error("Nav piekļuves projektam.");
       }
 
-      const canManageTeam = pilotSiteId(assignment) === siteId;
+      const canManageTeam = pilotSiteIds(assignment).includes(siteId);
       if (canManageTeam) {
         const access = await approvedActor(tx, siteId, { kind: "user", id });
         if (!access || access.actor.role === "worker") {

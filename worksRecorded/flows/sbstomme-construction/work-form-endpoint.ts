@@ -10,7 +10,11 @@ import {
   encryptMetaFlowResponse,
   hasValidMetaSignature,
 } from "@/lib/utils/whatsapp-helpers/meta/flow-crypto";
-import { approvedActor } from "./access";
+import {
+  type ApprovedWorkerProject,
+  approvedActor,
+  listApprovedSbStommeWorkerProjects,
+} from "./access";
 import { summarizeDiaryChanges } from "./diary-change-display";
 import { diaryChanges, readDiaryEditHistory } from "./diary-edit-history";
 import {
@@ -27,6 +31,7 @@ import {
 import {
   buildWorkFormCatalog,
   checkWorkForm,
+  shortenOptionText,
   type WorkFormSubmission,
   workFormData,
   workFormScreens,
@@ -46,8 +51,11 @@ import {
   workFormEditValues,
 } from "./work-form-report";
 import {
+  getSelectedWorkFormSession,
   getWorkFormConfig,
   readWorkFormToken,
+  type SiteWorkFormSession,
+  selectWorkFormProject,
   verifyWorkFormToken,
 } from "./work-form-token";
 import { readWorkQuantityReports } from "./work-quantity-budget";
@@ -76,7 +84,7 @@ function unavailable(language: WorkerLanguage, message: string) {
   };
 }
 
-type WorkFormSession = NonNullable<ReturnType<typeof readWorkFormToken>>;
+type WorkFormSession = SiteWorkFormSession & { projectToken?: string };
 type CheckedReport = Extract<
   ReturnType<typeof checkWorkForm>,
   { submission: WorkFormSubmission }
@@ -112,6 +120,7 @@ function receipt(
   return {
     screen: workFormScreens.saved,
     data: {
+      project_token: session.projectToken ?? "",
       diary_number: String(entry.diaryNumber),
       title: workerText(language, session.edit ? "editedTitle" : "savedTitle"),
       message: workerText(language, text),
@@ -191,8 +200,33 @@ function formFeedback(errorText?: string) {
   return { error_message: errorText ?? "", show_error: Boolean(errorText) };
 }
 
+function renderProjectChoice(
+  projects: ApprovedWorkerProject[],
+  language: WorkerLanguage,
+  error?: string,
+) {
+  const projectLabel = workerText(language, "projectLabel");
+  return {
+    screen: workFormScreens.project,
+    data: {
+      title: workerText(language, "chooseWorkProject"),
+      project_label: projectLabel,
+      continue_label: workerText(language, "continueToWork"),
+      projects: projects.map(({ id, name }) => ({
+        id,
+        title: shortenOptionText(
+          name.replace(/\s+/gu, " ").trim() || projectLabel,
+          30,
+        ),
+      })),
+      ...formFeedback(error),
+    },
+  };
+}
+
 function renderWorkForm(
   catalog: Parameters<typeof workFormData>[0],
+  session: WorkFormSession,
   entry: WorkerReport | null,
   input?: unknown,
   errorText?: string,
@@ -202,6 +236,7 @@ function renderWorkForm(
   return {
     screen: workFormScreens.work,
     data: {
+      project_token: session.projectToken ?? "",
       ...workFormData(catalog, input),
       form_title: entry
         ? workerText(language, "editTitle", { number: entry.diaryNumber })
@@ -235,6 +270,7 @@ function review(
     screen: workFormScreens.preview,
     data: {
       ...checked.preview,
+      project_token: session.projectToken ?? "",
       confirmation,
       title: workerText(language, entry ? "editPreviewTitle" : "previewTitle"),
       instruction: workerText(language, "previewInstruction"),
@@ -567,9 +603,9 @@ async function exchangeWorkForm(payload: z.infer<typeof payloadSchema>) {
 
   const flowToken = payload.flow_token;
   const config = getWorkFormConfig();
-  const session =
+  const root =
     config && flowToken ? readWorkFormToken(flowToken, config) : null;
-  if (!session || !flowToken || !config) {
+  if (!root || !flowToken || !config) {
     const expired =
       flowToken && config ? verifyWorkFormToken(flowToken, config) : null;
     const language = workerLanguage(expired?.language);
@@ -578,13 +614,61 @@ async function exchangeWorkForm(payload: z.infer<typeof payloadSchema>) {
       workerText(language, expired?.edit ? "editExpired" : "startForm"),
     );
   }
-  const language = workerLanguage(session.language);
+  const rootLanguage = workerLanguage(root.language);
 
   const isReviewConfirmation =
     payload.action === "data_exchange" &&
     payload.screen === workFormScreens.preview;
   const next = await prisma.$transaction(
     async (tx) => {
+      const choosingProject =
+        root.siteId === null &&
+        (payload.action === "INIT" ||
+          (payload.action === "BACK" &&
+            (payload.screen === workFormScreens.project ||
+              !payload.data?.project_token)) ||
+          (payload.action === "data_exchange" &&
+            payload.screen === workFormScreens.project));
+      let session: WorkFormSession | null;
+      if (choosingProject && root.siteId === null) {
+        const projects = await listApprovedSbStommeWorkerProjects(
+          tx,
+          root.organizationId,
+          root.workerId,
+        );
+        if (!projects.length)
+          return unavailable(
+            rootLanguage,
+            workerText(rootLanguage, "noApprovedProjects"),
+          );
+        const project =
+          payload.action === "data_exchange"
+            ? projects.find(({ id }) => id === payload.data?.project_id)
+            : projects.length === 1
+              ? projects[0]
+              : null;
+        if (!project)
+          return renderProjectChoice(
+            projects,
+            rootLanguage,
+            payload.action === "data_exchange"
+              ? workerText(rootLanguage, "projectNotApproved")
+              : undefined,
+          );
+        session = selectWorkFormProject(root, project, config);
+      } else {
+        session = getSelectedWorkFormSession(
+          root,
+          payload.data?.project_token,
+          config,
+        );
+      }
+      if (!session)
+        return unavailable(
+          rootLanguage,
+          workerText(rootLanguage, "projectNotApproved"),
+        );
+      const language = workerLanguage(session.language);
       const state = await checkReportSession(tx, session, isReviewConfirmation);
       if (state.reply) return state.reply;
       const catalog = await loadWorkCatalog(tx, session);
@@ -592,9 +676,14 @@ async function exchangeWorkForm(payload: z.infer<typeof payloadSchema>) {
         return unavailable(language, workerText(language, "missingCatalog"));
       }
 
-      if (payload.action === "INIT" || payload.action === "BACK") {
+      if (
+        choosingProject ||
+        payload.action === "INIT" ||
+        payload.action === "BACK"
+      ) {
         return renderWorkForm(
           catalog,
+          session,
           state.entry,
           state.entry ? workFormEditValues(state.entry, catalog) : undefined,
         );
@@ -608,12 +697,14 @@ async function exchangeWorkForm(payload: z.infer<typeof payloadSchema>) {
           if (isReviewConfirmation) return unavailable(language, result.error);
           return renderWorkForm(
             catalog,
+            session,
             state.entry,
             payload.data,
             result.error,
           );
         }
-        const body = confirmationBody(flowToken, result.submission);
+        const confirmedFlowToken = session.projectToken ?? flowToken;
+        const body = confirmationBody(confirmedFlowToken, result.submission);
         const exceedsPhotoLimit =
           state.entry &&
           state.entry.Photos.length + result.submission.photos.length > 10;
@@ -650,7 +741,7 @@ async function exchangeWorkForm(payload: z.infer<typeof payloadSchema>) {
         return {
           save: {
             session,
-            flowToken,
+            flowToken: confirmedFlowToken,
             checked: result,
             entry: state.entry,
             confirmation,

@@ -2,6 +2,7 @@ import "server-only";
 import { prisma } from "@/lib/utils/db";
 import { sendMetaGraphMessage } from "@/lib/utils/whatsapp-helpers/meta/sender";
 import { getMetaReplyContext } from "@/lib/utils/whatsapp-helpers/shared/sender";
+import type { ApprovedWorkerProject } from "./access";
 import { summarizeDiaryChanges } from "./diary-change-display";
 import { readDiaryEditHistory } from "./diary-edit-history";
 import { diaryEntryRevision } from "./diary-record";
@@ -19,6 +20,7 @@ import {
   workerReportWhere,
 } from "./work-form-report";
 import {
+  getSelectedWorkFormSession,
   getWorkFormConfig,
   issueWorkFormToken,
   verifyWorkFormToken,
@@ -30,7 +32,15 @@ import {
 } from "./worker-menu-actions";
 
 const pageSize = 8;
-type MenuScope = WorkerReportScope & { language: WorkerLanguage };
+type MenuScope = Omit<WorkerReportScope, "siteId"> & {
+  language: WorkerLanguage;
+  projects: ApprovedWorkerProject[];
+};
+
+function reportScope({ organizationId, workerId, projects }: MenuScope) {
+  const ids = projects.map(({ id }) => id);
+  return { organizationId, workerId, siteId: ids.length === 1 ? ids[0] : ids };
+}
 
 function replies(language: WorkerLanguage) {
   return {
@@ -94,15 +104,29 @@ export function sendWorkerMenu(
 function sendWorkForm(
   recipient: string,
   scope: MenuScope,
-  edit?: { id: string; revision: string },
+  edit?: { id: string; revision: string; project: ApprovedWorkerProject },
 ) {
   const config = getWorkFormConfig();
-  const { language } = scope;
+  const project =
+    edit?.project ?? (scope.projects.length === 1 ? scope.projects[0] : null);
+  const language = project?.language ?? scope.language;
   if (!config) {
     return sendButtons(recipient, workerText(language, "formUnavailable"), [
       replies(language).menu,
     ]);
   }
+  const worker = {
+    organizationId: scope.organizationId,
+    workerId: scope.workerId,
+    language,
+  };
+  const session = project
+    ? {
+        ...worker,
+        siteId: project.id,
+        edit: edit && { id: edit.id, revision: edit.revision },
+      }
+    : { ...worker, siteId: null };
   return sendInteractive(recipient, {
     type: "flow",
     body: {
@@ -113,7 +137,7 @@ function sendWorkForm(
       parameters: {
         flow_message_version: "3",
         flow_id: config.flowId,
-        flow_token: issueWorkFormToken({ ...scope, edit }, config),
+        flow_token: issueWorkFormToken(session, config),
         flow_cta: workerText(language, edit ? "openEdit" : "openForm"),
         flow_action: "data_exchange",
         mode: config.mode,
@@ -164,10 +188,11 @@ async function sendReportList(
   const buttons = replies(language);
   const entries = await prisma.sitediaryrecords.findMany({
     where: {
-      ...workerReportWhere(scope),
+      ...workerReportWhere(reportScope(scope)),
       ...(before ? { diaryNumber: { lt: before } } : {}),
     },
     select: {
+      siteId: true,
       diaryNumber: true,
       Date: true,
       Works: true,
@@ -192,17 +217,22 @@ async function sendReportList(
       const edited = workerReportEditedAt(entry)
         ? ` · ${workerText(language, "edited")}`
         : "";
+      const projectName =
+        scope.projects.length > 1
+          ? scope.projects.find(({ id }) => id === entry.siteId)?.name
+          : undefined;
+      const project = projectName ? ` · ${shorten(projectName, 18)}` : "";
       const work = workTitle(
         language,
         entry.Works,
-        72 - date.length - state.length - edited.length - 6,
+        72 - date.length - state.length - edited.length - project.length - 6,
       );
       return {
         id: workerRecordReplyId("view", entry.diaryNumber),
         title: workerText(language, "reportNumber", {
           number: entry.diaryNumber,
         }),
-        description: `${date} · ${work} · ${state}${edited}`,
+        description: `${date}${project} · ${work} · ${state}${edited}`,
       };
     },
   );
@@ -231,18 +261,21 @@ async function sendReportDetails(
 ) {
   const { language } = scope;
   const buttons = replies(language);
-  const entry = await findWorkerReport(prisma, scope, { diaryNumber });
+  const entry = await findWorkerReport(prisma, reportScope(scope), {
+    diaryNumber,
+  });
+  const project = entry && scope.projects.find(({ id }) => id === entry.siteId);
   const navigation = [buttons.list, buttons.menu];
   const editRecovery = [buttons.new, ...navigation];
-  if (!entry)
+  if (!entry || !project)
     return sendButtons(
       recipient,
       workerText(language, "entryUnavailable"),
       kind === "edit" ? editRecovery : navigation,
     );
   const mayEdit = canChangeEntry(
-    { role: "worker", ...scope },
-    { ...entry, siteId: scope.siteId },
+    { role: "worker", workerId: scope.workerId, siteId: project.id },
+    { ...entry, siteId: project.id },
     "edit",
   );
   if (kind === "edit") {
@@ -255,12 +288,14 @@ async function sendReportDetails(
     return sendWorkForm(recipient, scope, {
       id: entry.id,
       revision: diaryEntryRevision(entry),
+      project,
     });
   }
   const latestEdit = readDiaryEditHistory(entry).at(-1);
   const editedAt = workerReportEditedAt(entry);
   const details = [
     `${workerText(language, "reportNumber", { number: diaryNumber })} · ${dateLabel(language, entry.Date)}`,
+    ...(scope.projects.length > 1 ? [project.name] : []),
     workTitle(language, entry.Works, 650),
     status(language, entry.sbStommeApprovedAt),
     ...(editedAt
@@ -315,16 +350,14 @@ export async function handleWorkerMenuAction(
         action.diaryNumber,
       );
     case "help": {
-      const site = await prisma.site.findUnique({
-        where: { id: scope.siteId },
-        select: { name: true },
-      });
       return sendButtons(
         recipient,
         [
-          workerText(language, "projectHelp", {
-            project: site?.name.slice(0, 200) || "SB Stomme",
-          }),
+          scope.projects.length > 1
+            ? workerText(language, "projectsHelp")
+            : workerText(language, "projectHelp", {
+                project: scope.projects[0]?.name.slice(0, 200) || "SB Stomme",
+              }),
           workerText(language, "editHelp"),
         ].join("\n\n"),
         [replies(language).menu],
@@ -332,17 +365,29 @@ export async function handleWorkerMenuAction(
     }
     case "complete": {
       const config = getWorkFormConfig();
-      const session = config && verifyWorkFormToken(action.flowToken, config);
+      const root = config && verifyWorkFormToken(action.flowToken, config);
+      const session =
+        config &&
+        root &&
+        getSelectedWorkFormSession(root, action.projectToken, config);
       if (
         !session ||
         session.organizationId !== scope.organizationId ||
-        session.siteId !== scope.siteId ||
+        !scope.projects.some(({ id }) => id === session.siteId) ||
         session.workerId !== scope.workerId
       )
         return;
-      const entry = await findWorkerReport(prisma, scope, {
-        diaryNumber: action.diaryNumber,
-      });
+      const entry = await findWorkerReport(
+        prisma,
+        {
+          organizationId: scope.organizationId,
+          workerId: scope.workerId,
+          siteId: session.siteId,
+        },
+        {
+          diaryNumber: action.diaryNumber,
+        },
+      );
       if (entry?.id === (session.edit?.id ?? session.nonce))
         return sendWorkerMenu(
           recipient,

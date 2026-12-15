@@ -16,7 +16,12 @@ export type WorkerMenuAction =
   | { kind: "menu"; showAccess?: boolean }
   | { kind: Exclude<keyof typeof workerMenuReplies, "menu"> }
   | { kind: RecordAction; diaryNumber: number }
-  | { kind: "complete"; flowToken: string; diaryNumber: number };
+  | {
+      kind: "complete";
+      flowToken: string;
+      diaryNumber: number;
+      projectToken?: string;
+    };
 
 export function workerRecordReplyId(kind: RecordAction, diaryNumber: number) {
   return `sbstomme:${kind}:${diaryNumber}`;
@@ -39,7 +44,14 @@ function readFormCompletion(response: unknown): WorkerMenuAction | null {
       typeof flowToken === "string" &&
       flowToken.startsWith(SB_STOMME_WORK_FORM_TOKEN_PREFIX)
     )
-      return { kind: "complete", flowToken, diaryNumber };
+      return {
+        kind: "complete",
+        flowToken,
+        diaryNumber,
+        ...(typeof data.project_token === "string" && data.project_token
+          ? { projectToken: data.project_token }
+          : {}),
+      };
   } catch {
     return null;
   }

@@ -6,23 +6,25 @@ export function isSbStommePilotOrganization(organizationId?: string | null) {
   return organizationId === DEIVIDS_ORGANIZATION_ID;
 }
 
-export function pilotScope(siteId: string | null, previousDefault: boolean) {
-  return `${previousDefault ? "default" : "auto"}:${siteId ?? ""}`;
+export function pilotScope(
+  siteIds: readonly string[],
+  previousDefault: boolean,
+) {
+  return `${previousDefault ? "default" : "auto"}:${siteIds.join(",")}`;
 }
 
-export function pilotSiteId(
+export function pilotSiteIds(
   assignment: {
     flowModuleKey: string;
     defaultConstructionProfile?: string | null;
   } | null,
 ) {
   if (assignment?.flowModuleKey !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION)
-    return null;
-  return (
-    /^(auto|default):([^:]+)$/.exec(
-      assignment.defaultConstructionProfile ?? "",
-    )?.[2] ?? null
-  );
+    return [];
+  const projectIds = /^(auto|default):([^:]*)$/.exec(
+    assignment.defaultConstructionProfile ?? "",
+  )?.[2];
+  return projectIds ? [...new Set(projectIds.split(",").filter(Boolean))] : [];
 }
 
 export function hasSbStommeAssignment(
@@ -48,7 +50,7 @@ export function scopedAssignment(
   if (assignment?.flowModuleKey !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION)
     return assignment;
   if (!hasSbStommeAssignment(assignment, context.organizationId)) return null;
-  if (context.siteId && context.siteId === pilotSiteId(assignment))
+  if (context.siteId && pilotSiteIds(assignment).includes(context.siteId))
     return assignment;
   return assignment.defaultConstructionProfile?.startsWith("default:")
     ? { ...assignment, flowModuleKey: FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION }
