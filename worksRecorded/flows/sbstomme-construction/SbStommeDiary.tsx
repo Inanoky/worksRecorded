@@ -2,7 +2,7 @@
 
 import { ChevronDown, Plus } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -24,17 +24,23 @@ import {
   summarizeDiaryTasks,
 } from "./diary-analysis";
 import { formatAmount, formatDuration } from "./diary-format";
+import type { ManagerRole } from "./permissions";
 import { SbStommeAccess } from "./SbStommeAccess";
 import { SbStommeDiaryEditor } from "./SbStommeDiaryEditor";
 import {
   type DiaryEntryActions,
   SbStommeDiaryEntries,
 } from "./SbStommeDiaryEntries";
+import {
+  useSbStommeProjectCache,
+  useSbStommeProjectData,
+} from "./SbStommeProjectCache";
 
 type View = "tasks" | "entries" | "team";
 type TaskSummary = ReturnType<typeof summarizeDiaryTasks>[number];
 type Props = {
   siteId: string;
+  role?: ManagerRole;
   initialView?: "tasks" | "entries";
   previewSnapshot?: DiarySnapshot;
 };
@@ -51,37 +57,39 @@ const fieldClass =
 export function SbStommeDiary(props: Props) {
   return (
     <DiaryPage
-      key={`${props.siteId}:${props.previewSnapshot ? "preview" : "live"}`}
+      key={`${props.siteId}:${props.previewSnapshot ? "preview" : (props.role ?? "read")}`}
       {...props}
     />
   );
 }
 
-function DiaryPage({ siteId, initialView = "tasks", previewSnapshot }: Props) {
+function DiaryPage({
+  siteId,
+  role,
+  initialView = "tasks",
+  previewSnapshot,
+}: Props) {
   const [view, setView] = useState<View>(initialView);
-  const [liveDiary, setLiveDiary] =
-    useState<Awaited<ReturnType<typeof getSbStommeDiary>>>();
+  const cache = useSbStommeProjectCache();
+  const load = useCallback(() => getSbStommeDiary(siteId), [siteId]);
+  const {
+    data: liveDiary,
+    failed,
+    reload,
+    patch,
+  } = useSbStommeProjectData(cache.diary, {
+    siteId,
+    role,
+    load,
+    enabled: !previewSnapshot,
+  });
   const snapshot = previewSnapshot ?? liveDiary?.snapshot;
   const canManageTeam = !previewSnapshot && liveDiary?.canManageTeam;
-  const [failed, setFailed] = useState(false);
+  const visibleView = view === "team" && !canManageTeam ? "tasks" : view;
   const [editing, setEditing] = useState<string | null>();
   const [approving, setApproving] = useState<string | null>(null);
   const [actionError, setActionError] = useState("");
   const projectPath = `/dashboard/sites/${siteId}`;
-
-  const refresh = useCallback(async () => {
-    setFailed(false);
-    try {
-      setLiveDiary(await getSbStommeDiary(siteId));
-    } catch {
-      setLiveDiary(undefined);
-      setFailed(true);
-    }
-  }, [siteId]);
-
-  useEffect(() => {
-    if (!previewSnapshot) void refresh();
-  }, [previewSnapshot, refresh]);
 
   function openEditor(entryId: string | null) {
     setActionError("");
@@ -102,20 +110,18 @@ function DiaryPage({ siteId, initialView = "tasks", previewSnapshot }: Props) {
         setActionError(result.message);
         return;
       }
-      setLiveDiary(
-        (current) =>
-          current && {
-            ...current,
-            snapshot: {
-              ...current.snapshot,
-              entries: current.snapshot.entries.map((row) =>
-                row.id === entry.id && row.revision === entry.revision
-                  ? { ...row, status: "approved", revision: result.revision }
-                  : row,
-              ),
-            },
-          },
-      );
+      patch((current) => ({
+        ...current,
+        snapshot: {
+          ...current.snapshot,
+          entries: current.snapshot.entries.map((row) =>
+            row.id === entry.id && row.revision === entry.revision
+              ? { ...row, status: "approved", revision: result.revision }
+              : row,
+          ),
+        },
+      }));
+      cache.forma2.invalidate(siteId);
     } catch {
       setActionError(
         "Ierakstu neizdevās apstiprināt. Atjaunojiet žurnālu un mēģiniet vēlreiz.",
@@ -153,9 +159,9 @@ function DiaryPage({ siteId, initialView = "tasks", previewSnapshot }: Props) {
                   key={id}
                   type="button"
                   variant="ghost"
-                  aria-pressed={id === view}
+                  aria-pressed={id === visibleView}
                   className={
-                    id === view
+                    id === visibleView
                       ? "bg-teal-900 text-white hover:bg-teal-800 hover:text-white dark:bg-teal-200 dark:text-teal-950 dark:hover:bg-teal-100"
                       : "text-muted-foreground"
                   }
@@ -204,28 +210,28 @@ function DiaryPage({ siteId, initialView = "tasks", previewSnapshot }: Props) {
             variant="outline"
             onClick={() => {
               setActionError("");
-              void refresh();
+              reload();
             }}
           >
             Atjaunot žurnālu
           </Button>
         </div>
       )}
-      {view === "team" ? (
+      {visibleView === "team" ? (
         <SbStommeAccess siteId={siteId} />
       ) : failed ? (
         <div className="flex flex-wrap items-center gap-3 rounded-md border p-4 text-sm">
           <p role="alert">
             Žurnālu nevar ielādēt. Pārbaudiet projekta piekļuvi.
           </p>
-          <Button type="button" size="sm" variant="outline" onClick={refresh}>
+          <Button type="button" size="sm" variant="outline" onClick={reload}>
             Mēģināt vēlreiz
           </Button>
         </div>
       ) : snapshot ? (
         <DiaryContent
           snapshot={snapshot}
-          view={view}
+          view={visibleView}
           onCreate={canManageTeam ? () => openEditor(null) : undefined}
           actions={
             canManageTeam
@@ -251,7 +257,8 @@ function DiaryPage({ siteId, initialView = "tasks", previewSnapshot }: Props) {
           onSaved={() => {
             if (editing === null) setView("entries");
             setEditing(undefined);
-            void refresh();
+            cache.forma2.invalidate(siteId);
+            reload();
           }}
         />
       )}

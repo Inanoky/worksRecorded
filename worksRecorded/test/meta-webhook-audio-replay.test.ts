@@ -328,10 +328,6 @@ describe("Meta webhook audio replay", () => {
                   type: "reply",
                   reply: { id: "sbstomme:list", title: "Mani ieraksti" },
                 },
-                {
-                  type: "reply",
-                  reply: { id: "sbstomme:help", title: "Palīdzība" },
-                },
               ],
             },
           });

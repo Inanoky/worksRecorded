@@ -7,7 +7,6 @@ export const workerMenuReplies = {
   menu: { id: "sbstomme:menu", title: "Izvēlne" },
   new: { id: "sbstomme:new", title: "Iesniegt darbu" },
   list: { id: "sbstomme:list", title: "Mani ieraksti" },
-  help: { id: "sbstomme:help", title: "Palīdzība" },
 } as const;
 
 type RecordAction = "before" | "view" | "edit";
@@ -96,10 +95,10 @@ export function readWorkerMenuAction(message: {
         ? reply.list_reply?.id
         : null;
   if (typeof id !== "string" || id.length > 200) return null;
-  if (id === workerMenuReplies.menu.id) return { kind: "menu" };
+  if (id === workerMenuReplies.menu.id || id === "sbstomme:help")
+    return { kind: "menu" };
   if (id === workerMenuReplies.new.id) return { kind: "new" };
   if (id === workerMenuReplies.list.id) return { kind: "list" };
-  if (id === workerMenuReplies.help.id) return { kind: "help" };
   const match = /^sbstomme:(before|view|edit):(\d{1,10})$/.exec(id);
   const diaryNumber = parseDiaryNumber(match?.[2]);
   if (!diaryNumber || !match) return null;

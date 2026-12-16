@@ -246,6 +246,32 @@ describe("Forma 2 diary quantity loaders", () => {
 		});
 	});
 
+	it("keeps the approved SB Stomme diary scope when rereading Forma 2 from the project page", async () => {
+		const result = await readAuthorizedForma2Results(
+			"site",
+			{
+				siteName: "Site",
+				siteDiaryRecordsMap: {},
+				sbStommeOrganizationId: DEIVIDS_ORGANIZATION_ID,
+			},
+			{ measure: async (_phase, task) => task() },
+		);
+		expect(result.document).toMatchObject({ id: "document" });
+		expect(prisma.sitediaryrecords.findMany).toHaveBeenCalledWith(
+			expect.objectContaining({
+				where: {
+					siteId: "site",
+					archivedAt: null,
+					OR: [{ organizationId: DEIVIDS_ORGANIZATION_ID }, { organizationId: null }],
+					Works: { not: null },
+				},
+				select: expect.objectContaining({ workerId: true }),
+			}),
+		);
+		expect(prisma.site.findUnique).not.toHaveBeenCalled();
+		expect(requireUser).not.toHaveBeenCalled();
+	});
+
 	it("restricts SB Stomme Forma 2 writes to approved project managers", async () => {
 		const input = {
 			siteId: "site",

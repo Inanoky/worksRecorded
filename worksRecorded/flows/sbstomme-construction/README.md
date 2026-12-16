@@ -24,9 +24,9 @@ Pārbaudes aptver žurnāla atvēršanu organizācijas projektos, WhatsApp izmē
 | --- | --- |
 | **Sveiki** vai **Izvēlne**, darba iesniegšana un atgriešanās izvēlnē | Lokālie pieņemšanas testi izturēti, tostarp ar izolētu PostgreSQL. |
 | **Projekta izvēle** un divas atskaites vienā datumā | Pieņemšanas testi izturēti, tostarp ar izolētu PostgreSQL un diviem sintētiskiem MyOrg projektiem. Katrā formā ielādējas sava Forma 2 un vietas. Neapstiprinātie projekti izvēlnē nerādās. Piekļuves atsaukšana pirms iesniegšanas aptur saglabāšanu. |
-| **Mani ieraksti**, **Vecāki ieraksti** un **Palīdzība** | Lokālie testi izturēti. Sarakstā ir tikai darbinieka iesniegumi no apstiprinātajiem pilotprojektiem. |
+| **Mani ieraksti** un **Vecāki ieraksti** | Lokālie testi izturēti. Sarakstā ir tikai darbinieka iesniegumi no apstiprinātajiem pilotprojektiem. |
 | **Labot**, mainot apjomu no 12 uz 10 | Lokālie testi izturēti, tostarp ar izolētu PostgreSQL. Žurnālā saglabājas viens ieraksts ar to pašu numuru, darbinieku un esošajiem fotoattēliem. |
-| Vadītājs apstiprina darbu, kamēr atvērta labojuma forma | Lokālie testi izturēti, tostarp ar izolētu PostgreSQL. WhatsApp forma parāda statusu **Apstiprināts** un apjoms saglabājas. |
+| Vadītājs apstiprina darbu, kamēr atvērta labojuma forma | WhatsApp parāda **Ieraksts jau ir apstiprināts. To vairs nevar labot.** Paziņojums parādās arī tad, ja nospiež vecu pogu **Labot**. |
 | MyOrg testa tālrunis | Atvērts. Jāizvieto servera izmaiņas un jāatjaunina un jāpārbauda Meta melnraksta JSON. |
 
 ## Darbu vadītāja pārbaudes statuss
@@ -38,6 +38,8 @@ Pārbaudes aptver žurnāla atvēršanu organizācijas projektos, WhatsApp izmē
 | Labojumu vēsture | Atvērts. Ierakstam saglabā pēdējā labojuma veicēju un laiku. |
 | Vadītāja paša darbs | Lokālie testi izturēti. Poga **Jauns ieraksts** ir tabulas virsrakstā. Darbu izvēlas no Forma 2 vai projekta noklusējuma saraksta, arī projektā, kuram vēl nav Forma 2. |
 | Projekta Forma 2 | Sadaļa atrodas blakus **Darbu žurnālam** un izmanto standarta būvniecības tāmi. Darbu vadītājs var skatīt datus un to detalizāciju. Projekta vadītājs var importēt un labot tāmi. |
+| Atkārtota žurnāla un Forma 2 atvēršana | Lokālie testi izturēti. Tās pašas paneļa sesijas laikā jau ielādēto skatu parāda uzreiz. Pēc 30 sekundēm datus fonā pārbauda, atgriežoties skatā vai pārlūka cilnē. Žurnāla un Forma 2 izmaiņas atjauno saistītos datus. |
+| Īpašnieka skats | Atrodas projekta navigācijā blakus **Forma 2**. Cilne pieejama lietotājiem ar īpašnieka skata atļauju. |
 | Laikapstākļi pēc darba datuma | Lokālie testi izturēti. Open‑Meteo 2026. gada 15. decembrim atgrieza 24 stundu datus Rīgas testa vietai. |
 | Google Maps ģeozona produkcijā | MyOrg pilotprojekta kartē konstatēta `BillingNotEnabledMapError`. Pārbaudes brīdī projektam nav saglabāta ģeozona vai koordinātu saite. Pēc Google Cloud norēķinu aktivizēšanas jāpārbauda ģeozonas uzzīmēšana un saglabāšana. |
 
@@ -88,7 +90,7 @@ node --import tsx scripts/provision-sbstomme-whatsapp-flow.ts --waba-id 34346461
 | `SBSTOMME_WHATSAPP_FLOW_ID` | `3818887108273843` MyOrg pilota vidē. Tukša vērtība izslēdz formas atvēršanu. |
 | `SBSTOMME_WHATSAPP_FLOW_MODE` | MyOrg formas melnraksta pārbaudei izmanto `draft`. Pēc publicēšanas izmanto `published`. |
 
-Apstiprinātais testa darbinieks nosūta **Sveiki** vai **Izvēlne**. WhatsApp rāda **Iesniegt darbu**, **Mani ieraksti** un **Palīdzība**. Komanda **Darbs** atver formu tieši. Forma aizpilda šodienas datumu pēc Rīgas laika un piedāvā izvēlēties darba ilgumu vai ievadīt precīzas stundas un minūtes. Pēc Forma 2 darba izvēles apjoma laukā redzama tā mērvienība. Gabaliem forma pieņem veselus skaitļus, bet mērījumiem atļauj decimāldaļas. Pēc noklusējuma ir atlasīts **Darba mērvienībā**. Ja darbinieks izvēlas procentus, WhatsApp pārbauda, vai tie ir vesels skaitlis no 1 līdz 100. Serveris pārbauda izvēlēto pozīciju un salīdzina apjomu mērvienībās ar plānu.
+Apstiprinātais testa darbinieks nosūta **Sveiki** vai **Izvēlne**. WhatsApp rāda **Iesniegt darbu** un **Mani ieraksti**. Komanda **Darbs** atver formu tieši. Forma aizpilda šodienas datumu pēc Rīgas laika un piedāvā izvēlēties darba ilgumu vai ievadīt precīzas stundas un minūtes. Pēc Forma 2 darba izvēles apjoma laukā redzama tā mērvienība. Gabaliem forma pieņem veselus skaitļus, bet mērījumiem atļauj decimāldaļas. Pēc noklusējuma ir atlasīts **Darba mērvienībā**. Ja darbinieks izvēlas procentus, WhatsApp pārbauda, vai tie ir vesels skaitlis no 1 līdz 100. Serveris pārbauda izvēlēto pozīciju un salīdzina apjomu mērvienībās ar plānu.
 
 Ar **Pārbaudīt ievadi** var pārskatīt atskaiti. Nospiežot **Saglabāt atskaiti**, serveris saglabā datus un atlasītos fotoattēlus un parāda žurnāla ieraksta numuru. Poga **Atgriezties čatā** atver izvēlni. Darbu žurnāla skatā **Ieraksti** atskaite ir redzama ar statusu **Gaida apstiprinājumu**, Forma 2 piesaisti un fotoattēlu saitēm. Atkārtoti nosūtot to pašu iesniegumu, forma atgriež esošo numuru.
 

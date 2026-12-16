@@ -619,7 +619,6 @@ const mainMenu = {
     buttons: [
       { type: "reply", reply: { id: "sbstomme:new", title: "Iesniegt darbu" } },
       { type: "reply", reply: { id: "sbstomme:list", title: "Mani ieraksti" } },
-      { type: "reply", reply: { id: "sbstomme:help", title: "Palīdzība" } },
     ],
   },
 };
@@ -734,8 +733,14 @@ it.each(["pending", "approved while open", "approved during save"] as const)(
     if (approvedWhileOpen) {
       expect(edited).toMatchObject({
         screen: "REPORT_UNAVAILABLE",
-        data: { message: expect.stringContaining("Apstiprināts") },
+        data: {
+          title: "Ieraksts apstiprināts",
+          message:
+            "Ieraksts Nr. 8123\nIeraksts jau ir apstiprināts. To vairs nevar labot.",
+          close_label: "Atgriezties čatā",
+        },
       });
+      expect(await exchange({ action: "INIT" }, editToken)).toEqual(edited);
       expect(mockTx.sitediaryrecords.update).toHaveBeenCalledTimes(
         state === "approved during save" ? 1 : 0,
       );
@@ -981,17 +986,7 @@ it("keeps list pages and edit links scoped to the current worker and pilot", asy
   ).toEqual(mainMenu);
   expect(
     await sendWorkerMessage(tap("button_reply", "sbstomme:help")),
-  ).toMatchObject({
-    type: "button",
-    body: {
-      text: expect.stringMatching(/Testa projekts.*vadītāja apstiprinājumam/s),
-    },
-    action: {
-      buttons: [
-        { type: "reply", reply: { id: "sbstomme:menu", title: "Izvēlne" } },
-      ],
-    },
-  });
+  ).toEqual(mainMenu);
   expect(
     await sendWorkerMessage(tap("button_reply", "sbstomme:list")),
   ).toMatchObject({
@@ -1031,9 +1026,21 @@ it("keeps list pages and edit links scoped to the current worker and pilot", asy
     tap("list_reply", "sbstomme:view:1"),
   );
   expect(approvedDetails?.action.buttons).toHaveLength(2);
+  expect(approvedDetails).toMatchObject({
+    body: {
+      text: expect.stringContaining(
+        "Ieraksts jau ir apstiprināts. To vairs nevar labot.",
+      ),
+    },
+  });
   expect(
     await sendWorkerMessage(tap("button_reply", "sbstomme:edit:1")),
-  ).toMatchObject({ body: { text: expect.stringContaining("Apstiprināts") } });
+  ).toMatchObject({
+    type: "button",
+    body: {
+      text: "Ieraksts Nr. 1\nIeraksts jau ir apstiprināts. To vairs nevar labot.",
+    },
+  });
   for (const diaryNumber of [11, 12]) {
     expect(
       await sendWorkerMessage(

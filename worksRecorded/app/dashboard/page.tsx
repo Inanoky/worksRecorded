@@ -8,8 +8,6 @@ import { EmptyState } from "@/components/dashboard/EmptyState";
 import { getJoyRideSteps } from "@/components/joyride/JoyRideSteps";
 import TourRunner from "@/components/joyride/TourRunner";
 import { RegisterWorkspaceRoot } from "@/components/projects/ProjectRegistration";
-import { WorkspaceCatalogRefresh } from "@/components/projects/WorkspaceCatalogRefresh";
-import { workspaceCatalogRevision } from "@/components/projects/workspace-catalog";
 import OpenProjectButton from "@/components/providers/ButtonClient";
 import { Button } from "@/components/ui/button";
 import {
@@ -49,11 +47,12 @@ export default async function DashboardIndexPage({
 	if (!tour.onboardingLanguageSelected) redirect("/dashboard/welcome/language");
 
 	const isSuperUser = dashboardData.isSuperUser;
+	const query = await searchParams;
 
 	const selectedOrganizationId = dbUser?.organizationId ?? null;
 	if (
 		(await getSbStommeOwnerAccess(user.id, selectedOrganizationId)) &&
-		(await searchParams).view !== "projects"
+		query.view !== "projects"
 	) {
 		redirect("/dashboard/owner");
 	}
@@ -112,13 +111,11 @@ export default async function DashboardIndexPage({
 	return (
 		<RegisterWorkspaceRoot
 			href="/dashboard"
-			enabled={flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION}
+			enabled={
+				flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION &&
+				Object.keys(query).length === 0
+			}
 		>
-			{flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION ? (
-				<WorkspaceCatalogRefresh
-					revision={workspaceCatalogRevision(sites, organizationLanguage)}
-				/>
-			) : null}
 			{tourSteps.length ? (
 				<TourRunner steps={tourSteps} stepName={tourStepName} />
 			) : null}

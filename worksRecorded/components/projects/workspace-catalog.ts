@@ -1,11 +1,18 @@
+import "server-only";
 import { createHash } from "node:crypto";
-import { DEMO_ORGANIZATION_ID, DEMO_SITE_ID } from "@/flows/demo/constants";
+import {
+	dashboardSitesWhere,
+	loadDashboardAccount,
+} from "@/lib/dashboard/dashboard-request-data";
 import { prisma } from "@/lib/utils/db";
 import { isSuperUserId } from "@/lib/utils/super-user";
-import {
-	getOrganizationIdByUserId,
-	getOrganizationLanguageByUserId,
-} from "@/server/actions/shared-actions";
+
+export function workspaceCatalogScope(
+	userId: string,
+	organizationId: string | null,
+) {
+	return `${userId}:${organizationId ?? "admin"}`;
+}
 
 export function workspaceCatalogRevision(
 	sites: ReadonlyArray<{
@@ -35,17 +42,11 @@ export function workspaceCatalogRevision(
 		.digest("hex");
 }
 export async function loadWorkspaceCatalogRevision(userId: string) {
-	const organizationId = await getOrganizationIdByUserId(userId);
+	const account = await loadDashboardAccount(userId);
+	const organizationId = account?.organizationId ?? null;
 	const admin = isSuperUserId(userId);
 	const sites = await prisma.site.findMany({
-		where: admin
-			? {}
-			: {
-					OR: [
-						{ organizationId: organizationId ?? "" },
-						{ id: DEMO_SITE_ID, organizationId: DEMO_ORGANIZATION_ID, userId },
-					],
-				},
+		where: dashboardSitesWhere(organizationId, admin, userId),
 		select: {
 			id: true,
 			name: true,
@@ -56,9 +57,9 @@ export async function loadWorkspaceCatalogRevision(userId: string) {
 		},
 		orderBy: [{ createdAt: "desc" }, { id: "desc" }],
 	});
-	const language = admin ? "en" : await getOrganizationLanguageByUserId(userId);
+	const language = admin ? "en" : (account?.organization?.orgLanguage ?? "en");
 	return {
 		revision: workspaceCatalogRevision(sites, language),
-		scope: `${userId}:${admin ? "admin" : (organizationId ?? "admin")}`,
+		scope: workspaceCatalogScope(userId, organizationId),
 	};
 }

@@ -73,12 +73,16 @@ const payloadSchema = z.object({
   data: z.record(z.unknown()).optional(),
 });
 
-function unavailable(language: WorkerLanguage, message: string) {
+function unavailable(
+  language: WorkerLanguage,
+  message: string,
+  title = workerText(language, "unavailableTitle"),
+) {
   return {
     screen: workFormScreens.unavailable,
     data: {
       message,
-      title: workerText(language, "unavailableTitle"),
+      title,
       close_label: workerText(language, "close"),
     },
   };
@@ -163,6 +167,7 @@ async function checkReportSession(
         reply: unavailable(
           language,
           approvedReportMessage(entry.diaryNumber, language),
+          workerText(language, "entryApprovedTitle"),
         ),
       };
     if (diaryEntryRevision(entry) !== session.edit.revision)

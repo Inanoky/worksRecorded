@@ -50,11 +50,13 @@ it("checks active project membership and records who approved the worker", async
   await setSbStommeMember("site", worker);
   expect(mockDb.sbStommeProjectMember.findFirst).toHaveBeenCalledWith(
     expect.objectContaining({
+      select: { role: true },
       where: {
         userId: "actor",
         workerId: null,
         user: { organizationId: DEIVIDS_ORGANIZATION_ID, status: "active" },
         siteId: "site",
+        site: { organizationId: DEIVIDS_ORGANIZATION_ID },
         approvedAt: { not: null },
         approvedByUserId: { not: null },
       },

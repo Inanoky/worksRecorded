@@ -1,5 +1,8 @@
 /** @jest-environment node */
-import { approvedActor } from "@/flows/sbstomme-construction/access";
+import {
+  approvedActor,
+  readApprovedProjectActor,
+} from "@/flows/sbstomme-construction/access";
 import { readSbStommeDiary } from "@/flows/sbstomme-construction/diary-data";
 import { DEIVIDS_ORGANIZATION_ID } from "@/lib/client-flows/constants";
 import { getAuthorizedProjectSite } from "@/lib/projects/authorized-project-site";
@@ -39,6 +42,7 @@ jest.mock("@/lib/projects/authorized-project-site", () => ({
 }));
 jest.mock("@/flows/sbstomme-construction/access", () => ({
   approvedActor: jest.fn(),
+  readApprovedProjectActor: jest.fn(),
 }));
 jest.mock("@/flows/sbstomme-construction/diary-data", () => ({
   readSbStommeDiary: jest.fn(),
@@ -60,15 +64,17 @@ const snapshot = { projectName: "Project", tasks: [], entries: [] };
 beforeEach(() => {
   jest.resetAllMocks();
   mockTx.sitediaryrecords.findMany.mockResolvedValue([]);
-  jest.mocked(getAuthorizedProjectSite).mockResolvedValue({
-    id: "project",
-    name: "Project",
-    organizationId: DEIVIDS_ORGANIZATION_ID,
-    organization: null,
-    bisCaseId: null,
-    bisCaseNumber: null,
-    siteDiaryRecordsMap: null,
-  });
+  jest
+    .mocked(getAuthorizedProjectSite)
+    .mockImplementation(async (_userId, siteId) => ({
+      id: siteId,
+      name: "Project",
+      organizationId: DEIVIDS_ORGANIZATION_ID,
+      organization: null,
+      bisCaseId: null,
+      bisCaseNumber: null,
+      siteDiaryRecordsMap: null,
+    }));
   mockTx.flowAssignment.findUnique.mockResolvedValue(assignment);
   jest.mocked(readSbStommeDiary).mockResolvedValue(snapshot);
 });
@@ -85,21 +91,25 @@ it.each(["sibling", "new-project"])(
       siteId,
       mockTx,
     );
-    expect(approvedActor).not.toHaveBeenCalled();
+    expect(readApprovedProjectActor).not.toHaveBeenCalled();
     expect(readSbStommeDiary).toHaveBeenCalledWith(
       mockTx,
-      siteId,
-      DEIVIDS_ORGANIZATION_ID,
+      expect.objectContaining({
+        id: siteId,
+        name: "Project",
+        organizationId: DEIVIDS_ORGANIZATION_ID,
+      }),
     );
+    expect(mockTx.flowAssignment.findUnique).toHaveBeenCalledTimes(1);
   },
 );
 
 it("keeps the approved manager requirement for the selected pilot site", async () => {
-  jest.mocked(approvedActor).mockResolvedValueOnce(null);
+  jest.mocked(readApprovedProjectActor).mockResolvedValueOnce(null);
   await expect(getSbStommeDiary("pilot")).rejects.toThrow("Nav piekļuves");
   expect(readSbStommeDiary).not.toHaveBeenCalled();
 
-  jest.mocked(approvedActor).mockResolvedValueOnce({
+  jest.mocked(readApprovedProjectActor).mockResolvedValueOnce({
     organizationId: DEIVIDS_ORGANIZATION_ID,
     actor: { role: "foreman", siteId: "pilot", userId: "viewer" },
   });
@@ -107,6 +117,12 @@ it("keeps the approved manager requirement for the selected pilot site", async (
     snapshot,
     canManageTeam: true,
   });
+  expect(readApprovedProjectActor).toHaveBeenLastCalledWith(
+    mockTx,
+    "pilot",
+    DEIVIDS_ORGANIZATION_ID,
+    { kind: "user", id: "viewer" },
+  );
 });
 
 it("rejects a project outside the user's access or the active assignment", async () => {

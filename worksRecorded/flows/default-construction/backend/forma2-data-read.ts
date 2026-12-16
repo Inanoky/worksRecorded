@@ -273,6 +273,7 @@ type AuthorizedForma2Site = {
 	siteName: string;
 	siteDiaryRecordsMap: unknown;
 	bisCaseId?: string | null;
+	sbStommeOrganizationId?: string | null;
 };
 
 export async function loadDefaultConstructionForma2Data(
@@ -294,9 +295,9 @@ export async function loadDefaultConstructionForma2Data(
 	const access = options.authorized
 		? null
 		: await requireDefaultConstructionSite(siteId, options.sbStommeAccess);
-	const sbStommeOrganizationId = access?.sbStomme
-		? access.site.organizationId
-		: null;
+	const sbStommeOrganizationId =
+		options.authorized?.sbStommeOrganizationId ??
+		(access?.sbStomme ? access.site.organizationId : null);
 	const measure = <T>(phase: string, task: () => T | Promise<T>) =>
 		options.trace ? options.trace.measure(phase, task) : task();
 	const sitePromise = options.authorized
@@ -725,7 +726,11 @@ export async function readAuthorizedForma2Results(
 	const root = await trace.measure("state", () => readForma2Root(siteId));
 	const { state } = getForma2DocumentState(
 		root,
-		Boolean(access.bisCaseId && isFimaDiary(access.siteDiaryRecordsMap)),
+		Boolean(
+			!access.sbStommeOrganizationId &&
+				access.bisCaseId &&
+				isFimaDiary(access.siteDiaryRecordsMap),
+		),
 	);
 	if (!state.document)
 		return {

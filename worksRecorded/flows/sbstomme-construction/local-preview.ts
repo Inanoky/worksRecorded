@@ -82,10 +82,13 @@ export async function readLocalSbStommeDiary({
       await tx.$executeRaw`SET TRANSACTION READ ONLY`;
       const site = await tx.site.findFirst({
         where: localPreviewSiteWhere(siteId, userId),
-        select: { id: true },
+        select: { id: true, name: true, siteDiaryRecordsMap: true },
       });
       return site
-        ? readSbStommeDiary(tx, site.id, DEIVIDS_ORGANIZATION_ID)
+        ? readSbStommeDiary(tx, {
+            ...site,
+            organizationId: DEIVIDS_ORGANIZATION_ID,
+          })
         : null;
     },
     { isolationLevel: "RepeatableRead" },

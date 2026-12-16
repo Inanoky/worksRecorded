@@ -21,7 +21,6 @@ const translations = {
   menu: ["Izvēlne", "Menu", "Меню"],
   submitWork: ["Iesniegt darbu", "Submit work", "Сдать работу"],
   myReports: ["Mani ieraksti", "My reports", "Мои отчёты"],
-  help: ["Palīdzība", "Help", "Помощь"],
   chooseAction: [
     "Ko vēlies darīt?",
     "What would you like to do?",
@@ -43,11 +42,6 @@ const translations = {
     "Jums nav apstiprinātu projektu. Sazinieties ar darbu vadītāju.",
     "You have no approved projects. Contact your supervisor.",
     "У вас нет одобренных проектов. Свяжитесь с руководителем.",
-  ],
-  projectsHelp: [
-    "Iesniedzot darbu, vispirms izvēlieties projektu un tad tajā paveikto darbu.",
-    "When submitting work, choose the project first and then the work you completed.",
-    "При отправке отчёта сначала выберите проект, затем выполненную работу.",
   ],
   accessApproved: [
     "Piekļuve apstiprināta.",
@@ -95,9 +89,14 @@ const translations = {
     "Отчёт недоступен.",
   ],
   entryApproved: [
-    "Ieraksts Nr. {number} · Apstiprināts. Labojumus vairs nevar saglabāt.",
-    "Report no. {number} · Approved. No further edits can be saved.",
-    "Отчёт № {number} · Утверждён. Правки больше нельзя сохранить.",
+    "Ieraksts jau ir apstiprināts. To vairs nevar labot.",
+    "This report has already been approved. Editing is closed.",
+    "Отчёт уже утверждён. Редактирование закрыто.",
+  ],
+  entryApprovedTitle: [
+    "Ieraksts apstiprināts",
+    "Report approved",
+    "Отчёт утверждён",
   ],
   formInvite: [
     "Norādi stundas, paveikto darbu un fotoattēlus.",
@@ -142,16 +141,6 @@ const translations = {
   ],
   edit: ["Labot", "Edit", "Изменить"],
   edited: ["Labots", "Edited", "Изменён"],
-  projectHelp: [
-    "Tavs projekts — {project}.",
-    "Your project is {project}.",
-    "Ваш проект — {project}.",
-  ],
-  editHelp: [
-    "Lai labotu iesniegumu, atver “Mani ieraksti”, izvēlies darbu un nospied “Labot”. Labot vari līdz vadītāja apstiprinājumam.",
-    "To edit a report, open “My reports”, choose the report and tap “Edit”. You can edit it until your supervisor approves it.",
-    "Для правки откройте «Мои отчёты», выберите отчёт и нажмите «Изменить». Правки доступны до утверждения руководителем.",
-  ],
   formTitle: ["Darba ievade", "Work report", "Отчёт о работе"],
   editTitle: [
     "Labot ierakstu Nr. {number}",

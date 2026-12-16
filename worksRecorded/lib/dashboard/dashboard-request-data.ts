@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { cache } from "react";
 import { DEMO_ORGANIZATION_ID, DEMO_SITE_ID } from "@/flows/demo/constants";
 import { resolveFlowModuleKeyForRuntime } from "@/lib/flows/resolve-flow-module-server";
@@ -23,21 +24,25 @@ export const loadDashboardAccount = cache(async (userId: string) =>
 	}),
 );
 
+export function dashboardSitesWhere(
+	organizationId: string | null,
+	isSuperUser: boolean,
+	userId: string,
+): Prisma.SiteWhereInput {
+	return isSuperUser
+		? {}
+		: {
+				OR: [
+					{ organizationId: organizationId ?? "" },
+					{ id: DEMO_SITE_ID, organizationId: DEMO_ORGANIZATION_ID, userId },
+				],
+			};
+}
+
 export const loadDashboardSites = cache(
 	async (organizationId: string | null, isSuperUser: boolean, userId: string) =>
 		prisma.site.findMany({
-			where: isSuperUser
-				? {}
-				: {
-						OR: [
-							{ organizationId: organizationId ?? "" },
-							{
-								id: DEMO_SITE_ID,
-								organizationId: DEMO_ORGANIZATION_ID,
-								userId,
-							},
-						],
-					},
+			where: dashboardSitesWhere(organizationId, isSuperUser, userId),
 			select: {
 				id: true,
 				name: true,

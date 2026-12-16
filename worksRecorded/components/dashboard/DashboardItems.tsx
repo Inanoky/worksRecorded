@@ -47,7 +47,6 @@ export function DashboardItems({
 	organizationLanguage,
 	canAccessAiEvals = false,
 	canAccessFlowConfigAdmin = false,
-	canAccessSbStommeOwner = false,
 	flowModuleKey = null,
 }: {
 	userEmail?: string | null;
@@ -55,7 +54,6 @@ export function DashboardItems({
 	organizationLanguage?: string | null;
 	canAccessAiEvals?: boolean;
 	canAccessFlowConfigAdmin?: boolean;
-	canAccessSbStommeOwner?: boolean;
 	flowModuleKey?: FlowModuleKey | null;
 }) {
 	const pathname = usePathname();
@@ -65,7 +63,6 @@ export function DashboardItems({
 			getNavLinks(organizationLanguage, {
 				canAccessAiEvals,
 				canAccessFlowConfigAdmin,
-				canAccessSbStommeOwner,
 				flowModuleKey,
 				organizationId,
 			}).map((item) => ({
@@ -75,7 +72,6 @@ export function DashboardItems({
 		[
 			canAccessAiEvals,
 			canAccessFlowConfigAdmin,
-			canAccessSbStommeOwner,
 			flowModuleKey,
 			organizationId,
 			organizationLanguage,
@@ -119,6 +115,7 @@ export function DashboardProjectNavigation({
 	organizationLanguage,
 	canAccessAiEvals = false,
 	canAccessFlowConfigAdmin = false,
+	canAccessSbStommeOwner = false,
 	flowModuleKey = null,
 	constructionBootstrapClickOnly = false,
 	searchProjects = false,
@@ -128,6 +125,7 @@ export function DashboardProjectNavigation({
 	organizationLanguage?: string | null;
 	canAccessAiEvals?: boolean;
 	canAccessFlowConfigAdmin?: boolean;
+	canAccessSbStommeOwner?: boolean;
 	flowModuleKey?: FlowModuleKey | null;
 	constructionBootstrapClickOnly?: boolean;
 	searchProjects?: boolean;
@@ -146,6 +144,7 @@ export function DashboardProjectNavigation({
 		organizationLanguage,
 		canAccessAiEvals,
 		canAccessFlowConfigAdmin,
+		canAccessSbStommeOwner,
 		flowModuleKey,
 	});
 	const searchParams = useSearchParams();

@@ -210,6 +210,7 @@ export function MobileMenu({
 									href={item.href}
 									prefetch={false}
 									data-tour={item.dataTour}
+									aria-current={item.isActive ? "page" : undefined}
 									className={cn(
 										"flex w-full items-center gap-2",
 										item.isActive

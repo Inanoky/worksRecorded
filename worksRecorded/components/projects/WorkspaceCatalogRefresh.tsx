@@ -1,22 +1,26 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useEffect, useRef } from "react";
-import { useProjectCacheScope } from "@/components/providers/ProjectLoadingProgressProvider";
-import { useWorkspaceActive } from "./WorkspaceActivity";
-import { useWorkspaceNavigation } from "./WorkspaceNavigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useContext, useEffect, useRef } from "react";
+import { WorkspaceNavigationContext } from "./WorkspaceNavigation";
 
-export function WorkspaceCatalogRefresh({ revision }: { revision: string }) {
-	const active = useWorkspaceActive();
-	const scope = useProjectCacheScope();
-	const workspace = useWorkspaceNavigation();
+export function WorkspaceCatalogRefresh({
+	scope,
+	revision,
+}: {
+	scope: string;
+	revision: string;
+}) {
+	const store = useContext(WorkspaceNavigationContext)?.store;
+	const pathname = usePathname();
 	const router = useRouter();
 	const current = useRef(revision);
+	const checkCatalog = useRef<(() => void) | null>(null);
 	useEffect(() => {
 		current.current = revision;
 	}, [revision]);
 	useEffect(() => {
-		if (!active || !scope || !workspace) return;
+		if (!store) return;
 		const controller = new AbortController();
 		let pending = false;
 		const refresh = async () => {
@@ -27,45 +31,66 @@ export function WorkspaceCatalogRefresh({ revision }: { revision: string }) {
 			)
 				return;
 			pending = true;
+			const requestedRevision = current.current;
+			const href = window.location.href;
 			try {
 				const response = await fetch("/api/workspace-navigation", {
 					cache: "no-store",
 					signal: controller.signal,
-					headers: { "If-None-Match": `"${scope}:${current.current}"` },
+					headers: { "If-None-Match": `"${scope}:${requestedRevision}"` },
 				});
 				if (controller.signal.aborted || response.status === 304) return;
 				if (response.status === 401 || response.status === 403) {
-					workspace.store.clear();
+					store.clear();
 					router.refresh();
 					return;
 				}
 				if (!response.ok) return;
 				const next = await response.json();
-				if (controller.signal.aborted) return;
-				if (next.scope !== scope) workspace.store.clear();
-				else if (next.revision === current.current) return;
-				current.current = next.revision;
-				router.refresh();
+				if (
+					controller.signal.aborted ||
+					typeof next?.scope !== "string" ||
+					typeof next.revision !== "string"
+				)
+					return;
+				if (next.scope !== scope) {
+					store.clear();
+					router.refresh();
+					return;
+				}
+				if (
+					window.location.pathname === "/dashboard" &&
+					window.location.href === href &&
+					current.current === requestedRevision &&
+					next.revision !== requestedRevision
+				)
+					router.refresh();
 			} catch {
 			} finally {
 				pending = false;
 			}
 		};
-		void refresh();
-		const wake = () => {
-			void refresh();
+		const check = () => {
+			if (window.location.pathname === "/dashboard") void refresh();
 		};
-		const interval = setInterval(wake, 15000);
+		checkCatalog.current = check;
+		check();
+		const interval = setInterval(check, 15000);
+		const wake = () => void refresh();
 		window.addEventListener("focus", wake);
 		window.addEventListener("online", wake);
 		document.addEventListener("visibilitychange", wake);
 		return () => {
+			checkCatalog.current = null;
 			controller.abort();
 			clearInterval(interval);
 			window.removeEventListener("focus", wake);
 			window.removeEventListener("online", wake);
 			document.removeEventListener("visibilitychange", wake);
 		};
-	}, [active, scope, workspace, router]);
+	}, [scope, store, router]);
+	useEffect(() => {
+		if (pathname === "/dashboard") checkCatalog.current?.();
+	}, [pathname]);
 	return null;
 }

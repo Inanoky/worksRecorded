@@ -3,6 +3,8 @@ import { getWorkspaceAccess } from "@/components/projects/workspace-access";
 import { getDefaultConstructionForma2Results } from "@/flows/default-construction/backend/forma2-analytics-actions";
 import { DefaultConstructionForma2View } from "@/flows/default-construction/frontend/DefaultConstructionForma2View";
 import { getLocalSbStommePreviewHost } from "@/flows/sbstomme-construction/local-preview";
+import { SbStommeForma2 } from "@/flows/sbstomme-construction/SbStommeForma2";
+import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import { getOrganizationLanguageByUserId } from "@/server/actions/shared-actions";
 
 async function AnalyticsPage({
@@ -13,6 +15,8 @@ async function AnalyticsPage({
 	const { siteId } = await params;
 	const workspace = await getWorkspaceAccess(siteId);
 	const preview = await getLocalSbStommePreviewHost(workspace);
+	if (!preview && workspace.flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION)
+		return <SbStommeForma2 siteId={siteId} role={workspace.sbStommeRole} />;
 	if (
 		(workspace.fimaForma2 ||
 			workspace.visualPreload ||
@@ -29,7 +33,7 @@ async function AnalyticsPage({
 			siteId={siteId}
 			data={data}
 			organizationLanguage={organizationLanguage}
-			readOnly={Boolean(preview) || workspace.sbStommeRole === "foreman"}
+			readOnly={Boolean(preview)}
 		/>
 	);
 }

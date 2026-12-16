@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { AnchorHTMLAttributes, MouseEvent, ReactNode } from "react";
 import { ProjectLoadingProgressProvider } from "@/components/providers/ProjectLoadingProgressProvider";
@@ -748,6 +748,36 @@ it("opens the selected project's main diary when switching from the standard dia
 		"href",
 		"/dashboard/sites/ordinary/dashboard",
 	);
+});
+
+it("places Owner beside Forma 2 and keeps project navigation on the owner page", async () => {
+	mockPathname = "/dashboard/sites/sbstomme-owner/owner";
+	getProjectNavigationRuntimeForSiteMock.mockResolvedValue({
+		productionConfig: null,
+		flowModuleKey: FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION,
+		siteName: "Pilotprojekts",
+	});
+	render(
+		<ProjectProvider userId="sb-owner-nav">
+			<nav aria-label="Galvenā navigācija">
+				<DashboardItems organizationLanguage="lv" />
+			</nav>
+			<nav aria-label="Projekta navigācija">
+				<DashboardProjectNavigation
+					organizationLanguage="lv"
+					canAccessSbStommeOwner
+				/>
+			</nav>
+		</ProjectProvider>,
+	);
+
+	const primary = within(screen.getByRole("navigation", { name: "Galvenā navigācija" }));
+	expect(primary.queryByRole("link", { name: /Owner|Īpašnieka skats/i })).toBeNull();
+	const project = within(screen.getByRole("navigation", { name: "Projekta navigācija" }));
+	const owner = await project.findByRole("link", { name: "Īpašnieka skats" });
+	expect(owner).toHaveAttribute("href", "/dashboard/sites/sbstomme-owner/owner");
+	expect(owner).toHaveAttribute("aria-current", "page");
+	expect(owner.previousElementSibling).toBe(project.getByRole("link", { name: "Forma 2" }));
 });
 
 it("shows Acts for the enabled FIMA project and preserves the Acts route when switching projects", async () => {

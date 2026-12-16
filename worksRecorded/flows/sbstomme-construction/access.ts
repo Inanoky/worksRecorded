@@ -88,9 +88,20 @@ export async function approvedActor(
   });
   if (!assignment?.enabled || !pilotSiteIds(assignment).includes(siteId))
     return null;
+  return readApprovedProjectActor(db, siteId, organizationId, principal);
+}
+
+export async function readApprovedProjectActor(
+  db: Prisma.TransactionClient,
+  siteId: string,
+  organizationId: string,
+  principal: Principal,
+) {
+  if (!isSbStommePilotOrganization(organizationId)) return null;
   const member = await db.sbStommeProjectMember.findFirst({
     where: {
       siteId,
+      site: { organizationId },
       approvedAt: { not: null },
       approvedByUserId: { not: null },
       ...(principal.kind === "user"
@@ -101,7 +112,10 @@ export async function approvedActor(
           }
         : workerGrant(organizationId, principal.id)),
     },
-    select: { role: true, whatsappLanguage: principal.kind === "worker" },
+    select: {
+      role: true,
+      ...(principal.kind === "worker" ? { whatsappLanguage: true } : {}),
+    },
   });
   if (!member) return null;
   let actor: ProjectActor;

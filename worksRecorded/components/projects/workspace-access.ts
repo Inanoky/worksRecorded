@@ -2,7 +2,7 @@ import "server-only";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
-import { approvedActor } from "@/flows/sbstomme-construction/access";
+import { readApprovedProjectActor } from "@/flows/sbstomme-construction/access";
 import { isFimaDiary } from "@/lib/fima/diary-collaboration";
 import { resolveProjectUiFlow } from "@/lib/flows/resolve-flow-module-server";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
@@ -41,10 +41,15 @@ export async function loadWorkspaceAccess(
 			organizationId,
 		}),
 	);
-	const pilotActor = sbStommePilot
-		? (await approvedActor(prisma, siteId, { kind: "user", id: user.id }))
-				?.actor
-		: undefined;
+	const pilotActor =
+		sbStommePilot && organizationId
+			? (await measure("workspaceProjectGrant", () =>
+					readApprovedProjectActor(prisma, siteId, organizationId, {
+						kind: "user",
+						id: user.id,
+					}),
+				))?.actor
+			: undefined;
 	if (sbStommePilot && (!pilotActor || pilotActor.role === "worker"))
 		notFound();
 	const sbStomme = flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION;

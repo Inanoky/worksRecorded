@@ -188,14 +188,15 @@ export function buildSbStommeDiary(args: {
 
 export async function readSbStommeDiary(
   tx: Prisma.TransactionClient,
-  siteId: string,
-  organizationId: string,
+  site: {
+    id: string;
+    organizationId: string;
+    name: string;
+    siteDiaryRecordsMap: unknown;
+  },
 ) {
-  const [site, analytics, records] = await Promise.all([
-    tx.site.findUniqueOrThrow({
-      where: { id: siteId, organizationId },
-      select: { name: true, siteDiaryRecordsMap: true },
-    }),
+  const { id: siteId, organizationId } = site;
+  const [analytics, records] = await Promise.all([
     tx.analytics.findUnique({
       where: { siteId },
       select: { currentWeekProgress: true },

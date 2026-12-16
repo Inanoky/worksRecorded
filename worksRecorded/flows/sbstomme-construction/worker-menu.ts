@@ -56,10 +56,6 @@ function replies(language: WorkerLanguage) {
       id: workerMenuReplies.list.id,
       title: workerText(language, "myReports"),
     },
-    help: {
-      id: workerMenuReplies.help.id,
-      title: workerText(language, "help"),
-    },
   };
 }
 
@@ -94,11 +90,7 @@ export function sendWorkerMenu(
   text = workerText(language, "chooseAction"),
 ) {
   const buttons = replies(language);
-  return sendButtons(recipient, text, [
-    buttons.new,
-    buttons.list,
-    buttons.help,
-  ]);
+  return sendButtons(recipient, text, [buttons.new, buttons.list]);
 }
 
 function sendWorkForm(
@@ -295,9 +287,9 @@ async function sendReportDetails(
   const editedAt = workerReportEditedAt(entry);
   const details = [
     `${workerText(language, "reportNumber", { number: diaryNumber })} · ${dateLabel(language, entry.Date)}`,
+    workerText(language, mayEdit ? "awaitingApproval" : "entryApproved"),
     ...(scope.projects.length > 1 ? [project.name] : []),
     workTitle(language, entry.Works, 650),
-    status(language, entry.sbStommeApprovedAt),
     ...(editedAt
       ? [
           `${workerText(language, "edited")} · ${dateLabel(language, new Date(editedAt))}`,
@@ -349,20 +341,6 @@ export async function handleWorkerMenuAction(
         action.kind,
         action.diaryNumber,
       );
-    case "help": {
-      return sendButtons(
-        recipient,
-        [
-          scope.projects.length > 1
-            ? workerText(language, "projectsHelp")
-            : workerText(language, "projectHelp", {
-                project: scope.projects[0]?.name.slice(0, 200) || "SB Stomme",
-              }),
-          workerText(language, "editHelp"),
-        ].join("\n\n"),
-        [replies(language).menu],
-      );
-    }
     case "complete": {
       const config = getWorkFormConfig();
       const root = config && verifyWorkFormToken(action.flowToken, config);

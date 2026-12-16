@@ -254,11 +254,7 @@ export default async function ProjectDashboard(
 	const { descriptor, organizationLanguage } = context;
 	if (descriptor.flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION) {
 		return (
-			<ClientFlowDashboard
-				flowModuleKey={descriptor.flowModuleKey}
-				siteId={siteId}
-				bisEnabled={false}
-			/>
+			<SbStommeDiary siteId={siteId} role={descriptor.sbStommeRole} />
 		);
 	}
 	const previewHost = await getLocalSbStommePreviewHost(descriptor);

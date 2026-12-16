@@ -69,9 +69,8 @@ export function DashboardSettingsLink({
 					event.preventDefault();
 					return;
 				}
-				if (ztc?.canNavigate(href)) {
+				if (ztc?.navigate(href, props)) {
 					event.preventDefault();
-					ztc.navigate(href, props);
 					return;
 				}
 				if (!clientNavigation) return;

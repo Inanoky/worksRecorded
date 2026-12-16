@@ -54,7 +54,8 @@ it("allows only a local development host before opening a database connection", 
 });
 
 it("loads an active Deivids member's project in a read-only transaction", async () => {
-  mockTx.site.findFirst.mockResolvedValue({ id: request.siteId });
+  const site = { id: request.siteId, name: "Pilot", siteDiaryRecordsMap: null };
+  mockTx.site.findFirst.mockResolvedValue(site);
   jest
     .mocked(readSbStommeDiary)
     .mockResolvedValue({ projectName: "Pilot", tasks: [], entries: [] });
@@ -73,13 +74,12 @@ it("loads an active Deivids member's project in a read-only transaction", async 
         users: { some: { id: request.userId, status: "active" } },
       },
     },
-    select: { id: true },
+    select: { id: true, name: true, siteDiaryRecordsMap: true },
   });
-  expect(readSbStommeDiary).toHaveBeenCalledWith(
-    mockTx,
-    request.siteId,
-    DEIVIDS_ORGANIZATION_ID,
-  );
+  expect(readSbStommeDiary).toHaveBeenCalledWith(mockTx, {
+    ...site,
+    organizationId: DEIVIDS_ORGANIZATION_ID,
+  });
 });
 
 it("reads no diary records when the project lookup denies access", async () => {

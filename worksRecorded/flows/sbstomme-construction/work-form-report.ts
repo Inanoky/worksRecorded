@@ -111,5 +111,5 @@ export function approvedReportMessage(
   diaryNumber: number,
   language: WorkerLanguage,
 ) {
-  return workerText(language, "entryApproved", { number: diaryNumber });
+  return `${workerText(language, "reportNumber", { number: diaryNumber })}\n${workerText(language, "entryApproved")}`;
 }

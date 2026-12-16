@@ -19,7 +19,7 @@ async function Home({ params }: { params: Promise<{ siteId: string }> }) {
 	const { flowModuleKey } = workspace;
 	if (flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION) {
 		return (
-			<ClientFlowSiteDiary flowModuleKey={flowModuleKey} siteId={siteId} />
+			<SbStommeDiary siteId={siteId} role={workspace.sbStommeRole} initialView="entries" />
 		);
 	}
 	const previewHost = await getLocalSbStommePreviewHost(workspace);

@@ -426,6 +426,37 @@ it("reopens a cached project from its project-list button without a loading over
 	expect(screen.queryByText("Opening project...")).toBeNull();
 	expect(mockLoad.mock.calls.filter(([id]) => id === "a")).toHaveLength(1);
 });
+
+it("loads the route on the first click if the cached project was removed", () => {
+	function ProjectLink() {
+		const workspace = useWorkspaceNavigation();
+		return (
+			<FimaProjectNavigationLink
+				href={href("a")}
+				onNavigate={() => workspace?.store.remove("a")}
+			>
+				Open project
+			</FimaProjectNavigationLink>
+		);
+	}
+	changeUrl(href("b"));
+	render(
+		<ProjectProvider userId="user">
+			<ProjectWorkspaceProvider userId="user" organizationId="org">
+				<ProjectLink />
+				<ProjectWorkspaceViewport>
+					<ServerContent id="a" />
+				</ProjectWorkspaceViewport>
+			</ProjectWorkspaceProvider>
+		</ProjectProvider>,
+	);
+	const link = screen.getByRole("link", { name: "Open project" });
+	fireEvent.click(link);
+	expect(mockRouteLoad).toHaveBeenCalledTimes(1);
+	expect(mockRouteLoad).toHaveBeenCalledWith(href("a"));
+	expect(window.location.pathname).toBe(href("b"));
+});
+
 it("preserves a portal form while releasing its modal focus effects in an inactive workspace", async () => {
 	const app = render(<App serverId="a" />);
 	fireEvent.click(screen.getByText("dialog-a"));

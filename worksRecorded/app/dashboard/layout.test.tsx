@@ -81,6 +81,9 @@ jest.mock("@/components/projects/ProjectWorkspaces", () => ({
 		<>{children}</>
 	),
 }));
+jest.mock("@/components/projects/WorkspaceCatalogRefresh", () => ({
+	WorkspaceCatalogRefresh: () => null,
+}));
 jest.mock("@/flows/ztc-production/frontend/ZtcNavigation", () => ({
 	ZtcNavigationProvider: ({ children }: { children: React.ReactNode }) => (
 		<>{children}</>

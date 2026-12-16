@@ -100,7 +100,7 @@ it("requires a project grant even when the web user belongs to the pilot organiz
 		sbStommePilot: true,
 	});
 	const access = await import("@/flows/sbstomme-construction/access");
-	const approval = jest.spyOn(access, "approvedActor").mockResolvedValue(null);
+	const approval = jest.spyOn(access, "readApprovedProjectActor").mockResolvedValue(null);
 	try {
 		await expect(loadWorkspaceAccess("site")).rejects.toThrow("not-found");
 		approval.mockResolvedValue({
@@ -127,7 +127,7 @@ it("uses the SB Stomme workspace for a sibling project with its existing project
 		sbStommePilot: false,
 	});
 	const access = await import("@/flows/sbstomme-construction/access");
-	const approval = jest.spyOn(access, "approvedActor").mockResolvedValue(null);
+	const approval = jest.spyOn(access, "readApprovedProjectActor").mockResolvedValue(null);
 	try {
 		await expect(loadWorkspaceAccess("sibling")).resolves.toMatchObject({
 			descriptor: {

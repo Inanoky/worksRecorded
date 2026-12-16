@@ -11,7 +11,10 @@ import {
 import { normalizeForma2QuantityUnit } from "@/flows/default-construction/lib/forma2-quantities";
 import { getDefaultConstructionProductivitySettings } from "@/flows/default-construction/lib/site-diary-productivity-settings";
 import { plannerToday } from "@/flows/default-construction/planner/model";
-import { approvedActor } from "@/flows/sbstomme-construction/access";
+import {
+  approvedActor,
+  readApprovedProjectActor,
+} from "@/flows/sbstomme-construction/access";
 import { readSbStommeDiary } from "@/flows/sbstomme-construction/diary-data";
 import { appendDiaryEdit } from "@/flows/sbstomme-construction/diary-edit-history";
 import {
@@ -35,6 +38,7 @@ import {
   readWorkQuantityReports,
   workQuantityUsage,
 } from "@/flows/sbstomme-construction/work-quantity-budget";
+import { createPerfTrace } from "@/lib/observability/perf";
 import { getAuthorizedProjectSite } from "@/lib/projects/authorized-project-site";
 import {
   fetchSiteWeatherDay,
@@ -45,35 +49,59 @@ import { prisma } from "@/lib/utils/db";
 import { requireUser } from "@/lib/utils/requireUser";
 
 export async function getSbStommeDiary(siteId: string) {
-  const { id } = await requireUser();
-  return prisma.$transaction(
-    async (tx) => {
-      const site = await getAuthorizedProjectSite(id, siteId, tx);
-      const organizationId = site?.organizationId;
-      if (!organizationId) throw new Error("Nav piekļuves projektam.");
+  const trace = createPerfTrace({
+    route: "getSbStommeDiary",
+    category: "action",
+    siteId,
+  });
+  try {
+    const { id } = await trace.measure("auth", () => requireUser());
+    const diary = await prisma.$transaction(
+      async (tx) => {
+        const site = await trace.measure("siteAccess", () =>
+          getAuthorizedProjectSite(id, siteId, tx),
+        );
+        const organizationId = site?.organizationId;
+        if (!organizationId) throw new Error("Nav piekļuves projektam.");
 
-      const assignment = await tx.flowAssignment.findUnique({
-        where: { organizationId },
-      });
-      if (!hasSbStommeAssignment(assignment, organizationId)) {
-        throw new Error("Nav piekļuves projektam.");
-      }
-
-      const canManageTeam = pilotSiteIds(assignment).includes(siteId);
-      if (canManageTeam) {
-        const access = await approvedActor(tx, siteId, { kind: "user", id });
-        if (!access || access.actor.role === "worker") {
+        const assignment = await trace.measure("assignment", () =>
+          tx.flowAssignment.findUnique({ where: { organizationId } }),
+        );
+        if (!hasSbStommeAssignment(assignment, organizationId)) {
           throw new Error("Nav piekļuves projektam.");
         }
-      }
 
-      return {
-        snapshot: await readSbStommeDiary(tx, siteId, organizationId),
-        canManageTeam,
-      };
-    },
-    { isolationLevel: "RepeatableRead" },
-  );
+        const canManageTeam = pilotSiteIds(assignment).includes(siteId);
+        if (canManageTeam) {
+          const access = await trace.measure("projectGrant", () =>
+            readApprovedProjectActor(tx, siteId, organizationId, {
+              kind: "user",
+              id,
+            }),
+          );
+          if (!access || access.actor.role === "worker") {
+            throw new Error("Nav piekļuves projektam.");
+          }
+        }
+
+        return {
+          snapshot: await trace.measure("snapshot", () =>
+            readSbStommeDiary(tx, { ...site, organizationId }),
+          ),
+          canManageTeam,
+        };
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
+    trace.end({
+      status: 200,
+      extra: { entries: diary.snapshot.entries.length },
+    });
+    return diary;
+  } catch (error) {
+    trace.fail(error, { status: 500 });
+    throw error;
+  }
 }
 
 const dateSchema = z.string().date();
