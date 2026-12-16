@@ -26,7 +26,6 @@ import {
   type WarehouseMaterialRow,
   type WarehouseMaterialSort,
 } from "@/lib/bis/warehouse-material-query";
-import { normalizeWarehouseSourcePhoto } from "@/lib/bis/warehouse-source-photo-group";
 import { canShowWarehouseSpendInsights } from "@/lib/bis/warehouse-spend-visibility";
 import { getWarehousePageMessages } from "@/lib/dashboard-i18n";
 import { isFimaDiary } from "@/lib/fima/diary-collaboration";
@@ -39,6 +38,7 @@ import { ensureUserBisAccessToken, getBisBaseUrl, getSiteBisConfig, getUserBisTo
 import { bisFetch } from "@/server/actions/BIS/TestBisEnv/relay";
 import { getOrganizationLanguageByUserId } from "@/server/actions/shared-actions";
 import { fetchWarehouseInvoiceRows, fetchWarehouseInvoiceSummaries } from "@/server/actions/warehouse-invoice-view-actions";
+import { getWarehouseSourcePhotoPositionCount, loadWarehouseSupplierNames, updateMaterialDetails } from "@/server/actions/warehouse-material-details";
 import {
   getWarehouseTransferTargets,
   moveWarehouseRecordsToProject,
@@ -1196,149 +1196,6 @@ export async function updateQuantity(recordId: string, quantity: number | null) 
   return { success: true };
 }
 
-export async function updateMaterialDetails(
-  recordId: string,
-  payload: {
-    name?: string | null;
-    cost?: number | null;
-    materialDate?: Date | null;
-    costCode?: string | null;
-    measurementUnit?: string | null;
-    invoiceDate?: Date | null;
-    supplierName?: string | null;
-  },
-) {
-  "use server";
-
-  const trimmedName = payload.name?.trim() ?? null;
-  const trimmedCostCode = payload.costCode?.trim() ?? null;
-  const trimmedMeasurementUnit = payload.measurementUnit?.trim() ?? null;
-  const trimmedSupplierName = payload.supplierName?.trim().replace(/\s+/g, " ") ?? null;
-
-  if (trimmedName !== null && trimmedName.length === 0) {
-    throw new Error("Material name is required.");
-  }
-
-  if (trimmedName !== null && trimmedName.length > 120) {
-    throw new Error("Material name must be 120 characters or fewer.");
-  }
-
-  if (payload.cost != null && (!Number.isFinite(payload.cost) || payload.cost < 0 || payload.cost > 10_000_000)) {
-    throw new Error("Cost must be a number between 0 and 10000000.");
-  }
-
-  if (trimmedCostCode !== null && trimmedCostCode.length > 50) {
-    throw new Error("Cost code must be 50 characters or fewer.");
-  }
-
-  if (trimmedMeasurementUnit !== null && trimmedMeasurementUnit.length > 20) {
-    throw new Error("Units must be 20 characters or fewer.");
-  }
-
-  if (trimmedSupplierName !== null && trimmedSupplierName.length > 160) {
-    throw new Error("Supplier name must be 160 characters or fewer.");
-  }
-
-  const data: {
-    name?: string | null;
-    cost?: number | null;
-    materialDate?: Date | null;
-    costCode?: string | null;
-    measurementUnit?: string | null;
-    invoiceDate?: Date | null;
-    supplierName?: string | null;
-  } = {};
-
-  if ("name" in payload) data.name = trimmedName;
-  if ("cost" in payload) data.cost = payload.cost ?? null;
-  if ("materialDate" in payload) data.materialDate = payload.materialDate ?? null;
-  if ("costCode" in payload) data.costCode = trimmedCostCode;
-  if ("measurementUnit" in payload) data.measurementUnit = trimmedMeasurementUnit;
-  if ("invoiceDate" in payload) data.invoiceDate = payload.invoiceDate ?? null;
-  if ("supplierName" in payload) data.supplierName = trimmedSupplierName;
-
-  await prisma.bISmaterialRecords.update({
-    where: { id: recordId },
-    data,
-  });
-
-  return { success: true };
-}
-
-async function requireDefaultConstructionWarehouseSourcePhoto(
-  siteId: string,
-  recordId: string,
-) {
-  await requireUser();
-
-  const source = await prisma.bISmaterialRecords.findFirst({
-    where: { id: recordId, siteId },
-    select: {
-      sourcePhoto: true,
-      site: {
-        select: { organizationId: true },
-      },
-    },
-  });
-  if (!source) throw new Error("Material record not found");
-
-  const flowModuleKey = await resolveFlowModuleKeyForRuntime({
-    organizationId: source.site?.organizationId,
-    siteId,
-  });
-  if (flowModuleKey !== FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION) {
-    throw new Error("Source photo date updates are available only for Default Construction");
-  }
-
-  return normalizeWarehouseSourcePhoto(source.sourcePhoto);
-}
-
-export async function getWarehouseSourcePhotoPositionCount(siteId: string, recordId: string) {
-  "use server";
-
-  const sourcePhoto = await requireDefaultConstructionWarehouseSourcePhoto(siteId, recordId);
-  if (!sourcePhoto) return { positionCount: 0 };
-
-  const positionCount = await prisma.bISmaterialRecords.count({
-    where: { siteId, sourcePhoto },
-  });
-
-  return { positionCount };
-}
-
-export async function updateRelatedWarehousePhotoDates(
-  siteId: string,
-  recordId: string,
-  payload: {
-    invoiceDate?: Date | null;
-    materialDate?: Date | null;
-  },
-) {
-  "use server";
-
-  if (!("invoiceDate" in payload) && !("materialDate" in payload)) {
-    return { updatedCount: 0 };
-  }
-
-  const sourcePhoto = await requireDefaultConstructionWarehouseSourcePhoto(siteId, recordId);
-  if (!sourcePhoto) return { updatedCount: 0 };
-
-  const data: { invoiceDate?: Date | null; materialDate?: Date | null } = {};
-  if ("invoiceDate" in payload) data.invoiceDate = payload.invoiceDate ?? null;
-  if ("materialDate" in payload) data.materialDate = payload.materialDate ?? null;
-
-  const result = await prisma.bISmaterialRecords.updateMany({
-    where: {
-      siteId,
-      sourcePhoto,
-    },
-    data,
-  });
-
-  revalidatePath(`/dashboard/sites/${siteId}/BIS`);
-  return { updatedCount: result.count };
-}
-
 export async function updateMaterialAttachments(
   recordId: string,
   payload: {
@@ -2293,7 +2150,7 @@ export async function MaterialsPage({
         updateQuantity={updateQuantity}
         updateMaterialDetails={updateMaterialDetails}
         getSourcePhotoPositionCount={getWarehouseSourcePhotoPositionCount}
-        updateRelatedPhotoDates={updateRelatedWarehousePhotoDates}
+        fetchSupplierNames={showSpendInsights ? loadWarehouseSupplierNames : undefined}
         updateMaterialAttachments={updateMaterialAttachments}
         attachCertificate={attachCertificateToMaterialConfiguration}
         copyMaterialRecord={copyWarehouseRecord}

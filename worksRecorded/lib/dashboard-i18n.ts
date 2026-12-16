@@ -273,6 +273,9 @@ type WarehouseUiMessages = {
   topSuppliers: string;
   monthlySpend: string;
   noSupplier: string;
+  chooseSupplier: string;
+  noSuppliers: string;
+  supplierLoadFailed: string;
   refresh: string;
   exportToExcel: string;
   status: string;
@@ -362,11 +365,13 @@ type WarehouseUiMessages = {
   confirmCopyTitle: string;
   confirmCopyDescription: (materialName: string) => string;
   applyDatesToSourcePhotoPositions: string;
+  applySupplierToSourcePhotoPositions: (count: number) => string;
   applyDatesToSourcePhotoPositionsDescription: string;
   sourcePhotoPositionCount: (count: number) => string;
   singleSourcePhotoPosition: string;
   singleSourcePhotoPositionDescription: string;
   relatedPhotoDatesUpdated: (count: number) => string;
+  relatedPhotoSupplierUpdated: (count: number) => string;
   moveToProject: string;
   moveToProjectTitle: string;
   moveToProjectDescription: (count: number) => string;
@@ -1128,6 +1133,9 @@ const WAREHOUSE_UI_MESSAGES: Record<OrganizationLanguage, WarehouseUiMessages> =
     topSuppliers: "Top suppliers",
     monthlySpend: "Monthly spend",
     noSupplier: "No supplier",
+    chooseSupplier: "Choose supplier",
+    noSuppliers: "No suppliers in this project.",
+    supplierLoadFailed: "Could not load all project suppliers.",
     refresh: "Refresh",
     exportToExcel: "Export to Excel",
     status: "Status",
@@ -1217,11 +1225,13 @@ const WAREHOUSE_UI_MESSAGES: Record<OrganizationLanguage, WarehouseUiMessages> =
     confirmCopyTitle: "Copy material?",
     confirmCopyDescription: (materialName) => `A new warehouse record will be created using the data from “${materialName}”.`,
     applyDatesToSourcePhotoPositions: "Apply date changes to all positions from this photo",
-    applyDatesToSourcePhotoPositionsDescription: "Only changed invoice and delivery dates will be applied. Other fields remain unchanged.",
+    applySupplierToSourcePhotoPositions: (count) => `Apply supplier to all ${count} invoice lines`,
+    applyDatesToSourcePhotoPositionsDescription: "This option copies the invoice and delivery dates you changed.",
     sourcePhotoPositionCount: (count) => `This photo contains ${count} positions.`,
     singleSourcePhotoPosition: "This photo has only one position",
     singleSourcePhotoPositionDescription: "There are no other positions to update from this photo.",
     relatedPhotoDatesUpdated: (count) => `Dates updated for ${count} positions from this photo`,
+    relatedPhotoSupplierUpdated: (count) => `Supplier updated on ${count} invoice lines`,
     moveToProject: "Move to project",
     moveToProjectTitle: "Move warehouse records",
     moveToProjectDescription: (count) => `Move ${count} selected warehouse record(s) to another project.`,
@@ -1283,6 +1293,9 @@ const WAREHOUSE_UI_MESSAGES: Record<OrganizationLanguage, WarehouseUiMessages> =
     topSuppliers: "Lielākie piegādātāji",
     monthlySpend: "Izmaksas pa mēnešiem",
     noSupplier: "Nav piegādātāja",
+    chooseSupplier: "Izvēlēties piegādātāju",
+    noSuppliers: "Šajā projektā nav piegādātāju.",
+    supplierLoadFailed: "Neizdevās ielādēt visus projekta piegādātājus.",
     refresh: "Atjaunot",
     exportToExcel: "Eksportēt uz Excel",
     status: "Statuss",
@@ -1372,11 +1385,13 @@ const WAREHOUSE_UI_MESSAGES: Record<OrganizationLanguage, WarehouseUiMessages> =
     confirmCopyTitle: "Kopēt materiālu?",
     confirmCopyDescription: (materialName) => `Tiks izveidots jauns noliktavas ieraksts, izmantojot materiāla “${materialName}” datus.`,
     applyDatesToSourcePhotoPositions: "Piemērot datumu izmaiņas visām pozīcijām no šī fotoattēla",
-    applyDatesToSourcePhotoPositionsDescription: "Tiks piemēroti tikai mainītie rēķina un piegādes datumi. Pārējie lauki netiks mainīti.",
+    applySupplierToSourcePhotoPositions: (count) => `Piemērot piegādātāju visām ${count} rēķina pozīcijām`,
+    applyDatesToSourcePhotoPositionsDescription: "Šī opcija kopē mainītos rēķina un piegādes datumus.",
     sourcePhotoPositionCount: (count) => `Šim fotoattēlam ir ${count} pozīcijas.`,
     singleSourcePhotoPosition: "Šim fotoattēlam ir tikai viena pozīcija",
     singleSourcePhotoPositionDescription: "No šī fotoattēla nav citu pozīciju, ko atjaunināt.",
     relatedPhotoDatesUpdated: (count) => `Datumi atjaunināti ${count} pozīcijām no šī fotoattēla`,
+    relatedPhotoSupplierUpdated: (count) => `Piegādātājs atjaunināts ${count} rēķina pozīcijām`,
     moveToProject: "Pārvietot uz projektu",
     moveToProjectTitle: "Pārvietot noliktavas ierakstus",
     moveToProjectDescription: (count) => `Pārvietot ${count} atlasītos noliktavas ierakstus uz citu projektu.`,
