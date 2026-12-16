@@ -4,6 +4,7 @@ import {
 } from "@/flows/default-construction/planner/model";
 
 export type WeatherCoordinates = { latitude: number; longitude: number };
+export const WEATHER_LOCATION_ANCHOR = "weather-location";
 
 export type SiteDayWeatherHour = {
 	hour: number;
@@ -28,9 +29,24 @@ export function siteWeatherMapLocation(link: string | null) {
 	if (!link) return null;
 	try {
 		const url = new URL(link);
-		if (url.hostname !== "www.google.com" && url.hostname !== "maps.google.com")
+		const mapsHost = url.hostname === "maps.google.com";
+		const mapsPath = /^\/maps(?:\/|$)/.test(url.pathname);
+		const googleHost =
+			url.hostname === "www.google.com" || url.hostname === "google.com";
+		if (
+			(!mapsHost && !(googleHost && mapsPath)) ||
+			!["http:", "https:"].includes(url.protocol)
+		)
 			return null;
-		const match = /@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/.exec(url.pathname);
+		const explicit =
+			url.searchParams.get("query") ??
+			url.searchParams.get("center") ??
+			url.searchParams.get("q") ??
+			url.searchParams.get("ll") ??
+			"";
+		const match =
+			/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(explicit) ??
+			/\/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?=[,/]|$)/.exec(url.pathname);
 		if (!match) return null;
 		const point = { latitude: Number(match[1]), longitude: Number(match[2]) };
 		return isWeatherLocation(point) ? point : null;

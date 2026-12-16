@@ -7,6 +7,7 @@ import type { BisIntegrationCard } from "@/components/settings/BisIntegrationCar
 import { listVisualPlanningContacts } from "@/flows/default-construction/visual/planning-contacts";
 import { getFlowModuleUi } from "@/lib/flows/registry";
 import { siteDiaryPhotoPurposeWhere } from "@/lib/photos/media-purpose";
+import { siteWeatherMapLocation } from "@/lib/site-diary/site-day-weather";
 import { prisma } from "@/lib/utils/db";
 import {
 	fetchBisAvailableCases,
@@ -152,6 +153,9 @@ export async function readProjectSettings(
 		bisDeferred: deferBis && !flowUi.hideBisSettings,
 		photoCount,
 		parsedPolygon: parsePolygon(site.geofencePolygon),
+		weatherCoordinates: workspace.sbStommeRole
+			? siteWeatherMapLocation(site.geofenceMapLink)
+			: undefined,
 		site: {
 			name: site.name ?? "",
 			description: site.description ?? "",

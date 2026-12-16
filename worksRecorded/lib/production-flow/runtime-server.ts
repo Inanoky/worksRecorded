@@ -1,8 +1,9 @@
 "use server";
 
 import { hasInlineDiaryPhotos } from "@/flows/default-construction/lib/diary-photos";
+import { getLocalSbStommePreviewHost } from "@/flows/sbstomme-construction/local-preview";
+import { resolveProjectUiFlow } from "@/lib/flows/resolve-flow-module-server";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
-import { resolveFlowModuleKeyForRuntime } from "@/lib/flows/resolve-flow-module-server";
 import { resolveProductionFlowConfigForRuntime } from "@/lib/production-flow/config-server";
 import { prisma } from "@/lib/utils/db";
 
@@ -132,19 +133,35 @@ export async function getProjectNavigationRuntimeForSite(
 	});
 	if (!site) return null;
 
-	const [productionConfig, flowModuleKey] = await Promise.all([
+	if (
+		await getLocalSbStommePreviewHost({
+			siteId,
+			organizationId: site.organizationId,
+		})
+	) {
+		return {
+			productionConfig: null,
+			flowModuleKey: FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION,
+			siteName: site.name,
+		};
+	}
+
+	const [productionConfig, { flowModuleKey }] = await Promise.all([
 		resolveProductionFlowConfigForRuntime({
 			organizationId: site.organizationId ?? null,
 			siteId,
 		}),
-		resolveFlowModuleKeyForRuntime({
+		resolveProjectUiFlow({
 			organizationId: site.organizationId ?? null,
 			siteId,
 		}),
 	]);
 
 	return {
-		productionConfig,
+		productionConfig:
+			flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION
+				? null
+				: productionConfig,
 		flowModuleKey,
 		siteName: site.name,
 		...(flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION &&

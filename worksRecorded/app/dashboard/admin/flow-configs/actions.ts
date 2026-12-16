@@ -4,17 +4,20 @@ import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 
+import { assignSbStommeFlow } from "@/flows/sbstomme-construction/pilot";
+import { isSbStommePilotOrganization } from "@/flows/sbstomme-construction/scope";
 import { getFlowModuleByKey } from "@/lib/flows/registry";
+import { resolveFlowModuleKeyForRuntime } from "@/lib/flows/resolve-flow-module-server";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
-import {
-  ensureTgemAccessDefaults,
-  removeTgemUserAccessForOrganization,
-} from "@/lib/tgem-invoice-approval/access";
 import {
   canAccessFlowConfigAdmin,
   getProductionFlowConfigByKey,
 } from "@/lib/production-flow/config";
 import { saveProductionFlowConfigOverride } from "@/lib/production-flow/config-server";
+import {
+  ensureTgemAccessDefaults,
+  removeTgemUserAccessForOrganization,
+} from "@/lib/tgem-invoice-approval/access";
 import { prisma } from "@/lib/utils/db";
 import { requireUser } from "@/lib/utils/requireUser";
 
@@ -64,6 +67,14 @@ export async function assignFlowToOrganizationAction(
 
     const flowModule = getFlowModuleByKey(flowModuleKey);
     if (!flowModule) throw new Error("Unknown flow module.");
+    if (
+      flowModule.key === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION &&
+      !isSbStommePilotOrganization(organizationId)
+    ) {
+      throw new Error(
+        "SB Stomme piešķīrums ir pieejams Deivida organizācijā.",
+      );
+    }
 
     const organization = await prisma.organization.findUnique({
       where: { id: organizationId },
@@ -71,7 +82,67 @@ export async function assignFlowToOrganizationAction(
     });
     if (!organization) throw new Error("Organization not found.");
 
-    await prisma.$transaction(async (tx) => {
+    if (flowModule.key === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION) {
+      const siteIds = [
+        ...new Set(
+          formData
+            .getAll("pilotSiteId")
+            .map(String)
+            .map((id) => id.trim())
+            .filter(Boolean),
+        ),
+      ];
+      const flows = await Promise.all(
+        siteIds.map((siteId) =>
+          resolveFlowModuleKeyForRuntime({ organizationId, siteId }),
+        ),
+      );
+      if (
+        flows.some(
+          (flow) =>
+            flow !== FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION &&
+            flow !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION,
+        )
+      ) {
+        throw new Error(
+          "WhatsApp izmēģinājumam izvēlieties standarta būvniecības projektus.",
+        );
+      }
+      const names = await prisma.$transaction(
+        (tx) => assignSbStommeFlow(tx, organizationId, siteIds, actor.id),
+        { isolationLevel: "Serializable" },
+      );
+      revalidatePath("/dashboard", "layout");
+      return {
+        ok: true,
+        message: names.length
+          ? `Darbu žurnāls ieslēgts visiem organizācijas projektiem. WhatsApp pilota projekti ir ${names.map((name) => `“${name}”`).join(", ")}.`
+          : "Darbu žurnāls ieslēgts visiem organizācijas projektiem.",
+      };
+    }
+
+    const restoredAssignment = await prisma.$transaction(async (tx) => {
+      if (flowModule.key === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION) {
+        const previous = await tx.flowAssignment.findUnique({
+          where: { organizationId },
+        });
+        if (
+          previous?.enabled &&
+          previous.flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION
+        ) {
+          await tx.flowAssignment.update({
+            where: { organizationId },
+            data: {
+              flowModuleKey: FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION,
+              enabled:
+                previous.defaultConstructionProfile?.startsWith("default:") ??
+                false,
+              defaultConstructionProfile: null,
+            },
+          });
+          return true;
+        }
+      }
       await tx.flowAssignment.upsert({
         where: { organizationId: organization.id },
         create: {
@@ -89,6 +160,14 @@ export async function assignFlowToOrganizationAction(
         });
       }
     });
+
+    if (restoredAssignment) {
+      revalidatePath("/dashboard", "layout");
+      return {
+        ok: true,
+        message: "Organizācijai atjaunota iepriekšējā plūsma.",
+      };
+    }
 
     if (flowModule.productionConfigKey) {
       const baseFlow = getProductionFlowConfigByKey(flowModule.productionConfigKey);

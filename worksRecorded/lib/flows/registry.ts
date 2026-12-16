@@ -1,7 +1,8 @@
 import { defaultConstructionFlowModule } from "@/flows/default-construction/module";
 import { defaultProductionFlowModule } from "@/flows/default-production/module";
-import { fimaFlowModule } from "@/flows/fima/module";
 import { demoFlowModule } from "@/flows/demo/module";
+import { fimaFlowModule } from "@/flows/fima/module";
+import { sbStommeConstructionFlowModule } from "@/flows/sbstomme-construction/module";
 import { sprinklerAttendanceFlowModule } from "@/flows/sprinkler-attendance/module";
 import { tgemInvoiceApprovalFlowModule } from "@/flows/tgem-invoice-approval/module";
 import { ztcProductionFlowModule } from "@/flows/ztc-production/module";
@@ -19,6 +20,7 @@ export const FLOW_MODULES: readonly FlowModuleDefinition[] = [
   tgemInvoiceApprovalFlowModule,
   sprinklerAttendanceFlowModule,
   fimaFlowModule,
+  sbStommeConstructionFlowModule,
 ];
 
 export function getFlowModules() {
@@ -30,7 +32,9 @@ export function getFlowModuleUi(key?: string | null) {
 }
 
 export function getAssignableProductionFlowModules() {
-  return FLOW_MODULES.filter((module) => module.category === "production" && module.productionConfigKey);
+  return FLOW_MODULES.filter(
+    (module) => module.category === "production" && module.productionConfigKey,
+  );
 }
 
 export function getFlowModuleByKey(key?: string | null) {
@@ -38,10 +42,14 @@ export function getFlowModuleByKey(key?: string | null) {
 }
 
 export function getFlowModuleByProductionConfigKey(key?: string | null) {
-  return FLOW_MODULES.find((module) => module.productionConfigKey === key) ?? null;
+  return (
+    FLOW_MODULES.find((module) => module.productionConfigKey === key) ?? null
+  );
 }
 
-export function getClientFlowIdForFlowModuleKey(key?: string | null): FlowModuleClientFlowId {
+export function getClientFlowIdForFlowModuleKey(
+  key?: string | null,
+): FlowModuleClientFlowId {
   const module = getFlowModuleByKey(key);
   return module?.clientFlowId ?? "default";
 }

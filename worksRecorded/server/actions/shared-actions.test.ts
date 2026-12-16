@@ -20,6 +20,7 @@ jest.mock("@/lib/utils/db", () => ({
 			create: jest.fn(),
 			findFirst: jest.fn(),
 			findMany: jest.fn(),
+			update: jest.fn(),
 		},
 		subscription: {
 			findUnique: jest.fn(),
@@ -45,11 +46,16 @@ jest.mock("@/lib/utils/stripe", () => ({
 }));
 
 import defaultConfigLV from "@/components/sitediary/configs/defaultConfigLV_27042026.json";
+import { approvedActor } from "@/flows/sbstomme-construction/access";
 import { FLOW_CONFIG_ADMIN_USER_ID } from "@/lib/production-flow/config";
 import { defaultProgram } from "@/lib/utils/DefaultProgram";
 import { prisma } from "@/lib/utils/db";
 import { requireUser } from "@/lib/utils/requireUser";
-import { CreateSiteAction, orgCheck } from "./shared-actions";
+import { CreateSiteAction, orgCheck, updateSiteAction } from "./shared-actions";
+
+jest.mock("@/flows/sbstomme-construction/access", () => ({
+	approvedActor: jest.fn(),
+}));
 
 beforeAll(() => {
 	if (!globalThis.structuredClone) {
@@ -69,6 +75,72 @@ function createSiteFormData(
 	formData.set("subdirectory", overrides.subdirectory ?? "Brivibas 10");
 	return formData;
 }
+
+describe("SB Stomme project weather coordinates", () => {
+	const actor = { role: "foreman", siteId: "pilot", userId: "user-1" } as const;
+
+	beforeEach(() => {
+		jest.clearAllMocks();
+		jest
+			.mocked(requireUser)
+			.mockResolvedValue({ id: actor.userId } as Awaited<
+				ReturnType<typeof requireUser>
+			>);
+		jest
+			.mocked(prisma.site.findFirst)
+			.mockResolvedValue({ id: "pilot", organizationId: "org-1" } as never);
+		jest
+			.mocked(approvedActor)
+			.mockResolvedValue({ actor, organizationId: "org-1" });
+	});
+
+	function coordinateForm(latitude: string, longitude: string) {
+		const form = createSiteFormData();
+		form.set("siteId", "pilot");
+		form.set("weatherLatitude", latitude);
+		form.set("weatherLongitude", longitude);
+		form.set(
+			"geofencePolygon",
+			'[{"lat":56,"lng":24},{"lat":56,"lng":25},{"lat":57,"lng":25}]',
+		);
+		return form;
+	}
+
+	it("saves manually entered coordinates alongside the existing project geofence", async () => {
+		const form = coordinateForm("56,95", "24.1");
+		await expect(updateSiteAction(form)).resolves.toMatchObject({
+			success: true,
+		});
+		expect(approvedActor).toHaveBeenCalledWith(
+			prisma,
+			"pilot",
+			{ kind: "user", id: "user-1" },
+			"org-1",
+		);
+		expect(prisma.site.update).toHaveBeenCalledWith(
+			expect.objectContaining({
+				data: expect.objectContaining({
+					geofenceMapLink: "https://www.google.com/maps/@56.95,24.1,18z",
+					geofencePolygon: JSON.parse(String(form.get("geofencePolygon"))),
+				}),
+			}),
+		);
+	});
+
+	it("rejects incomplete or invalid coordinate pairs and checks pilot permission before saving", async () => {
+		await expect(
+			updateSiteAction(coordinateForm("56", "")),
+		).resolves.toMatchObject({ success: false });
+		await expect(
+			updateSiteAction(coordinateForm("92", "24")),
+		).resolves.toMatchObject({ success: false });
+		jest.mocked(approvedActor).mockResolvedValueOnce(null);
+		await expect(
+			updateSiteAction(coordinateForm("56", "24")),
+		).resolves.toMatchObject({ success: false });
+		expect(prisma.site.update).not.toHaveBeenCalled();
+	});
+});
 
 describe("CreateSiteAction", () => {
 	beforeEach(() => {

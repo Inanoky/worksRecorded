@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
 import type { LimeniProjectSnapshot } from "@/flows/default-construction/visual/project-snapshot-store";
+import type { ManagerRole } from "@/flows/sbstomme-construction/permissions";
 import { FLOW_MODULE_KEYS, type FlowModuleKey } from "@/lib/flows/types";
 
 export const RECENT_PROJECT_LIMIT = 5;
@@ -16,6 +17,7 @@ export type WorkspaceDescriptor = {
 	fimaActs?: boolean;
 	fimaForma2?: boolean;
 	constructionWorkspace?: boolean;
+	sbStommeRole?: ManagerRole;
 };
 export type WorkspaceRoute = { href: string; content: ReactNode };
 export type ProjectWorkspace = {
@@ -27,6 +29,7 @@ export type ProjectWorkspace = {
 };
 export function retainProjectFlow(flow: FlowModuleKey) {
 	return (
+		flow !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION &&
 		flow !== FLOW_MODULE_KEYS.TGEM_INVOICE_APPROVAL &&
 		flow !== FLOW_MODULE_KEYS.ZTC_PRODUCTION
 	);

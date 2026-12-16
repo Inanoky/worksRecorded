@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { AnchorHTMLAttributes, MouseEvent, ReactNode } from "react";
 import { ProjectLoadingProgressProvider } from "@/components/providers/ProjectLoadingProgressProvider";
@@ -319,6 +319,34 @@ describe("dashboard navigation", () => {
 		expect(
 			container.querySelector('[data-tour="nav-site-diary"]'),
 		).toHaveAttribute("href", "/dashboard/sites/site-runtime/dashboard");
+	});
+
+	it("shows Forma 2 next to the SB Stomme diary and exposes project settings", async () => {
+		mockPathname = "/dashboard/sites/sb-pilot/dashboard";
+		seedProject("sb-user", "sb-pilot", "SB Stomme");
+		getProjectNavigationRuntimeForSiteMock.mockResolvedValue({
+			flowModuleKey: FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION,
+			productionConfig: null,
+			siteName: "SB Stomme",
+		});
+		render(
+			<ProjectProvider userId="sb-user">
+				<DashboardProjectNavigation organizationLanguage="lv" />
+			</ProjectProvider>,
+		);
+		const journal = await screen.findByRole("link", { name: "Darbu žurnāls" });
+		const forma2 = screen.getByRole("link", { name: "Forma 2" });
+		expect(forma2).toHaveAttribute(
+			"href",
+			"/dashboard/sites/sb-pilot/analytics",
+		);
+		expect(
+			journal.compareDocumentPosition(forma2) &
+				Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+		expect(
+			screen.getByRole("link", { name: "Projekta iestatījumi" }),
+		).toHaveAttribute("href", "/dashboard/sites/sb-pilot/settings");
 	});
 
 	it("uses the TGEM invoice label and description in project navigation", async () => {
@@ -688,6 +716,68 @@ it("shows opened Līmeni projects ahead of unvisited projects after a reload", a
 		screen.getAllByRole("menuitem").map((item) => item.textContent),
 	).toEqual(["Šmerļa iela 3", "Raudas iela 16", "Hipokrātu iela 2"]);
 	window.localStorage.removeItem(key);
+});
+
+it("opens the selected project's main diary when switching from the standard diary", async () => {
+	mockPathname = "/dashboard/sites/sbstomme/legacy-diary";
+	seedProject("sb-stomme-nav", "sbstomme", "SB Stomme");
+	getProjectNavigationRuntimeForSiteMock.mockResolvedValueOnce({
+		productionConfig: null,
+		flowModuleKey: FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION,
+		siteName: "SB Stomme",
+	});
+	render(
+		<ProjectProvider userId="sb-stomme-nav">
+			<DashboardProjectNavigation
+				availableProjects={[
+					{ id: "sbstomme", name: "SB Stomme" },
+					{ id: "ordinary", name: "Cits projekts" },
+				]}
+				organizationLanguage="lv"
+			/>
+		</ProjectProvider>,
+	);
+
+	expect(
+		await screen.findByRole("link", { name: "Darbu žurnāls" }),
+	).toHaveAttribute("href", "/dashboard/sites/sbstomme/dashboard");
+	await userEvent
+		.setup()
+		.click(screen.getByRole("button", { name: "Mainīt projektu" }));
+	expect(screen.getByRole("menuitem", { name: "Cits projekts" })).toHaveAttribute(
+		"href",
+		"/dashboard/sites/ordinary/dashboard",
+	);
+});
+
+it("places Owner beside Forma 2 and keeps project navigation on the owner page", async () => {
+	mockPathname = "/dashboard/sites/sbstomme-owner/owner";
+	getProjectNavigationRuntimeForSiteMock.mockResolvedValue({
+		productionConfig: null,
+		flowModuleKey: FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION,
+		siteName: "Pilotprojekts",
+	});
+	render(
+		<ProjectProvider userId="sb-owner-nav">
+			<nav aria-label="Galvenā navigācija">
+				<DashboardItems organizationLanguage="lv" />
+			</nav>
+			<nav aria-label="Projekta navigācija">
+				<DashboardProjectNavigation
+					organizationLanguage="lv"
+					canAccessSbStommeOwner
+				/>
+			</nav>
+		</ProjectProvider>,
+	);
+
+	const primary = within(screen.getByRole("navigation", { name: "Galvenā navigācija" }));
+	expect(primary.queryByRole("link", { name: /Owner|Īpašnieka skats/i })).toBeNull();
+	const project = within(screen.getByRole("navigation", { name: "Projekta navigācija" }));
+	const owner = await project.findByRole("link", { name: "Īpašnieka skats" });
+	expect(owner).toHaveAttribute("href", "/dashboard/sites/sbstomme-owner/owner");
+	expect(owner).toHaveAttribute("aria-current", "page");
+	expect(owner.previousElementSibling).toBe(project.getByRole("link", { name: "Forma 2" }));
 });
 
 it("shows Acts for the enabled FIMA project and preserves the Acts route when switching projects", async () => {

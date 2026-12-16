@@ -37,6 +37,7 @@ type DashboardNavigationOptions = {
 	organizationLanguage?: string | null;
 	canAccessAiEvals?: boolean;
 	canAccessFlowConfigAdmin?: boolean;
+	canAccessSbStommeOwner?: boolean;
 	flowModuleKey?: FlowModuleKey | null;
 };
 
@@ -56,6 +57,7 @@ export function useDashboardNavigation({
 	organizationLanguage,
 	canAccessAiEvals = false,
 	canAccessFlowConfigAdmin = false,
+	canAccessSbStommeOwner = false,
 	flowModuleKey = null,
 }: DashboardNavigationOptions) {
 	const { projectId, projectName, setProject } = useProject();
@@ -87,7 +89,11 @@ export function useDashboardNavigation({
 			? FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION
 			: null);
 	const showAnalytics =
-		activeFlowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION;
+		activeFlowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION ||
+		activeFlowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION;
+	const showSbStommeOwner =
+		canAccessSbStommeOwner &&
+		activeFlowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION;
 	const showVisual = runtime?.visualEnabled === true;
 	const showFimaActs =
 		fimaCollaborationEnabled && knownProject?.fimaActsEnabled === true;
@@ -123,8 +129,9 @@ export function useDashboardNavigation({
 				showAnalytics,
 				showVisual,
 				showFimaActs,
+				showSbStommeOwner,
 			}),
-		[organizationLanguage, showAnalytics, showVisual, showFimaActs],
+		[organizationLanguage, showAnalytics, showVisual, showFimaActs, showSbStommeOwner],
 	);
 
 	useEffect(() => {
@@ -223,7 +230,9 @@ export function useDashboardNavigation({
 
 	useEffect(() => {
 		const isAboveProject =
-			pathname === "/dashboard" || pathname === "/dashboard/sites";
+			pathname === "/dashboard" ||
+			pathname === "/dashboard/sites" ||
+			pathname === "/dashboard/owner";
 		if (isAboveProject && (projectId || projectName)) setProject("", "");
 	}, [pathname, projectId, projectName, setProject]);
 

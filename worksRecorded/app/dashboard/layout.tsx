@@ -27,6 +27,11 @@ import { ProdevSuiteLogo } from "@/components/dashboard/ProdevSuiteLogo";
 import { ProdevSuiteTheme } from "@/components/dashboard/ProdevSuiteTheme";
 import { ThemeToggle } from "@/components/dashboard/ThemeToggle";
 import { clearUserTourAction } from "@/components/joyride/user-tour-action";
+import {
+	workspaceCatalogRevision,
+	workspaceCatalogScope,
+} from "@/components/projects/workspace-catalog";
+import { WorkspaceCatalogRefresh } from "@/components/projects/WorkspaceCatalogRefresh";
 import { ProjectLoadingProgressProvider } from "@/components/providers/ProjectLoadingProgressProvider";
 import { ProjectProvider } from "@/components/providers/ProjectProvider";
 import { FimaSuiteLogo } from "@/components/sitediary/FimaSuiteLogo";
@@ -44,6 +49,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { DiarySaveProvider } from "@/flows/default-construction/frontend/DiarySaveProvider";
 import { LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
+import { getSbStommeOwnerAccess } from "@/flows/sbstomme-construction/owner-access";
+import { SbStommeProjectCacheProvider } from "@/flows/sbstomme-construction/SbStommeProjectCache";
 import { ZtcNavigationProvider, ZtcNavigationViewport } from "@/flows/ztc-production/frontend/ZtcNavigation";
 import { isAiEvalUiEnabled } from "@/lib/ai-evals/local-gate";
 import { isBbbuveOrganization } from "@/lib/branding/bbbuve";
@@ -77,6 +84,13 @@ export default async function DashboardLayout({
 	const email = account?.email ?? null;
 	const organizationLanguage = account?.organization?.orgLanguage ?? "en";
 	const accountOrganizationId = account?.organizationId ?? null;
+	const projectCacheScope = workspaceCatalogScope(userId, accountOrganizationId);
+	const canAccessSbStommeOwner = Boolean(
+		await getSbStommeOwnerAccess(userId, accountOrganizationId),
+	);
+	const projectWorkspaceKey = JSON.stringify([
+		projectCacheScope, flowModuleKey, canAccessSbStommeOwner,
+	]);
 	const t = getDashboardMessages(organizationLanguage);
 	const canAccessAiEvals = hasAiEvalAccess(userId) && isAiEvalUiEnabled();
 	const requestHeaders = await headers();
@@ -150,16 +164,16 @@ export default async function DashboardLayout({
 		.filter((project) => project.fimaForma2Enabled)
 		.map((project) => project.id);
 	const fimaActCacheScope = JSON.stringify([
-		userId, organizationId,
+		projectCacheScope,
 		allHeaderProjects.filter(project => fimaActProjectIds.includes(project.id) || fimaForma2ProjectIds.includes(project.id)).map(project => [project.id, project.bisCaseId]),
 	]);
 
 	return (
 		<ProjectProvider userId={userId}>
 			<ProjectLoadingProgressProvider
-				key={`${userId}:${organizationId}`}
+				key={projectCacheScope}
 				enabled={flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION}
-				cacheScope={`${userId}:${organizationId ?? "admin"}`}
+				cacheScope={projectCacheScope}
 				fimaActPreloadSites={fimaActProjectIds}
 				fimaForma2PreloadSites={fimaForma2ProjectIds}
 				visualPreloadSites={allHeaderProjects
@@ -178,14 +192,23 @@ export default async function DashboardLayout({
 						siteIds={allHeaderProjects.filter(project => project.bisCaseId && isFimaDiary(project.siteDiaryRecordsMap)).map(project => project.id)}
 					/>
 				) : null}
-			<FimaProjectProvider key={fimaActCacheScope} siteIds={fimaActProjectIds} forma2SiteIds={fimaForma2ProjectIds} cacheScope={`${userId}:${organizationId ?? "admin"}`} projectCases={Object.fromEntries(allHeaderProjects.map(project => [project.id, project.bisCaseId]))}>
+			<FimaProjectProvider key={fimaActCacheScope} siteIds={fimaActProjectIds} forma2SiteIds={fimaForma2ProjectIds} cacheScope={projectCacheScope} projectCases={Object.fromEntries(allHeaderProjects.map(project => [project.id, project.bisCaseId]))}>
 			<DiarySaveProvider key={userId} userId={userId} projects={headerProjects} language={organizationLanguage}>
 			<DashboardSettingsProvider
 				key={JSON.stringify([userId, accountOrganizationId, organizationLanguage, flowModuleKey, canAccessFlowConfigs])}
 				canAccessFlowConfigs={canAccessFlowConfigs}
 				organizationLanguage={organizationLanguage}
 			>
-			<ProjectWorkspaceProvider key={`${userId}:${organizationId ?? "admin"}`} userId={userId} organizationId={organizationId}>
+			<ProjectWorkspaceProvider key={projectWorkspaceKey} userId={userId} organizationId={organizationId}>
+			{(isSuperUser || flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION) && (
+				<WorkspaceCatalogRefresh
+					scope={projectCacheScope}
+					revision={workspaceCatalogRevision(
+						allHeaderProjects,
+						isSuperUser ? "en" : organizationLanguage,
+					)}
+				/>
+			)}
 			<section className={`${suiteClassName} min-h-screen w-full flex flex-col`}>
 				{/* CSS-only modal (hash :target) */}
 				<style>{`
@@ -211,6 +234,7 @@ export default async function DashboardLayout({
 									organizationLanguage={organizationLanguage}
 									canAccessAiEvals={canAccessAiEvals}
 									canAccessFlowConfigAdmin={canAccessFlowConfigs}
+									canAccessSbStommeOwner={canAccessSbStommeOwner}
 									flowModuleKey={flowModuleKey}
 									availableProjects={headerProjects}
 									fimaCollaborationEnabled={fimaCollaborationEnabled}
@@ -308,6 +332,7 @@ export default async function DashboardLayout({
 						organizationLanguage={organizationLanguage}
 						canAccessAiEvals={canAccessAiEvals}
 						canAccessFlowConfigAdmin={canAccessFlowConfigs}
+						canAccessSbStommeOwner={canAccessSbStommeOwner}
 						flowModuleKey={flowModuleKey}
 						constructionBootstrapClickOnly={
 							flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION &&
@@ -381,7 +406,20 @@ export default async function DashboardLayout({
 
 				{/* Main content */}
 				<main className="flex flex-1 flex-col gap-4 p-4 lg:gap-6 lg:p-6">
-					<ZtcNavigationViewport><ProjectWorkspaceViewport><DashboardSettingsContent>{children}</DashboardSettingsContent></ProjectWorkspaceViewport></ZtcNavigationViewport>
+					<SbStommeProjectCacheProvider
+						key={JSON.stringify([
+							userId,
+							organizationId,
+							accountOrganizationId,
+							canAccessSbStommeOwner,
+						])}
+					>
+						<ZtcNavigationViewport>
+							<ProjectWorkspaceViewport>
+								<DashboardSettingsContent>{children}</DashboardSettingsContent>
+							</ProjectWorkspaceViewport>
+						</ZtcNavigationViewport>
+					</SbStommeProjectCacheProvider>
 				</main>
 			</section>
 			</ProjectWorkspaceProvider>

@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { after } from "next/server";
 import { Suspense } from "react";
@@ -8,13 +9,20 @@ import TourRunner from "@/components/joyride/TourRunner";
 import { RegisterProjectPage } from "@/components/projects/ProjectRegistration";
 import { withRetainedProjectPage } from "@/components/projects/withRetainedProjectPage";
 import { getWorkspaceRouteContext } from "@/components/projects/workspace-access";
+import { readAuthorizedConstructionBootstrap } from "@/flows/default-construction/backend/construction-project-bootstrap";
 import {
 	ClearRetainedDiary,
 	RegisterLimeniDiary,
 } from "@/flows/default-construction/frontend/RetainedLimeniDiary";
-import { hasInlineDiaryPhotos } from "@/flows/default-construction/lib/diary-photos";
 import { buildDefaultConstructionDiaryConfig } from "@/flows/default-construction/lib/diary-config";
-import { readAuthorizedConstructionBootstrap } from "@/flows/default-construction/backend/construction-project-bootstrap";
+import { hasInlineDiaryPhotos } from "@/flows/default-construction/lib/diary-photos";
+import { SbStommeDiary } from "@/flows/sbstomme-construction/frontend";
+import {
+	canOpenLocalDiaryPreview,
+	getLocalSbStommePreviewHost,
+	readLocalSbStommeDiary,
+} from "@/flows/sbstomme-construction/local-preview";
+import { isSbStommePilotOrganization } from "@/flows/sbstomme-construction/scope";
 import { getDashboardBisStatus } from "@/lib/bis/dashboard-status";
 import { normalizeOrganizationLanguage } from "@/lib/dashboard-i18n";
 import {
@@ -63,6 +71,19 @@ async function InvoiceRoute({
 }) {
 	const { siteId } = await params;
 	const routeContext = await getWorkspaceRouteContext(siteId);
+	const previewLink =
+		process.env.NODE_ENV === "development" &&
+		isSbStommePilotOrganization(routeContext.descriptor.organizationId) &&
+		canOpenLocalDiaryPreview((await headers()).get("host")) ? (
+			<div className="flex justify-end px-4 py-2">
+				<a
+					className="text-sm underline underline-offset-4"
+					href={`/dashboard/sites/${siteId}/sbstomme-preview`}
+				>
+					SB Stomme priekšskatījums
+				</a>
+			</div>
+		) : null;
 	if (
 		routeContext.descriptor.constructionWorkspace ||
 		routeContext.descriptor.visualPreload
@@ -86,6 +107,7 @@ async function InvoiceRoute({
 		}
 		return (
 			<>
+				{previewLink}
 				<ProjectTour language={organizationLanguage} />
 				{shouldShowDashboardAiWidgetForFlowModule(descriptor.flowModuleKey) ? (
 					<AiWidgetRag siteId={siteId} />
@@ -152,7 +174,7 @@ async function InvoiceRoute({
 			}
 		});
 	}
-	if (fimaProject) return null;
+	if (fimaProject) return previewLink;
 	const bisStatus = await getDashboardBisStatus(
 		user.id,
 		siteId,
@@ -161,6 +183,7 @@ async function InvoiceRoute({
 
 	return (
 		<>
+			{previewLink}
 			{bisStatus.unavailable ? (
 				<BisUnavailableNotice language={organizationLanguage} />
 			) : null}
@@ -229,6 +252,21 @@ export default async function ProjectDashboard(
 	const { siteId } = await props.params;
 	const context = await getWorkspaceRouteContext(siteId);
 	const { descriptor, organizationLanguage } = context;
+	if (descriptor.flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION) {
+		return (
+			<SbStommeDiary siteId={siteId} role={descriptor.sbStommeRole} />
+		);
+	}
+	const previewHost = await getLocalSbStommePreviewHost(descriptor);
+	if (previewHost) {
+		const previewSnapshot = await readLocalSbStommeDiary({
+			host: previewHost,
+			siteId,
+			userId: descriptor.userId,
+		});
+		if (!previewSnapshot) notFound();
+		return <SbStommeDiary siteId={siteId} previewSnapshot={previewSnapshot} />;
+	}
 	if (!descriptor.constructionWorkspace || !descriptor.organizationId)
 		return RetainedDashboard(props);
 	const language = normalizeOrganizationLanguage(organizationLanguage);

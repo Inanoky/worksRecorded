@@ -1,5 +1,6 @@
 export const FLOW_MODULE_KEYS = {
 	DEMO: "demo",
+	SBSTOMME_CONSTRUCTION: "sbstomme-construction",
 	DEFAULT_CONSTRUCTION: "default-construction",
 	DEFAULT_PRODUCTION: "default-production",
 	ZTC_PRODUCTION: "ztc-production",

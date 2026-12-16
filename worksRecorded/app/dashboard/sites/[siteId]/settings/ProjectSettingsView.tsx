@@ -145,6 +145,7 @@ export function ProjectSettingsView({
 					siteId={siteId}
 					site={data.site}
 					parsedPolygon={data.parsedPolygon}
+					weatherCoordinates={data.weatherCoordinates}
 					hideSiteArea={data.hideSiteAreaSettings}
 				/>
 			</div>

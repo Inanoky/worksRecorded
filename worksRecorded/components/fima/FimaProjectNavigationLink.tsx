@@ -2,9 +2,9 @@
 import Link from "next/link";
 import { type ComponentProps, createContext, useContext } from "react";
 import { useWorkspaceNavigation } from "@/components/projects/WorkspaceNavigation";
-import { useZtcNavigation } from "@/flows/ztc-production/frontend/ZtcNavigationContext";
 import { loadOzoluClient, openOzoluProject } from "@/flows/demo/client/OzoluClient";
 import { DEMO_SITE_ID } from "@/flows/demo/constants";
+import { useZtcNavigation } from "@/flows/ztc-production/frontend/ZtcNavigationContext";
 
 export const FimaProjectNavigationContext = createContext<{
 	local: (href: string) => boolean;
@@ -60,22 +60,13 @@ export function FimaProjectNavigationLink({
 					openOzoluProject();
 					return;
 				}
-				if (!local) return;
-				event.preventDefault();
-				if (ztc?.navigate(href, props)) return;
-				if (cached && workspace?.navigate(href, props)) return;
-				if (navigation?.navigate) {
-					navigation.navigate(href, props);
+				if (ztc?.navigate(href, props) || workspace?.navigate(href, props)) {
+					event.preventDefault();
 					return;
 				}
-				if (
-					window.location.pathname !== href ||
-					window.location.search ||
-					window.location.hash
-				) {
-					if (props.replace) window.history.replaceState(null, "", href);
-					else window.history.pushState(null, "", href);
-					if (props.scroll !== false) window.scrollTo(0, 0);
+				if (navigation?.local(href) && navigation.navigate) {
+					event.preventDefault();
+					navigation.navigate(href, props);
 				}
 			}}
 		/>

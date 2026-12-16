@@ -23,14 +23,17 @@ import {
 	readDefaultConstructionRecordedHours,
 } from "@/flows/default-construction/lib/site-diary-productivity-settings";
 import {
+	diaryMetadata,
+	diaryRecordScope,
+} from "@/flows/sbstomme-construction/diary-record";
+import { sharedWorkerQuantities } from "@/flows/sbstomme-construction/shared-work";
+import {
 	type FimaActDiaryRecord,
 	type FimaActSite,
 	readFimaActWorkLinks,
 	readTrackedFimaActs,
 } from "@/lib/fima/act-register";
 import { isFimaDiary } from "@/lib/fima/diary-collaboration";
-import { resolveFlowModuleKeyForRuntime } from "@/lib/flows/resolve-flow-module-server";
-import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import { prisma } from "@/lib/utils/db";
 import { requireUser } from "@/lib/utils/requireUser";
 import { orgCheck } from "@/server/actions/shared-actions";
@@ -56,6 +59,7 @@ import {
 	readSectionMappingSource,
 	sectionMappingOriginalPhotos,
 } from "../lib/section-mapping-source";
+import { requireForma2FlowAccess } from "./forma2-access";
 
 export function text(value: unknown, maxLength = 500) {
 	return String(value ?? "")
@@ -75,20 +79,20 @@ export function nonNegative(value: unknown) {
 	return parsed != null && parsed >= 0 ? parsed : 0;
 }
 
-export async function requireDefaultConstructionSite(siteId: string) {
+export async function requireDefaultConstructionSite(
+	siteId: string,
+	sbStommeAccess?: "read" | "write",
+) {
 	const user = await requireUser();
 	const site = await orgCheck(user.id, siteId);
 	if (!site) throw new Error("Site not found");
-	const flowModuleKey = await resolveFlowModuleKeyForRuntime({
-		organizationId: site.organizationId ?? null,
+	const access = await requireForma2FlowAccess(
+		user.id,
 		siteId,
-	});
-	if (flowModuleKey !== FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION) {
-		throw new Error(
-			"Forma 2 analytics is available only for Default Construction",
-		);
-	}
-	return { user, site };
+		site.organizationId,
+		sbStommeAccess,
+	);
+	return { user, site, ...access };
 }
 
 export function analyticsRoot(value: unknown) {
@@ -269,6 +273,7 @@ type AuthorizedForma2Site = {
 	siteName: string;
 	siteDiaryRecordsMap: unknown;
 	bisCaseId?: string | null;
+	sbStommeOrganizationId?: string | null;
 };
 
 export async function loadDefaultConstructionForma2Data(
@@ -281,12 +286,18 @@ export async function loadDefaultConstructionForma2Data(
 		includeDrawingQuantities?: boolean;
 		authorized?: AuthorizedForma2Site;
 		root?: Record<string, unknown>;
+		sbStommeAccess?: "read" | "write";
 		trace?: {
 			measure<T>(phase: string, task: () => T | Promise<T>): Promise<T>;
 		};
 	} = {},
 ) {
-	if (!options.authorized) await requireDefaultConstructionSite(siteId);
+	const access = options.authorized
+		? null
+		: await requireDefaultConstructionSite(siteId, options.sbStommeAccess);
+	const sbStommeOrganizationId =
+		options.authorized?.sbStommeOrganizationId ??
+		(access?.sbStomme ? access.site.organizationId : null);
 	const measure = <T>(phase: string, task: () => T | Promise<T>) =>
 		options.trace ? options.trace.measure(phase, task) : task();
 	const sitePromise = options.authorized
@@ -309,7 +320,11 @@ export async function loadDefaultConstructionForma2Data(
 			? Promise.all([rootPromise, sitePromise]).then(([root, site]) =>
 					getForma2DocumentState(
 						root,
-						Boolean(site?.bisCaseId && isFimaDiary(site.siteDiaryRecordsMap)),
+						Boolean(
+							!sbStommeOrganizationId &&
+								site?.bisCaseId &&
+								isFimaDiary(site.siteDiaryRecordsMap),
+						),
 					),
 				)
 			: rootPromise.then((root) => getForma2DocumentState(root));
@@ -332,7 +347,12 @@ export async function loadDefaultConstructionForma2Data(
 			sitePromise,
 			measure("diarySources", () =>
 				prisma.sitediaryrecords.findMany({
-					where: { siteId, archivedAt: null, Works: { not: null } },
+					where: {
+						...(sbStommeOrganizationId
+							? diaryRecordScope(siteId, sbStommeOrganizationId)
+							: { siteId, archivedAt: null }),
+						Works: { not: null },
+					},
 					orderBy: [{ Date: "desc" }, { createdAt: "desc" }],
 					select: {
 						id: true,
@@ -348,6 +368,7 @@ export async function loadDefaultConstructionForma2Data(
 						Photos: options.includeDiaryDetails === true,
 						TimeInvolved: true,
 						evalMetadata: true,
+						workerId: Boolean(sbStommeOrganizationId),
 					},
 				}),
 			),
@@ -402,10 +423,18 @@ export async function loadDefaultConstructionForma2Data(
 	const measured = await measure("drawingQuantities", () =>
 		measuredQuantitiesFor(siteId, config, options.includeDrawingQuantities),
 	);
+	const quantityShares = sbStommeOrganizationId
+		? sharedWorkerQuantities(workRows)
+		: null;
 	const workSources: Forma2ActualSource[] = workRows
 		.filter((row) => text(row.Works))
 		.map((row) => {
 			const work = text(row.Works);
+			const capture = sbStommeOrganizationId ? diaryMetadata(row) : null;
+			const position =
+				capture?.management?.position === undefined
+					? capture?.form
+					: capture.management.position;
 			const setting = settingsByWork.get(work.toLocaleLowerCase("lv"));
 			const recordedHours = readDefaultConstructionRecordedHours(config, row);
 			const hours =
@@ -413,12 +442,18 @@ export async function loadDefaultConstructionForma2Data(
 					? nullableNumber(row.TimeInvolved)
 					: recordedHours;
 			const unit = text(row.Units, 40);
+			const quantityShare = quantityShares?.get(row.id);
 			const drawingQuantity =
+				quantityShare === undefined &&
 				usesForma2DrawingQuantities(config) &&
 				normalizeForma2QuantityUnit(unit) === "m2";
+			const reportedQuantity =
+				quantityShare ?? parseDefaultConstructionQuantity(row.Amounts);
 			const quantity = drawingQuantity
 				? (measured.get(row.id)?.quantity ?? null)
-				: getForma2DiaryQuantity(row, config);
+				: capture?.form || capture?.management
+					? reportedQuantity
+					: getForma2DiaryQuantity(row, config);
 			const cost = calculateDefaultConstructionWorkCost({
 				setting,
 				unit,
@@ -430,13 +465,18 @@ export async function loadDefaultConstructionForma2Data(
 				id: row.id,
 				type: "work",
 				selectedPositionId:
-					positionByWorkKey.get(normalizeForma2WorkOptionKey(work)) ?? null,
+					position === undefined
+						? (positionByWorkKey.get(normalizeForma2WorkOptionKey(work)) ??
+							null)
+						: position?.documentId === state.document?.id
+							? (position?.positionId ?? null)
+							: null,
 				label: work,
 				secondaryLabel: text(row.Location),
 				date: isoDate(row.Date),
 				unit,
 				quantity,
-				reportedQuantity: parseDefaultConstructionQuantity(row.Amounts),
+				reportedQuantity,
 				...(drawingQuantity ? { quantitySource: "drawing" as const } : {}),
 				...(config.otherSettings?.beginSalaryAllocation?.costSource ===
 				"begin-report"
@@ -491,7 +531,9 @@ export async function loadDefaultConstructionForma2Data(
 	}));
 
 	const caseId =
-		options.includeActCoverage && isFimaDiary(site.siteDiaryRecordsMap)
+		!sbStommeOrganizationId &&
+		options.includeActCoverage &&
+		isFimaDiary(site.siteDiaryRecordsMap)
 			? site.bisCaseId
 			: null;
 	const actRecords =
@@ -684,7 +726,11 @@ export async function readAuthorizedForma2Results(
 	const root = await trace.measure("state", () => readForma2Root(siteId));
 	const { state } = getForma2DocumentState(
 		root,
-		Boolean(access.bisCaseId && isFimaDiary(access.siteDiaryRecordsMap)),
+		Boolean(
+			!access.sbStommeOrganizationId &&
+				access.bisCaseId &&
+				isFimaDiary(access.siteDiaryRecordsMap),
+		),
 	);
 	if (!state.document)
 		return {

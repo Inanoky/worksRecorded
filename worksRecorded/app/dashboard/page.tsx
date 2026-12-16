@@ -8,8 +8,6 @@ import { EmptyState } from "@/components/dashboard/EmptyState";
 import { getJoyRideSteps } from "@/components/joyride/JoyRideSteps";
 import TourRunner from "@/components/joyride/TourRunner";
 import { RegisterWorkspaceRoot } from "@/components/projects/ProjectRegistration";
-import { WorkspaceCatalogRefresh } from "@/components/projects/WorkspaceCatalogRefresh";
-import { workspaceCatalogRevision } from "@/components/projects/workspace-catalog";
 import OpenProjectButton from "@/components/providers/ButtonClient";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,6 +18,7 @@ import {
 	CardTitle,
 } from "@/components/ui/card";
 import { LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
+import { getSbStommeOwnerAccess } from "@/flows/sbstomme-construction/owner-access";
 import {
 	loadDashboardFlowModuleKey,
 	loadDashboardRequestData,
@@ -31,7 +30,11 @@ import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import { requireUser } from "@/lib/utils/requireUser";
 import DefaultImage from "@/public/default.png";
 
-export default async function DashboardIndexPage() {
+export default async function DashboardIndexPage({
+	searchParams,
+}: {
+	searchParams: Promise<{ view?: string | string[] }>;
+}) {
 	const user = await requireUser();
 	const dashboardData = await loadDashboardRequestData(user.id);
 	const dbUser = dashboardData.account;
@@ -44,8 +47,15 @@ export default async function DashboardIndexPage() {
 	if (!tour.onboardingLanguageSelected) redirect("/dashboard/welcome/language");
 
 	const isSuperUser = dashboardData.isSuperUser;
+	const query = await searchParams;
 
 	const selectedOrganizationId = dbUser?.organizationId ?? null;
+	if (
+		(await getSbStommeOwnerAccess(user.id, selectedOrganizationId)) &&
+		query.view !== "projects"
+	) {
+		redirect("/dashboard/owner");
+	}
 	const selectedFlow = selectedOrganizationId
 		? isSuperUser
 			? await loadDashboardFlowModuleKey(selectedOrganizationId, false)
@@ -101,13 +111,11 @@ export default async function DashboardIndexPage() {
 	return (
 		<RegisterWorkspaceRoot
 			href="/dashboard"
-			enabled={flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION}
+			enabled={
+				flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION &&
+				Object.keys(query).length === 0
+			}
 		>
-			{flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION ? (
-				<WorkspaceCatalogRefresh
-					revision={workspaceCatalogRevision(sites, organizationLanguage)}
-				/>
-			) : null}
 			{tourSteps.length ? (
 				<TourRunner steps={tourSteps} stepName={tourStepName} />
 			) : null}

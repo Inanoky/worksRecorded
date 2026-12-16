@@ -1,3 +1,5 @@
+import { createHmac } from "node:crypto";
+import { DEIVIDS_ORGANIZATION_ID } from "@/lib/client-flows/constants";
 import siteManagerAudioFixture from "./fixtures/meta-webhook/audio-message.site-manager.json";
 
 const graphBaseUrl = "https://graph.facebook.com/v18.0";
@@ -49,6 +51,8 @@ function installRouteMocks(args?: {
   mediaError?: Error;
   dedicatedNumber?: boolean;
   tgem?: boolean;
+  pilot?: "worker" | "foreman" | "pending";
+  pilotHomeOutside?: boolean;
 }) {
   const handleSiteManagerRoute = args?.routeError
     ? jest.fn().mockRejectedValue(args.routeError)
@@ -57,6 +61,18 @@ function installRouteMocks(args?: {
 
   const claimedMessageIds = new Set<string>();
   const prisma = {
+    site: { findUnique: jest.fn().mockResolvedValue({ organizationId: DEIVIDS_ORGANIZATION_ID }) },
+    flowAssignment: { findUnique: jest.fn().mockResolvedValue({
+      organizationId: DEIVIDS_ORGANIZATION_ID,
+      enabled: true, flowModuleKey: "sbstomme-construction", defaultConstructionProfile: "auto:site-1",
+    }) },
+    sbStommeProjectMember: {
+      findFirst: jest.fn().mockResolvedValue(args?.pilot === "pending" ? null : { role: args?.pilot }),
+      findMany: jest.fn().mockResolvedValue(args?.pilot === "worker" ? [
+        { siteId: "site-1", site: { name: "MyOrg testa projekts" }, whatsappLanguage: "lv" },
+      ] : []),
+    },
+    sitediaryrecords: { findFirst: jest.fn() },
     whatsAppBusinessNumber: {
       findFirst: jest.fn().mockResolvedValue(args?.dedicatedNumber ? {
         id: "limeni-number",
@@ -108,8 +124,12 @@ function installRouteMocks(args?: {
       id: "user-1",
       phone: "37120000001",
       lastSelectedSiteIdforWhatsapp: "site-1",
+      organizationId: args?.pilot ? DEIVIDS_ORGANIZATION_ID : "org",
     },
-    worker: args?.ztcRole ? {
+    worker: args?.pilot && args.pilot !== "foreman" ? {
+      id: "worker", organizationId: DEIVIDS_ORGANIZATION_ID,
+      siteId: args.pilotHomeOutside ? "other-site" : "site-1", phone: "37120000001",
+    } : args?.ztcRole ? {
       id: "ztc-worker-1", organizationId: "ztc-org", siteId: "ztc-site",
       phone: "37120000001", name: "Test", surname: "Worker", role: args.ztcRole,
     } : null,
@@ -181,11 +201,14 @@ function installRouteMocks(args?: {
   }));
   jest.doMock("@/lib/flows/resolve-flow-module-server", () => ({
     resolveFlowModuleKeyForRuntime: jest.fn().mockResolvedValue(
-      args?.tgem ? "tgem-invoice-approval" : args?.ztcRole ? "ztc-production" : "default-construction",
+      args?.pilot ? "sbstomme-construction" : args?.tgem ? "tgem-invoice-approval" : args?.ztcRole ? "ztc-production" : "default-construction",
     ),
   }));
   jest.doMock("@/lib/flows/worker-runtime-server", () => ({
-    resolveWorkerFlowRuntime: jest.fn().mockResolvedValue(args?.ztcRole ? {
+    resolveWorkerFlowRuntime: jest.fn().mockResolvedValue(args?.pilot ? {
+      flowModuleKey: args.pilotHomeOutside ? "default-construction" : "sbstomme-construction",
+      productionConfig: null,
+    } : args?.ztcRole ? {
       flowModuleKey: "ztc-production",
       productionConfig: {
         flowModuleKey: "ztc-production",
@@ -243,6 +266,175 @@ describe("Meta webhook audio replay", () => {
   afterEach(() => {
     process.env = originalEnv;
     jest.restoreAllMocks();
+  });
+
+  it.each(["worker", "foreman", "pending"] as const)("isolates SB Stomme %s audio from diary agents and suppresses duplicate deliveries", async (pilot) => {
+    const mocks = installRouteMocks({ pilot });
+    const { POST } = await import("@/app/api/webhook/meta/webhook/route");
+    const request = { json: async () => siteManagerAudioFixture } as Request;
+    expect((await POST(request)).status).toBe(200);
+    expect((await POST(request)).status).toBe(200);
+    expect(mocks.handleSiteManagerRoute).not.toHaveBeenCalled();
+    expect(mocks.handleWorkerRoute).not.toHaveBeenCalled();
+    expect(mocks.handleZtcWorkerRoute).not.toHaveBeenCalled();
+    expect(mocks.handleTgemInvoiceWhatsappRoute).not.toHaveBeenCalled();
+    const membership = mocks.prisma.sbStommeProjectMember;
+    expect(pilot === "foreman" ? membership.findFirst : membership.findMany).toHaveBeenCalledTimes(1);
+    expect(mocks.sendMetaGraphMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.sendMetaGraphMessage.mock.calls[0][0].body.text.body).toContain(
+      pilot === "pending" ? "nav apstiprināta" : pilot === "foreman" ? "Darbu vadītājs" : "Darbinieks",
+    );
+  });
+
+  it.each(["worker", "pending"] as const)(
+    "replies to each signed SB Stomme message without a command (%s)",
+    async (pilot) => {
+      const secret = "test-meta-app-secret";
+      process.env.META_APP_SECRET = secret;
+      const mocks = installRouteMocks({ pilot });
+      const { POST } = await import("@/app/api/webhook/meta/webhook/route");
+      const fixture = JSON.parse(JSON.stringify(siteManagerAudioFixture));
+      const value = fixture.entry[0].changes[0].value;
+      value.messages.unshift(
+        ...["hello", "Šodien paveicu darbu"].map((body, index) => ({
+          id: `wamid.sbstomme.free-text-${index}`,
+          from: "37120000001",
+          type: "text",
+          text: { body },
+        })),
+      );
+      const raw = Buffer.from(JSON.stringify(fixture));
+      const signature = createHmac("sha256", secret).update(raw).digest("hex");
+      const request = {
+        headers: new Headers({ "x-hub-signature-256": `sha256=${signature}` }),
+        arrayBuffer: async () => raw,
+      } as unknown as Request;
+
+      expect((await POST(request)).status).toBe(200);
+      expect((await POST(request)).status).toBe(200);
+      expect(mocks.sendMetaGraphMessage).toHaveBeenCalledTimes(3);
+      for (const [{ body }] of mocks.sendMetaGraphMessage.mock.calls) {
+        if (pilot === "worker") {
+          expect(body.interactive).toEqual({
+            type: "button",
+            body: { text: "Piekļuve apstiprināta. Ko vēlies darīt?" },
+            action: {
+              buttons: [
+                {
+                  type: "reply",
+                  reply: { id: "sbstomme:new", title: "Iesniegt darbu" },
+                },
+                {
+                  type: "reply",
+                  reply: { id: "sbstomme:list", title: "Mani ieraksti" },
+                },
+              ],
+            },
+          });
+        } else {
+          expect(body.interactive).toBeUndefined();
+          expect(body.text.body).toContain("Piekļuve projektam nav apstiprināta.");
+        }
+      }
+      expect(mocks.handleWorkerRoute).not.toHaveBeenCalled();
+      expect(mocks.handleSiteManagerRoute).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["worker", true, true, false],
+    ["worker", true, true, true],
+    ["worker", false, false, false],
+    ["pending", true, false, false],
+  ] as const)("issues a distinct SB Stomme form only for signed pilot launches (%s / signed %s / expected %s / outside home %s)", async (pilot, signed, expected, pilotHomeOutside) => {
+    const flowId = "3818887108273843";
+    process.env.META_APP_SECRET = "test-meta-app-secret";
+    process.env.SBSTOMME_WHATSAPP_FLOW_ID = flowId;
+    process.env.SBSTOMME_WHATSAPP_FLOW_MODE = "draft";
+    process.env.PRIVATE_KEY = "test-key-not-used-by-launch";
+    const mocks = installRouteMocks({ pilot, pilotHomeOutside });
+    const { POST } = await import("@/app/api/webhook/meta/webhook/route");
+    const fixture = JSON.parse(JSON.stringify(siteManagerAudioFixture));
+    fixture.entry[0].changes[0].value.messages = [
+      { id: "wamid.sbstomme.form.launch", from: "37120000001", type: "text", text: { body: " Darbs " } },
+    ];
+    const raw = Buffer.from(JSON.stringify(fixture));
+    const signature = createHmac("sha256", signed ? "test-meta-app-secret" : "incorrect-secret")
+      .update(raw).digest("hex");
+    const request = {
+      headers: new Headers({ "x-hub-signature-256": `sha256=${signature}` }),
+      arrayBuffer: async () => raw,
+    } as unknown as Request;
+    expect((await POST(request)).status).toBe(200);
+    expect((await POST(request)).status).toBe(200);
+    expect(mocks.sendMetaGraphMessage).toHaveBeenCalledTimes(1);
+    const interactive = mocks.sendMetaGraphMessage.mock.calls[0][0].body.interactive;
+    expect(interactive?.type).toBe(expected ? "flow" : undefined);
+    if (expected) {
+      expect(interactive?.action.parameters).toMatchObject({
+        flow_id: flowId,
+        mode: "draft",
+        flow_action: "data_exchange",
+      });
+    }
+    expect(mocks.handleWorkerRoute).not.toHaveBeenCalled();
+    expect(mocks.handleSiteManagerRoute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["worker", true, "button_reply", "button"],
+    ["worker", true, "list_reply", "button"],
+    ["worker", true, "nfm_reply", "button"],
+    ["worker", false, "button_reply", undefined],
+    ["pending", true, "button_reply", undefined],
+    [undefined, true, "button_reply", undefined],
+  ] as const)("routes signed SB Stomme menu replies only in the pilot (%s / %s / %s)", async (pilot, signed, replyType, expected) => {
+    const secret = "test-meta-app-secret";
+    process.env.META_APP_SECRET = secret;
+    const mocks = installRouteMocks({ pilot });
+    const { POST } = await import("@/app/api/webhook/meta/webhook/route");
+    const fixture = JSON.parse(JSON.stringify(siteManagerAudioFixture));
+    let reply: Record<string, unknown> = { id: "sbstomme:menu" };
+    if (replyType === "nfm_reply") {
+      const { getWorkFormConfig, issueWorkFormToken, readWorkFormToken } =
+        await import("@/flows/sbstomme-construction/work-form-token");
+      process.env.SBSTOMME_WHATSAPP_FLOW_ID = "test-flow";
+      process.env.PRIVATE_KEY = "unused-test-key";
+      const config = getWorkFormConfig();
+      if (!config) throw new Error("Missing test Flow config");
+      const flowToken = issueWorkFormToken({
+        organizationId: DEIVIDS_ORGANIZATION_ID,
+        siteId: "site-1",
+        workerId: "worker",
+      }, config);
+      mocks.prisma.sitediaryrecords.findFirst.mockResolvedValue({
+        id: readWorkFormToken(flowToken, config)?.nonce,
+        diaryNumber: 8123,
+      });
+      reply = { name: "flow", response_json: JSON.stringify({ flow_token: flowToken, diary_number: "8123" }) };
+    }
+    fixture.entry[0].changes[0].value.messages = [
+      {
+        id: "wamid.sbstomme.main-menu",
+        from: "37120000001",
+        type: "interactive",
+        interactive: { type: replyType, [replyType]: reply },
+      },
+    ];
+    const raw = Buffer.from(JSON.stringify(fixture));
+    const signature = createHmac("sha256", signed ? secret : "incorrect-secret")
+      .update(raw).digest("hex");
+    const request = {
+      headers: new Headers({ "x-hub-signature-256": `sha256=${signature}` }),
+      arrayBuffer: async () => raw,
+    } as unknown as Request;
+    expect((await POST(request)).status).toBe(200);
+    expect((await POST(request)).status).toBe(200);
+    expect(mocks.sendMetaGraphMessage).toHaveBeenCalledTimes(pilot && signed ? 1 : 0);
+    expect(mocks.sendMetaGraphMessage.mock.calls[0]?.[0].body.interactive?.type)
+      .toBe(expected);
+    expect(mocks.handleSiteManagerRoute).not.toHaveBeenCalled();
+    expect(mocks.handleWorkerRoute).not.toHaveBeenCalled();
   });
 
   it("routes TGEM reply buttons with their draft revision without a sender lock", async () => {

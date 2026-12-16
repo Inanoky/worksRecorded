@@ -115,6 +115,7 @@ export function DashboardProjectNavigation({
 	organizationLanguage,
 	canAccessAiEvals = false,
 	canAccessFlowConfigAdmin = false,
+	canAccessSbStommeOwner = false,
 	flowModuleKey = null,
 	constructionBootstrapClickOnly = false,
 	searchProjects = false,
@@ -124,6 +125,7 @@ export function DashboardProjectNavigation({
 	organizationLanguage?: string | null;
 	canAccessAiEvals?: boolean;
 	canAccessFlowConfigAdmin?: boolean;
+	canAccessSbStommeOwner?: boolean;
 	flowModuleKey?: FlowModuleKey | null;
 	constructionBootstrapClickOnly?: boolean;
 	searchProjects?: boolean;
@@ -142,6 +144,7 @@ export function DashboardProjectNavigation({
 		organizationLanguage,
 		canAccessAiEvals,
 		canAccessFlowConfigAdmin,
+		canAccessSbStommeOwner,
 		flowModuleKey,
 	});
 	const searchParams = useSearchParams();
@@ -798,7 +801,9 @@ function getProjectSwitchHref(projectId: string, pathname: string) {
 	const projectPath = /^\/dashboard\/sites\/[^/]+(?:\/([^?#]+))?/.exec(
 		pathname,
 	)?.[1];
-	return `/dashboard/sites/${projectId}/${projectPath || "dashboard"}`;
+	const destination =
+		projectPath === "legacy-diary" ? "dashboard" : projectPath;
+	return `/dashboard/sites/${projectId}/${destination || "dashboard"}`;
 }
 
 function isProjectOverviewRoute(projectId: string, pathname: string) {

@@ -64,6 +64,7 @@ export function DefaultConstructionForma2CostBreakdown({
 	amount,
 	organizationLanguage,
 	localDetails = false,
+	readOnly = false,
 }: {
 	siteId: string;
 	positionId: string;
@@ -71,6 +72,7 @@ export function DefaultConstructionForma2CostBreakdown({
 	amount: number;
 	organizationLanguage?: string | null;
 	localDetails?: boolean;
+	readOnly?: boolean;
 }) {
 	const refreshForma2 = useForma2Refresh(siteId);
 	const clientCosts = useContext(Forma2ClientCostsContext);
@@ -336,7 +338,7 @@ export function DefaultConstructionForma2CostBreakdown({
 													</TableCell>
 													<TableCell className="whitespace-normal align-middle">
 														<div className="flex min-w-0 flex-nowrap items-center gap-2">
-															{record.isSplit || record.readOnly ? (
+															{readOnly || record.isSplit || record.readOnly ? (
 																<p
 																	className="min-w-0 flex-1 truncate"
 																	title={formatForma2PositionLabel(
@@ -370,7 +372,7 @@ export function DefaultConstructionForma2CostBreakdown({
 																	onAssigned={refreshAfterAssignment}
 																/>
 															)}
-															{record.type === "material" ? (
+															{!readOnly && record.type === "material" ? (
 																<div className="shrink-0">
 																	<DefaultConstructionForma2SplitEditor
 																		siteId={siteId}

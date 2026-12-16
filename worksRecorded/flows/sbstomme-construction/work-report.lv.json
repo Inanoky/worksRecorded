@@ -1,0 +1,742 @@
+{
+  "version": "7.3",
+  "data_api_version": "3.0",
+  "routing_model": {
+    "PROJECT_SELECT": ["WORK_REPORT", "REPORT_UNAVAILABLE"],
+    "WORK_REPORT": ["REPORT_PREVIEW", "REPORT_UNAVAILABLE"],
+    "REPORT_PREVIEW": ["REPORT_SAVED", "REPORT_UNAVAILABLE"],
+    "REPORT_SAVED": [],
+    "REPORT_UNAVAILABLE": []
+  },
+  "screens": [
+    {
+      "id": "PROJECT_SELECT",
+      "title": "${data.title}",
+      "refresh_on_back": true,
+      "data": {
+        "title": {
+          "type": "string",
+          "__example__": "Izvēlies projektu"
+        },
+        "project_label": {
+          "type": "string",
+          "__example__": "Projekts"
+        },
+        "continue_label": {
+          "type": "string",
+          "__example__": "Turpināt"
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string" }
+            }
+          },
+          "__example__": [
+            { "id": "project-a", "title": "MyOrg A" },
+            { "id": "project-b", "title": "MyOrg B" }
+          ]
+        },
+        "error_message": {
+          "type": "string",
+          "__example__": "Piekļuve šim projektam nav apstiprināta."
+        },
+        "show_error": {
+          "type": "boolean",
+          "__example__": false
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextBody",
+            "text": "${data.error_message}",
+            "visible": "${data.show_error}"
+          },
+          {
+            "type": "Form",
+            "name": "project_choice",
+            "children": [
+              {
+                "type": "Dropdown",
+                "name": "project_id",
+                "label": "${data.project_label}",
+                "data-source": "${data.projects}",
+                "required": true
+              },
+              {
+                "type": "Footer",
+                "label": "${data.continue_label}",
+                "on-click-action": {
+                  "name": "data_exchange",
+                  "payload": {
+                    "project_id": "${form.project_id}"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "WORK_REPORT",
+      "title": "${data.form_title}",
+      "data": {
+        "project_token": {
+          "type": "string",
+          "__example__": "project-selection-token"
+        },
+        "form_title": {
+          "type": "string",
+          "__example__": "Labot ierakstu Nr. 8123"
+        },
+        "project": {
+          "type": "string",
+          "__example__": "SB Stomme testa projekts"
+        },
+        "saved_photos": {
+          "type": "string",
+          "__example__": "Jau pievienotie fotoattēli (2)"
+        },
+        "show_saved_photos": {
+          "type": "boolean",
+          "__example__": true
+        },
+        "error_message": {
+          "type": "string",
+          "__example__": "Pārbaudiet ievadīto apjomu."
+        },
+        "show_error": {
+          "type": "boolean",
+          "__example__": false
+        },
+        "copy": {
+          "type": "object",
+          "properties": {
+            "date": { "type": "string" },
+            "work": { "type": "string" },
+            "location": { "type": "string" },
+            "duration": { "type": "string" },
+            "hours": { "type": "string" },
+            "hoursHint": { "type": "string" },
+            "minutes": { "type": "string" },
+            "minutesHint": { "type": "string" },
+            "quantityKind": { "type": "string" },
+            "percent": { "type": "string" },
+            "percentHint": { "type": "string" },
+            "photos": { "type": "string" },
+            "review": { "type": "string" }
+          },
+          "__example__": {
+            "date": "Darba datums",
+            "work": "Paveiktais darbs",
+            "location": "Darba vieta",
+            "duration": "Darba ilgums",
+            "hours": "Stundas",
+            "hoursHint": "Ievadiet no 0 līdz 24 stundām.",
+            "minutes": "Minūtes",
+            "minutesHint": "Ievadiet no 0 līdz 59 minūtēm.",
+            "quantityKind": "Apjoma veids",
+            "percent": "Apjoms (%)",
+            "percentHint": "Ievadiet veselu skaitli no 1 līdz 100.",
+            "photos": "Darba fotoattēli",
+            "review": "Pārbaudīt ievadi"
+          }
+        },
+        "quantity_modes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string" }
+            }
+          },
+          "__example__": [
+            { "id": "units", "title": "Darba mērvienībā" },
+            { "id": "percent", "title": "Procentos no zonas" }
+          ]
+        },
+        "work_options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "on-select-action": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "const": "update_data"
+                  },
+                  "payload": {
+                    "type": "object",
+                    "properties": {
+                      "quantity_label": {
+                        "type": "string"
+                      },
+                      "quantity_hint": {
+                        "type": "string"
+                      },
+                      "whole_units": {
+                        "type": "boolean"
+                      },
+                      "selected_work_name": {
+                        "type": "string"
+                      },
+                      "show_selected_work_name": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "work-example",
+              "title": "B11 · Veidņu montāža",
+              "description": "m², Atlikums 40",
+              "on-select-action": {
+                "name": "update_data",
+                "payload": {
+                  "quantity_label": "Apjoms (m²)",
+                  "quantity_hint": "Decimāldaļai lietojiet komatu vai punktu. Plānotais apjoms 40.",
+                  "whole_units": false,
+                  "selected_work_name": "B11 · Veidņu montāža",
+                  "show_selected_work_name": false
+                }
+              }
+            },
+            {
+              "id": "piece-work-example",
+              "title": "B12 · Saliekamo dzelzsbetona…",
+              "description": "gab, Saliekamo dzelzsbetona kolonnu montāža un nostiprināšana, Atlikums 12",
+              "on-select-action": {
+                "name": "update_data",
+                "payload": {
+                  "quantity_label": "Apjoms (gab)",
+                  "quantity_hint": "Ievadiet veselu skaitli. Plānotais apjoms 12.",
+                  "whole_units": true,
+                  "selected_work_name": "B12 · Saliekamo dzelzsbetona kolonnu montāža un nostiprināšana",
+                  "show_selected_work_name": false
+                }
+              }
+            }
+          ]
+        },
+        "locations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "location-example",
+              "title": "1. stāvs"
+            }
+          ]
+        },
+        "durations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            { "id": "30", "title": "30 min" },
+            { "id": "60", "title": "1 h" },
+            { "id": "450", "title": "7 h 30 min" },
+            { "id": "custom", "title": "Cits ilgums" }
+          ]
+        },
+        "default_date": {
+          "type": "string",
+          "__example__": "2026-12-15"
+        },
+        "default_quantity_kind": {
+          "type": "string",
+          "__example__": "units"
+        },
+        "init_values": {
+          "type": "object",
+          "properties": {
+            "work_date": { "type": "string" },
+            "work": { "type": "string" },
+            "location": { "type": "string" },
+            "duration_choice": { "type": "string" },
+            "hours": { "type": "number" },
+            "minutes": { "type": "number" },
+            "quantity_kind": { "type": "string" },
+            "quantity": { "type": "string" },
+            "count_quantity": { "type": "number" },
+            "percent_quantity": { "type": "number" }
+          },
+          "__example__": {
+            "work_date": "2026-12-15",
+            "work": "work-example",
+            "location": "location-example",
+            "duration_choice": "custom",
+            "hours": 7,
+            "minutes": 15,
+            "quantity_kind": "units",
+            "quantity": "25",
+            "count_quantity": 12,
+            "percent_quantity": 25
+          }
+        },
+        "quantity_label": {
+          "type": "string",
+          "__example__": "Izpildītais apjoms"
+        },
+        "quantity_hint": {
+          "type": "string",
+          "__example__": "Izvēlieties darbu, lai redzētu mērvienību."
+        },
+        "whole_units": {
+          "type": "boolean",
+          "__example__": false
+        },
+        "selected_work_name": {
+          "type": "string",
+          "__example__": "Izvēlieties paveikto darbu."
+        },
+        "show_selected_work_name": {
+          "type": "boolean",
+          "__example__": false
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextBody",
+            "text": "${data.project}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.error_message}",
+            "visible": "${data.show_error}"
+          },
+          {
+            "type": "Form",
+            "name": "work_report",
+            "init-values": {
+              "work_date": "${data.init_values.work_date}",
+              "work": "${data.init_values.work}",
+              "location": "${data.init_values.location}",
+              "duration_choice": "${data.init_values.duration_choice}",
+              "hours": "${data.init_values.hours}",
+              "minutes": "${data.init_values.minutes}",
+              "quantity_kind": "${data.init_values.quantity_kind}",
+              "quantity": "${data.init_values.quantity}",
+              "count_quantity": "${data.init_values.count_quantity}",
+              "percent_quantity": "${data.init_values.percent_quantity}"
+            },
+            "children": [
+              {
+                "type": "DatePicker",
+                "name": "work_date",
+                "label": "${data.copy.date}",
+                "required": true
+              },
+              {
+                "type": "Dropdown",
+                "name": "work",
+                "label": "${data.copy.work}",
+                "data-source": "${data.work_options}",
+                "required": true
+              },
+              {
+                "type": "Dropdown",
+                "name": "location",
+                "label": "${data.copy.location}",
+                "data-source": "${data.locations}",
+                "required": true
+              },
+              {
+                "type": "Dropdown",
+                "name": "duration_choice",
+                "label": "${data.copy.duration}",
+                "data-source": "${data.durations}",
+                "required": true
+              },
+              {
+                "type": "TextInput",
+                "name": "hours",
+                "label": "${data.copy.hours}",
+                "input-type": "number",
+                "pattern": "^([01]?[0-9]|2[0-4])$",
+                "helper-text": "${data.copy.hoursHint}",
+                "max-chars": 2,
+                "visible": "`${form.duration_choice} == 'custom'`",
+                "required": "`${form.duration_choice} == 'custom'`"
+              },
+              {
+                "type": "TextInput",
+                "name": "minutes",
+                "label": "${data.copy.minutes}",
+                "input-type": "number",
+                "pattern": "^[0-5]?[0-9]$",
+                "helper-text": "${data.copy.minutesHint}",
+                "max-chars": 2,
+                "visible": "`${form.duration_choice} == 'custom'`",
+                "required": "`${form.duration_choice} == 'custom'`"
+              },
+              {
+                "type": "RadioButtonsGroup",
+                "name": "quantity_kind",
+                "label": "${data.copy.quantityKind}",
+                "data-source": "${data.quantity_modes}",
+                "required": true
+              },
+              {
+                "type": "TextInput",
+                "name": "percent_quantity",
+                "label": "${data.copy.percent}",
+                "input-type": "number",
+                "pattern": "^([1-9][0-9]?|100)$",
+                "helper-text": "${data.copy.percentHint}",
+                "max-chars": 3,
+                "visible": "`${form.quantity_kind} == 'percent'`",
+                "required": "`${form.quantity_kind} == 'percent'`"
+              },
+              {
+                "type": "TextInput",
+                "name": "count_quantity",
+                "label": "${data.quantity_label}",
+                "input-type": "number",
+                "pattern": "^[1-9][0-9]{0,8}$",
+                "helper-text": "${data.quantity_hint}",
+                "max-chars": 9,
+                "visible": "`(${form.quantity_kind} == 'units') && (${data.whole_units} == true)`",
+                "required": "`(${form.quantity_kind} == 'units') && (${data.whole_units} == true)`"
+              },
+              {
+                "type": "TextInput",
+                "name": "quantity",
+                "label": "${data.quantity_label}",
+                "input-type": "text",
+                "pattern": "^[0-9]{1,9}([,.][0-9]{1,3})?$",
+                "helper-text": "${data.quantity_hint}",
+                "max-chars": 13,
+                "visible": "`(${form.quantity_kind} == 'units') && (${data.whole_units} == false)`",
+                "required": "`(${form.quantity_kind} == 'units') && (${data.whole_units} == false)`"
+              },
+              {
+                "type": "TextBody",
+                "text": "${data.saved_photos}",
+                "visible": "${data.show_saved_photos}"
+              },
+              {
+                "type": "PhotoPicker",
+                "name": "photos",
+                "label": "${data.copy.photos}",
+                "photo-source": "camera_gallery",
+                "min-uploaded-photos": 0,
+                "max-uploaded-photos": 10,
+                "max-file-size-kb": 10240
+              },
+              {
+                "type": "Footer",
+                "label": "${data.copy.review}",
+                "on-click-action": {
+                  "name": "data_exchange",
+                  "payload": {
+                    "project_token": "${data.project_token}",
+                    "work_date": "${form.work_date}",
+                    "duration_choice": "${form.duration_choice}",
+                    "hours": "${form.hours}",
+                    "minutes": "${form.minutes}",
+                    "work": "${form.work}",
+                    "location": "${form.location}",
+                    "quantity": "${form.quantity}",
+                    "count_quantity": "${form.count_quantity}",
+                    "percent_quantity": "${form.percent_quantity}",
+                    "quantity_kind": "${form.quantity_kind}",
+                    "photos": "${form.photos}"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "sensitive": [
+        "work_date",
+        "duration_choice",
+        "hours",
+        "minutes",
+        "work",
+        "location",
+        "quantity",
+        "count_quantity",
+        "percent_quantity",
+        "quantity_kind",
+        "photos"
+      ]
+    },
+    {
+      "id": "REPORT_PREVIEW",
+      "title": "${data.title}",
+      "data": {
+        "project_token": {
+          "type": "string",
+          "__example__": "project-selection-token"
+        },
+        "title": {
+          "type": "string",
+          "__example__": "Labojuma priekšskatījums"
+        },
+        "instruction": {
+          "type": "string",
+          "__example__": "Pārbaudiet ievadi un iesniedziet atskaiti darbu vadītājam."
+        },
+        "save_label": {
+          "type": "string",
+          "__example__": "Saglabāt labojumu"
+        },
+        "changes": {
+          "type": "string",
+          "__example__": "Apjoms · 20 m² → 25 m²"
+        },
+        "show_changes": {
+          "type": "boolean",
+          "__example__": true
+        },
+        "project": {
+          "type": "string",
+          "__example__": "SB Stomme testa projekts"
+        },
+        "date_and_time": {
+          "type": "string",
+          "__example__": "2026-12-14 · 7 h 30 min"
+        },
+        "work_and_quantity": {
+          "type": "string",
+          "__example__": "B11 · Veidņu montāža\n25 m²"
+        },
+        "location": {
+          "type": "string",
+          "__example__": "1. stāvs"
+        },
+        "photos": {
+          "type": "string",
+          "__example__": "Atlasītie fotoattēli (2)"
+        },
+        "confirmation": {
+          "type": "string",
+          "__example__": "work-confirmation"
+        },
+        "error_message": {
+          "type": "string",
+          "__example__": "Atskaiti neizdevās saglabāt. Mēģiniet vēlreiz."
+        },
+        "show_error": {
+          "type": "boolean",
+          "__example__": false
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextBody",
+            "text": "${data.project}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.date_and_time}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.work_and_quantity}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.location}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.photos}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.error_message}",
+            "visible": "${data.show_error}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.changes}",
+            "visible": "${data.show_changes}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.instruction}"
+          },
+          {
+            "type": "Footer",
+            "label": "${data.save_label}",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "project_token": "${data.project_token}",
+                "confirmation": "${data.confirmation}",
+                "work_date": "${screen.WORK_REPORT.form.work_date}",
+                "duration_choice": "${screen.WORK_REPORT.form.duration_choice}",
+                "hours": "${screen.WORK_REPORT.form.hours}",
+                "minutes": "${screen.WORK_REPORT.form.minutes}",
+                "work": "${screen.WORK_REPORT.form.work}",
+                "location": "${screen.WORK_REPORT.form.location}",
+                "quantity": "${screen.WORK_REPORT.form.quantity}",
+                "count_quantity": "${screen.WORK_REPORT.form.count_quantity}",
+                "percent_quantity": "${screen.WORK_REPORT.form.percent_quantity}",
+                "quantity_kind": "${screen.WORK_REPORT.form.quantity_kind}",
+                "photos": "${screen.WORK_REPORT.form.photos}"
+              }
+            }
+          }
+        ]
+      },
+      "refresh_on_back": false
+    },
+    {
+      "id": "REPORT_SAVED",
+      "title": "${data.title}",
+      "terminal": true,
+      "data": {
+        "project_token": {
+          "type": "string",
+          "__example__": "project-selection-token"
+        },
+        "diary_number": {
+          "type": "string",
+          "__example__": "8123"
+        },
+        "title": {
+          "type": "string",
+          "__example__": "Atskaite saglabāta"
+        },
+        "message": {
+          "type": "string",
+          "__example__": "Paldies! Šī ir tava pirmā šodienas atskaite šajā projektā."
+        },
+        "number_label": {
+          "type": "string",
+          "__example__": "Žurnāla ieraksta numurs"
+        },
+        "close_label": {
+          "type": "string",
+          "__example__": "Atgriezties čatā"
+        },
+        "changes": {
+          "type": "string",
+          "__example__": "Apjoms · 20 m² → 25 m²"
+        },
+        "show_changes": {
+          "type": "boolean",
+          "__example__": false
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextBody",
+            "text": "${data.message}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.number_label}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.diary_number}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.changes}",
+            "visible": "${data.show_changes}"
+          },
+          {
+            "type": "Footer",
+            "label": "${data.close_label}",
+            "on-click-action": {
+              "name": "complete",
+              "payload": {
+                "project_token": "${data.project_token}",
+                "diary_number": "${data.diary_number}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "REPORT_UNAVAILABLE",
+      "title": "${data.title}",
+      "terminal": true,
+      "success": false,
+      "data": {
+        "message": {
+          "type": "string",
+          "__example__": "Atveriet jaunu formu WhatsApp sarunā ar komandu “Darbs”."
+        },
+        "title": {
+          "type": "string",
+          "__example__": "Forma nav pieejama"
+        },
+        "close_label": {
+          "type": "string",
+          "__example__": "Atgriezties čatā"
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextBody",
+            "text": "${data.message}"
+          },
+          {
+            "type": "Footer",
+            "label": "${data.close_label}",
+            "on-click-action": {
+              "name": "complete",
+              "payload": {}
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

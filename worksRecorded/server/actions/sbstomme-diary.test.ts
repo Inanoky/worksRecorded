@@ -1,0 +1,467 @@
+/** @jest-environment node */
+import {
+  approvedActor,
+  readApprovedProjectActor,
+} from "@/flows/sbstomme-construction/access";
+import { readSbStommeDiary } from "@/flows/sbstomme-construction/diary-data";
+import { DEIVIDS_ORGANIZATION_ID } from "@/lib/client-flows/constants";
+import { getAuthorizedProjectSite } from "@/lib/projects/authorized-project-site";
+import { fetchSiteWeatherDay } from "@/lib/site-diary/site-day-weather";
+import {
+  approveSbStommeDiaryEntry,
+  getSbStommeDiary,
+  getSbStommeDiaryEditor,
+  getSbStommeDiaryWeather,
+  saveSbStommeDiaryEntry,
+} from "./sbstomme-diary";
+import { getSiteDayWeather } from "./site-diary-actions";
+
+const mockTx = {
+  flowAssignment: { findUnique: jest.fn() },
+  site: { findFirst: jest.fn() },
+  analytics: { findUnique: jest.fn() },
+  sitediaryrecords: {
+    findFirst: jest.fn(),
+    findMany: jest.fn(),
+    create: jest.fn(),
+    update: jest.fn(),
+  },
+  photos: { updateMany: jest.fn() },
+};
+
+jest.mock("@/lib/utils/db", () => ({
+  prisma: {
+    $transaction: (read: (tx: typeof mockTx) => unknown) => read(mockTx),
+  },
+}));
+jest.mock("@/lib/utils/requireUser", () => ({
+  requireUser: async () => ({ id: "viewer" }),
+}));
+jest.mock("@/lib/projects/authorized-project-site", () => ({
+  getAuthorizedProjectSite: jest.fn(),
+}));
+jest.mock("@/flows/sbstomme-construction/access", () => ({
+  approvedActor: jest.fn(),
+  readApprovedProjectActor: jest.fn(),
+}));
+jest.mock("@/flows/sbstomme-construction/diary-data", () => ({
+  readSbStommeDiary: jest.fn(),
+}));
+jest.mock("./site-diary-actions", () => ({ getSiteDayWeather: jest.fn() }));
+jest.mock("@/lib/site-diary/site-day-weather", () => ({
+  ...jest.requireActual("@/lib/site-diary/site-day-weather"),
+  fetchSiteWeatherDay: jest.fn(),
+}));
+
+const assignment = {
+  organizationId: DEIVIDS_ORGANIZATION_ID,
+  flowModuleKey: "sbstomme-construction",
+  enabled: true,
+  defaultConstructionProfile: "default:pilot",
+};
+const snapshot = { projectName: "Project", tasks: [], entries: [] };
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  mockTx.sitediaryrecords.findMany.mockResolvedValue([]);
+  jest
+    .mocked(getAuthorizedProjectSite)
+    .mockImplementation(async (_userId, siteId) => ({
+      id: siteId,
+      name: "Project",
+      organizationId: DEIVIDS_ORGANIZATION_ID,
+      organization: null,
+      bisCaseId: null,
+      bisCaseNumber: null,
+      siteDiaryRecordsMap: null,
+    }));
+  mockTx.flowAssignment.findUnique.mockResolvedValue(assignment);
+  jest.mocked(readSbStommeDiary).mockResolvedValue(snapshot);
+});
+
+it.each(["sibling", "new-project"])(
+  "reads %s with its existing organization access",
+  async (siteId) => {
+    await expect(getSbStommeDiary(siteId)).resolves.toEqual({
+      snapshot,
+      canManageTeam: false,
+    });
+    expect(getAuthorizedProjectSite).toHaveBeenCalledWith(
+      "viewer",
+      siteId,
+      mockTx,
+    );
+    expect(readApprovedProjectActor).not.toHaveBeenCalled();
+    expect(readSbStommeDiary).toHaveBeenCalledWith(
+      mockTx,
+      expect.objectContaining({
+        id: siteId,
+        name: "Project",
+        organizationId: DEIVIDS_ORGANIZATION_ID,
+      }),
+    );
+    expect(mockTx.flowAssignment.findUnique).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("keeps the approved manager requirement for the selected pilot site", async () => {
+  jest.mocked(readApprovedProjectActor).mockResolvedValueOnce(null);
+  await expect(getSbStommeDiary("pilot")).rejects.toThrow("Nav piekļuves");
+  expect(readSbStommeDiary).not.toHaveBeenCalled();
+
+  jest.mocked(readApprovedProjectActor).mockResolvedValueOnce({
+    organizationId: DEIVIDS_ORGANIZATION_ID,
+    actor: { role: "foreman", siteId: "pilot", userId: "viewer" },
+  });
+  await expect(getSbStommeDiary("pilot")).resolves.toEqual({
+    snapshot,
+    canManageTeam: true,
+  });
+  expect(readApprovedProjectActor).toHaveBeenLastCalledWith(
+    mockTx,
+    "pilot",
+    DEIVIDS_ORGANIZATION_ID,
+    { kind: "user", id: "viewer" },
+  );
+});
+
+it("rejects a project outside the user's access or the active assignment", async () => {
+  jest.mocked(getAuthorizedProjectSite).mockResolvedValueOnce(null);
+  await expect(getSbStommeDiary("foreign")).rejects.toThrow("Nav piekļuves");
+  expect(mockTx.flowAssignment.findUnique).not.toHaveBeenCalled();
+
+  mockTx.flowAssignment.findUnique.mockResolvedValueOnce({
+    ...assignment,
+    enabled: false,
+  });
+  await expect(getSbStommeDiary("sibling")).rejects.toThrow("Nav piekļuves");
+  expect(readSbStommeDiary).not.toHaveBeenCalled();
+});
+
+const projectScope = {
+  siteId: "pilot",
+  archivedAt: null,
+  OR: [{ organizationId: DEIVIDS_ORGANIZATION_ID }, { organizationId: null }],
+};
+const record = {
+  siteId: "pilot",
+  organizationId: DEIVIDS_ORGANIZATION_ID,
+  id: "report",
+  diaryNumber: 40,
+  userId: null,
+  workerId: "worker",
+  Date: new Date("2026-12-15T00:00:00.000Z"),
+  Works: "Montāža",
+  Location: "1. stāvs",
+  Amounts: 2,
+  Units: "gab",
+  TimeInvolved: 2,
+  WorkersInvolved: 1,
+  Comments: "",
+  Comments_Custom_1: null,
+  Photos: ["https://utfs.io/f/photo"],
+  sbStommeApprovedAt: null,
+  sbStommeApprovedByUserId: null,
+  evalMetadata: {
+    sbStommeWorkForm: {
+      documentId: "doc",
+      positionId: "p1",
+      quantityKind: "units",
+    },
+  },
+};
+const entryInput = {
+  date: "2026-12-15",
+  workId: "forma2:p1",
+  location: "1. stāvs",
+  minutes: 195,
+  amount: "3",
+  unit: "gab",
+  comments: "Darbs pabeigts",
+  weather: "Sniegs, −2 °C",
+  requestId: "02f00dad-bdb1-44d1-b281-86e4c381553c",
+};
+
+describe("SB Stomme darbu vadītāja žurnāls", () => {
+  beforeEach(() => {
+    jest.mocked(approvedActor).mockImplementation(async (_tx, siteId) =>
+      siteId === "pilot"
+        ? {
+            organizationId: DEIVIDS_ORGANIZATION_ID,
+            actor: { role: "foreman", siteId, userId: "viewer" },
+          }
+        : null,
+    );
+    mockTx.site.findFirst.mockResolvedValue({
+      siteDiaryRecordsMap: {
+        Works: { DropDownOptions: { setup: "Objekta sagatavošana" } },
+        Location: { DropDownOptions: { floor: "1. stāvs" } },
+      },
+      geofencePolygon: null,
+      geofenceMapLink: "https://www.google.com/maps/@56.95,24.1,18z",
+    });
+    mockTx.analytics.findUnique.mockResolvedValue({
+      currentWeekProgress: {
+        defaultConstructionForma2: {
+          document: {
+            id: "doc",
+            positions: [
+              {
+                id: "p1",
+                code: "01",
+                name: "Montāža",
+                unit: "gab",
+                kind: "work",
+                plannedQuantity: 4,
+              },
+            ],
+          },
+        },
+      },
+    });
+    mockTx.sitediaryrecords.findFirst.mockResolvedValue(record);
+    mockTx.sitediaryrecords.create.mockResolvedValue({
+      id: entryInput.requestId,
+    });
+    mockTx.sitediaryrecords.update.mockResolvedValue({ id: record.id });
+  });
+
+  it("approves a completed worker report by the authenticated foreman in the pilot project", async () => {
+    const form = await getSbStommeDiaryEditor("pilot", record.id);
+    if (!form.entry) throw new Error("Expected the submitted report");
+    await expect(
+      approveSbStommeDiaryEntry("pilot", record.id, form.entry.revision),
+    ).resolves.toMatchObject({ ok: true });
+    expect(mockTx.sitediaryrecords.findFirst).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: { id: record.id, ...projectScope } }),
+    );
+    expect(mockTx.sitediaryrecords.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: record.id, ...projectScope }),
+        data: expect.objectContaining({
+          sbStommeApprovedAt: expect.any(Date),
+          sbStommeApprovedByUserId: "viewer",
+        }),
+      }),
+    );
+  });
+
+  it("cannot approve a record that was edited after the foreman loaded it", async () => {
+    const form = await getSbStommeDiaryEditor("pilot", record.id);
+    if (!form.entry) throw new Error("Expected the submitted report");
+    mockTx.sitediaryrecords.findFirst.mockResolvedValueOnce({
+      ...record,
+      TimeInvolved: 3,
+    });
+    await expect(
+      approveSbStommeDiaryEntry("pilot", record.id, form.entry.revision),
+    ).resolves.toMatchObject({ ok: false });
+    expect(mockTx.sitediaryrecords.update).not.toHaveBeenCalled();
+  });
+
+  it("keeps worker attribution and photos when correcting an approved report and returns it for approval", async () => {
+    mockTx.sitediaryrecords.findFirst.mockResolvedValue({
+      ...record,
+      sbStommeApprovedAt: record.Date,
+      sbStommeApprovedByUserId: "manager",
+    });
+    const form = await getSbStommeDiaryEditor("pilot", record.id);
+    await expect(
+      saveSbStommeDiaryEntry("pilot", {
+        ...entryInput,
+        entryId: record.id,
+        revision: form.entry?.revision,
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    const edited = mockTx.sitediaryrecords.update.mock.calls[0][0].data;
+    expect(edited).toMatchObject({
+      TimeInvolved: 3.25,
+      Amounts: 3,
+      Comments: "Darbs pabeigts",
+      sbStommeApprovedAt: null,
+      sbStommeApprovedByUserId: null,
+      evalMetadata: {
+        sbStommeEditHistory: [
+          expect.objectContaining({
+            actor: { kind: "user", id: "viewer" },
+            changes: expect.arrayContaining([
+              expect.objectContaining({ field: "duration", after: 195 }),
+              expect.objectContaining({ field: "quantity", after: "3 gab" }),
+            ]),
+          }),
+        ],
+      },
+    });
+    expect(edited).not.toHaveProperty("workerId");
+    expect(edited).not.toHaveProperty("userId");
+    expect(edited).not.toHaveProperty("Photos");
+  });
+
+  it.each(["forma2:p1", "default:Objekta sagatavošana"])(
+    "creates the foreman's own hours, remarks and weather using %s",
+    async (workId) => {
+      mockTx.sitediaryrecords.findFirst.mockResolvedValue(null);
+      if (workId.startsWith("default:"))
+        mockTx.analytics.findUnique.mockResolvedValue(null);
+      const form = await getSbStommeDiaryEditor("pilot");
+      expect(form.works).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: workId, name: expect.any(String) }),
+        ]),
+      );
+      await expect(
+        saveSbStommeDiaryEntry("pilot", { ...entryInput, workId }),
+      ).resolves.toMatchObject({ ok: true });
+      expect(mockTx.sitediaryrecords.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            id: entryInput.requestId,
+            siteId: "pilot",
+            organizationId: DEIVIDS_ORGANIZATION_ID,
+            userId: "viewer",
+            TimeInvolved: 3.25,
+            WorkersInvolved: 1,
+            Comments: "Darbs pabeigts",
+            sbStommeApprovedAt: null,
+            evalMetadata: {
+              sbStommeManagement: expect.objectContaining({
+                ownWork: true,
+                weather: "Sniegs, −2 °C",
+              }),
+            },
+          }),
+        }),
+      );
+    },
+  );
+
+  it("rejects over-plan quantities and all writes without the pilot manager grant", async () => {
+    mockTx.sitediaryrecords.findFirst.mockResolvedValue(null);
+    await expect(
+      saveSbStommeDiaryEntry("pilot", { ...entryInput, amount: "5" }),
+    ).resolves.toMatchObject({ ok: false });
+    await expect(saveSbStommeDiaryEntry("other", entryInput)).rejects.toThrow(
+      "Nav piekļuves",
+    );
+    expect(mockTx.sitediaryrecords.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects a web quantity that would use volume already reserved by a worker report", async () => {
+    mockTx.sitediaryrecords.findFirst.mockResolvedValue(null);
+    mockTx.sitediaryrecords.findMany.mockResolvedValue([
+      { ...record, Amounts: 3 },
+    ]);
+    await expect(
+      saveSbStommeDiaryEntry("pilot", { ...entryInput, amount: "2" }),
+    ).resolves.toMatchObject({
+      ok: false,
+      message: expect.stringContaining("Atlikušais apjoms 1 gab"),
+    });
+    expect(mockTx.sitediaryrecords.create).not.toHaveBeenCalled();
+    expect(mockTx.sitediaryrecords.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          siteId: "pilot",
+          organizationId: DEIVIDS_ORGANIZATION_ID,
+        }),
+      }),
+    );
+  });
+
+  it("does not offer an approval to an unapproved user or for a report without a completed work entry", async () => {
+    await expect(
+      approveSbStommeDiaryEntry("other", record.id, "any"),
+    ).rejects.toThrow("Nav piekļuves");
+    mockTx.sitediaryrecords.findFirst.mockResolvedValue({
+      ...record,
+      Works: null,
+    });
+    await expect(
+      approveSbStommeDiaryEntry("pilot", record.id, "any"),
+    ).resolves.toMatchObject({ ok: false });
+    expect(mockTx.sitediaryrecords.update).not.toHaveBeenCalled();
+  });
+
+  it("looks up weather with the project's Google Maps link and the selected Riga day", async () => {
+    jest
+      .mocked(fetchSiteWeatherDay)
+      .mockResolvedValue([
+        { hour: 10, temperatureC: -2, windSpeedMs: 3, precipitationMm: 0.4 },
+      ]);
+    await expect(
+      getSbStommeDiaryWeather("pilot", "2026-12-15"),
+    ).resolves.toMatchObject({
+      ok: true,
+      weather: expect.stringContaining("−2"),
+    });
+    expect(fetchSiteWeatherDay).toHaveBeenCalledWith(
+      "2026-12-15",
+      expect.any(String),
+      { latitude: 56.95, longitude: 24.1 },
+    );
+    expect(getSiteDayWeather).not.toHaveBeenCalled();
+  });
+
+  it("uses coordinates saved in project settings ahead of the geofence", async () => {
+    mockTx.site.findFirst.mockResolvedValue({
+      geofencePolygon: [{ lat: 57, lng: 24 }],
+      geofenceMapLink: "https://maps.google.com/maps?ll=56.95,24.1",
+    });
+    jest
+      .mocked(fetchSiteWeatherDay)
+      .mockResolvedValue([
+        { hour: 10, temperatureC: 4, windSpeedMs: 2, precipitationMm: 0 },
+      ]);
+    await expect(
+      getSbStommeDiaryWeather("pilot", "2026-12-15"),
+    ).resolves.toMatchObject({
+      ok: true,
+      weather: expect.stringContaining("4 °C"),
+    });
+    expect(fetchSiteWeatherDay).toHaveBeenCalledWith(
+      "2026-12-15",
+      expect.any(String),
+      { latitude: 56.95, longitude: 24.1 },
+    );
+    expect(getSiteDayWeather).not.toHaveBeenCalled();
+  });
+
+  it("uses the geofence as a fallback and reports missing project coordinates", async () => {
+    mockTx.site.findFirst.mockResolvedValueOnce({
+      geofencePolygon: [
+        { lat: 56.95, lng: 24.1 },
+        { lat: 56.94, lng: 24.1 },
+        { lat: 56.95, lng: 24.11 },
+      ],
+      geofenceMapLink: null,
+    });
+    jest.mocked(getSiteDayWeather).mockResolvedValueOnce({
+      dayISO: "2026-12-15",
+      location: { latitude: 56.95, longitude: 24.1 },
+      hours: [
+        { hour: 10, temperatureC: 0, windSpeedMs: 0, precipitationMm: 0 },
+      ],
+      address: null,
+      addressFromRegistry: false,
+      unavailableReason: undefined,
+    });
+    await expect(
+      getSbStommeDiaryWeather("pilot", "2026-12-15"),
+    ).resolves.toMatchObject({
+      ok: true,
+      weather: expect.stringContaining("0 °C"),
+    });
+    expect(getSiteDayWeather).toHaveBeenCalledWith({
+      siteId: "pilot",
+      dayISO: "2026-12-15",
+    });
+    mockTx.site.findFirst.mockResolvedValueOnce({
+      geofencePolygon: null,
+      geofenceMapLink: null,
+    });
+    await expect(
+      getSbStommeDiaryWeather("pilot", "2026-12-15"),
+    ).resolves.toMatchObject({ ok: false, needsLocation: true });
+    expect(fetchSiteWeatherDay).not.toHaveBeenCalled();
+  });
+});

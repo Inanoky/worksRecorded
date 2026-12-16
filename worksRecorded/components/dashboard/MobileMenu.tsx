@@ -32,6 +32,7 @@ export function MobileMenu({
 	organizationLanguage,
 	canAccessAiEvals = false,
 	canAccessFlowConfigAdmin = false,
+	canAccessSbStommeOwner = false,
 	flowModuleKey = null,
 	availableProjects = [],
 }: {
@@ -40,6 +41,7 @@ export function MobileMenu({
 	organizationLanguage?: string | null;
 	canAccessAiEvals?: boolean;
 	canAccessFlowConfigAdmin?: boolean;
+	canAccessSbStommeOwner?: boolean;
 	flowModuleKey?: FlowModuleKey | null;
 	availableProjects?: DashboardNavigationProject[];
 }) {
@@ -57,6 +59,7 @@ export function MobileMenu({
 		organizationLanguage,
 		canAccessAiEvals,
 		canAccessFlowConfigAdmin,
+		canAccessSbStommeOwner,
 		flowModuleKey,
 	});
 	const searchParams = useSearchParams();
@@ -207,6 +210,7 @@ export function MobileMenu({
 									href={item.href}
 									prefetch={false}
 									data-tour={item.dataTour}
+									aria-current={item.isActive ? "page" : undefined}
 									className={cn(
 										"flex w-full items-center gap-2",
 										item.isActive

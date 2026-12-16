@@ -1,0 +1,21 @@
+import { notFound } from "next/navigation";
+import { getWorkspaceAccess } from "@/components/projects/workspace-access";
+import { getSbStommeOwnerProjects } from "@/flows/sbstomme-construction/owner-data";
+import { SbStommeOwnerOverview } from "@/flows/sbstomme-construction/SbStommeOwnerOverview";
+import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
+
+export default async function ProjectOwnerPage({
+  params,
+}: {
+  params: Promise<{ siteId: string }>;
+}) {
+  const { siteId } = await params;
+  const { flowModuleKey, userId, organizationId } =
+    await getWorkspaceAccess(siteId);
+  if (flowModuleKey !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION) notFound();
+
+  const projects = await getSbStommeOwnerProjects(userId, organizationId);
+  if (!projects) notFound();
+
+  return <SbStommeOwnerOverview projects={projects} />;
+}

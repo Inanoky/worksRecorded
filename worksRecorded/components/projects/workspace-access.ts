@@ -2,11 +2,13 @@ import "server-only";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
+import { readApprovedProjectActor } from "@/flows/sbstomme-construction/access";
 import { isFimaDiary } from "@/lib/fima/diary-collaboration";
-import { resolveFlowModuleKeyForRuntime } from "@/lib/flows/resolve-flow-module-server";
+import { resolveProjectUiFlow } from "@/lib/flows/resolve-flow-module-server";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import { createPerfTrace } from "@/lib/observability/perf";
 import { getAuthorizedProjectSite } from "@/lib/projects/authorized-project-site";
+import { prisma } from "@/lib/utils/db";
 import { requireUser } from "@/lib/utils/requireUser";
 import type { WorkspaceDescriptor } from "./workspace-store";
 
@@ -33,22 +35,39 @@ export async function loadWorkspaceAccess(
 	);
 	if (!site) notFound();
 	const organizationId = site.organizationId ?? null;
-	const flowModuleKey = await measure("workspaceFlow", () =>
-		resolveFlowModuleKeyForRuntime({
+	const { flowModuleKey, sbStommePilot } = await measure("workspaceFlow", () =>
+		resolveProjectUiFlow({
 			siteId,
 			organizationId,
 		}),
 	);
+	const pilotActor =
+		sbStommePilot && organizationId
+			? (await measure("workspaceProjectGrant", () =>
+					readApprovedProjectActor(prisma, siteId, organizationId, {
+						kind: "user",
+						id: user.id,
+					}),
+				))?.actor
+			: undefined;
+	if (sbStommePilot && (!pilotActor || pilotActor.role === "worker"))
+		notFound();
+	const sbStomme = flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION;
 	const descriptor = {
 		siteId,
 		userId: user.id,
 		organizationId,
 		name: site.name,
 		flowModuleKey,
+		...(pilotActor && pilotActor.role !== "worker"
+			? { sbStommeRole: pilotActor.role }
+			: {}),
 		visualPreload:
 			organizationId === LIMENI_ORGANIZATION_ID &&
 			flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION,
-		fimaActs: Boolean(site.bisCaseId && isFimaDiary(site.siteDiaryRecordsMap)),
+		fimaActs:
+			!sbStomme &&
+			Boolean(site.bisCaseId && isFimaDiary(site.siteDiaryRecordsMap)),
 		fimaForma2:
 			flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION &&
 			isFimaDiary(site.siteDiaryRecordsMap),

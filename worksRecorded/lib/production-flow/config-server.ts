@@ -1,5 +1,6 @@
 "use server";
 
+import { scopedAssignment } from "@/flows/sbstomme-construction/scope";
 import { prisma } from "@/lib/utils/db";
 import {
   DEFAULT_PRODUCTION_FLOW_CONFIG,
@@ -225,9 +226,10 @@ export async function resolveProductionFlowConfigForRuntime(
 ) {
   const organizationId = args.organizationId ?? "";
   const siteId = args.siteId ?? "";
-  const { assignment, configs } =
+  const { assignment: rawAssignment, configs } =
     resolutionData ?? (await loadProductionFlowResolutionData(organizationId));
 
+  const assignment = scopedAssignment(rawAssignment, args);
   if (assignment?.enabled) {
     const assignedModule = getFlowModuleByKey(assignment.flowModuleKey);
     if (assignedModule?.category !== "production" || !assignedModule.productionConfigKey) {

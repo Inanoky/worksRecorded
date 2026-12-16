@@ -33,6 +33,7 @@ jest.mock("@/lib/observability/perf", () => ({
 	}),
 }));
 
+import { loadWorkspaceCatalogRevision } from "@/components/projects/workspace-catalog";
 import { DEMO_ORGANIZATION_ID, DEMO_SITE_ID } from "@/flows/demo/constants";
 import { loadDashboardRequestData } from "./dashboard-request-data";
 
@@ -96,5 +97,16 @@ describe("dashboard request data", () => {
 			expect.objectContaining({ where: {} }),
 		);
 		expect(mockResolveFlowModuleKeyForRuntime).not.toHaveBeenCalled();
+	});
+
+	it("changes the workspace scope when a superuser switches organizations with the same project list", async () => {
+		mockIsSuperUserId.mockReturnValue(true);
+		const previous = await loadWorkspaceCatalogRevision("superuser-1");
+		mockUserFindUnique.mockResolvedValueOnce({ organizationId: "org-2" });
+		const next = await loadWorkspaceCatalogRevision("superuser-1");
+
+		expect(previous.scope).toBe("superuser-1:org-1");
+		expect(next.scope).toBe("superuser-1:org-2");
+		expect(previous.revision).toBe(next.revision);
 	});
 });

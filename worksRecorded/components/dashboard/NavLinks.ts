@@ -199,6 +199,7 @@ export function getProjectNavLinks(
 		showAnalytics?: boolean;
 		showVisual?: boolean;
 		showFimaActs?: boolean;
+		showSbStommeOwner?: boolean;
 	},
 ): ProjectNavLink[] {
 	const organizationLanguage = normalizeOrganizationLanguage(language);
@@ -262,6 +263,21 @@ export function getProjectNavLinks(
 						description: descriptions.analytics,
 						href: "/dashboard/analytics",
 						path: "analytics",
+						icon: ChartNoAxesCombined,
+						priority: "primary" as const,
+					},
+				]
+			: []),
+		...(options?.showSbStommeOwner
+			? [
+					{
+						name: organizationLanguage === "lv" ? "Īpašnieka skats" : "Owner",
+						description:
+							organizationLanguage === "lv"
+								? "Organizācijas projektu progress un apstiprinātais darba laiks."
+								: "Project progress and approved work across the organization.",
+						href: "/dashboard/owner",
+						path: "owner",
 						icon: ChartNoAxesCombined,
 						priority: "primary" as const,
 					},

@@ -1,28 +1,43 @@
-import { withRetainedProjectPage } from "@/components/projects/withRetainedProjectPage";
-// app/[...]/page.tsx  (Server Component)
-
 import { notFound } from "next/navigation";
 import AiWidgetRag from "@/components/ai/AiChatLazy";
 import { ClientFlowSiteDiary } from "@/components/client-flows/ClientFlowSiteDiary";
 import { getJoyRideSteps } from "@/components/joyride/JoyRideSteps";
-
 import TourRunner from "@/components/joyride/TourRunner";
+import { withRetainedProjectPage } from "@/components/projects/withRetainedProjectPage";
+import { getWorkspaceAccess } from "@/components/projects/workspace-access";
+import { SbStommeDiary } from "@/flows/sbstomme-construction/frontend";
+import {
+	getLocalSbStommePreviewHost,
+	readLocalSbStommeDiary,
+} from "@/flows/sbstomme-construction/local-preview";
 import { shouldShowSiteDiaryAiWidgetForFlowModule } from "@/lib/flows/registry";
-import { resolveFlowModuleKeyForRuntime } from "@/lib/flows/resolve-flow-module-server";
-import { requireUser } from "@/lib/utils/requireUser";
-import { orgCheck } from "@/server/actions/shared-actions";
+import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 
-async function Home({ params }: { params: { siteId: string } }) {
+async function Home({ params }: { params: Promise<{ siteId: string }> }) {
 	const { siteId } = await params;
-	const user = await requireUser();
-	const siteCheck = await orgCheck(user.id, siteId);
-	if (!siteCheck) {
-		notFound();
+	const workspace = await getWorkspaceAccess(siteId);
+	const { flowModuleKey } = workspace;
+	if (flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION) {
+		return (
+			<SbStommeDiary siteId={siteId} role={workspace.sbStommeRole} initialView="entries" />
+		);
 	}
-	const flowModuleKey = await resolveFlowModuleKeyForRuntime({
-		organizationId: siteCheck.organizationId ?? null,
-		siteId,
-	});
+	const previewHost = await getLocalSbStommePreviewHost(workspace);
+	if (previewHost) {
+		const previewSnapshot = await readLocalSbStommeDiary({
+			host: previewHost,
+			siteId,
+			userId: workspace.userId,
+		});
+		if (!previewSnapshot) notFound();
+		return (
+			<SbStommeDiary
+				siteId={siteId}
+				initialView="entries"
+				previewSnapshot={previewSnapshot}
+			/>
+		);
+	}
 	const showAiWidget = shouldShowSiteDiaryAiWidgetForFlowModule(flowModuleKey);
 
 	return (
