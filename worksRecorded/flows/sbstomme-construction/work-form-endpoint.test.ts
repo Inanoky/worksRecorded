@@ -463,7 +463,7 @@ it("keeps MyOrg work and locations project-specific when one worker reports on t
     {
       id: "pilot-b",
       name: "MyOrg B",
-      language: "lv",
+      language: "en",
       work: "Kolonnas",
       location: "B zona",
       unit: "gab",
@@ -478,16 +478,20 @@ it("keeps MyOrg work and locations project-specific when one worker reports on t
       .map(({ id, name, language }) => ({ id, name, language })),
   );
   mockAccess.mockImplementation(
-    async (_tx, siteId, principal, organizationId) =>
-      approved.some(({ id }) => id === siteId && id !== revoked) &&
-      organizationId === workerScope.organizationId &&
-      principal.id === workerScope.workerId
-        ? {
-            organizationId,
-            actor: { role: "worker", siteId, workerId: principal.id },
-            language: "lv",
-          }
-        : null,
+    async (_tx, siteId, principal, organizationId) => {
+      const project = approved.find(({ id }) => id === siteId && id !== revoked);
+      if (
+        !project ||
+        organizationId !== workerScope.organizationId ||
+        principal.id !== workerScope.workerId
+      )
+        return null;
+      return {
+        organizationId,
+        actor: { role: "worker", siteId, workerId: principal.id },
+        language: project.language,
+      };
+    },
   );
   mockTx.site.findUnique.mockImplementation(async ({ where }) => {
     const project = approved.find(({ id }) => id === where.id);
@@ -616,9 +620,19 @@ it("keeps MyOrg work and locations project-specific when one worker reports on t
       )
     ).screen,
   ).toBe("REPORT_UNAVAILABLE");
-  for (const [token, values] of [
-    [rootA, valuesA],
-    [rootB, valuesB],
+  const englishConfirmation = {
+    type: "button",
+    body: { text: "Thank you, your work report has been submitted." },
+    action: {
+      buttons: [
+        { type: "reply", reply: { id: "sbstomme:new", title: "Submit work" } },
+        { type: "reply", reply: { id: "sbstomme:list", title: "My reports" } },
+      ],
+    },
+  };
+  for (const [token, values, expectedMenu] of [
+    [rootA, valuesA, submittedMenu],
+    [rootB, valuesB, englishConfirmation],
   ] as const) {
     const preview = await exchange(
       { action: "data_exchange", screen: "WORK_REPORT", data: values },
@@ -638,17 +652,19 @@ it("keeps MyOrg work and locations project-specific when one worker reports on t
       expect(diary).toHaveLength(1);
       revoked = null;
     }
+    const sentMessages = jest.mocked(sendMetaGraphMessage).mock.calls.length;
     const saved = await exchange(confirmation, token);
     expect(saved).toMatchObject({
       screen: "REPORT_SAVED",
       data: { project_token: values.project_token },
     });
+    expect(sendMetaGraphMessage).toHaveBeenCalledTimes(sentMessages);
     expect(
       await sendWorkerMessage(
         complete(token, saved.data.diary_number, saved.data.project_token),
         workerScope,
       ),
-    ).toMatchObject({ type: "button" });
+    ).toEqual(expectedMenu);
   }
 
   expect(diary).toMatchObject(
@@ -661,6 +677,7 @@ it("keeps MyOrg work and locations project-specific when one worker reports on t
       Date: new Date(`${date}T00:00:00Z`),
       Amounts: Number(quantity),
       TimeInvolved: 2,
+      sbStommeApprovedAt: null,
     })),
   );
   const list = await sendWorkerMessage(
@@ -671,11 +688,11 @@ it("keeps MyOrg work and locations project-specific when one worker reports on t
     expect.arrayContaining([
       expect.objectContaining({
         id: "sbstomme:view:8123",
-        description: expect.stringContaining("MyOrg A"),
+        description: expect.stringMatching(/MyOrg A.*Gaida apstiprinājumu/u),
       }),
       expect.objectContaining({
         id: "sbstomme:view:8124",
-        description: expect.stringContaining("MyOrg B"),
+        description: expect.stringMatching(/MyOrg B.*Gaida apstiprinājumu/u),
       }),
     ]),
   );
@@ -702,6 +719,11 @@ const mainMenu = {
   },
 };
 
+const submittedMenu = {
+  ...mainMenu,
+  body: { text: "Paldies, darbs ir iesniegts." },
+};
+
 it.each(["pending", "approved while open", "approved during save"] as const)(
   "accepts a WhatsApp report and handles editing the same entry (%s)",
   async (state) => {
@@ -726,7 +748,7 @@ it.each(["pending", "approved while open", "approved during save"] as const)(
       data: { diary_number: "8123" },
     });
     expect(await sendWorkerMessage(complete(createToken, "8123"))).toEqual(
-      mainMenu,
+      submittedMenu,
     );
 
     const list = await sendWorkerMessage(tap("button_reply", "sbstomme:list"));

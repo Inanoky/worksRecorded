@@ -348,10 +348,12 @@ export async function handleWorkerMenuAction(
         config &&
         root &&
         getSelectedWorkFormSession(root, action.projectToken, config);
+      const project =
+        session && scope.projects.find(({ id }) => id === session.siteId);
       if (
         !session ||
+        !project ||
         session.organizationId !== scope.organizationId ||
-        !scope.projects.some(({ id }) => id === session.siteId) ||
         session.workerId !== scope.workerId
       )
         return;
@@ -366,12 +368,13 @@ export async function handleWorkerMenuAction(
           diaryNumber: action.diaryNumber,
         },
       );
-      if (entry?.id === (session.edit?.id ?? session.nonce))
-        return sendWorkerMenu(
-          recipient,
-          language,
-          session.edit ? workerText(language, "editedTitle") : undefined,
-        );
+      if (entry?.id !== (session.edit?.id ?? session.nonce)) return;
+      const replyLanguage = session.edit ? language : project.language;
+      return sendWorkerMenu(
+        recipient,
+        replyLanguage,
+        workerText(replyLanguage, session.edit ? "editedTitle" : "workSubmitted"),
+      );
     }
   }
 }

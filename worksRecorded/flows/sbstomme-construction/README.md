@@ -22,7 +22,7 @@ Pārbaudes aptver žurnāla atvēršanu organizācijas projektos, WhatsApp izmē
 
 | Scenārijs | Rezultāts |
 | --- | --- |
-| **Sveiki** vai **Izvēlne**, darba iesniegšana un atgriešanās izvēlnē | Lokālie pieņemšanas testi izturēti, tostarp ar izolētu PostgreSQL. |
+| **Sveiki** vai **Izvēlne**, darba iesniegšana un atgriešanās čatā | Lokālie testi pārbauda vienu pateicības ziņu ar abām pogām arī pēc atkārtotas tā paša Meta notikuma piegādes. Izolētā PostgreSQL abos MyOrg testa projektos atskaite gaida apstiprinājumu jau pirms pogu izmantošanas. |
 | **Projekta izvēle** un divas atskaites vienā datumā | Pieņemšanas testi izturēti, tostarp ar izolētu PostgreSQL un diviem sintētiskiem MyOrg projektiem. Katrā formā ielādējas sava Forma 2 un vietas. Neapstiprinātie projekti izvēlnē nerādās. Piekļuves atsaukšana pirms iesniegšanas aptur saglabāšanu. |
 | Formas atvēršana ar vienu projektu un no pogas **Labot** | Lokālie regresijas testi pārbauda, ka forma sākas ar **Projekts** ekrānu. Labojumā var izvēlēties tikai ieraksta projektu. |
 | **Mani ieraksti** un **Vecāki ieraksti** | Lokālie testi izturēti. Sarakstā ir tikai darbinieka iesniegumi no apstiprinātajiem pilotprojektiem. |
@@ -93,7 +93,7 @@ node --import tsx scripts/provision-sbstomme-whatsapp-flow.ts --waba-id 34346461
 
 Apstiprinātais testa darbinieks nosūta **Sveiki** vai **Izvēlne**. WhatsApp rāda **Iesniegt darbu** un **Mani ieraksti**. Komanda **Darbs** atver formu tieši. Forma aizpilda šodienas datumu pēc Rīgas laika un piedāvā izvēlēties darba ilgumu vai ievadīt precīzas stundas un minūtes. Pēc Forma 2 darba izvēles apjoma laukā redzama tā mērvienība. Gabaliem forma pieņem veselus skaitļus, bet mērījumiem atļauj decimāldaļas. Pēc noklusējuma ir atlasīts **Darba mērvienībā**. Ja darbinieks izvēlas procentus, WhatsApp pārbauda, vai tie ir vesels skaitlis no 1 līdz 100. Serveris pārbauda izvēlēto pozīciju un salīdzina apjomu mērvienībās ar plānu.
 
-Ar **Pārbaudīt ievadi** var pārskatīt atskaiti. Nospiežot **Saglabāt atskaiti**, serveris saglabā datus un atlasītos fotoattēlus un parāda žurnāla ieraksta numuru. Poga **Atgriezties čatā** atver izvēlni. Darbu žurnāla skatā **Ieraksti** atskaite ir redzama ar statusu **Gaida apstiprinājumu**, Forma 2 piesaisti un fotoattēlu saitēm. Atkārtoti nosūtot to pašu iesniegumu, forma atgriež esošo numuru.
+Ar **Pārbaudīt ievadi** var pārskatīt atskaiti. Nospiežot **Saglabāt atskaiti**, serveris saglabā datus un atlasītos fotoattēlus un parāda žurnāla ieraksta numuru. Pēc **Atgriezties čatā** bots par jaunu atskaiti nosūta ziņu **Paldies, darbs ir iesniegts.** ar pogām **Iesniegt darbu** un **Mani ieraksti**. Darbu žurnāla skatā **Ieraksti** atskaite ir redzama ar statusu **Gaida apstiprinājumu**, Forma 2 piesaisti un fotoattēlu saitēm. Atkārtoti nosūtot to pašu iesniegumu, forma atgriež esošo numuru.
 
 Viena atskaite attiecas uz vienu darba pozīciju. Stundas redzamas darbu žurnālā pie izvēlētās Forma 2 pozīcijas.
 

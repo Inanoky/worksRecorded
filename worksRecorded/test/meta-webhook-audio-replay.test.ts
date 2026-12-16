@@ -431,8 +431,20 @@ describe("Meta webhook audio replay", () => {
     expect((await POST(request)).status).toBe(200);
     expect((await POST(request)).status).toBe(200);
     expect(mocks.sendMetaGraphMessage).toHaveBeenCalledTimes(pilot && signed ? 1 : 0);
-    expect(mocks.sendMetaGraphMessage.mock.calls[0]?.[0].body.interactive?.type)
-      .toBe(expected);
+    const interactive =
+      mocks.sendMetaGraphMessage.mock.calls[0]?.[0].body.interactive;
+    expect(interactive?.type).toBe(expected);
+    if (replyType === "nfm_reply" && expected) {
+      expect(interactive).toMatchObject({
+        body: { text: "Paldies, darbs ir iesniegts." },
+        action: {
+          buttons: [
+            { reply: { id: "sbstomme:new", title: "Iesniegt darbu" } },
+            { reply: { id: "sbstomme:list", title: "Mani ieraksti" } },
+          ],
+        },
+      });
+    }
     expect(mocks.handleSiteManagerRoute).not.toHaveBeenCalled();
     expect(mocks.handleWorkerRoute).not.toHaveBeenCalled();
   });

@@ -26,6 +26,11 @@ const translations = {
     "What would you like to do?",
     "Что вы хотите сделать?",
   ],
+  workSubmitted: [
+    "Paldies, darbs ir iesniegts.",
+    "Thank you, your work report has been submitted.",
+    "Спасибо, отчёт о работе отправлен.",
+  ],
   chooseWorkProject: [
     "Izvēlieties projektu",
     "Choose a project",
