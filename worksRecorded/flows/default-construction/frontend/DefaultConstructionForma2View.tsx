@@ -740,12 +740,14 @@ export function DefaultConstructionForma2View({
 	clientQuantities,
 	onActAssignmentsSaved,
 	readOnly = false,
+	canDeleteImport = true,
 }: {
 	siteId: string;
 	data: Forma2Results;
 	organizationLanguage: string | null;
 	clientQuantities?: ClientQuantities;
 	readOnly?: boolean;
+	canDeleteImport?: boolean;
 	onActAssignmentsSaved?: React.ComponentProps<
 		typeof DefaultConstructionForma2ActAssignments
 	>["onSaved"];
@@ -787,6 +789,7 @@ export function DefaultConstructionForma2View({
 						siteId={siteId}
 						organizationLanguage={organizationLanguage}
 						document={data.isDemo ? null : data.document}
+						canDeleteImport={canDeleteImport}
 					/>
 				)}
 

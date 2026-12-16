@@ -88,6 +88,10 @@ function unavailable(
   };
 }
 
+function invalidFlowToken(message: string) {
+  return { status: 427, body: JSON.stringify({ error_msg: message }) };
+}
+
 type WorkFormSession = SiteWorkFormSession & { projectToken?: string };
 type CheckedReport = Extract<
   ReturnType<typeof checkWorkForm>,
@@ -608,16 +612,27 @@ async function exchangeWorkForm(payload: z.infer<typeof payloadSchema>) {
 
   const flowToken = payload.flow_token;
   const config = getWorkFormConfig();
-  const root =
-    config && flowToken ? readWorkFormToken(flowToken, config) : null;
-  if (!root || !flowToken || !config) {
-    const expired =
-      flowToken && config ? verifyWorkFormToken(flowToken, config) : null;
+  if (!config) return { status: 503, body: "" };
+
+  const opensProjectPicker =
+    payload.action === "INIT" ||
+    (payload.action === "BACK" &&
+      (payload.screen === workFormScreens.project ||
+        !payload.data?.project_token));
+  const selectsProject =
+    payload.action === "data_exchange" &&
+    payload.screen === workFormScreens.project;
+  const root = flowToken ? readWorkFormToken(flowToken, config) : null;
+  if (!root || !flowToken) {
+    const expired = flowToken ? verifyWorkFormToken(flowToken, config) : null;
     const language = workerLanguage(expired?.language);
-    return unavailable(
+    const message = workerText(
       language,
-      workerText(language, expired?.edit ? "editExpired" : "startForm"),
+      expired?.edit ? "editExpired" : "startForm",
     );
+    return opensProjectPicker
+      ? invalidFlowToken(message)
+      : unavailable(language, message);
   }
   const rootLanguage = workerLanguage(root.language);
 
@@ -626,41 +641,44 @@ async function exchangeWorkForm(payload: z.infer<typeof payloadSchema>) {
     payload.screen === workFormScreens.preview;
   const next = await prisma.$transaction(
     async (tx) => {
-      const choosingProject =
-        root.siteId === null &&
-        (payload.action === "INIT" ||
-          (payload.action === "BACK" &&
-            (payload.screen === workFormScreens.project ||
-              !payload.data?.project_token)) ||
-          (payload.action === "data_exchange" &&
-            payload.screen === workFormScreens.project));
       let session: WorkFormSession | null;
-      if (choosingProject && root.siteId === null) {
-        const projects = await listApprovedSbStommeWorkerProjects(
-          tx,
-          root.organizationId,
-          root.workerId,
-        );
-        if (!projects.length)
-          return unavailable(
+      if (opensProjectPicker || selectsProject) {
+        const projects = (
+          await listApprovedSbStommeWorkerProjects(
+            tx,
+            root.organizationId,
+            root.workerId,
+          )
+        ).filter(({ id }) => root.siteId === null || id === root.siteId);
+        if (!projects.length) {
+          const message = workerText(
             rootLanguage,
-            workerText(rootLanguage, "noApprovedProjects"),
+            root.siteId === null ? "noApprovedProjects" : "accessRevoked",
           );
-        const project =
-          payload.action === "data_exchange"
-            ? projects.find(({ id }) => id === payload.data?.project_id)
-            : projects.length === 1
-              ? projects[0]
-              : null;
+          return opensProjectPicker
+            ? invalidFlowToken(message)
+            : unavailable(rootLanguage, message);
+        }
+        if (opensProjectPicker) {
+          if (root.edit) {
+            const state = await checkReportSession(tx, root, false);
+            if (state.reply) return invalidFlowToken(state.reply.data.message);
+          }
+          return renderProjectChoice(projects, rootLanguage);
+        }
+        const project = projects.find(
+          ({ id }) => id === payload.data?.project_id,
+        );
         if (!project)
           return renderProjectChoice(
             projects,
             rootLanguage,
-            payload.action === "data_exchange"
-              ? workerText(rootLanguage, "projectNotApproved")
-              : undefined,
+            workerText(rootLanguage, "projectNotApproved"),
           );
-        session = selectWorkFormProject(root, project, config);
+        session =
+          root.siteId === null
+            ? selectWorkFormProject(root, project, config)
+            : root;
       } else {
         session = getSelectedWorkFormSession(
           root,
@@ -681,11 +699,7 @@ async function exchangeWorkForm(payload: z.infer<typeof payloadSchema>) {
         return unavailable(language, workerText(language, "missingCatalog"));
       }
 
-      if (
-        choosingProject ||
-        payload.action === "INIT" ||
-        payload.action === "BACK"
-      ) {
+      if (selectsProject || payload.action === "BACK") {
         return renderWorkForm(
           catalog,
           session,
@@ -799,12 +813,14 @@ export async function handleWorkFormEnvelope(
     console.error("SB Stomme WhatsApp form request failed", {
       type: error instanceof Error ? error.name : "Unknown",
     });
+    if (payload.data.action === "INIT") return { status: 503, body: "" };
     const config = getWorkFormConfig();
     const token = payload.data.flow_token;
     const session = config && token ? verifyWorkFormToken(token, config) : null;
     const language = workerLanguage(session?.language);
     result = unavailable(language, workerText(language, "loadFailed"));
   }
+  if ("status" in result && typeof result.status === "number") return result;
   return {
     status: 200,
     body: encryptMetaFlowResponse(

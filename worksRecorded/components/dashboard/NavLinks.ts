@@ -51,6 +51,7 @@ export function getNavLinks(
 	options?: {
 		canAccessAiEvals?: boolean;
 		canAccessFlowConfigAdmin?: boolean;
+		canAccessSbStommeOwner?: boolean;
 		flowModuleKey?: FlowModuleKey | null;
 		organizationId?: string | null;
 	},
@@ -65,7 +66,16 @@ export function getNavLinks(
 	const links: GlobalNavLink[] = [
 		...(isTgem
 			? []
-			: [{ name: t.projects, href: "/dashboard/sites", icon: HardHat }]),
+			: [{ name: t.projects, href: "/dashboard", icon: HardHat }]),
+		...(options?.canAccessSbStommeOwner
+			? [
+					{
+						name: "Kopsavilkums",
+						href: "/dashboard/owner",
+						icon: ChartNoAxesCombined,
+					},
+				]
+			: []),
 		...(options?.flowModuleKey === FLOW_MODULE_KEYS.ZTC_PRODUCTION ||
 		isLimeniConstruction
 			? [
@@ -199,7 +209,6 @@ export function getProjectNavLinks(
 		showAnalytics?: boolean;
 		showVisual?: boolean;
 		showFimaActs?: boolean;
-		showSbStommeOwner?: boolean;
 	},
 ): ProjectNavLink[] {
 	const organizationLanguage = normalizeOrganizationLanguage(language);
@@ -263,21 +272,6 @@ export function getProjectNavLinks(
 						description: descriptions.analytics,
 						href: "/dashboard/analytics",
 						path: "analytics",
-						icon: ChartNoAxesCombined,
-						priority: "primary" as const,
-					},
-				]
-			: []),
-		...(options?.showSbStommeOwner
-			? [
-					{
-						name: organizationLanguage === "lv" ? "Īpašnieka skats" : "Owner",
-						description:
-							organizationLanguage === "lv"
-								? "Organizācijas projektu progress un apstiprinātais darba laiks."
-								: "Project progress and approved work across the organization.",
-						href: "/dashboard/owner",
-						path: "owner",
 						icon: ChartNoAxesCombined,
 						priority: "primary" as const,
 					},

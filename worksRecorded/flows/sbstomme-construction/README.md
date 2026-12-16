@@ -24,10 +24,11 @@ Pārbaudes aptver žurnāla atvēršanu organizācijas projektos, WhatsApp izmē
 | --- | --- |
 | **Sveiki** vai **Izvēlne**, darba iesniegšana un atgriešanās izvēlnē | Lokālie pieņemšanas testi izturēti, tostarp ar izolētu PostgreSQL. |
 | **Projekta izvēle** un divas atskaites vienā datumā | Pieņemšanas testi izturēti, tostarp ar izolētu PostgreSQL un diviem sintētiskiem MyOrg projektiem. Katrā formā ielādējas sava Forma 2 un vietas. Neapstiprinātie projekti izvēlnē nerādās. Piekļuves atsaukšana pirms iesniegšanas aptur saglabāšanu. |
+| Formas atvēršana ar vienu projektu un no pogas **Labot** | Lokālie regresijas testi pārbauda, ka forma sākas ar **Projekts** ekrānu. Labojumā var izvēlēties tikai ieraksta projektu. |
 | **Mani ieraksti** un **Vecāki ieraksti** | Lokālie testi izturēti. Sarakstā ir tikai darbinieka iesniegumi no apstiprinātajiem pilotprojektiem. |
 | **Labot**, mainot apjomu no 12 uz 10 | Lokālie testi izturēti, tostarp ar izolētu PostgreSQL. Žurnālā saglabājas viens ieraksts ar to pašu numuru, darbinieku un esošajiem fotoattēliem. |
 | Vadītājs apstiprina darbu, kamēr atvērta labojuma forma | WhatsApp parāda **Ieraksts jau ir apstiprināts. To vairs nevar labot.** Paziņojums parādās arī tad, ja nospiež vecu pogu **Labot**. |
-| MyOrg testa tālrunis | Atvērts. Jāizvieto servera izmaiņas un jāatjaunina un jāpārbauda Meta melnraksta JSON. |
+| MyOrg testa tālrunis | Meta melnraksta maršrutēšanas modelis pārbaudīts. Tālruņa pārbaude gaida servera labojuma izvietošanu. |
 
 ## Darbu vadītāja pārbaudes statuss
 
@@ -37,9 +38,9 @@ Pārbaudes aptver žurnāla atvēršanu organizācijas projektos, WhatsApp izmē
 | Iesniegtā darba labošana | Lokālie testi izturēti. Saglabāta darbinieka autorība un fotoattēli. Pēc labojuma darbs atkal gaida apstiprinājumu. |
 | Labojumu vēsture | Atvērts. Ierakstam saglabā pēdējā labojuma veicēju un laiku. |
 | Vadītāja paša darbs | Lokālie testi izturēti. Poga **Jauns ieraksts** ir tabulas virsrakstā. Darbu izvēlas no Forma 2 vai projekta noklusējuma saraksta, arī projektā, kuram vēl nav Forma 2. |
-| Projekta Forma 2 | Sadaļa atrodas blakus **Darbu žurnālam** un izmanto standarta būvniecības tāmi. Darbu vadītājs var skatīt datus un to detalizāciju. Projekta vadītājs var importēt un labot tāmi. |
+| Projekta Forma 2 | Sadaļa atrodas blakus **Darbu žurnālam** un izmanto standarta būvniecības tāmi. Darbu vadītājs var skatīt datus un eksportēt atskaiti. Importēto tāmi var dzēst lietotājs ar apstiprinātu projekta vadītāja lomu šajā projektā. |
 | Atkārtota žurnāla un Forma 2 atvēršana | Lokālie testi izturēti. Tās pašas paneļa sesijas laikā jau ielādēto skatu parāda uzreiz. Pēc 30 sekundēm datus fonā pārbauda, atgriežoties skatā vai pārlūka cilnē. Žurnāla un Forma 2 izmaiņas atjauno saistītos datus. |
-| Īpašnieka skats | Atrodas projekta navigācijā blakus **Forma 2**. Cilne pieejama lietotājiem ar īpašnieka skata atļauju. |
+| Kopsavilkums | Atsevišķa organizācijas lapa galvenajā izvēlnē blakus **Projekti**. Skatu var atvērt lietotāji ar apstiprinātu projekta vadītāja lomu. |
 | Laikapstākļi pēc darba datuma | Lokālie testi izturēti. Open‑Meteo 2026. gada 15. decembrim atgrieza 24 stundu datus Rīgas testa vietai. |
 | Google Maps ģeozona produkcijā | MyOrg pilotprojekta kartē konstatēta `BillingNotEnabledMapError`. Pārbaudes brīdī projektam nav saglabāta ģeozona vai koordinātu saite. Pēc Google Cloud norēķinu aktivizēšanas jāpārbauda ģeozonas uzzīmēšana un saglabāšana. |
 
@@ -58,7 +59,7 @@ Atveriet savas organizācijas projektu lokālajā izstrādes serverī un izvēli
 1. Pirms pārslēgšanas pārbaudiet divu organizācijas projektu sākumskatus.
 2. Sadaļā `/dashboard/admin/flow-configs` izvēlieties Deivida organizāciju un **SB Stomme Construction**. Sadaļā **WhatsApp testa projekti** atzīmējiet divus testam paredzētus projektus. Tukša izvēle izslēdz WhatsApp izmēģinājumu. Aktīvajos pilotprojektos WhatsApp atskaitēm izmanto SB Stomme plūsmu.
 3. Abos projektos atveriet **Darbu žurnāls → Komanda** un apstipriniet vienu un to pašu testa darbinieku. Katrā projektā sagatavojiet Forma 2 darba pozīciju un vietu ar atšķirīgu nosaukumu.
-4. No MyOrg testa numura nosūtiet **Darbs**. Izvēlieties pirmo projektu un iesniedziet atskaiti. Vēlreiz nosūtiet **Darbs** un iesniedziet atskaiti otrajā projektā ar to pašu darba datumu. Pārbaudiet katra projekta darbus, vietas un atsevišķo ierakstu žurnālā. Sadaļā **Mani ieraksti** atveriet vienu atskaiti un pārbaudiet, ka labošana atver tās projekta formu. Atsauciet piekļuvi otrajam projektam un pārbaudiet, ka jaunā forma atver pirmo projektu uzreiz.
+4. No MyOrg testa numura nosūtiet **Darbs**. Izvēlieties pirmo projektu un iesniedziet atskaiti. Vēlreiz nosūtiet **Darbs** un iesniedziet atskaiti otrajā projektā ar to pašu darba datumu. Pārbaudiet katra projekta darbus, vietas un atsevišķo ierakstu žurnālā. Sadaļā **Mani ieraksti** atveriet vienu atskaiti un pārbaudiet, ka labojuma projekta izvēlnē ir tikai tās projekts. Atsauciet piekļuvi otrajam projektam un pārbaudiet, ka jaunās formas izvēlnē redzams tikai pirmais projekts.
 5. Testa projektā iesniedziet darbu ar fotoattēlu. Atveriet **Mani ieraksti** un samaziniet apjomu. Žurnālā saglabājas viens ieraksts ar to pašu numuru un fotoattēlu. Vēlreiz atveriet labojumu un tikmēr apstipriniet darbu vadītāja skatā. Saglabājot formu, jāparādās statusam **Apstiprināts**.
 6. Vadītāja kontā WhatsApp ierakstiet **Projekts** un izvēlieties testa projektu. Pārbaudiet lomu, pēc tam ar **Projekts** atgriezieties iepriekšējā projektā. Meta tīmekļa āķa adrese paliek nemainīga.
 7. Lai apturētu izmēģinājumu, tai pašai organizācijai izvēlieties **Default Construction** un saglabājiet. Pārlādējiet paneli un pārbaudiet abus projektus. Iepriekš apstiprinātie dalībnieki paliek datubāzē un atkārtotas aktivizēšanas gadījumā atgūst piekļuvi. Pirms apturēšanas atsauciet nevajadzīgās tiesības.
@@ -74,7 +75,7 @@ npx tsx scripts/provision-sbstomme-whatsapp-flow.ts --waba-id <WABA_ID> --create
 
 Komanda izmanto `META_ACCESS_TOKEN` ar `whatsapp_business_management` atļauju. Konta ID var norādīt arī ar `SBSTOMME_WHATSAPP_WABA_ID`. Forma tiek izveidota statusā `DRAFT`, un Meta atbilde parāda formas ID un JSON validācijas rezultātu. Veidojot jaunu melnrakstu, izvietota galapunkta HTTPS adresi ar ceļu `/api/webhook/meta/flow/sbstomme` var norādīt ar `--endpoint-uri`. Formas datu apmaiņai vajadzīga WhatsApp numuram reģistrētās publiskās atslēgas privātā atslēga un lietotnes noslēpums. [Meta Flows API](https://www.postman.com/meta/whatsapp-business-platform/request/30jvxag/create-flow)
 
-MyOrg pilotam izmanto Meta melnrakstu `3818887108273843`, kas ir piesaistīts WorksRecorded produkcijas galapunktam. Ieviešot izmaiņas, vispirms izvietojiet servera kodu un pēc tam atjauniniet esošā melnraksta JSON. Pirms publicēšanas pārbaudiet iesniegšanu ar testa numuru.
+MyOrg pilotam izmanto Meta melnrakstu `3818887108273843`, kas ir piesaistīts WorksRecorded produkcijas galapunktam. Ja izmaiņas skar arī formas JSON, vispirms izvietojiet servera kodu un pēc tam atjauniniet melnrakstu. Pirms publicēšanas pārbaudiet iesniegšanu ar testa numuru.
 
 Pēc galapunkta izvietošanas piesaistiet esošo melnrakstu. Komanda pārbauda galapunktu ar parakstītu, šifrētu pieprasījumu, izmantojot sūtītāja publisko atslēgu. Pēc piesaistes tā nolasa saglabāto adresi un melnraksta statusu no Meta. [Meta formas metadatu API](https://www.postman.com/meta/whatsapp-business-platform/request/wkmr7hj/update-flow-metadata)
 
@@ -110,7 +111,7 @@ Apstiprinātais un gaidošais laiks tiek rādīts pa pozīcijām. Vēsturiskos i
 
 ## Projektu izvēle WhatsApp
 
-Secība ir **Iesniegt darbu → Projekts → Darbs un vieta → Pārskats**. Ja darbiniekam ir viens apstiprināts projekts, uzreiz atveras darba forma. Vairāku projektu gadījumā izvēlnē parādās MyOrg pilotprojekti, kuros darbinieks ir apstiprināts skatā **Komanda**. Pēc projekta izvēles serveris ielādē tā darbu un vietu sarakstu un piesaista izvēlēto projektu parakstītai formas sesijai.
+Secība ir **Iesniegt darbu → Projekts → Darbs un vieta → Pārskats**. Projekta izvēlne atveras arī tad, ja darbiniekam ir tikai viens apstiprināts projekts. Izvēlnē parādās MyOrg pilotprojekti, kuros darbinieks ir apstiprināts skatā **Komanda**. Atverot labojumu, izvēlnē ir tikai ieraksta projekts. Pēc projekta izvēles serveris ielādē tā darbu un vietu sarakstu un piesaista izvēlēto projektu parakstītai formas sesijai.
 
 Viena darbinieka kontu var apstiprināt vairākos projektos. Serveris pārbauda dalību pirms datu ielādes un saglabāšanas. Katrs iesniegums nonāk sava projekta žurnālā un izmanto tā Forma 2 atlikumu. Ja atļauju atsauc aizpildīšanas laikā, forma noraida iesniegumu.
 

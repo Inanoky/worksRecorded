@@ -91,9 +91,6 @@ export function useDashboardNavigation({
 	const showAnalytics =
 		activeFlowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION ||
 		activeFlowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION;
-	const showSbStommeOwner =
-		canAccessSbStommeOwner &&
-		activeFlowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION;
 	const showVisual = runtime?.visualEnabled === true;
 	const showFimaActs =
 		fimaCollaborationEnabled && knownProject?.fimaActsEnabled === true;
@@ -107,6 +104,7 @@ export function useDashboardNavigation({
 			getNavLinks(organizationLanguage, {
 				canAccessAiEvals,
 				canAccessFlowConfigAdmin,
+				canAccessSbStommeOwner,
 				flowModuleKey,
 				organizationId,
 			}).map((item) => ({
@@ -116,6 +114,7 @@ export function useDashboardNavigation({
 		[
 			canAccessAiEvals,
 			canAccessFlowConfigAdmin,
+			canAccessSbStommeOwner,
 			flowModuleKey,
 			organizationId,
 			organizationLanguage,
@@ -129,9 +128,8 @@ export function useDashboardNavigation({
 				showAnalytics,
 				showVisual,
 				showFimaActs,
-				showSbStommeOwner,
 			}),
-		[organizationLanguage, showAnalytics, showVisual, showFimaActs, showSbStommeOwner],
+		[organizationLanguage, showAnalytics, showVisual, showFimaActs],
 	);
 
 	useEffect(() => {

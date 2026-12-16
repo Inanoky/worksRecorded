@@ -57,6 +57,7 @@ it("opens each project's work entries and reports from its progress row", async 
 	]);
 
 	render(await SbStommeOwnerPage());
+	expect(screen.getByRole("heading", { name: "Kopsavilkums" })).toBeVisible();
 	const projects = within(
 		screen.getByRole("list", { name: "SB Stomme projekti" }),
 	);

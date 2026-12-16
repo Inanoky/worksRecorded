@@ -1,3 +1,5 @@
+/** @jest-environment node */
+
 import {
   createCipheriv,
   createDecipheriv,
@@ -6,6 +8,7 @@ import {
   publicEncrypt,
   randomBytes,
 } from "node:crypto";
+import { POST } from "@/app/api/webhook/meta/flow/sbstomme/route";
 import { DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY } from "@/flows/default-construction/lib/forma2-analytics";
 import { DEIVIDS_ORGANIZATION_ID } from "@/lib/client-flows/constants";
 import { sendMetaGraphMessage } from "@/lib/utils/whatsapp-helpers/meta/sender";
@@ -185,25 +188,48 @@ function encodeRequest(payload: unknown) {
 async function exchange(
   payload: Record<string, unknown>,
   token: string | null = issueWorkFormToken(scope, config),
+  status = 200,
 ) {
   const encrypted = encodeRequest({
     version: flow.data_api_version,
     flow_token: token,
     ...payload,
   });
-  const result = await handleWorkFormEnvelope(
-    encrypted.rawBody,
-    encrypted.signature,
+  const result = await POST(
+    new Request("http://localhost/api/webhook/meta/flow/sbstomme", {
+      method: "POST",
+      body: encrypted.rawBody.toString("utf8"),
+      headers: { "x-hub-signature-256": encrypted.signature },
+    }),
   );
-  expect(result.status).toBe(200);
-  return encrypted.decodeResponse(result.body);
+  expect(result.status).toBe(status);
+  const body = await result.text();
+  if (status === 200) return encrypted.decodeResponse(body);
+  if (status === 427)
+    expect(result.headers.get("content-type")).toContain("application/json");
+  return body ? JSON.parse(body) : null;
+}
+
+async function openWorkScreen(token: string) {
+  const chooser = await exchange({ action: "INIT" }, token);
+  expect(chooser.screen).toBe("PROJECT_SELECT");
+  expect(chooser.data.projects).toHaveLength(1);
+  return exchange(
+    {
+      action: "data_exchange",
+      screen: chooser.screen,
+      data: { project_id: chooser.data.projects[0].id },
+    },
+    token,
+  );
 }
 
 async function startReport(token = issueWorkFormToken(scope, config)) {
-  const result = await exchange({ action: "INIT" }, token);
+  const result = await openWorkScreen(token);
   if (!workScreen) throw new Error("Missing work report screen");
   expect(result.screen).toBe(workScreen.id);
   const report = {
+    project_token: result.data.project_token,
     work_date: "2026-12-14",
     hours: "8",
     minutes: "15",
@@ -362,6 +388,59 @@ function complete(
     },
   };
 }
+
+it.each([scope.siteId, null])(
+  "opens the routing model's entry screen when one project is available (token site %s)",
+  async (siteId) => {
+    const token = issueWorkFormToken({ ...scope, siteId }, config);
+    const opened = await exchange({ action: "INIT" }, token);
+    const incoming = Object.values(flow.routing_model).flat();
+    expect(incoming).not.toContain(opened.screen);
+    expect(opened).toMatchObject({
+      screen: "PROJECT_SELECT",
+      data: { projects: [{ id: scope.siteId, title: "Testa projekts" }] },
+    });
+    expect(mockTx.analytics.findUnique).not.toHaveBeenCalled();
+  },
+);
+
+it("keeps an edit invitation on its own project at the entry screen", async () => {
+  captureDiary();
+  const report = await startReport();
+  const preview = await report.submit();
+  const receipt = await report.confirm(preview.data.confirmation);
+  const project = { id: scope.siteId, name: "Testa projekts", language: "lv" };
+  mockProjects.mockResolvedValue([
+    project,
+    { id: "another-pilot", name: "Otrs projekts", language: "lv" },
+  ]);
+  const edit = await sendWorkerMessage(
+    tap("button_reply", `sbstomme:edit:${receipt.data.diary_number}`),
+  );
+  const token = edit?.action.parameters?.flow_token;
+  if (!token) throw new Error("Missing edit invitation");
+  mockTx.sitediaryrecords.findFirst.mockClear();
+  mockTx.analytics.findUnique.mockClear();
+  const opened = await exchange({ action: "INIT" }, token);
+  expect(opened).toMatchObject({
+    screen: "PROJECT_SELECT",
+    data: { projects: [{ id: project.id, title: project.name }] },
+  });
+  const wrongProject = await exchange(
+    {
+      action: "data_exchange",
+      screen: "PROJECT_SELECT",
+      data: { project_id: "another-pilot" },
+    },
+    token,
+  );
+  expect(wrongProject).toMatchObject({
+    screen: "PROJECT_SELECT",
+    data: { show_error: true, projects: [{ id: project.id }] },
+  });
+  expect(mockTx.sitediaryrecords.findFirst).toHaveBeenCalledTimes(1);
+  expect(mockTx.analytics.findUnique).not.toHaveBeenCalled();
+});
 
 it("keeps MyOrg work and locations project-specific when one worker reports on the same day", async () => {
   const diary = captureDiary();
@@ -606,7 +685,7 @@ it("keeps MyOrg work and locations project-specific when one worker reports on t
   );
   const editToken = edit?.action.parameters?.flow_token;
   if (!editToken) throw new Error("Missing project B edit token");
-  expect(await exchange({ action: "INIT" }, editToken)).toMatchObject({
+  expect(await openWorkScreen(editToken)).toMatchObject({
     screen: "WORK_REPORT",
     data: { project: "MyOrg B", init_values: { count_quantity: 4 } },
   });
@@ -740,7 +819,9 @@ it.each(["pending", "approved while open", "approved during save"] as const)(
           close_label: "Atgriezties čatā",
         },
       });
-      expect(await exchange({ action: "INIT" }, editToken)).toEqual(edited);
+      expect(await exchange({ action: "INIT" }, editToken, 427)).toEqual({
+        error_msg: edited.data.message,
+      });
       expect(mockTx.sitediaryrecords.update).toHaveBeenCalledTimes(
         state === "approved during save" ? 1 : 0,
       );
@@ -804,11 +885,8 @@ it("creates a fresh report while a previous edit is unfinished or expired", asyn
     });
 
     jest.advanceTimersByTime(11 * 60_000);
-    expect(await exchange({ action: "INIT" }, editToken)).toMatchObject({
-      screen: "REPORT_UNAVAILABLE",
-      data: {
-        message: expect.stringMatching(/Labojuma laiks.*“Mani ieraksti”/),
-      },
+    expect(await exchange({ action: "INIT" }, editToken, 427)).toMatchObject({
+      error_msg: expect.stringMatching(/Labojuma laiks.*“Mani ieraksti”/),
     });
     const freshValues = { quantity: "7" };
     const freshPreview = await fresh.submit(freshValues);
@@ -984,9 +1062,9 @@ it("keeps list pages and edit links scoped to the current worker and pilot", asy
   expect(
     await sendWorkerMessage({ type: "text", text: { body: " IZVĒLNE " } }),
   ).toEqual(mainMenu);
-  expect(
-    await sendWorkerMessage(tap("button_reply", "sbstomme:help")),
-  ).toEqual(mainMenu);
+  expect(await sendWorkerMessage(tap("button_reply", "sbstomme:help"))).toEqual(
+    mainMenu,
+  );
   expect(
     await sendWorkerMessage(tap("button_reply", "sbstomme:list")),
   ).toMatchObject({
@@ -1477,11 +1555,35 @@ it("refuses expired or altered sessions even inside a signed Meta envelope", asy
   const expired = issueWorkFormToken(scope, config, Date.now() - 3_600_000);
   const altered = `${issueWorkFormToken(scope, config)}a`;
   for (const token of [expired, altered, "other-flow-token"]) {
-    expect((await exchange({ action: "INIT" }, token)).screen).toBe(
-      "REPORT_UNAVAILABLE",
-    );
+    expect(await exchange({ action: "INIT" }, token, 427)).toMatchObject({
+      error_msg: expect.stringContaining("Atveriet jaunu formu"),
+    });
   }
   expect(mockAccess).not.toHaveBeenCalled();
+});
+
+it("reports revoked access without returning an invalid initial screen", async () => {
+  mockProjects.mockResolvedValue([]);
+  expect(
+    await exchange({ action: "INIT" }, issueWorkFormToken(scope, config), 427),
+  ).toMatchObject({ error_msg: expect.stringContaining("Piekļuve projektam") });
+  expect(mockTx.analytics.findUnique).not.toHaveBeenCalled();
+});
+
+it("returns a retryable failure if the project list could not be loaded on opening", async () => {
+  mockProjects.mockRejectedValueOnce(
+    new Error("Catalog temporarily unavailable"),
+  );
+  const log = jest.spyOn(console, "error").mockImplementation(() => undefined);
+  try {
+    const token = issueWorkFormToken(scope, config);
+    await expect(exchange({ action: "INIT" }, token, 503)).resolves.toBeNull();
+    expect(await exchange({ action: "INIT" }, token)).toMatchObject({
+      screen: "PROJECT_SELECT",
+    });
+  } finally {
+    log.mockRestore();
+  }
 });
 
 it("answers the signed health check without a session and rejects unsigned requests", async () => {

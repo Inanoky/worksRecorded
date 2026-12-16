@@ -2,6 +2,7 @@
 import { getWorkspaceRouteContext } from "@/components/projects/workspace-access";
 import { requireForma2FlowAccess } from "@/flows/default-construction/backend/forma2-access";
 import { readAuthorizedForma2Results } from "@/flows/default-construction/backend/forma2-data-read";
+import { readApprovedProjectActor } from "@/flows/sbstomme-construction/access";
 import { GET } from "./route";
 
 jest.mock("@/components/projects/workspace-access", () => ({
@@ -13,6 +14,10 @@ jest.mock("@/flows/default-construction/backend/forma2-access", () => ({
 jest.mock("@/flows/default-construction/backend/forma2-data-read", () => ({
   readAuthorizedForma2Results: jest.fn(),
 }));
+jest.mock("@/flows/sbstomme-construction/access", () => ({
+  readApprovedProjectActor: jest.fn(),
+}));
+jest.mock("@/lib/utils/db", () => ({ prisma: {} }));
 
 const access = {
   descriptor: {
@@ -45,6 +50,7 @@ beforeEach(() => {
   jest.resetAllMocks();
   jest.mocked(getWorkspaceRouteContext).mockResolvedValue(access);
   jest.mocked(readAuthorizedForma2Results).mockResolvedValue(results);
+  jest.mocked(readApprovedProjectActor).mockResolvedValue(null);
 });
 
 it("reuses the project grant and passes its organization into the scoped result reader", async () => {
@@ -55,9 +61,11 @@ it("reuses the project grant and passes its organization into the scoped result 
     data: results,
     organizationLanguage: "lv",
     readOnly: true,
+    canDeleteImport: false,
   });
   expect(getWorkspaceRouteContext).toHaveBeenCalledWith("pilot");
   expect(requireForma2FlowAccess).not.toHaveBeenCalled();
+  expect(readApprovedProjectActor).not.toHaveBeenCalled();
   expect(readAuthorizedForma2Results).toHaveBeenCalledWith(
     "pilot",
     {
@@ -84,7 +92,11 @@ it("keeps the existing Forma 2 read rules on MyOrg projects outside the pilot", 
     descriptor: { ...access.descriptor, sbStommeRole: undefined },
   });
   jest.mocked(requireForma2FlowAccess).mockResolvedValue({ sbStomme: false });
-  expect((await read()).status).toBe(200);
+  const response = await read();
+  expect(response.status).toBe(200);
+  await expect(response.json()).resolves.toMatchObject({
+    canDeleteImport: false,
+  });
   expect(requireForma2FlowAccess).toHaveBeenCalledWith(
     "manager",
     "pilot",
@@ -100,3 +112,25 @@ it("keeps the existing Forma 2 read rules on MyOrg projects outside the pilot", 
   expect((await read()).status).toBe(403);
   expect(readAuthorizedForma2Results).toHaveBeenCalledTimes(1);
 });
+
+it.each(["project_manager", undefined] as const)(
+  "shows delete permissions for an approved project manager (%s)",
+  async (sbStommeRole) => {
+    jest.mocked(getWorkspaceRouteContext).mockResolvedValue({
+      ...access,
+      descriptor: { ...access.descriptor, sbStommeRole },
+    });
+    jest.mocked(readApprovedProjectActor).mockResolvedValue({
+      organizationId: "myorg",
+      actor: { role: "project_manager", siteId: "pilot", userId: "manager" },
+    });
+
+    const response = await read();
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      readOnly: false,
+      canDeleteImport: true,
+    });
+    expect(requireForma2FlowAccess).not.toHaveBeenCalled();
+  },
+);

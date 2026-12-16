@@ -30,7 +30,7 @@ export function SbStommeOwnerOverview({
           SB Stomme
         </p>
         <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
-          Projektu progress
+          Kopsavilkums
         </h1>
       </header>
 

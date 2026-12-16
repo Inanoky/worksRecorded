@@ -88,7 +88,6 @@ describe("dashboard navigation", () => {
 	});
 
 	it("renders global links according to permissions", () => {
-		mockPathname = "/dashboard/sites";
 		render(
 			<DashboardItems
 				organizationLanguage="en"
@@ -99,7 +98,7 @@ describe("dashboard navigation", () => {
 
 		expect(screen.getByRole("link", { name: "Projects" })).toHaveAttribute(
 			"href",
-			"/dashboard/sites",
+			"/dashboard",
 		);
 		expect(screen.getByRole("link", { name: "Projects" })).toHaveClass(
 			"border-green-300",
@@ -175,10 +174,11 @@ describe("dashboard navigation", () => {
 	});
 
 	it("hides permission-gated global links without access", () => {
-		render(<DashboardItems organizationLanguage="en" />);
+		render(<DashboardItems organizationLanguage="lv" />);
 
 		expect(screen.queryByRole("link", { name: "AI Evals" })).toBeNull();
 		expect(screen.queryByRole("link", { name: "Flow configs" })).toBeNull();
+		expect(screen.queryByRole("link", { name: "Kopsavilkums" })).toBeNull();
 	});
 
 	it("moves TGEM workspace links out of the primary navigation", () => {
@@ -201,7 +201,7 @@ describe("dashboard navigation", () => {
 		expect(screen.queryByRole("link", { name: "Invoices" })).toBeNull();
 		expect(screen.getByRole("link", { name: "Projects" })).toHaveAttribute(
 			"href",
-			"/dashboard/sites",
+			"/dashboard",
 		);
 	});
 
@@ -750,8 +750,8 @@ it("opens the selected project's main diary when switching from the standard dia
 	);
 });
 
-it("places Owner beside Forma 2 and keeps project navigation on the owner page", async () => {
-	mockPathname = "/dashboard/sites/sbstomme-owner/owner";
+it("places the organization summary beside Projects in desktop navigation", async () => {
+	mockPathname = "/dashboard/sites/sbstomme-owner/dashboard";
 	getProjectNavigationRuntimeForSiteMock.mockResolvedValue({
 		productionConfig: null,
 		flowModuleKey: FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION,
@@ -760,24 +760,40 @@ it("places Owner beside Forma 2 and keeps project navigation on the owner page",
 	render(
 		<ProjectProvider userId="sb-owner-nav">
 			<nav aria-label="Galvenā navigācija">
-				<DashboardItems organizationLanguage="lv" />
+				<DashboardItems organizationLanguage="lv" canAccessSbStommeOwner />
 			</nav>
 			<nav aria-label="Projekta navigācija">
-				<DashboardProjectNavigation
-					organizationLanguage="lv"
-					canAccessSbStommeOwner
-				/>
+				<DashboardProjectNavigation organizationLanguage="lv" />
 			</nav>
 		</ProjectProvider>,
 	);
 
 	const primary = within(screen.getByRole("navigation", { name: "Galvenā navigācija" }));
-	expect(primary.queryByRole("link", { name: /Owner|Īpašnieka skats/i })).toBeNull();
+	const summary = primary.getByRole("link", { name: "Kopsavilkums" });
+	expect(summary).toHaveAttribute("href", "/dashboard/owner");
+	expect(summary.previousElementSibling).toBe(primary.getByRole("link", { name: "Projekti" }));
 	const project = within(screen.getByRole("navigation", { name: "Projekta navigācija" }));
-	const owner = await project.findByRole("link", { name: "Īpašnieka skats" });
-	expect(owner).toHaveAttribute("href", "/dashboard/sites/sbstomme-owner/owner");
-	expect(owner).toHaveAttribute("aria-current", "page");
-	expect(owner.previousElementSibling).toBe(project.getByRole("link", { name: "Forma 2" }));
+	expect(await project.findByRole("link", { name: "Darbu žurnāls" })).toHaveAttribute("aria-current", "page");
+	expect(project.queryByRole("link", { name: "Kopsavilkums" })).toBeNull();
+});
+
+it.each([true, false])("shows the organization summary in mobile navigation for the approved role (%s)", async (allowed) => {
+	mockPathname = "/dashboard";
+	mockSearchParams = "";
+	render(
+		<ProjectProvider userId="sb-owner-mobile">
+			<MobileMenu organizationLanguage="lv" canAccessSbStommeOwner={allowed} />
+		</ProjectProvider>,
+	);
+	await userEvent.setup().click(screen.getByRole("button"));
+	const projects = await screen.findByRole("menuitem", { name: "Projekti" });
+	if (allowed) {
+		const summary = screen.getByRole("menuitem", { name: "Kopsavilkums" });
+		expect(summary).toHaveAttribute("href", "/dashboard/owner");
+		expect(summary.previousElementSibling).toBe(projects);
+	} else {
+		expect(screen.queryByRole("menuitem", { name: "Kopsavilkums" })).toBeNull();
+	}
 });
 
 it("shows Acts for the enabled FIMA project and preserves the Acts route when switching projects", async () => {

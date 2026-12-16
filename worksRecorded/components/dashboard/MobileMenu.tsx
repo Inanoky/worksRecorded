@@ -94,7 +94,12 @@ export function MobileMenu({
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger asChild>
-				<Button variant="ghost" size="icon" className="rounded-full">
+				<Button
+					variant="ghost"
+					size="icon"
+					className="rounded-full"
+					aria-label={labels.workspace}
+				>
 					<Menu className="h-5 w-5" />
 				</Button>
 			</DropdownMenuTrigger>
@@ -185,6 +190,7 @@ export function MobileMenu({
 						<DashboardSettingsLink
 							href={item.href}
 							prefetch={false}
+							aria-current={item.isActive ? "page" : undefined}
 							className={cn(
 								"flex w-full items-center gap-2",
 								item.isActive

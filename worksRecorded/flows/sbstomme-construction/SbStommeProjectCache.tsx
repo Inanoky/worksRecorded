@@ -21,6 +21,7 @@ export type SbStommeForma2Payload = {
   data: Awaited<ReturnType<typeof getDefaultConstructionForma2Results>>;
   organizationLanguage: string;
   readOnly: boolean;
+  canDeleteImport: boolean;
 };
 
 function createProjectCache<T>() {

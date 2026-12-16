@@ -18,7 +18,6 @@ import {
 	CardTitle,
 } from "@/components/ui/card";
 import { LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
-import { getSbStommeOwnerAccess } from "@/flows/sbstomme-construction/owner-access";
 import {
 	loadDashboardFlowModuleKey,
 	loadDashboardRequestData,
@@ -36,6 +35,9 @@ export default async function DashboardIndexPage({
 	searchParams: Promise<{ view?: string | string[] }>;
 }) {
 	const user = await requireUser();
+	const query = await searchParams;
+	if (query.view === "projects") redirect("/dashboard");
+
 	const dashboardData = await loadDashboardRequestData(user.id);
 	const dbUser = dashboardData.account;
 	const tour = (
@@ -47,15 +49,7 @@ export default async function DashboardIndexPage({
 	if (!tour.onboardingLanguageSelected) redirect("/dashboard/welcome/language");
 
 	const isSuperUser = dashboardData.isSuperUser;
-	const query = await searchParams;
-
 	const selectedOrganizationId = dbUser?.organizationId ?? null;
-	if (
-		(await getSbStommeOwnerAccess(user.id, selectedOrganizationId)) &&
-		query.view !== "projects"
-	) {
-		redirect("/dashboard/owner");
-	}
 	const selectedFlow = selectedOrganizationId
 		? isSuperUser
 			? await loadDashboardFlowModuleKey(selectedOrganizationId, false)

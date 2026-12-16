@@ -14,6 +14,7 @@ const mockSiteFindMany = jest.fn();
 const mockOrganizationFindUnique = jest.fn();
 const mockGetOrganizationIdByUserId = jest.fn();
 const mockLoadDashboardAccount = jest.fn();
+const mockGetSbStommeOwnerAccess = jest.fn();
 
 function setDashboardAccount(
 	organizationId = "org-1",
@@ -35,7 +36,11 @@ jest.mock("next/headers", () => ({
 	headers: async () => ({ get: () => "worksrecorded.com" }),
 }));
 jest.mock("@/components/dashboard/DashboardItems", () => ({
-	DashboardItems: () => <div>Dashboard items</div>,
+	DashboardItems: ({
+		canAccessSbStommeOwner,
+	}: { canAccessSbStommeOwner?: boolean }) => (
+		<div data-testid="desktop-summary" data-allowed={canAccessSbStommeOwner} />
+	),
 	DashboardProjectNavigation: ({
 		availableProjects = [],
 	}: {
@@ -49,10 +54,15 @@ jest.mock("@/components/dashboard/DashboardItems", () => ({
 jest.mock("@/components/dashboard/MobileMenu", () => ({
 	MobileMenu: ({
 		availableProjects = [],
+		canAccessSbStommeOwner,
 	}: {
 		availableProjects?: Array<{ id: string; name: string }>;
+		canAccessSbStommeOwner?: boolean;
 	}) => (
-		<div data-testid="mobile-projects">
+		<div
+			data-testid="mobile-projects"
+			data-summary-allowed={canAccessSbStommeOwner}
+		>
 			{availableProjects.map(({ name }) => name).join(",")}
 		</div>
 	),
@@ -115,6 +125,10 @@ jest.mock("@/components/joyride/user-tour-action", () => ({
 }));
 jest.mock("@/lib/ai-evals/local-gate", () => ({
 	isAiEvalUiEnabled: () => false,
+}));
+jest.mock("@/flows/sbstomme-construction/owner-access", () => ({
+	getSbStommeOwnerAccess: (...args: unknown[]) =>
+		mockGetSbStommeOwnerAccess(...args),
 }));
 jest.mock("@/lib/dashboard-i18n", () => ({
 	getDashboardMessages: () => ({ logOut: "Log out" }),
@@ -238,6 +252,28 @@ describe("DashboardLayout project visibility", () => {
 		);
 		expect(mockLoadTgemAccessScope).not.toHaveBeenCalled();
 	});
+
+	it.each([true, false])(
+		"passes verified Kopsavilkums access to both menus (%s)",
+		async (allowed) => {
+			mockResolveFlowModuleKeyForRuntime.mockResolvedValue("default-construction");
+			mockGetSbStommeOwnerAccess.mockResolvedValue(
+				allowed ? { organizationId: "org-1" } : null,
+			);
+
+			render(await DashboardLayout({ children: <div>Page</div> }));
+
+			expect(mockGetSbStommeOwnerAccess).toHaveBeenCalledWith("user-1", "org-1");
+			expect(screen.getByTestId("desktop-summary")).toHaveAttribute(
+				"data-allowed",
+				String(allowed),
+			);
+			expect(screen.getByTestId("mobile-projects")).toHaveAttribute(
+				"data-summary-allowed",
+				String(allowed),
+			);
+		},
+	);
 
 	it("preserves unrestricted project visibility for global superusers", async () => {
 		mockIsSuperUserId.mockReturnValue(true);

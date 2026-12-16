@@ -1,18 +1,21 @@
-import { render, screen } from "@testing-library/react";
+import { redirect } from "next/navigation";
 import { getWorkspaceAccess } from "@/components/projects/workspace-access";
-import { getSbStommeOwnerProjects } from "@/flows/sbstomme-construction/owner-data";
+import { getSbStommeOwnerAccess } from "@/flows/sbstomme-construction/owner-access";
 import ProjectOwnerPage from "./page";
 
 jest.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("not found");
   },
+  redirect: jest.fn((path: string) => {
+    throw new Error(`redirect ${path}`);
+  }),
 }));
 jest.mock("@/components/projects/workspace-access", () => ({
   getWorkspaceAccess: jest.fn(),
 }));
-jest.mock("@/flows/sbstomme-construction/owner-data", () => ({
-  getSbStommeOwnerProjects: jest.fn(),
+jest.mock("@/flows/sbstomme-construction/owner-access", () => ({
+  getSbStommeOwnerAccess: jest.fn(),
 }));
 
 const workspace = {
@@ -26,25 +29,27 @@ const workspace = {
 const params = Promise.resolve({ siteId: workspace.siteId });
 
 beforeEach(() => {
-  jest.resetAllMocks();
+  jest.clearAllMocks();
   jest.mocked(getWorkspaceAccess).mockResolvedValue(workspace);
+  jest.mocked(getSbStommeOwnerAccess).mockResolvedValue(null);
 });
 
-it("opens the organization owner's overview in the selected project's route", async () => {
-  jest.mocked(getSbStommeOwnerProjects).mockResolvedValue([]);
-  render(await ProjectOwnerPage({ params }));
-  expect(
-    screen.getByRole("heading", { name: "Projektu progress" }),
-  ).toBeVisible();
+it("redirects an approved project manager to the organization summary", async () => {
+  jest
+    .mocked(getSbStommeOwnerAccess)
+    .mockResolvedValue({ organizationId: "myorg" });
+  await expect(ProjectOwnerPage({ params })).rejects.toThrow(
+    "redirect /dashboard/owner",
+  );
+  expect(redirect).toHaveBeenCalledWith("/dashboard/owner");
   expect(getWorkspaceAccess).toHaveBeenCalledWith("pilot");
-  expect(getSbStommeOwnerProjects).toHaveBeenCalledWith("owner", "myorg");
+  expect(getSbStommeOwnerAccess).toHaveBeenCalledWith("owner", "myorg");
 });
 
 it("requires owner access even when the user can open the selected project", async () => {
   jest
     .mocked(getWorkspaceAccess)
     .mockResolvedValue({ ...workspace, sbStommeRole: "foreman" });
-  jest.mocked(getSbStommeOwnerProjects).mockResolvedValue(null);
   await expect(ProjectOwnerPage({ params })).rejects.toThrow("not found");
 });
 
@@ -53,5 +58,5 @@ it("denies opening the owner route in a different project flow", async () => {
     .mocked(getWorkspaceAccess)
     .mockResolvedValue({ ...workspace, flowModuleKey: "default-construction" });
   await expect(ProjectOwnerPage({ params })).rejects.toThrow("not found");
-  expect(getSbStommeOwnerProjects).not.toHaveBeenCalled();
+  expect(getSbStommeOwnerAccess).not.toHaveBeenCalled();
 });

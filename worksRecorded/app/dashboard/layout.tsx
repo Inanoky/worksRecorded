@@ -266,6 +266,7 @@ export default async function DashboardLayout({
 									organizationLanguage={organizationLanguage}
 									canAccessAiEvals={canAccessAiEvals}
 									canAccessFlowConfigAdmin={canAccessFlowConfigs}
+									canAccessSbStommeOwner={canAccessSbStommeOwner}
 									flowModuleKey={flowModuleKey}
 								/>
 							</nav>
@@ -332,7 +333,6 @@ export default async function DashboardLayout({
 						organizationLanguage={organizationLanguage}
 						canAccessAiEvals={canAccessAiEvals}
 						canAccessFlowConfigAdmin={canAccessFlowConfigs}
-						canAccessSbStommeOwner={canAccessSbStommeOwner}
 						flowModuleKey={flowModuleKey}
 						constructionBootstrapClickOnly={
 							flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION &&

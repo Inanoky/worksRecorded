@@ -9,6 +9,9 @@ export async function POST(request: Request) {
   );
   return new Response(body, {
     status,
-    headers: { "Content-Type": "text/plain", "Cache-Control": "no-store" },
+    headers: {
+      "Content-Type": status === 427 ? "application/json" : "text/plain",
+      "Cache-Control": "no-store",
+    },
   });
 }

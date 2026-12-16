@@ -54,7 +54,11 @@ function Forma2Page({ siteId, role }: Props) {
 
   return (
     <Forma2RefreshContext.Provider value={reload}>
-      <DefaultConstructionForma2View siteId={siteId} {...data} />
+      <DefaultConstructionForma2View
+        siteId={siteId}
+        {...data}
+        canDeleteImport={data.canDeleteImport === true}
+      />
     </Forma2RefreshContext.Provider>
   );
 }

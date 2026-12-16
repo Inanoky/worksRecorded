@@ -170,10 +170,12 @@ export function DefaultConstructionForma2Import({
 	siteId,
 	organizationLanguage,
 	document,
+	canDeleteImport = true,
 }: {
 	siteId: string;
 	organizationLanguage?: string | null;
 	document: DocumentMetadata;
+	canDeleteImport?: boolean;
 }) {
 	const t = getForma2AnalyticsCopy(organizationLanguage);
 	const refreshForma2 = useForma2Refresh(siteId);
@@ -393,7 +395,7 @@ export function DefaultConstructionForma2Import({
 						)}
 						{parsing ? t.analyzing : document ? t.replaceFile : t.chooseFile}
 					</Button>
-					{document ? (
+					{document && canDeleteImport ? (
 						<Button
 							variant="ghost"
 							className="text-destructive"

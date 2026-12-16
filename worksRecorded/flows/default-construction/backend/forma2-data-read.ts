@@ -59,7 +59,7 @@ import {
 	readSectionMappingSource,
 	sectionMappingOriginalPhotos,
 } from "../lib/section-mapping-source";
-import { requireForma2FlowAccess } from "./forma2-access";
+import { type Forma2Access, requireForma2FlowAccess } from "./forma2-access";
 
 export function text(value: unknown, maxLength = 500) {
 	return String(value ?? "")
@@ -81,7 +81,7 @@ export function nonNegative(value: unknown) {
 
 export async function requireDefaultConstructionSite(
 	siteId: string,
-	sbStommeAccess?: "read" | "write",
+	sbStommeAccess?: Forma2Access,
 ) {
 	const user = await requireUser();
 	const site = await orgCheck(user.id, siteId);

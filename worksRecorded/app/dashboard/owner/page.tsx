@@ -6,7 +6,7 @@ import { loadDashboardAccount } from "@/lib/dashboard/dashboard-request-data";
 import { requireUser } from "@/lib/utils/requireUser";
 
 export const metadata: Metadata = {
-	title: "SB Stomme projektu progress | WorksRecorded",
+	title: "SB Stomme kopsavilkums | WorksRecorded",
 };
 
 export default async function SbStommeOwnerPage() {

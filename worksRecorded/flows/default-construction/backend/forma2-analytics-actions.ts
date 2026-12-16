@@ -1604,7 +1604,7 @@ export async function updateDefaultConstructionForma2ContractPosition(args: {
 }
 
 export async function clearDefaultConstructionForma2Import(siteId: string) {
-	await requireDefaultConstructionSite(siteId, "write");
+	await requireDefaultConstructionSite(siteId, "delete");
 	const result = await prisma.$transaction(
 		async (tx) => {
 			const [analyticsRow, site] = await Promise.all([
