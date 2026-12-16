@@ -112,12 +112,12 @@ beforeEach(() => {
 	});
 });
 
-it("suggests project suppliers, accepts new text, and applies the supplier only when selected", async () => {
+it("lists project suppliers even with an existing supplier, accepts new text, and applies the supplier only when selected", async () => {
 	const input = props();
 	input.showSpendInsights = true;
 	input.fetchSupplierNames = jest
 		.fn()
-		.mockResolvedValue(["Supplier from another page"]);
+		.mockResolvedValue(["Supplier", "Supplier from another page"]);
 	jest
 		.mocked(input.getSourcePhotoPositionCount)
 		.mockResolvedValue({ positionCount: 5 });
@@ -132,16 +132,16 @@ it("suggests project suppliers, accepts new text, and applies the supplier only 
 	fireEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
 	const dialog = screen.getByRole("dialog", { name: "Edit material" });
 	const supplier = within(dialog).getByLabelText("Supplier");
-	await waitFor(() => {
-		const suggestions = document.getElementById(supplier.getAttribute("list") ?? "");
-		expect(
-			suggestions?.querySelector('option[value="Supplier from another page"]'),
-		).toBeInTheDocument();
-	});
-	expect(input.fetchSupplierNames).toHaveBeenCalledWith("site");
-	const applySupplier = within(dialog).getByRole("checkbox", {
+	expect(supplier).toHaveValue("Supplier");
+	const applySupplier = await within(dialog).findByRole("checkbox", {
 		name: "Apply supplier to all 5 invoice lines",
 	});
+	fireEvent.keyDown(within(dialog).getByRole("button", { name: "Choose supplier" }), { key: "Enter" });
+	const offPageSupplier = await screen.findByRole("menuitem", { name: "Supplier from another page" });
+	expect(within(screen.getByRole("menu")).getByText("Supplier", { exact: true })).toBeVisible();
+	fireEvent.click(offPageSupplier);
+	expect(supplier).toHaveValue("Supplier from another page");
+	expect(input.fetchSupplierNames).toHaveBeenCalledWith("site");
 	expect(applySupplier).not.toBeChecked();
 	fireEvent.change(supplier, { target: { value: "New typed supplier" } });
 	fireEvent.click(applySupplier);
@@ -268,7 +268,7 @@ it("restores the unfiltered page after a filter is cleared", async () => {
 	expect(input.exportMaterials).not.toHaveBeenCalled();
 });
 
-it("filters by suppliers from the full analytics list and accepts custom values", async () => {
+it("filters by suppliers from the local inventory and accepts custom values", () => {
 	const input = props();
 	input.showSpendInsights = true;
 	input.materials = materials.map((material, index) => ({
@@ -290,19 +290,12 @@ it("filters by suppliers from the full analytics list and accepts custom values"
 
 	fireEvent.click(screen.getByRole("button", { name: "Filters" }));
 	const supplierInput = screen.getByLabelText("Supplier");
-	const supplierList = document.getElementById(
-		supplierInput.getAttribute("list") ?? "",
-	);
-	expect(supplierInput).toHaveAttribute("list");
-	expect(supplierList?.querySelectorAll("option")).toHaveLength(3);
-	expect(
-		supplierList?.querySelector('option[value="No supplier"]'),
-	).not.toBeNull();
-	expect(
-		supplierList?.querySelector('option[value="Supplier B"]'),
-	).not.toBeNull();
-
-	fireEvent.click(screen.getByRole("button", { name: /Supplier A/ }));
+	fireEvent.keyDown(screen.getByRole("button", { name: "Choose supplier" }), { key: "Enter" });
+	expect(screen.getAllByRole("menuitem")).toHaveLength(3);
+	expect(screen.getByRole("menuitem", { name: "No supplier" })).toBeVisible();
+	expect(screen.getByRole("menuitem", { name: "Supplier B" })).toBeVisible();
+	fireEvent.click(screen.getByRole("menuitem", { name: "Supplier A" }));
+	expect(supplierInput).toHaveValue("Supplier A");
 	expect(input.exportMaterials).not.toHaveBeenCalled();
 
 	fireEvent.change(supplierInput, { target: { value: "Custom supplier" } });
@@ -401,12 +394,24 @@ it("requests missing suppliers beyond the first server page", async () => {
 it("shows the missing supplier option in Latvian", () => {
 	render(<MaterialsTableClient {...props()} organizationLanguage="lv" />);
 	fireEvent.click(screen.getByRole("button", { name: "Filtri" }));
-	const supplier = screen.getByLabelText("Piegādātājs") as HTMLInputElement;
-	expect(
-		supplier.list?.querySelector('option[value="Nav piegādātāja"]'),
-	).not.toBeNull();
-	fireEvent.change(supplier, { target: { value: "Nav piegādātāja" } });
-	expect(supplier).toHaveValue("Nav piegādātāja");
+	fireEvent.keyDown(screen.getByRole("button", { name: "Izvēlēties piegādātāju" }), { key: "Enter" });
+	fireEvent.click(screen.getByRole("menuitem", { name: "Nav piegādātāja" }));
+	expect(screen.getByLabelText("Piegādātājs")).toHaveValue("Nav piegādātāja");
+});
+
+it("offers all project suppliers in the warehouse filter even when a supplier is selected", async () => {
+	const input = props();
+	input.showSpendInsights = true;
+	input.fetchSupplierNames = jest.fn().mockResolvedValue(["Supplier", "Supplier without spending on another page"]);
+	render(<MaterialsTableClient {...input} />);
+	fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+	const supplier = screen.getByLabelText("Supplier");
+	fireEvent.change(supplier, { target: { value: "Supplier" } });
+	fireEvent.keyDown(screen.getByRole("button", { name: "Choose supplier" }), { key: "Enter" });
+	fireEvent.click(await screen.findByRole("menuitem", { name: "Supplier without spending on another page" }));
+	expect(supplier).toHaveValue("Supplier without spending on another page");
+	expect(input.fetchSupplierNames).toHaveBeenCalledTimes(1);
+	expect(input.fetchSupplierNames).toHaveBeenCalledWith("site");
 });
 
 it("shows an inline clear button for the invoice number dropdown", () => {
@@ -487,19 +492,9 @@ it("replaces supplier options when the warehouse site changes", async () => {
 	};
 	rerender(<MaterialsTableClient key={secondSite.siteId} {...secondSite} />);
 	fireEvent.click(screen.getByRole("button", { name: "Filters" }));
-
-	await waitFor(() => {
-		const supplierInput = screen.getByLabelText("Supplier");
-		const supplierList = document.getElementById(
-			supplierInput.getAttribute("list") ?? "",
-		);
-		expect(
-			supplierList?.querySelector('option[value="Site A supplier"]'),
-		).toBeNull();
-		expect(
-			supplierList?.querySelector('option[value="Site B supplier"]'),
-		).not.toBeNull();
-	});
+	fireEvent.keyDown(screen.getByRole("button", { name: "Choose supplier" }), { key: "Enter" });
+	expect(await screen.findByRole("menuitem", { name: "Site B supplier" })).toBeVisible();
+	expect(screen.queryByRole("menuitem", { name: "Site A supplier" })).not.toBeInTheDocument();
 });
 
 it("replaces supplier options when refreshed analytics changes in a mounted warehouse", async () => {
@@ -539,18 +534,9 @@ it("replaces supplier options when refreshed analytics changes in a mounted ware
 	};
 	rerender(<MaterialsTableClient {...refreshedInput} />);
 
-	await waitFor(() => {
-		const supplierInput = screen.getByLabelText("Supplier");
-		const supplierList = document.getElementById(
-			supplierInput.getAttribute("list") ?? "",
-		);
-		expect(
-			supplierList?.querySelector('option[value="Old supplier"]'),
-		).toBeNull();
-		expect(
-			supplierList?.querySelector('option[value="New supplier"]'),
-		).not.toBeNull();
-	});
+	fireEvent.keyDown(screen.getByRole("button", { name: "Choose supplier" }), { key: "Enter" });
+	expect(await screen.findByRole("menuitem", { name: "New supplier" })).toBeVisible();
+	expect(screen.queryByRole("menuitem", { name: "Old supplier" })).not.toBeInTheDocument();
 });
 
 it("does not refetch retained warehouse data when its project becomes active again", () => {
@@ -571,7 +557,7 @@ it("does not refetch retained warehouse data when its project becomes active aga
 	expect(input.exportMaterials).not.toHaveBeenCalled();
 });
 
-it("keeps retained projects bound to their own supplier and invoice datalists", () => {
+it("keeps retained projects bound to their own supplier options and invoice suggestions", () => {
 	const siteA = props();
 	siteA.siteId = "site-a";
 	siteA.showSpendInsights = true;
@@ -623,12 +609,6 @@ it("keeps retained projects bound to their own supplier and invoice datalists", 
 	for (const root of [siteARoot, siteBRoot]) {
 		fireEvent.click(within(root).getByText("Filters", { exact: true }));
 	}
-	const siteASupplierInput = siteARoot.querySelector<HTMLInputElement>(
-		'input[id="warehouse-supplier-name"]',
-	);
-	const siteBSupplierInput = siteBRoot.querySelector<HTMLInputElement>(
-		'input[id="warehouse-supplier-name"]',
-	);
 	const siteAInvoiceInput = siteARoot.querySelector<HTMLInputElement>(
 		'input[id="warehouse-invoice-number"]',
 	);
@@ -636,20 +616,16 @@ it("keeps retained projects bound to their own supplier and invoice datalists", 
 		'input[id="warehouse-invoice-number"]',
 	);
 
-	expect(siteASupplierInput?.list?.id).not.toBe(siteBSupplierInput?.list?.id);
 	expect(siteAInvoiceInput?.list?.id).not.toBe(siteBInvoiceInput?.list?.id);
-	expect(
-		siteBSupplierInput?.list?.querySelector('option[value="Site A supplier"]'),
-	).toBeNull();
-	expect(
-		siteBSupplierInput?.list?.querySelector('option[value="Site B supplier"]'),
-	).not.toBeNull();
 	expect(
 		siteBInvoiceInput?.list?.querySelector('option[value="SITE-A-INVOICE"]'),
 	).toBeNull();
 	expect(
 		siteBInvoiceInput?.list?.querySelector('option[value="SITE-B-INVOICE"]'),
 	).not.toBeNull();
+	fireEvent.keyDown(within(siteBRoot).getByRole("button", { name: "Choose supplier" }), { key: "Enter" });
+	expect(screen.getByRole("menuitem", { name: "Site B supplier" })).toBeVisible();
+	expect(screen.queryByRole("menuitem", { name: "Site A supplier" })).not.toBeInTheDocument();
 });
 
 it("fetches only missing material pages and reuses page one and page two", async () => {

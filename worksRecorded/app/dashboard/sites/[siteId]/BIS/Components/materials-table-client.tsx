@@ -363,6 +363,54 @@ function getSupplierOptions(insights?: WarehouseSpendInsights) {
     .filter(Boolean)
 }
 
+function WarehouseSupplierDropdown({
+  label,
+  options,
+  status,
+  missingLabel,
+  onSelect,
+}: {
+  label: string
+  options: string[]
+  status?: string
+  missingLabel?: string
+  onSelect: (supplier: string) => void
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={label}
+          className="absolute right-0.5 top-1/2 size-7 -translate-y-1/2 text-muted-foreground"
+        >
+          <ChevronDown className="size-4" aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        className="max-h-[min(16rem,var(--radix-dropdown-menu-content-available-height))] max-w-[calc(100vw-2rem)] min-w-48"
+      >
+        {missingLabel ? (
+          <DropdownMenuItem onSelect={() => onSelect(WAREHOUSE_SUPPLIER_FILTER_MISSING)}>
+            {missingLabel}
+          </DropdownMenuItem>
+        ) : null}
+        {options.map((supplier) => (
+          <DropdownMenuItem key={supplier} onSelect={() => onSelect(supplier)}>
+            {supplier}
+          </DropdownMenuItem>
+        ))}
+        {status ? (
+          <output className="block px-2 py-1.5 text-sm text-muted-foreground">{status}</output>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
 function formatMoney(value: number | null) {
   if (value == null) return "—"
   return new Intl.NumberFormat("en-GB", {
@@ -563,7 +611,7 @@ export default function MaterialsTableClient({
   const workspaceActive = useWorkspaceActive()
   const linkedMaterialId = useSearchParams()?.get("materialId")
   const invoiceNumberListId = React.useId()
-  const supplierNameListId = React.useId()
+  const supplierFilterId = React.useId()
   const editSupplierId = React.useId()
   const language = normalizeOrganizationLanguage(organizationLanguage)
   const t = getWarehouseUiMessages(language)
@@ -644,7 +692,7 @@ export default function MaterialsTableClient({
   const [applyDatesToSourcePhotoPositions, setApplyDatesToSourcePhotoPositions] = React.useState(false)
   const [applySupplierToSourcePhotoPositions, setApplySupplierToSourcePhotoPositions] = React.useState(false)
   const [sourcePhotoPositionCount, setSourcePhotoPositionCount] = React.useState<number | null>(null)
-  const [projectSupplierNames, setProjectSupplierNames] = React.useState<{ siteId: string; names: string[] } | null>(null)
+  const [projectSupplierNames, setProjectSupplierNames] = React.useState<{ siteId: string; names: string[] | null } | null>(null)
   const [includeDeliveryNotePhoto, setIncludeDeliveryNotePhoto] = React.useState(true)
   const [modalSourcePhoto, setModalSourcePhoto] = React.useState<string | null>(null)
   const editRecordIdRef = React.useRef<string | null>(null)
@@ -669,23 +717,33 @@ export default function MaterialsTableClient({
     agreementAttachment: DraftMaterialAttachment[]
   } | null>(null)
   const sendingBisRecordId = editSaveLoading && editModalMode === "confirm-send" ? editDraft?.id : null
-  const editSupplierOptions = React.useMemo(() =>
-    getWarehouseSupplierNames([
-      ...(projectSupplierNames?.siteId === siteId ? projectSupplierNames.names : []),
+  const loadedSupplierNames = projectSupplierNames?.siteId === siteId ? projectSupplierNames.names : undefined
+  const supplierOptions = React.useMemo(() => {
+    if (!showSpendInsights) return []
+    return loadedSupplierNames ?? getWarehouseSupplierNames([
       ...rows.map((row) => row.supplierName),
-    ]),
-  [projectSupplierNames, rows, siteId])
+      ...(fetchSupplierNames ? getSupplierOptions(initialPagination.spendInsights) : []),
+    ])
+  }, [fetchSupplierNames, initialPagination.spendInsights, loadedSupplierNames, rows, showSpendInsights])
+  let supplierStatus: string | undefined
+  if (loadedSupplierNames === null) supplierStatus = t.supplierLoadFailed
+  else if (fetchSupplierNames && loadedSupplierNames === undefined) supplierStatus = t.loading
+  else if (showSpendInsights && supplierOptions.length === 0) supplierStatus = t.noSuppliers
+  const supplierControlsVisible = editModalOpen || filtersOpen || !isDefaultConstructionFlow
 
   React.useEffect(() => {
-    if (!editModalOpen || !showSpendInsights || !fetchSupplierNames || projectSupplierNames?.siteId === siteId) return
+    if (!supplierControlsVisible || !workspaceActive || !showSpendInsights || !fetchSupplierNames || loadedSupplierNames !== undefined) return
     let active = true
     void fetchSupplierNames(siteId).then((names) => {
       if (active) setProjectSupplierNames({ siteId, names })
     }).catch((error) => {
-      console.warn("[Warehouse] Supplier suggestions could not be loaded", error)
+      if (active) {
+        setProjectSupplierNames({ siteId, names: null })
+        console.warn("[Warehouse] Supplier suggestions could not be loaded", error)
+      }
     })
     return () => { active = false }
-  }, [editModalOpen, fetchSupplierNames, projectSupplierNames, showSpendInsights, siteId])
+  }, [fetchSupplierNames, loadedSupplierNames, showSpendInsights, siteId, supplierControlsVisible, workspaceActive])
 
   const bisConfigurations = React.useMemo(
     () => configurations.filter((configuration) => configuration.source !== "organization_template"),
@@ -759,6 +817,7 @@ export default function MaterialsTableClient({
   React.useEffect(() => {
     setRows(materials)
     setServerPage({ ...initialPagination, rows: materials })
+    setProjectSupplierNames(null)
     if (!fetchMaterialsPage) setInvoiceRefreshKey((value) => value + 1)
     pageCache.current.clear(); invoicePages.current.clear(); invoiceRows.current.clear()
     pageCache.current.seed(warehousePageKey({ page: initialPagination.page, pageSize: initialPagination.pageSize, search: "", invoiceNumber: "", status: "all", configFilter: "all", sortBy: "default", forma2Assignment: forma2Enabled ? "all" : undefined }), { ...initialPagination, rows: materials })
@@ -914,6 +973,7 @@ export default function MaterialsTableClient({
     if (!fetchMaterialsPage) return
     const invalidate = (event: Event) => {
       if ((event as CustomEvent<{siteId: string}>).detail?.siteId !== siteId) return
+      setProjectSupplierNames(null)
       pageCache.current.clear(); invoicePages.current.clear(); invoiceRows.current.clear()
       setInvoiceRefreshKey((value) => value + 1)
       if (workspaceActive) void loadWarehousePage()
@@ -1444,6 +1504,7 @@ export default function MaterialsTableClient({
     try {
       const bisBackedRowsCount = rows.filter((row) => selectedRowIds.includes(row.id) && !!row.BISId).length
       const { deletedIds } = await deleteRecords(siteId, selectedRowIds)
+      setProjectSupplierNames(null)
       setRows((current) => current.filter((row) => !deletedIds.includes(row.id)))
       setSelectedRowIds((current) => current.filter((id) => !deletedIds.includes(id)))
       toast.success(toastMessages.recordsDeleted(deletedIds.length))
@@ -1481,6 +1542,7 @@ export default function MaterialsTableClient({
         targetSiteId: target.id,
         recordIds: selectedRowIds,
       })
+      setProjectSupplierNames(null)
       setRows((current) => current.filter((row) => !result.movedIds.includes(row.id)))
       setSelectedRowIds([])
       setMoveDialogOpen(false)
@@ -1710,14 +1772,6 @@ export default function MaterialsTableClient({
       sensitivity: "base",
     })),
     [invoiceNumberOptions, language],
-  )
-  const visibleSupplierOptions = React.useMemo(
-    () => getSupplierOptions(pagination.spendInsights).sort((left, right) => left.localeCompare(
-      right,
-      language === "lv" ? "lv" : "en",
-      { sensitivity: "base" },
-    )),
-    [language, pagination.spendInsights],
   )
   const hasActiveFilters = filtersActive
   const activeFilterCount = [
@@ -2236,7 +2290,7 @@ export default function MaterialsTableClient({
 
           <div className="space-y-1.5">
             <label
-              htmlFor="warehouse-supplier-name"
+              htmlFor={supplierFilterId}
               className="block text-xs font-medium text-muted-foreground"
             >
               {t.supplier}
@@ -2253,23 +2307,23 @@ export default function MaterialsTableClient({
                 </button>
               ) : null}
               <Input
-                id="warehouse-supplier-name"
-                list={supplierNameListId}
+                id={supplierFilterId}
                 value={supplierFilter === WAREHOUSE_SUPPLIER_FILTER_MISSING ? t.noSupplier : supplierFilter}
                 onChange={(event) => changeSupplierFilter(
                   event.target.value === t.noSupplier ? WAREHOUSE_SUPPLIER_FILTER_MISSING : event.target.value,
                 )}
                 placeholder={t.supplier}
-                className={supplierFilter ? "pr-14" : undefined}
+                className={supplierFilter ? "pr-14" : "pr-8"}
                 autoComplete="off"
               />
+              <WarehouseSupplierDropdown
+                label={t.chooseSupplier}
+                options={supplierOptions}
+                status={supplierStatus}
+                missingLabel={t.noSupplier}
+                onSelect={changeSupplierFilter}
+              />
             </div>
-            <datalist id={supplierNameListId}>
-              <option value={t.noSupplier} />
-              {visibleSupplierOptions.map((supplier) => (
-                <option key={supplier} value={supplier} />
-              ))}
-            </datalist>
           </div>
 
           <div className="grid min-w-0 grid-cols-2 gap-3 md:col-span-2 xl:col-span-1">
@@ -2432,6 +2486,7 @@ export default function MaterialsTableClient({
                 key={siteId}
                 siteId={siteId}
                 onCreated={() => {
+                  setProjectSupplierNames(null)
                   setInvoiceRefreshKey((key) => key + 1)
                   void loadWarehousePage()
                 }}
@@ -3190,17 +3245,23 @@ export default function MaterialsTableClient({
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="space-y-1">
                     <label htmlFor={editSupplierId} className="text-xs font-medium text-muted-foreground">{t.supplier}</label>
-                    <Input
-                      id={editSupplierId}
-                      list={`${editSupplierId}-options`}
-                      value={editDraft.supplierName ?? ""}
-                      onChange={(event) => setEditDraft({ ...editDraft, supplierName: event.target.value || null })}
-                      placeholder={t.supplier}
-                      maxLength={160}
-                    />
-                    <datalist id={`${editSupplierId}-options`}>
-                      {editSupplierOptions.map((name) => <option key={name} value={name} />)}
-                    </datalist>
+                    <div className="relative">
+                      <Input
+                        id={editSupplierId}
+                        value={editDraft.supplierName ?? ""}
+                        onChange={(event) => setEditDraft({ ...editDraft, supplierName: event.target.value || null })}
+                        placeholder={t.supplier}
+                        className="pr-8"
+                        autoComplete="off"
+                        maxLength={160}
+                      />
+                      <WarehouseSupplierDropdown
+                        label={t.chooseSupplier}
+                        options={supplierOptions}
+                        status={supplierStatus}
+                        onSelect={(supplierName) => setEditDraft({ ...editDraft, supplierName })}
+                      />
+                    </div>
                     {showSupplierPhotoOption && sourcePhotoPositionCount != null ? (
                       <div className="flex items-start gap-2 pt-2">
                         <Checkbox

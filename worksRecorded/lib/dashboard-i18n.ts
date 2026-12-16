@@ -273,6 +273,9 @@ type WarehouseUiMessages = {
   topSuppliers: string;
   monthlySpend: string;
   noSupplier: string;
+  chooseSupplier: string;
+  noSuppliers: string;
+  supplierLoadFailed: string;
   refresh: string;
   exportToExcel: string;
   status: string;
@@ -1130,6 +1133,9 @@ const WAREHOUSE_UI_MESSAGES: Record<OrganizationLanguage, WarehouseUiMessages> =
     topSuppliers: "Top suppliers",
     monthlySpend: "Monthly spend",
     noSupplier: "No supplier",
+    chooseSupplier: "Choose supplier",
+    noSuppliers: "No suppliers in this project.",
+    supplierLoadFailed: "Could not load all project suppliers.",
     refresh: "Refresh",
     exportToExcel: "Export to Excel",
     status: "Status",
@@ -1287,6 +1293,9 @@ const WAREHOUSE_UI_MESSAGES: Record<OrganizationLanguage, WarehouseUiMessages> =
     topSuppliers: "Lielākie piegādātāji",
     monthlySpend: "Izmaksas pa mēnešiem",
     noSupplier: "Nav piegādātāja",
+    chooseSupplier: "Izvēlēties piegādātāju",
+    noSuppliers: "Šajā projektā nav piegādātāju.",
+    supplierLoadFailed: "Neizdevās ielādēt visus projekta piegādātājus.",
     refresh: "Atjaunot",
     exportToExcel: "Eksportēt uz Excel",
     status: "Statuss",
