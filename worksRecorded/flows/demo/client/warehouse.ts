@@ -10,6 +10,11 @@ import {
 import type { BisDiaryLink } from "@/lib/bis/diary-send-options";
 import { manualMaterialSchema } from "@/lib/bis/manual-material";
 import { queryClientWarehouseMaterials } from "@/lib/bis/warehouse-client-query";
+import {
+	getWarehousePhotoChanges,
+	normalizeWarehouseSupplierName,
+	type WarehouseMaterialDetails,
+} from "@/lib/bis/warehouse-material-details";
 import { DEMO_SITE_ID } from "../constants";
 import { demoBisRequest } from "./bis";
 import { getData, type LocalData, saveLocal } from "./store";
@@ -135,6 +140,25 @@ function warehouseDetails(source: MaterialSource) {
 	return details;
 }
 
+function applyMaterialDetails(
+	source: MaterialSource,
+	input: WarehouseMaterialDetails,
+) {
+	const details = warehouseDetails(source);
+	if (input.name !== undefined) source.label = input.name ?? "";
+	if (input.cost !== undefined) source.actualCost = input.cost;
+	if (input.materialDate !== undefined)
+		source.date = input.materialDate?.toISOString() ?? null;
+	if (input.measurementUnit !== undefined)
+		source.unit = input.measurementUnit ?? "";
+	if (input.invoiceDate !== undefined)
+		details.invoiceDate = input.invoiceDate?.toISOString() ?? null;
+	if (input.supplierName !== undefined)
+		source.supplierName = normalizeWarehouseSupplierName(input.supplierName);
+	source.secondaryLabel = sourceLabel(source);
+	source.invoiceLabel = source.secondaryLabel;
+}
+
 function invoiceGroup(row: MaterialRow, rows: MaterialRow[]) {
 	if (row.importBatchId)
 		return rows.filter((item) => item.importBatchId === row.importBatchId);
@@ -150,24 +174,34 @@ async function unavailable(): Promise<never> {
 export const warehouseTableActions = {
 	exportMaterials: async (_siteId, query) =>
 		queryClientWarehouseMaterials(warehouseRows(), query, {
+			showSpendInsights: false,
 			forma2Positions: warehousePositions(),
 		}).allRows,
-	updateMaterialDetails: async (id, input) =>
-		updateMaterial(id, (source) => {
-			const details = warehouseDetails(source);
-			if (input.name !== undefined) source.label = input.name ?? "";
-			if (input.cost !== undefined) source.actualCost = input.cost;
-			if (input.materialDate !== undefined)
-				source.date = input.materialDate?.toISOString() ?? null;
-			if (input.measurementUnit !== undefined)
-				source.unit = input.measurementUnit ?? "";
-			if (input.invoiceDate !== undefined)
-				details.invoiceDate = input.invoiceDate?.toISOString() ?? null;
-			if (input.supplierName !== undefined)
-				source.supplierName = input.supplierName;
-			source.secondaryLabel = sourceLabel(source);
-			source.invoiceLabel = source.secondaryLabel;
-		}),
+	updateMaterialDetails: async (id, input, photoEdit) => {
+		if (!photoEdit)
+			return updateMaterial(id, (source) =>
+				applyMaterialDetails(source, input),
+			);
+		const rows = warehouseRows();
+		const row = rows.find((item) => item.id === id);
+		const group = row ? invoiceGroup(row, rows) : [];
+		if (
+			!row ||
+			row.sourcePhoto?.trim() !== photoEdit.sourcePhoto ||
+			group.length < 2 ||
+			group.length !== photoEdit.positionCount
+		)
+			throw new Error("Rēķina pozīcijas ir mainījušās.");
+		const sharedChanges = getWarehousePhotoChanges(input, photoEdit.fields);
+		saveLocal((draft) => {
+			for (const item of group)
+				applyMaterialDetails(
+					findMaterial(draft, item.id),
+					item.id === id ? input : sharedChanges,
+				);
+		});
+		return { success: true, relatedPhotoUpdatedCount: group.length };
+	},
 	updateMaterialDate: async (id, date) =>
 		updateMaterial(id, (source) => {
 			warehouseDetails(source);
@@ -191,23 +225,6 @@ export const warehouseTableActions = {
 		const rows = warehouseRows();
 		const row = rows.find((item) => item.id === id);
 		return { positionCount: row ? invoiceGroup(row, rows).length : 0 };
-	},
-	updateRelatedPhotoDates: async (_siteId, id, dates) => {
-		const rows = warehouseRows();
-		const row = rows.find((item) => item.id === id);
-		if (!row) return { updatedCount: 0 };
-		const group = invoiceGroup(row, rows);
-		saveLocal((draft) => {
-			for (const item of group) {
-				const source = findMaterial(draft, item.id);
-				const details = warehouseDetails(source);
-				if (dates.invoiceDate !== undefined)
-					details.invoiceDate = dates.invoiceDate?.toISOString() ?? null;
-				if (dates.materialDate !== undefined)
-					source.date = dates.materialDate?.toISOString() ?? null;
-			}
-		});
-		return { updatedCount: group.length };
 	},
 	copyMaterialRecord: async (_siteId, id) => {
 		const newId = crypto.randomUUID();
@@ -264,7 +281,6 @@ export const warehouseTableActions = {
 	| "updateQuantity"
 	| "updateMaterialAttachments"
 	| "getSourcePhotoPositionCount"
-	| "updateRelatedPhotoDates"
 	| "copyMaterialRecord"
 	| "deleteRecords"
 	| "sendToBis"

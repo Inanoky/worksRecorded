@@ -95,9 +95,8 @@ function props(): Props {
 		createMaterialConfiguration: jest.fn(),
 		updateMaterialDate: jest.fn(),
 		updateQuantity: jest.fn(),
-		updateMaterialDetails: jest.fn(),
+		updateMaterialDetails: jest.fn().mockResolvedValue({ success: true }),
 		getSourcePhotoPositionCount: jest.fn(),
-		updateRelatedPhotoDates: jest.fn(),
 		updateMaterialAttachments: jest.fn(),
 		attachCertificate: jest.fn(),
 		copyMaterialRecord: jest.fn(),
@@ -111,6 +110,58 @@ beforeEach(() => {
 		configurable: true,
 		value: 1440,
 	});
+});
+
+it("suggests project suppliers, accepts new text, and applies the supplier only when selected", async () => {
+	const input = props();
+	input.showSpendInsights = true;
+	input.fetchSupplierNames = jest
+		.fn()
+		.mockResolvedValue(["Supplier from another page"]);
+	jest
+		.mocked(input.getSourcePhotoPositionCount)
+		.mockResolvedValue({ positionCount: 5 });
+	jest
+		.mocked(input.updateMaterialDetails)
+		.mockResolvedValue({ success: true, relatedPhotoUpdatedCount: 5 });
+	jest.mocked(input.exportMaterials).mockResolvedValue(materials);
+	render(<MaterialsTableClient {...input} />);
+	const row = screen.getByRole("row", { name: /Concrete/ });
+	const menu = within(row).getByRole("button", { name: "" });
+	fireEvent.keyDown(menu, { key: "Enter" });
+	fireEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
+	const dialog = screen.getByRole("dialog", { name: "Edit material" });
+	const supplier = within(dialog).getByLabelText("Supplier");
+	await waitFor(() => {
+		const suggestions = document.getElementById(supplier.getAttribute("list") ?? "");
+		expect(
+			suggestions?.querySelector('option[value="Supplier from another page"]'),
+		).toBeInTheDocument();
+	});
+	expect(input.fetchSupplierNames).toHaveBeenCalledWith("site");
+	const applySupplier = within(dialog).getByRole("checkbox", {
+		name: "Apply supplier to all 5 invoice lines",
+	});
+	expect(applySupplier).not.toBeChecked();
+	fireEvent.change(supplier, { target: { value: "New typed supplier" } });
+	fireEvent.click(applySupplier);
+	expect(
+		within(dialog).getByRole("checkbox", { name: /Apply date changes/ }),
+	).not.toBeChecked();
+	fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+	await waitFor(() =>
+		expect(input.updateMaterialDetails).toHaveBeenCalledWith(
+			"0",
+			expect.objectContaining({ supplierName: "New typed supplier" }),
+			{
+				siteId: "site",
+				sourcePhoto: materials[0].sourcePhoto,
+				positionCount: 5,
+				fields: ["supplierName"],
+			},
+		),
+	);
+	await waitFor(() => expect(input.exportMaterials).toHaveBeenCalled());
 });
 
 it("opens beside the table, highlights the invoice rows, switches documents and closes locally", () => {

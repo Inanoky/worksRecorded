@@ -92,6 +92,13 @@ import {
   buildClientWarehouseInvoicePage,
   getClientWarehouseInvoiceRows,
 } from "@/lib/bis/warehouse-invoice-client"
+import {
+  getWarehousePhotoChanges,
+  getWarehouseSupplierNames,
+  normalizeWarehouseSupplierName,
+  type WarehouseMaterialDetails,
+  type WarehousePhotoEdit,
+} from "@/lib/bis/warehouse-material-details"
 import type {
   WarehouseMaterialQueryInput as DatabaseWarehouseMaterialQueryInput,
   WarehouseMaterialSort as DatabaseWarehouseMaterialSort,
@@ -308,27 +315,14 @@ type Props = {
   ) => Promise<{ success: boolean }>
   updateMaterialDetails: (
     recordId: string,
-    payload: {
-      name?: string | null
-      cost?: number | null
-      materialDate?: Date | null
-      measurementUnit?: string | null
-      invoiceDate?: Date | null
-      supplierName?: string | null
-    },
-  ) => Promise<{ success: boolean }>
+    payload: WarehouseMaterialDetails,
+    photoEdit?: WarehousePhotoEdit,
+  ) => Promise<{ success: boolean; relatedPhotoUpdatedCount?: number }>
   getSourcePhotoPositionCount: (
     siteId: string,
     recordId: string,
   ) => Promise<{ positionCount: number }>
-  updateRelatedPhotoDates: (
-    siteId: string,
-    recordId: string,
-    payload: {
-      invoiceDate?: Date | null
-      materialDate?: Date | null
-    },
-  ) => Promise<{ updatedCount: number }>
+  fetchSupplierNames?: (siteId: string) => Promise<string[]>
   attachCertificate: (
     siteId: string,
     materialConfigurationId: string,
@@ -559,7 +553,7 @@ export default function MaterialsTableClient({
   updateQuantity,
   updateMaterialDetails,
   getSourcePhotoPositionCount,
-  updateRelatedPhotoDates,
+  fetchSupplierNames,
   updateMaterialAttachments,
   attachCertificate,
   copyMaterialRecord,
@@ -570,6 +564,7 @@ export default function MaterialsTableClient({
   const linkedMaterialId = useSearchParams()?.get("materialId")
   const invoiceNumberListId = React.useId()
   const supplierNameListId = React.useId()
+  const editSupplierId = React.useId()
   const language = normalizeOrganizationLanguage(organizationLanguage)
   const t = getWarehouseUiMessages(language)
   const toastMessages = getToastMessages(language)
@@ -647,7 +642,9 @@ export default function MaterialsTableClient({
   const [editSaveLoading, setEditSaveLoading] = React.useState(false)
   const editSavePending = React.useRef(false)
   const [applyDatesToSourcePhotoPositions, setApplyDatesToSourcePhotoPositions] = React.useState(false)
+  const [applySupplierToSourcePhotoPositions, setApplySupplierToSourcePhotoPositions] = React.useState(false)
   const [sourcePhotoPositionCount, setSourcePhotoPositionCount] = React.useState<number | null>(null)
+  const [projectSupplierNames, setProjectSupplierNames] = React.useState<{ siteId: string; names: string[] } | null>(null)
   const [includeDeliveryNotePhoto, setIncludeDeliveryNotePhoto] = React.useState(true)
   const [modalSourcePhoto, setModalSourcePhoto] = React.useState<string | null>(null)
   const editRecordIdRef = React.useRef<string | null>(null)
@@ -672,6 +669,23 @@ export default function MaterialsTableClient({
     agreementAttachment: DraftMaterialAttachment[]
   } | null>(null)
   const sendingBisRecordId = editSaveLoading && editModalMode === "confirm-send" ? editDraft?.id : null
+  const editSupplierOptions = React.useMemo(() =>
+    getWarehouseSupplierNames([
+      ...(projectSupplierNames?.siteId === siteId ? projectSupplierNames.names : []),
+      ...rows.map((row) => row.supplierName),
+    ]),
+  [projectSupplierNames, rows, siteId])
+
+  React.useEffect(() => {
+    if (!editModalOpen || !showSpendInsights || !fetchSupplierNames || projectSupplierNames?.siteId === siteId) return
+    let active = true
+    void fetchSupplierNames(siteId).then((names) => {
+      if (active) setProjectSupplierNames({ siteId, names })
+    }).catch((error) => {
+      console.warn("[Warehouse] Supplier suggestions could not be loaded", error)
+    })
+    return () => { active = false }
+  }, [editModalOpen, fetchSupplierNames, projectSupplierNames, showSpendInsights, siteId])
 
   const bisConfigurations = React.useMemo(
     () => configurations.filter((configuration) => configuration.source !== "organization_template"),
@@ -884,6 +898,7 @@ export default function MaterialsTableClient({
       if (requestId !== loadRequestIdRef.current) return
 
       setRows(result)
+      setInvoiceRefreshKey((value) => value + 1)
       setSelectedRowIds((current) => current.filter((id) => result.some((row) => row.id === id)))
     } catch (error) {
       if (requestId !== loadRequestIdRef.current) return
@@ -1138,6 +1153,7 @@ export default function MaterialsTableClient({
     editRecordIdRef.current = null
     setSourcePhotoPositionCount(null)
     setApplyDatesToSourcePhotoPositions(false)
+    setApplySupplierToSourcePhotoPositions(false)
   }
 
   const openEditModal = (row: MaterialRow, mode: "edit" | "confirm-send" = "edit") => {
@@ -1165,6 +1181,7 @@ export default function MaterialsTableClient({
     })
     setEditModalMode(mode)
     setApplyDatesToSourcePhotoPositions(false)
+    setApplySupplierToSourcePhotoPositions(false)
     setSourcePhotoPositionCount(null)
     setIncludeDeliveryNotePhoto(Boolean(row.sourcePhoto))
     setModalSourcePhoto(row.sourcePhoto ?? null)
@@ -1238,6 +1255,20 @@ export default function MaterialsTableClient({
       : null
     const invoiceDateChanged = toLocalDateInputValue(existingRow?.invoiceDate) !== editInvoiceDateRef.current
     const materialDateChanged = toLocalDateInputValue(existingRow?.materialDate) !== toLocalDateInputValue(editDraft.materialDate)
+    const supplierName = normalizeWarehouseSupplierName(editDraft.supplierName)
+    const supplierChanged = supplierName !== normalizeWarehouseSupplierName(existingRow?.supplierName)
+    const photoFields: WarehousePhotoEdit["fields"] = []
+    if (applyDatesToSourcePhotoPositions) {
+      if (invoiceDateChanged) photoFields.push("invoiceDate")
+      if (materialDateChanged) photoFields.push("materialDate")
+    }
+    if (showSpendInsights && applySupplierToSourcePhotoPositions && (supplierName || supplierChanged))
+      photoFields.push("supplierName")
+    const sourcePhoto = existingRow?.sourcePhoto?.trim()
+    const photoEdit = editModalMode === "edit" && isDefaultConstructionFlow &&
+      sourcePhoto && sourcePhotoPositionCount != null && sourcePhotoPositionCount > 1 && photoFields.length
+      ? { siteId, sourcePhoto, positionCount: sourcePhotoPositionCount, fields: photoFields }
+      : undefined
     const hasValidDraftConfiguration = Boolean(editDraft.categoryId && editDraft.categoryId !== NO_MATCH_VALUE)
     const savedDeclarationAttachment = editDraft.declarationAttachment.map(({ id: _id, ...rest }) => rest)
     const savedAgreementAttachment = editDraft.agreementAttachment.map(({ id: _id, ...rest }) => rest)
@@ -1257,28 +1288,21 @@ export default function MaterialsTableClient({
     if (confirmingSend) closeEditModal()
 
     try {
-      await updateMaterialDetails(editDraft.id, {
+      const details: WarehouseMaterialDetails = {
         name: trimmedName,
         cost: Number.isNaN(cost as number) ? null : cost,
         materialDate: editDraft.materialDate,
         measurementUnit: trimmedMeasurementUnit || null,
         invoiceDate: nextInvoiceDate,
-        supplierName: editDraft.supplierName,
-      })
-      let relatedPhotoUpdatedCount = 0
-      if (
-        editModalMode === "edit" &&
-        isDefaultConstructionFlow &&
-        applyDatesToSourcePhotoPositions &&
-        existingRow &&
-        (invoiceDateChanged || materialDateChanged)
-      ) {
-        const result = await updateRelatedPhotoDates(siteId, editDraft.id, {
-          ...(invoiceDateChanged ? { invoiceDate: nextInvoiceDate } : {}),
-          ...(materialDateChanged ? { materialDate: editDraft.materialDate } : {}),
-        })
-        relatedPhotoUpdatedCount = result.updatedCount
+        ...(showSpendInsights && (supplierChanged || photoEdit?.fields.includes("supplierName"))
+          ? { supplierName }
+          : {}),
       }
+      const { relatedPhotoUpdatedCount = 0 } = await updateMaterialDetails(editDraft.id, details, photoEdit)
+      const sharedChanges = photoEdit && relatedPhotoUpdatedCount > 1
+        ? getWarehousePhotoChanges(details, photoEdit.fields)
+        : undefined
+      if ("supplierName" in details) setProjectSupplierNames(null)
       await updateQuantity(editDraft.id, Number.isNaN(quantity as number) ? null : quantity)
       await updateMaterialAttachments(editDraft.id, {
         declarationAttachment: savedDeclarationAttachment,
@@ -1320,13 +1344,15 @@ export default function MaterialsTableClient({
                 measurementUnitId: editDraft.measurementUnitId,
                 measurementUnit: trimmedMeasurementUnit || null,
                 invoiceDate: nextInvoiceDate,
-                supplierName: editDraft.supplierName,
+                supplierName: details.supplierName === undefined ? row.supplierName : supplierName,
                 materialDate: editDraft.materialDate,
                 declarationAttachment: savedDeclarationAttachment,
                 agreementAttachment: savedAgreementAttachment,
                 sourcePhoto: modalSourcePhoto,
               }
-            : row,
+            : sharedChanges && row.sourcePhoto === photoEdit?.sourcePhoto
+              ? { ...row, ...sharedChanges }
+              : row,
         ),
       )
       if (confirmingSend && quantity != null && editDraft.categoryId) {
@@ -1343,7 +1369,9 @@ export default function MaterialsTableClient({
         closeEditModal()
         toast.success(
           relatedPhotoUpdatedCount > 1
-            ? t.relatedPhotoDatesUpdated(relatedPhotoUpdatedCount)
+            ? photoEdit?.fields.includes("supplierName")
+              ? t.relatedPhotoSupplierUpdated(relatedPhotoUpdatedCount)
+              : t.relatedPhotoDatesUpdated(relatedPhotoUpdatedCount)
             : toastMessages.materialUpdated,
         )
       }
@@ -1752,6 +1780,10 @@ export default function MaterialsTableClient({
   const showSourcePhotoDateGroup = Boolean(
     isDefaultConstructionFlow && editModalMode === "edit" && editSourcePhoto,
   )
+  const editSupplierName = normalizeWarehouseSupplierName(editDraft?.supplierName)
+  const showSupplierPhotoOption = showSourcePhotoDateGroup &&
+    sourcePhotoPositionCount != null && sourcePhotoPositionCount > 1 &&
+    (editSupplierName !== null || editSupplierName !== normalizeWarehouseSupplierName(editSourceRow?.supplierName))
 
   const commitPageInput = React.useCallback(() => {
     const requestedPage = Math.floor(Number(pageInput))
@@ -3157,13 +3189,30 @@ export default function MaterialsTableClient({
               {showSpendInsights ? (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="space-y-1">
-                    <label className="text-xs font-medium text-muted-foreground">{t.supplier}</label>
+                    <label htmlFor={editSupplierId} className="text-xs font-medium text-muted-foreground">{t.supplier}</label>
                     <Input
+                      id={editSupplierId}
+                      list={`${editSupplierId}-options`}
                       value={editDraft.supplierName ?? ""}
                       onChange={(event) => setEditDraft({ ...editDraft, supplierName: event.target.value || null })}
                       placeholder={t.supplier}
                       maxLength={160}
                     />
+                    <datalist id={`${editSupplierId}-options`}>
+                      {editSupplierOptions.map((name) => <option key={name} value={name} />)}
+                    </datalist>
+                    {showSupplierPhotoOption && sourcePhotoPositionCount != null ? (
+                      <div className="flex items-start gap-2 pt-2">
+                        <Checkbox
+                          id={`${editSupplierId}-apply-to-photo`}
+                          checked={applySupplierToSourcePhotoPositions}
+                          onCheckedChange={(checked) => setApplySupplierToSourcePhotoPositions(checked === true)}
+                        />
+                        <label htmlFor={`${editSupplierId}-apply-to-photo`} className="cursor-pointer text-xs leading-snug">
+                          {t.applySupplierToSourcePhotoPositions(sourcePhotoPositionCount)}
+                        </label>
+                      </div>
+                    ) : null}
                   </div>
                 </div>
               ) : null}
