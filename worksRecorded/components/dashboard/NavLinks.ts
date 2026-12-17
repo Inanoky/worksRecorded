@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import {
 	ChartNoAxesCombined,
+	ClipboardList,
 	Clock8,
 	FileCheck2,
 	HardHat,
@@ -200,6 +201,7 @@ export function getProjectNavLinks(
 		showVisual?: boolean;
 		showFimaActs?: boolean;
 		showSbStommeOwner?: boolean;
+		showSbStommeDeviations?: boolean;
 	},
 ): ProjectNavLink[] {
 	const organizationLanguage = normalizeOrganizationLanguage(language);
@@ -277,6 +279,18 @@ export function getProjectNavLinks(
 						href: "/dashboard/owner",
 						path: "owner",
 						icon: ChartNoAxesCombined,
+						priority: "primary" as const,
+					},
+				]
+			: []),
+		...(options?.showSbStommeDeviations
+			? [
+					{
+						name: "Novirzes",
+						description: "Projekta noviržu ziņojumi un to statuss.",
+						href: "/dashboard/deviations",
+						path: "deviations",
+						icon: ClipboardList,
 						priority: "primary" as const,
 					},
 				]

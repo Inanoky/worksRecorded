@@ -788,6 +788,15 @@ it.each([
 		const forma2 = await project.findByRole("link", { name: "Forma 2" });
 		expect(forma2).toHaveAttribute("aria-current", "page");
 		expect(primary.queryByRole("link", { name: "Kopsavilkums" })).toBeNull();
+		const deviations = project.queryByRole("link", { name: "Novirzes" });
+		if (flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION) {
+			expect(deviations).toHaveAttribute(
+				"href",
+				`/dashboard/sites/${siteId}/deviations`,
+			);
+		} else {
+			expect(deviations).toBeNull();
+		}
 		const summary = project.queryByRole("link", { name: "Kopsavilkums" });
 		if (visible) {
 			expect(summary).toHaveAttribute("href", "/dashboard/owner");

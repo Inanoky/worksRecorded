@@ -26,7 +26,7 @@ const siteSessionSchema = sessionBase.extend({
 });
 const sessionSchema = z.union([siteSessionSchema, projectSessionSchema]);
 
-type FlowConfig = { appSecret: string; flowId: string };
+type FlowConfig = { appSecret: string; flowId: string; tokenPrefix?: string };
 type Session = z.infer<typeof sessionSchema>;
 type ProjectSession = z.infer<typeof projectSessionSchema>;
 export type SiteWorkFormSession = z.infer<typeof siteSessionSchema>;
@@ -51,7 +51,7 @@ export function getWorkFormConfig() {
 
 function signature(payload: string, config: FlowConfig) {
   return createHmac("sha256", config.appSecret)
-    .update(SB_STOMME_WORK_FORM_TOKEN_PREFIX)
+    .update(config.tokenPrefix ?? SB_STOMME_WORK_FORM_TOKEN_PREFIX)
     .update(config.flowId)
     .update(".")
     .update(payload)
@@ -71,7 +71,7 @@ export function issueWorkFormToken(
 
 function signSession(session: Session, config: FlowConfig) {
   const payload = Buffer.from(JSON.stringify(session)).toString("base64url");
-  return `${SB_STOMME_WORK_FORM_TOKEN_PREFIX}${payload}.${signature(payload, config).toString("base64url")}`;
+  return `${config.tokenPrefix ?? SB_STOMME_WORK_FORM_TOKEN_PREFIX}${payload}.${signature(payload, config).toString("base64url")}`;
 }
 
 export function selectWorkFormProject(
@@ -108,9 +108,10 @@ export function getSelectedWorkFormSession(
 }
 
 export function verifyWorkFormToken(token: string, config: FlowConfig) {
-  if (!token.startsWith(SB_STOMME_WORK_FORM_TOKEN_PREFIX)) return null;
+  const prefix = config.tokenPrefix ?? SB_STOMME_WORK_FORM_TOKEN_PREFIX;
+  if (!token.startsWith(prefix)) return null;
   const parts = token
-    .slice(SB_STOMME_WORK_FORM_TOKEN_PREFIX.length)
+    .slice(prefix.length)
     .match(/^([a-zA-Z0-9_-]{1,2048})\.([a-zA-Z0-9_-]{43})$/);
   if (!parts) return null;
   const [, payload, received] = parts;

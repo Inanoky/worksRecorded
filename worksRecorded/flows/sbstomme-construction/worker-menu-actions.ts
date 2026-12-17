@@ -6,6 +6,7 @@ import {
 export const workerMenuReplies = {
   menu: { id: "sbstomme:menu", title: "Izvēlne" },
   new: { id: "sbstomme:new", title: "Iesniegt darbu" },
+  deviation: { id: "sbstomme:deviation", title: "Novirzes ziņojums" },
   list: { id: "sbstomme:list", title: "Mani ieraksti" },
 } as const;
 
@@ -98,6 +99,7 @@ export function readWorkerMenuAction(message: {
   if (id === workerMenuReplies.menu.id || id === "sbstomme:help")
     return { kind: "menu" };
   if (id === workerMenuReplies.new.id) return { kind: "new" };
+  if (id === workerMenuReplies.deviation.id) return { kind: "deviation" };
   if (id === workerMenuReplies.list.id) return { kind: "list" };
   const match = /^sbstomme:(before|view|edit):(\d{1,10})$/.exec(id);
   const diaryNumber = parseDiaryNumber(match?.[2]);

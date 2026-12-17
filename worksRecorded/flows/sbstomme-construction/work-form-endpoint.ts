@@ -2,14 +2,9 @@ import "server-only";
 import { createHmac } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { fromZonedTime } from "date-fns-tz";
-import { z } from "zod";
 import { rigaDate } from "@/flows/default-construction/lib/diary-intake";
 import { prisma } from "@/lib/utils/db";
-import {
-  decryptMetaFlowRequest,
-  encryptMetaFlowResponse,
-  hasValidMetaSignature,
-} from "@/lib/utils/whatsapp-helpers/meta/flow-crypto";
+import { hasValidMetaSignature } from "@/lib/utils/whatsapp-helpers/meta/flow-crypto";
 import {
   type ApprovedWorkerProject,
   approvedActor,
@@ -22,6 +17,11 @@ import {
   diaryEntryRevision,
   diaryMetadata,
 } from "./diary-record";
+import {
+  type FlowPayload,
+  type FlowResult,
+  handleSbStommeFlowEnvelope,
+} from "./flow-envelope";
 import { canChangeEntry } from "./permissions";
 import {
   type WorkerLanguage,
@@ -59,19 +59,6 @@ import {
   verifyWorkFormToken,
 } from "./work-form-token";
 import { readWorkQuantityReports } from "./work-quantity-budget";
-
-const envelopeSchema = z.object({
-  encrypted_aes_key: z.string().min(1),
-  encrypted_flow_data: z.string().min(1),
-  initial_vector: z.string().min(1),
-});
-
-const payloadSchema = z.object({
-  action: z.string(),
-  screen: z.string().optional(),
-  flow_token: z.string().optional(),
-  data: z.record(z.unknown()).optional(),
-});
 
 function unavailable(
   language: WorkerLanguage,
@@ -616,7 +603,7 @@ async function storeConfirmedReport(args: {
   }
 }
 
-async function exchangeWorkForm(payload: z.infer<typeof payloadSchema>) {
+async function exchangeWorkForm(payload: FlowPayload) {
   if (payload.action === "ping") return { data: { status: "active" } };
   if (typeof payload.data?.error === "string") {
     return { data: { acknowledged: true } };
@@ -651,7 +638,9 @@ async function exchangeWorkForm(payload: z.infer<typeof payloadSchema>) {
   const isReviewConfirmation =
     payload.action === "data_exchange" &&
     payload.screen === workFormScreens.preview;
-  const next = await prisma.$transaction(
+  const next = await prisma.$transaction<
+    FlowResult | { save: Parameters<typeof storeConfirmedReport>[0] }
+  >(
     async (tx) => {
       let session: WorkFormSession | null;
       if (opensProjectPicker || selectsProject) {
@@ -785,60 +774,22 @@ async function exchangeWorkForm(payload: z.infer<typeof payloadSchema>) {
     },
     { isolationLevel: "RepeatableRead" },
   );
-  return "save" in next && next.save ? storeConfirmedReport(next.save) : next;
+  return "save" in next ? storeConfirmedReport(next.save) : next;
 }
 
-export async function handleWorkFormEnvelope(
-  body: Buffer,
-  signature: string | null,
-) {
-  const appSecret = process.env.META_APP_SECRET?.trim();
-  const privateKey = process.env.PRIVATE_KEY?.trim();
-  if (!appSecret || !privateKey) return { status: 503, body: "" };
-  if (body.length > 256 * 1024) return { status: 413, body: "" };
-  if (!hasValidMetaSignature(body, signature, appSecret))
-    return { status: 432, body: "" };
-
-  let envelope: z.infer<typeof envelopeSchema>;
-  try {
-    envelope = envelopeSchema.parse(JSON.parse(body.toString("utf8")));
-  } catch {
-    return { status: 400, body: "" };
-  }
-  let decrypted: ReturnType<typeof decryptMetaFlowRequest>;
-  try {
-    decrypted = decryptMetaFlowRequest(
-      envelope,
-      Buffer.from(privateKey, "base64").toString("utf8"),
-      process.env.PASSPHRASE || "",
-    );
-  } catch {
-    return { status: 421, body: "" };
-  }
-  const payload = payloadSchema.safeParse(decrypted.decryptedBody);
-  if (!payload.success) return { status: 400, body: "" };
-
-  let result: Awaited<ReturnType<typeof exchangeWorkForm>>;
-  try {
-    result = await exchangeWorkForm(payload.data);
-  } catch (error) {
-    console.error("SB Stomme WhatsApp form request failed", {
-      type: error instanceof Error ? error.name : "Unknown",
-    });
-    if (payload.data.action === "INIT") return { status: 503, body: "" };
-    const config = getWorkFormConfig();
-    const token = payload.data.flow_token;
-    const session = config && token ? verifyWorkFormToken(token, config) : null;
-    const language = workerLanguage(session?.language);
-    result = unavailable(language, workerText(language, "loadFailed"));
-  }
-  if ("status" in result && typeof result.status === "number") return result;
-  return {
-    status: 200,
-    body: encryptMetaFlowResponse(
-      result,
-      decrypted.aesKeyBuffer,
-      decrypted.initialVectorBuffer,
-    ),
-  };
+export function handleWorkFormEnvelope(body: Buffer, signature: string | null) {
+  return handleSbStommeFlowEnvelope(
+    body,
+    signature,
+    exchangeWorkForm,
+    (payload) => {
+      if (payload.action === "INIT") return { status: 503, body: "" };
+      const config = getWorkFormConfig();
+      const token = payload.flow_token;
+      const session =
+        config && token ? verifyWorkFormToken(token, config) : null;
+      const language = workerLanguage(session?.language);
+      return unavailable(language, workerText(language, "loadFailed"));
+    },
+  );
 }

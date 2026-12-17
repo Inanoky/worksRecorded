@@ -1,0 +1,442 @@
+{
+	"version": "7.3",
+	"data_api_version": "3.0",
+	"routing_model": {
+		"DEVIATION_PROJECT": ["DEVIATION_FORM", "DEVIATION_UNAVAILABLE"],
+		"DEVIATION_FORM": ["DEVIATION_REVIEW", "DEVIATION_UNAVAILABLE"],
+		"DEVIATION_REVIEW": ["DEVIATION_SAVED", "DEVIATION_UNAVAILABLE"],
+		"DEVIATION_SAVED": [],
+		"DEVIATION_UNAVAILABLE": []
+	},
+	"screens": [
+		{
+			"id": "DEVIATION_PROJECT",
+			"title": "${data.title}",
+			"data": {
+				"title": {
+					"type": "string",
+					"__example__": "Izvēlies projektu"
+				},
+				"project_label": {
+					"type": "string",
+					"__example__": "Projekts"
+				},
+				"next_label": {
+					"type": "string",
+					"__example__": "Turpināt"
+				},
+				"project_id": {
+					"type": "string",
+					"__example__": "project-a"
+				},
+				"projects": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string"
+							},
+							"title": {
+								"type": "string"
+							}
+						}
+					},
+					"__example__": [
+						{
+							"id": "project-a",
+							"title": "SB Stomme testa projekts"
+						}
+					]
+				}
+			},
+			"layout": {
+				"type": "SingleColumnLayout",
+				"children": [
+					{
+						"type": "Form",
+						"name": "project_selection",
+						"init-values": {
+							"project_id": "${data.project_id}"
+						},
+						"children": [
+							{
+								"type": "Dropdown",
+								"name": "project_id",
+								"label": "${data.project_label}",
+								"data-source": "${data.projects}",
+								"required": true
+							},
+							{
+								"type": "Footer",
+								"label": "${data.next_label}",
+								"on-click-action": {
+									"name": "data_exchange",
+									"payload": {
+										"project_id": "${form.project_id}"
+									}
+								}
+							}
+						]
+					}
+				]
+			}
+		},
+		{
+			"id": "DEVIATION_FORM",
+			"title": "${data.title}",
+			"data": {
+				"title": {
+					"type": "string",
+					"__example__": "Novirzes ziņojums"
+				},
+				"summary": {
+					"type": "string",
+					"__example__": "Projekts: SB Stomme testa projekts"
+				},
+				"project_token": {
+					"type": "string",
+					"__example__": "project-token"
+				},
+				"description_label": {
+					"type": "string",
+					"__example__": "Kas notika?"
+				},
+				"fix_label": {
+					"type": "string",
+					"__example__": "Kā to varētu novērst?"
+				},
+				"cost_label": {
+					"type": "string",
+					"__example__": "Aptuvenās izmaksas"
+				},
+				"amount_label": {
+					"type": "string",
+					"__example__": "Ievadīt summu (SEK)"
+				},
+				"photo_label": {
+					"type": "string",
+					"__example__": "Pievienot foto"
+				},
+				"review_label": {
+					"type": "string",
+					"__example__": "Pārbaudīt ziņojumu"
+				},
+				"description": {
+					"type": "string",
+					"__example__": ""
+				},
+				"proposed_fix": {
+					"type": "string",
+					"__example__": ""
+				},
+				"cost_kind": {
+					"type": "string",
+					"__example__": ""
+				},
+				"amount": {
+					"type": "string",
+					"__example__": ""
+				},
+				"show_error": {
+					"type": "boolean",
+					"__example__": false
+				},
+				"message": {
+					"type": "string",
+					"__example__": "Pārbaudi ievadītos datus."
+				},
+				"cost_options": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string"
+							},
+							"title": {
+								"type": "string"
+							}
+						}
+					},
+					"__example__": [
+						{
+							"id": "amount",
+							"title": "Ievadīt summu"
+						},
+						{
+							"id": "pending",
+							"title": "Tiks precizētas"
+						}
+					]
+				}
+			},
+			"layout": {
+				"type": "SingleColumnLayout",
+				"children": [
+					{
+						"type": "TextBody",
+						"text": "${data.summary}"
+					},
+					{
+						"type": "TextBody",
+						"text": "${data.message}",
+						"visible": "${data.show_error}"
+					},
+					{
+						"type": "Form",
+						"name": "deviation",
+						"init-values": {
+							"description": "${data.description}",
+							"proposed_fix": "${data.proposed_fix}",
+							"cost_kind": "${data.cost_kind}",
+							"amount": "${data.amount}"
+						},
+						"children": [
+							{
+								"type": "TextArea",
+								"name": "description",
+								"label": "${data.description_label}",
+								"required": true,
+								"max-length": 1000
+							},
+							{
+								"type": "TextArea",
+								"name": "proposed_fix",
+								"label": "${data.fix_label}",
+								"required": true,
+								"max-length": 1000
+							},
+							{
+								"type": "RadioButtonsGroup",
+								"name": "cost_kind",
+								"label": "${data.cost_label}",
+								"data-source": "${data.cost_options}",
+								"required": true
+							},
+							{
+								"type": "TextInput",
+								"name": "amount",
+								"label": "${data.amount_label}",
+								"input-type": "text",
+								"visible": "`${form.cost_kind} == 'amount'`",
+								"required": "`${form.cost_kind} == 'amount'`",
+								"max-chars": 13
+							},
+							{
+								"type": "PhotoPicker",
+								"name": "photos",
+								"label": "${data.photo_label}",
+								"photo-source": "camera_gallery",
+								"max-file-size-kb": 5120,
+								"min-uploaded-photos": 0,
+								"max-uploaded-photos": 6
+							},
+							{
+								"type": "Footer",
+								"label": "${data.review_label}",
+								"on-click-action": {
+									"name": "data_exchange",
+									"payload": {
+										"description": "${form.description}",
+										"proposed_fix": "${form.proposed_fix}",
+										"cost_kind": "${form.cost_kind}",
+										"amount": "${form.amount}",
+										"photos": "${form.photos}",
+										"project_token": "${data.project_token}"
+									}
+								}
+							}
+						]
+					}
+				]
+			}
+		},
+		{
+			"id": "DEVIATION_REVIEW",
+			"title": "${data.title}",
+			"data": {
+				"title": {
+					"type": "string",
+					"__example__": "Pārbaudīt ziņojumu"
+				},
+				"summary": {
+					"type": "string",
+					"__example__": "Projekts: SB Stomme testa projekts"
+				},
+				"project_token": {
+					"type": "string",
+					"__example__": "project-token"
+				},
+				"confirmation": {
+					"type": "string",
+					"__example__": "confirmation"
+				},
+				"description_label": {
+					"type": "string",
+					"__example__": "Kas notika?"
+				},
+				"description": {
+					"type": "string",
+					"__example__": "Plaisa sienas panelī."
+				},
+				"fix_label": {
+					"type": "string",
+					"__example__": "Kā to varētu novērst?"
+				},
+				"proposed_fix": {
+					"type": "string",
+					"__example__": "Pārbaudīt paneli."
+				},
+				"costs": {
+					"type": "string",
+					"__example__": "Aptuvenās izmaksas: Tiks precizētas"
+				},
+				"photos": {
+					"type": "string",
+					"__example__": "Pievienotie foto: 1"
+				},
+				"submit_label": {
+					"type": "string",
+					"__example__": "Iesniegt ziņojumu"
+				},
+				"show_error": {
+					"type": "boolean",
+					"__example__": false
+				},
+				"message": {
+					"type": "string",
+					"__example__": "Pārbaudi ievadītos datus."
+				}
+			},
+			"layout": {
+				"type": "SingleColumnLayout",
+				"children": [
+					{
+						"type": "TextBody",
+						"text": "${data.summary}"
+					},
+					{
+						"type": "TextBody",
+						"text": "${data.message}",
+						"visible": "${data.show_error}"
+					},
+					{
+						"type": "TextSubheading",
+						"text": "${data.description_label}"
+					},
+					{
+						"type": "TextBody",
+						"text": "${data.description}"
+					},
+					{
+						"type": "TextSubheading",
+						"text": "${data.fix_label}"
+					},
+					{
+						"type": "TextBody",
+						"text": "${data.proposed_fix}"
+					},
+					{
+						"type": "TextBody",
+						"text": "${data.costs}"
+					},
+					{
+						"type": "TextBody",
+						"text": "${data.photos}"
+					},
+					{
+						"type": "Footer",
+						"label": "${data.submit_label}",
+						"on-click-action": {
+							"name": "data_exchange",
+							"payload": {
+								"description": "${screen.DEVIATION_FORM.form.description}",
+								"proposed_fix": "${screen.DEVIATION_FORM.form.proposed_fix}",
+								"cost_kind": "${screen.DEVIATION_FORM.form.cost_kind}",
+								"amount": "${screen.DEVIATION_FORM.form.amount}",
+								"photos": "${screen.DEVIATION_FORM.form.photos}",
+								"project_token": "${data.project_token}",
+								"confirmation": "${data.confirmation}"
+							}
+						}
+					}
+				]
+			}
+		},
+		{
+			"id": "DEVIATION_SAVED",
+			"title": "${data.title}",
+			"terminal": true,
+			"success": true,
+			"data": {
+				"title": {
+					"type": "string",
+					"__example__": "Ziņojums iesniegts"
+				},
+				"message": {
+					"type": "string",
+					"__example__": "N-0004 · Atvērts"
+				},
+				"close_label": {
+					"type": "string",
+					"__example__": "Atgriezties čatā"
+				}
+			},
+			"layout": {
+				"type": "SingleColumnLayout",
+				"children": [
+					{
+						"type": "TextBody",
+						"text": "${data.message}"
+					},
+					{
+						"type": "Footer",
+						"label": "${data.close_label}",
+						"on-click-action": {
+							"name": "complete",
+							"payload": {}
+						}
+					}
+				]
+			}
+		},
+		{
+			"id": "DEVIATION_UNAVAILABLE",
+			"title": "${data.title}",
+			"terminal": true,
+			"success": false,
+			"data": {
+				"title": {
+					"type": "string",
+					"__example__": "Novirzes ziņojums"
+				},
+				"message": {
+					"type": "string",
+					"__example__": "Atver jaunu novirzes ziņojumu no WhatsApp izvēlnes."
+				},
+				"close_label": {
+					"type": "string",
+					"__example__": "Atgriezties čatā"
+				}
+			},
+			"layout": {
+				"type": "SingleColumnLayout",
+				"children": [
+					{
+						"type": "TextBody",
+						"text": "${data.message}"
+					},
+					{
+						"type": "Footer",
+						"label": "${data.close_label}",
+						"on-click-action": {
+							"name": "complete",
+							"payload": {}
+						}
+					}
+				]
+			}
+		}
+	]
+}

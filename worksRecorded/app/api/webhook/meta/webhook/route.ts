@@ -14,6 +14,7 @@ import { handleWorkerRoute } from "@/flows/default-production/backend";
 import { handleDefaultProductionQualityRoute } from "@/flows/default-production/backend/whatsapp-quality";
 import { handleDefaultProductionWorkerRoute } from "@/flows/default-production/backend/whatsapp-worker";
 import { handleSbStommeWhatsapp } from "@/flows/sbstomme-construction/backend";
+import { SB_STOMME_DEVIATION_TOKEN_PREFIX } from "@/flows/sbstomme-construction/deviation-form-config";
 import {
 	readWorkerMenuAction,
 	type WorkerMenuAction,
@@ -1487,8 +1488,8 @@ export async function POST(req: Request): Promise<Response> {
 			messages.some(
 				(message: any) =>
 					typeof message?.interactive?.nfm_reply?.response_json === "string" &&
-					message.interactive.nfm_reply.response_json.includes(
-						SB_STOMME_WORK_FORM_TOKEN_PREFIX,
+					[SB_STOMME_WORK_FORM_TOKEN_PREFIX, SB_STOMME_DEVIATION_TOKEN_PREFIX].some(
+						(prefix) => message.interactive.nfm_reply.response_json.includes(prefix),
 					),
 			)
 		) {

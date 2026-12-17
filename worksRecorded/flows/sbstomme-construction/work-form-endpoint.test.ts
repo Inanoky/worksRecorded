@@ -8,6 +8,7 @@ import {
   publicEncrypt,
   randomBytes,
 } from "node:crypto";
+import { POST as postDeviation } from "@/app/api/webhook/meta/flow/sbstomme/deviation/route";
 import { POST } from "@/app/api/webhook/meta/flow/sbstomme/route";
 import { DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY } from "@/flows/default-construction/lib/forma2-analytics";
 import { DEIVIDS_ORGANIZATION_ID } from "@/lib/client-flows/constants";
@@ -20,7 +21,9 @@ import flow from "./work-report.lv.json";
 import { readWorkerMenuAction } from "./worker-menu-actions";
 
 const mockTx = {
-  site: { findUnique: jest.fn() },
+  site: { findUnique: jest.fn(), findFirst: jest.fn() },
+  workers: { findFirst: jest.fn() },
+  sbStommeDeviation: { findFirst: jest.fn(), create: jest.fn() },
   analytics: { findUnique: jest.fn() },
   sitediaryrecords: {
     findFirst: jest.fn(),
@@ -39,6 +42,12 @@ jest.mock("@/lib/utils/db", () => ({
     $transaction: (task: (tx: typeof mockTx) => unknown) => task(mockTx),
     get site() {
       return mockTx.site;
+    },
+    get workers() {
+      return mockTx.workers;
+    },
+    get sbStommeDeviation() {
+      return mockTx.sbStommeDeviation;
     },
     get sitediaryrecords() {
       return mockTx.sitediaryrecords;
@@ -1776,4 +1785,131 @@ it("answers the signed health check without a session and rejects unsigned reque
   expect(ping.status).toBe(200);
   expect(decodeResponse(ping.body)).toEqual({ data: { status: "active" } });
   expect(mockAccess).not.toHaveBeenCalled();
+});
+
+it("opens the deviation form from the third button and saves the confirmed report once", async () => {
+  process.env.SBSTOMME_WHATSAPP_DEVIATION_FLOW_ID = "67890";
+  mockTx.site.findFirst.mockResolvedValue({
+    name: "Testa projekts",
+    sbStommeDeviationAddress: "Testa iela 1",
+    sbStommeDeviationCurrency: "SEK",
+  });
+  mockTx.workers.findFirst.mockResolvedValue({
+    name: "Testa",
+    surname: "Darbinieks",
+  });
+  mockTx.sbStommeDeviation.findFirst.mockResolvedValue(null);
+  const storedPhoto = {
+    key: "test-photo",
+    url: "https://utfs.io/f/test-photo",
+  };
+  mockUploadPhotos.mockResolvedValue([storedPhoto]);
+  mockTx.sbStommeDeviation.create.mockResolvedValue({ number: 7 });
+
+  const menu = await sendWorkerMessage({
+    type: "text",
+    text: { body: "Izvēlne" },
+  });
+  expect(menu?.action.buttons).toEqual([
+    { type: "reply", reply: { id: "sbstomme:new", title: "Iesniegt darbu" } },
+    { type: "reply", reply: { id: "sbstomme:list", title: "Mani ieraksti" } },
+    {
+      type: "reply",
+      reply: { id: "sbstomme:deviation", title: "Novirzes ziņojums" },
+    },
+  ]);
+  const launch = await sendWorkerMessage(
+    tap("button_reply", "sbstomme:deviation"),
+  );
+  expect(launch?.action.parameters).toEqual(
+    expect.objectContaining({ flow_id: "67890", mode: "draft" }),
+  );
+  const token = launch?.action.parameters?.flow_token;
+  async function send(payload: Record<string, unknown>, status = 200) {
+    const request = encodeRequest({
+      version: "3.0",
+      flow_token: token,
+      ...payload,
+    });
+    const response = await postDeviation(
+      new Request("http://localhost/api/webhook/meta/flow/sbstomme/deviation", {
+        method: "POST",
+        body: request.rawBody.toString("utf8"),
+        headers: { "x-hub-signature-256": request.signature },
+      }),
+    );
+    expect(response.status).toBe(status);
+    if (status === 200) return request.decodeResponse(await response.text());
+  }
+  await send(
+    { action: "INIT", flow_token: issueWorkFormToken(scope, config) },
+    427,
+  );
+  const project = await send({ action: "INIT" });
+  expect(project.data.project_id).toBe(scope.siteId);
+  const form = await send({
+    action: "data_exchange",
+    screen: project.screen,
+    data: { project_id: scope.siteId },
+  });
+  expect(form.data.summary).toContain("Testa iela 1");
+  const data = {
+    project_token: form.data.project_token,
+    description: "Plaisa sienā",
+    proposed_fix: "Pārbaudīt paneli",
+    cost_kind: "amount",
+    amount: "12,50",
+    photos: [
+      {
+        cdn_url: "https://mmg.whatsapp.net/test-photo",
+        encryption_metadata: {
+          encryption_key: "key",
+          hmac_key: "hmac",
+          iv: "iv",
+          encrypted_hash: "encrypted",
+          plaintext_hash: "plaintext",
+        },
+      },
+    ],
+  };
+  const review = await send({
+    action: "data_exchange",
+    screen: form.screen,
+    data,
+  });
+  expect(review.screen).toBe("DEVIATION_REVIEW");
+  expect(mockTx.sbStommeDeviation.create).not.toHaveBeenCalled();
+  const confirmed = {
+    action: "data_exchange",
+    screen: review.screen,
+    data: { ...data, confirmation: review.data.confirmation },
+  };
+  const tampered = await send({
+    ...confirmed,
+    data: { ...confirmed.data, amount: "1500" },
+  });
+  expect(tampered.screen).toBe("DEVIATION_UNAVAILABLE");
+  mockAccess.mockResolvedValueOnce(null);
+  expect((await send(confirmed)).screen).toBe("DEVIATION_UNAVAILABLE");
+  expect(mockTx.sbStommeDeviation.create).not.toHaveBeenCalled();
+  const receipt = await send(confirmed);
+  expect(receipt.data.message).toBe("N-0007 · Atvērts");
+  expect(mockTx.sbStommeDeviation.create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: expect.objectContaining({
+        siteId: scope.siteId,
+        organizationId: scope.organizationId,
+        workerId: scope.workerId,
+        description: "Plaisa sienā",
+        estimatedCost: "12.50",
+        currency: "SEK",
+        reportedBy: "Testa Darbinieks",
+        photos: [storedPhoto.url],
+      }),
+    }),
+  );
+  mockTx.sbStommeDeviation.findFirst.mockResolvedValue({ number: 7 });
+  expect(await send(confirmed)).toEqual(receipt);
+  expect(mockTx.sbStommeDeviation.create).toHaveBeenCalledTimes(1);
+  expect(mockUploadPhotos).toHaveBeenCalledTimes(1);
 });

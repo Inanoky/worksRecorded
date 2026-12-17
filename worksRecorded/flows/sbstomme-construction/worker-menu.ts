@@ -3,6 +3,8 @@ import { prisma } from "@/lib/utils/db";
 import { sendMetaGraphMessage } from "@/lib/utils/whatsapp-helpers/meta/sender";
 import { getMetaReplyContext } from "@/lib/utils/whatsapp-helpers/shared/sender";
 import type { ApprovedWorkerProject } from "./access";
+import { deviationText } from "./deviation-copy";
+import { getDeviationFormConfig } from "./deviation-form-config";
 import { summarizeDiaryChanges } from "./diary-change-display";
 import { readDiaryEditHistory } from "./diary-edit-history";
 import { diaryEntryRevision } from "./diary-record";
@@ -90,7 +92,18 @@ export function sendWorkerMenu(
   text = workerText(language, "chooseAction"),
 ) {
   const buttons = replies(language);
-  return sendButtons(recipient, text, [buttons.new, buttons.list]);
+  return sendButtons(recipient, text, [
+    buttons.new,
+    buttons.list,
+    ...(getDeviationFormConfig()
+      ? [
+          {
+            id: workerMenuReplies.deviation.id,
+            title: deviationText(language, "title"),
+          },
+        ]
+      : []),
+  ]);
 }
 
 function sendWorkForm(
@@ -131,6 +144,35 @@ function sendWorkForm(
         flow_id: config.flowId,
         flow_token: issueWorkFormToken(session, config),
         flow_cta: workerText(language, edit ? "openEdit" : "openForm"),
+        flow_action: "data_exchange",
+        mode: config.mode,
+      },
+    },
+  });
+}
+
+function sendDeviationForm(recipient: string, scope: MenuScope) {
+  const { language, organizationId, workerId } = scope;
+  const config = getDeviationFormConfig();
+  if (!config)
+    return sendWorkerMenu(
+      recipient,
+      language,
+      workerText(language, "formUnavailable"),
+    );
+  return sendInteractive(recipient, {
+    type: "flow",
+    body: { text: deviationText(language, "invite") },
+    action: {
+      name: "flow",
+      parameters: {
+        flow_message_version: "3",
+        flow_id: config.flowId,
+        flow_token: issueWorkFormToken(
+          { organizationId, workerId, language, siteId: null },
+          config,
+        ),
+        flow_cta: deviationText(language, "open"),
         flow_action: "data_exchange",
         mode: config.mode,
       },
@@ -329,6 +371,8 @@ export async function handleWorkerMenuAction(
       );
     case "new":
       return sendWorkForm(recipient, scope);
+    case "deviation":
+      return sendDeviationForm(recipient, scope);
     case "list":
       return sendReportList(recipient, scope);
     case "before":
@@ -373,7 +417,10 @@ export async function handleWorkerMenuAction(
       return sendWorkerMenu(
         recipient,
         replyLanguage,
-        workerText(replyLanguage, session.edit ? "editedTitle" : "workSubmitted"),
+        workerText(
+          replyLanguage,
+          session.edit ? "editedTitle" : "workSubmitted",
+        ),
       );
     }
   }

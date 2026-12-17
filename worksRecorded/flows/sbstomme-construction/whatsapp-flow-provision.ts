@@ -7,6 +7,7 @@ import {
 	randomBytes,
 } from "node:crypto";
 import { z } from "zod";
+import deviationReport from "./deviation-report.json";
 import workReport from "./work-report.lv.json";
 
 export const SBSTOMME_WHATSAPP_FLOW_NAME =
@@ -34,6 +35,7 @@ const activePing = z.object({
 });
 
 type ProvisionOptions = {
+	deviation?: boolean;
 	wabaId: string;
 	phoneNumberId: string;
 	accessToken: string;
@@ -45,20 +47,18 @@ type ProvisionOptions = {
 
 type GraphFetch = (url: URL, init: RequestInit) => Promise<Response>;
 
-function checkedEndpoint(value: string | undefined) {
+function checkedEndpoint(value: string | undefined, path: string) {
 	if (!value) return undefined;
 	const url = new URL(value);
 	if (
 		url.protocol !== "https:" ||
-		url.pathname !== "/api/webhook/meta/flow/sbstomme" ||
+		url.pathname !== path ||
 		url.username ||
 		url.password ||
 		url.search ||
 		url.hash
 	) {
-		throw new Error(
-			"Use an HTTPS endpoint at /api/webhook/meta/flow/sbstomme.",
-		);
+		throw new Error(`Use an HTTPS endpoint at ${path}.`);
 	}
 	return url.href;
 }
@@ -215,7 +215,16 @@ export async function provisionSbStommeWhatsAppFlow(
 ) {
 	const wabaId = graphId.parse(options.wabaId);
 	const phoneNumberId = graphId.parse(options.phoneNumberId);
-	const endpointUri = checkedEndpoint(options.endpointUri);
+	const name = options.deviation
+		? "SB Stomme Deviation Report"
+		: SBSTOMME_WHATSAPP_FLOW_NAME;
+	const flowJson = options.deviation ? deviationReport : workReport;
+	const endpointUri = checkedEndpoint(
+		options.endpointUri,
+		options.deviation
+			? "/api/webhook/meta/flow/sbstomme/deviation"
+			: "/api/webhook/meta/flow/sbstomme",
+	);
 	const draft = options.connectDraft;
 	if (
 		draft &&
@@ -239,7 +248,7 @@ export async function provisionSbStommeWhatsAppFlow(
 					"id,name,status,json_version,data_api_version,endpoint_uri,validation_errors",
 			}),
 		);
-		if (flow.id !== id || flow.name !== SBSTOMME_WHATSAPP_FLOW_NAME) {
+		if (flow.id !== id || flow.name !== name) {
 			throw new Error(`Meta returned unexpected details for flow ${id}.`);
 		}
 		return flow;
@@ -257,9 +266,7 @@ export async function provisionSbStommeWhatsAppFlow(
 		"id,name,status",
 		flowSummary,
 	);
-	const matches = flows.filter(
-		({ name }) => name === SBSTOMME_WHATSAPP_FLOW_NAME,
-	);
+	const matches = flows.filter((flow) => flow.name === name);
 	if (matches.length > 1)
 		throw new Error("More than one Meta flow has the SB Stomme name.");
 	const existing = matches[0];
@@ -321,9 +328,9 @@ export async function provisionSbStommeWhatsAppFlow(
 				`${wabaId}/flows`,
 				{},
 				{
-					name: SBSTOMME_WHATSAPP_FLOW_NAME,
+					name,
 					categories: ["OTHER"],
-					flow_json: JSON.stringify(workReport),
+					flow_json: JSON.stringify(flowJson),
 					publish: false,
 					...(endpointUri ? { endpoint_uri: endpointUri } : {}),
 				},

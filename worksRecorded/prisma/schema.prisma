@@ -161,6 +161,9 @@ model Site {
   tgemInvoiceWorkflowManagers TgemInvoiceWorkflowManager[]
   tgemSiteAccessMemberships TgemSiteAccessMembership[]
   sbStommeProjectMembers SbStommeProjectMember[]
+  sbStommeDeviations SbStommeDeviation[]
+  sbStommeDeviationAddress String?
+  sbStommeDeviationCurrency String?
   tgemAccessAuditEvents TgemAccessAuditEvent[]
   
   sitediarysettings sitediarysettings? //One site can have one site diary setting
@@ -1217,6 +1220,29 @@ model SbStommeProjectMember {
   @@unique([siteId, workerId])
   @@index([userId])
   @@index([workerId])
+}
+
+model SbStommeDeviation {
+  id             String   @id @db.Uuid
+  number         Int      @unique @default(autoincrement())
+  siteId         String
+  organizationId String
+  workerId       String
+  projectName    String
+  projectAddress String?
+  reportedBy     String
+  description    String
+  proposedFix    String
+  estimatedCost  Decimal? @db.Decimal(12, 2)
+  currency       String
+  photos         String[] @default([])
+  createdAt      DateTime @default(now())
+  resolvedAt     DateTime?
+  resolvedBy     String?
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, siteId, createdAt, number])
 }
 
 model WhatsAppIdentity {
