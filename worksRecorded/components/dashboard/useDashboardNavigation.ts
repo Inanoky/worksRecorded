@@ -201,10 +201,9 @@ export function useDashboardNavigation({
 					isProjectRoute ? !hiddenProjectNavPaths.has(path) : path === "owner",
 				)
 				.map((item) => {
-					const href =
-						item.path === "owner"
-							? item.href
-							: `/dashboard/sites/${activeProjectId}/${item.path}`;
+					const href = isProjectRoute
+						? `/dashboard/sites/${activeProjectId}/${item.path}`
+						: item.href;
 					const flowNavigationItem = flowProjectNavigation?.[item.path];
 					const flowLabel = flowNavigationItem
 						? languageLabel === "lv"

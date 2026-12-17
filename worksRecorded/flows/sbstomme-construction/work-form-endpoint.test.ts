@@ -8,13 +8,15 @@ import {
   publicEncrypt,
   randomBytes,
 } from "node:crypto";
+import { POST as postInspection } from "@/app/api/webhook/meta/flow/sbstomme/inspection/route";
 import { POST as postDeviation } from "@/app/api/webhook/meta/flow/sbstomme/deviation/route";
 import { POST } from "@/app/api/webhook/meta/flow/sbstomme/route";
 import { DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY } from "@/flows/default-construction/lib/forma2-analytics";
 import { DEIVIDS_ORGANIZATION_ID } from "@/lib/client-flows/constants";
 import { sendMetaGraphMessage } from "@/lib/utils/whatsapp-helpers/meta/sender";
 import { runWithMetaReplyContext } from "@/lib/utils/whatsapp-helpers/shared/sender";
-import { handleSbStommeWhatsapp } from "./backend";
+import { handleSbStommeWhatsapp, tryOpenManagerInspection } from "./backend";
+import { inspectionToday, inspectionWeek } from "./inspection-fields";
 import { deviationText } from "./deviation-copy";
 import deviationFlow from "./deviation-report.json";
 import { handleWorkFormEnvelope } from "./work-form-endpoint";
@@ -25,6 +27,9 @@ import { readWorkerMenuAction } from "./worker-menu-actions";
 const mockTx = {
   site: { findUnique: jest.fn(), findFirst: jest.fn() },
   workers: { findFirst: jest.fn() },
+  user: { findFirst: jest.fn() },
+  sbStommeProjectMember: { findMany: jest.fn(), findFirst: jest.fn() },
+  sbStommeInspection: { findFirst: jest.fn(), create: jest.fn() },
   sbStommeDeviation: { findFirst: jest.fn(), create: jest.fn() },
   analytics: { findUnique: jest.fn() },
   sitediaryrecords: {
@@ -48,6 +53,9 @@ jest.mock("@/lib/utils/db", () => ({
     get workers() {
       return mockTx.workers;
     },
+    get user() { return mockTx.user; },
+    get sbStommeProjectMember() { return mockTx.sbStommeProjectMember; },
+    get sbStommeInspection() { return mockTx.sbStommeInspection; },
     get sbStommeDeviation() {
       return mockTx.sbStommeDeviation;
     },
@@ -64,6 +72,7 @@ jest.mock("./access", () => ({
 }));
 
 jest.mock("./work-form-photos", () => ({
+  ...jest.requireActual("./work-form-photos"),
   uploadWorkFormPhotos: (...args: unknown[]) => mockUploadPhotos(...args),
   deleteWorkFormPhotos: (...args: unknown[]) => mockDeletePhotos(...args),
 }));
@@ -99,6 +108,8 @@ beforeEach(() => {
     SBSTOMME_WHATSAPP_FLOW_MODE: "published",
     SBSTOMME_WHATSAPP_DEVIATION_FLOW_ID: "",
     SBSTOMME_WHATSAPP_DEVIATION_FLOW_MODE: "draft",
+    SBSTOMME_WHATSAPP_INSPECTION_FLOW_ID: "",
+    SBSTOMME_WHATSAPP_INSPECTION_FLOW_MODE: "draft",
     PRIVATE_KEY: Buffer.from(
       privateKey.export({ type: "pkcs8", format: "pem" }),
     ).toString("base64"),
@@ -1958,4 +1969,66 @@ it("opens the deviation form from the third button and saves the confirmed repor
   expect(await send(confirmed)).toEqual(receipt);
   expect(mockTx.sbStommeDeviation.create).toHaveBeenCalledTimes(1);
   expect(mockUploadPhotos).toHaveBeenCalledTimes(1);
+});
+
+
+it.each(["worker", "user"] as const)("accepts an inspection from a designated worker or manager and enforces defect photos (%s)", async (kind) => {
+  process.env.SBSTOMME_WHATSAPP_INSPECTION_FLOW_ID = "67891";
+  process.env.SBSTOMME_WHATSAPP_DEVIATION_FLOW_ID = "67890";
+  mockTx.sbStommeProjectMember.findMany.mockResolvedValue([]);
+  mockTx.sbStommeProjectMember.findFirst.mockResolvedValue({ id: "assigned" });
+  mockTx.sbStommeInspection.findFirst.mockResolvedValue(null);
+  mockTx.sbStommeInspection.create.mockResolvedValue({ number: 4 });
+  mockTx.site.findUnique.mockResolvedValue({ id: scope.siteId, name: "Testa projekts" });
+  mockTx.workers.findFirst.mockResolvedValue({ name: "Testa", surname: "Darbinieks" });
+  mockTx.user.findFirst.mockResolvedValue({ firstName: "Testa", lastName: "Vadītājs" });
+  const storedPhoto = { key: "test-photo", url: "https://utfs.io/f/test-photo" };
+  mockUploadPhotos.mockResolvedValue([storedPhoto]);
+  let token: string | undefined;
+  if (kind === "worker") {
+    const menuMessage = { type: "text", text: { body: "Izvēlne" } };
+    expect((await sendWorkerMessage(menuMessage))?.type).toBe("button");
+    mockTx.sbStommeProjectMember.findMany.mockResolvedValue([{ siteId: scope.siteId }]);
+    const menu = await sendWorkerMessage(menuMessage);
+    expect(menu).toMatchObject({ type: "list", action: { sections: [{ rows: expect.arrayContaining([expect.objectContaining({ id: "sbstomme:inspection" })]) }] } });
+    token = (await sendWorkerMessage(tap("list_reply", "sbstomme:inspection")))?.action.parameters?.flow_token;
+  } else {
+    mockAccess.mockResolvedValue({ organizationId: scope.organizationId, actor: { role: "foreman", userId: "manager", siteId: scope.siteId } });
+    const opened = await runWithMetaReplyContext({ businessPhoneNumberId: "test-phone" }, () => tryOpenManagerInspection({ id: "manager", organizationId: scope.organizationId, lastSelectedSiteIdforWhatsapp: scope.siteId }, "37120000001"));
+    expect(opened).toBe(true);
+    token = (jest.mocked(sendMetaGraphMessage).mock.lastCall?.[0].body.interactive as { action: { parameters: { flow_token: string } } }).action.parameters.flow_token;
+  }
+  expect(token).toMatch(/^sbstomme-inspection\./);
+  async function send(payload: Record<string, unknown>, status = 200) {
+    const encoded = encodeRequest({ version: "3.0", flow_token: token, ...payload });
+    const result = await postInspection(new Request("http://localhost/api/webhook/meta/flow/sbstomme/inspection", { method: "POST", body: encoded.rawBody.toString("utf8"), headers: { "x-hub-signature-256": encoded.signature } }));
+    expect(result.status).toBe(status);
+    return status === 200 ? encoded.decodeResponse(await result.text()) : null;
+  }
+  const project = await send({ action: "INIT" });
+  const form = await send({ action: "data_exchange", screen: project.screen, data: { project_id: scope.siteId } });
+  const fields = { project_token: form.data.project_token, supplier: "Testa piegādātājs", inspection_date: inspectionToday(), problems: ["damage"], description: "Bojāta mala" };
+  const withoutPhoto = await send({ action: "data_exchange", screen: form.screen, data: fields });
+  expect(withoutPhoto).toMatchObject({ screen: "INSPECTION_FORM", data: { show_error: true } });
+  expect(mockTx.sbStommeInspection.create).not.toHaveBeenCalled();
+  expect((await send({ action: "data_exchange", screen: form.screen, data: { ...fields, problems: ["none"] } })).screen).toBe("INSPECTION_REVIEW");
+  const data = { ...fields, photos: [{ cdn_url: "https://mmg.whatsapp.net/test-photo", encryption_metadata: { encryption_key: "key", hmac_key: "hmac", iv: "iv", encrypted_hash: "encrypted", plaintext_hash: "plaintext" } }] };
+  const review = await send({ action: "data_exchange", screen: form.screen, data });
+  const confirm = { action: "data_exchange", screen: review.screen, data: { ...data, confirmation: review.data.confirmation } };
+  if (kind === "worker") mockTx.sbStommeProjectMember.findFirst.mockResolvedValueOnce(null);
+  else mockAccess.mockResolvedValueOnce(null);
+  expect((await send(confirm)).screen).toBe("INSPECTION_UNAVAILABLE");
+  expect(mockTx.sbStommeInspection.create).not.toHaveBeenCalled();
+  const saved = await send(confirm);
+  expect(saved).toMatchObject({ screen: "INSPECTION_SAVED", data: { message: "PK-0004 · Gaida apstiprinājumu" } });
+  expect(mockTx.sbStommeInspection.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ submittedByKind: kind, siteId: scope.siteId, organizationId: scope.organizationId, problems: ["damage"], photos: [storedPhoto.url] }) }));
+  mockTx.sbStommeInspection.findFirst.mockResolvedValue({ number: 4 });
+  expect(await send(confirm)).toEqual(saved);
+  expect(mockTx.sbStommeInspection.create).toHaveBeenCalledTimes(1);
+});
+
+it("selects a Monday-to-Sunday inspection export week across a year boundary", () => {
+  const { start, end } = inspectionWeek("2026-01-04");
+  expect(start.toISOString().slice(0, 10)).toBe("2025-12-29");
+  expect(end.toISOString().slice(0, 10)).toBe("2026-01-05");
 });

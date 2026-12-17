@@ -13,7 +13,7 @@ const maxEncryptedBytes = 10 * 1024 * 1024 + 64;
 const macSize = 10;
 const trustedMediaHosts = new Set(["mmg.whatsapp.net", "lookaside.fbsbx.com"]);
 
-const mediaSchema = z.object({
+export const workFormPhotoSchema = z.object({
   cdn_url: z.string().url().max(2048),
   encryption_metadata: z.object({
     encryption_key: z.string(),
@@ -84,7 +84,8 @@ export async function downloadWorkFormPhoto(
   signal: AbortSignal,
   fetchMedia: typeof fetch = fetch,
 ) {
-  const { cdn_url, encryption_metadata: metadata } = mediaSchema.parse(item);
+  const { cdn_url, encryption_metadata: metadata } =
+    workFormPhotoSchema.parse(item);
   const url = new URL(cdn_url);
   if (
     url.protocol !== "https:" ||
@@ -150,6 +151,24 @@ export async function uploadWorkFormPhotos(
       });
     }),
   );
+  return storePhotoFiles(files, signal);
+}
+
+export async function uploadInspectionPhoto(file: File, signal: AbortSignal) {
+  const bytes = Buffer.from(await file.arrayBuffer());
+  const { ext, mimeType } = photoFormat(bytes);
+  const [stored] = await storePhotoFiles(
+    [
+      new File([new Uint8Array(bytes)], `inspection.${ext}`, {
+        type: mimeType,
+      }),
+    ],
+    signal,
+  );
+  return stored;
+}
+
+async function storePhotoFiles(files: File[], signal: AbortSignal) {
   if (!files.length) return [];
   const uploaded = await new UTApi().uploadFiles(files, {
     signal,
@@ -159,7 +178,7 @@ export async function uploadWorkFormPhotos(
     const url = getUploadThingFileUrl(data);
     return data && url ? [{ key: data.key, url }] : [];
   });
-  if (stored.length !== photos.length) {
+  if (stored.length !== files.length) {
     await deleteWorkFormPhotos(
       uploaded.flatMap(({ data }) => (data ? [{ key: data.key }] : [])),
     );

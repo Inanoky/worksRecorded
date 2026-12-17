@@ -1,0 +1,59 @@
+import type { WorkerLanguage } from "./whatsapp-language";
+
+const messages = {
+	title: ["Pieņemšanas kontrole", "Acceptance check", "Приёмочный контроль"],
+	start: ["Atvērt kontroli", "Open inspection", "Открыть проверку"],
+	invite: [
+		"Norādi piegādātāju vai darbu izpildītāju un pārbaudes rezultātu.",
+		"Enter the supplier or contractor and the inspection result.",
+		"Укажите поставщика или подрядчика и результат проверки.",
+	],
+	project: ["Projekts", "Project", "Проект"],
+	next: ["Turpināt", "Continue", "Продолжить"],
+	supplier: ["Piegādātājs", "Supplier", "Поставщик"],
+	supplierHint: [
+		"Uzņēmums, darbu izpildītājs vai pašnodarbinātais",
+		"Company, contractor or freelancer",
+		"Компания, подрядчик или самозанятый",
+	],
+	date: ["Pārbaudes datums", "Inspection date", "Дата проверки"],
+	problems: ["Pārbaudes rezultāts", "Inspection result", "Результат проверки"],
+	notes: ["Apraksts", "Description", "Описание"],
+	photos: ["Pievienot foto", "Add photos", "Добавить фото"],
+	photoHelp: [
+		"Ja konstatēts defekts, pievieno vismaz vienu foto.",
+		"Attach at least one photo if you find a defect.",
+		"Если есть дефекты, добавьте хотя бы одно фото.",
+	],
+	review: ["Pārbaudīt ievadi", "Review inspection", "Проверить данные"],
+	save: ["Iesniegt kontroli", "Submit inspection", "Отправить проверку"],
+	saved: ["Kontrole iesniegta", "Inspection submitted", "Проверка отправлена"],
+	pending: [
+		"Gaida apstiprinājumu",
+		"Awaiting approval",
+		"Ожидает подтверждения",
+	],
+	close: ["Atgriezties čatā", "Return to chat", "Вернуться в чат"],
+	unavailable: [
+		"Pieņemšanas kontrole šajā projektā tev nav pieejama.",
+		"You do not have permission to submit in this project.",
+		"У вас нет доступа к проверкам этого проекта.",
+	],
+	invalid: [
+		"Pārbaudi piegādātāju, datumu un rezultātu. Bez defektiem izvēlies vienu atbilstošo atbildi.",
+		"Check the supplier, date and result. If there are no defects, select only that option.",
+		"Проверьте поставщика, дату и результат. Если дефектов нет, выберите только этот вариант.",
+	],
+	saveFailed: [
+		"Kontroli neizdevās saglabāt. Mēģini vēlreiz.",
+		"Could not save the inspection. Try again.",
+		"Не удалось сохранить проверку. Попробуйте ещё раз.",
+	],
+} as const;
+
+export function inspectionText(
+	language: WorkerLanguage,
+	name: keyof typeof messages,
+) {
+	return messages[name][language === "en" ? 1 : language === "ru" ? 2 : 0];
+}

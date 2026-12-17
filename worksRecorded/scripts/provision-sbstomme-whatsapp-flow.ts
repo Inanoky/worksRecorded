@@ -10,13 +10,14 @@ async function main() {
 			"endpoint-uri": { type: "string" },
 			"create-draft": { type: "boolean" },
 			deviation: { type: "boolean" },
+			inspection: { type: "boolean" },
 			"connect-draft": { type: "string" },
 			help: { type: "boolean", short: "h" },
 		},
 	});
 	if (values.help) {
 		console.log(
-			"Usage: npx tsx scripts/provision-sbstomme-whatsapp-flow.ts --waba-id <WABA_ID> [--deviation] [--phone-number-id <ID>] [--endpoint-uri <URL>] [--create-draft | --connect-draft <FLOW_ID>]",
+			"Usage: npx tsx scripts/provision-sbstomme-whatsapp-flow.ts --waba-id <WABA_ID> [--deviation | --inspection] [--phone-number-id <ID>] [--endpoint-uri <URL>] [--create-draft | --connect-draft <FLOW_ID>]",
 		);
 		return;
 	}
@@ -39,6 +40,7 @@ async function main() {
 	const result = await provisionSbStommeWhatsAppFlow({
 		wabaId: wabaId.trim(),
 		deviation: values.deviation,
+		inspection: values.inspection,
 		phoneNumberId: phoneNumberId.trim(),
 		accessToken,
 		graphVersion: process.env.META_GRAPH_API_VERSION?.trim() || undefined,

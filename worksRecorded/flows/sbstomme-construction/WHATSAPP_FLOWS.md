@@ -74,3 +74,17 @@ npx jest --watchman=false --runInBand \
 Ar katru jauno formu pārbauda paredzētās un neatļautās lomas, projekta maiņu, atsauktu dalību, nederīgu vai beigušos sesiju un vienas darbības atkārtojumu. Esošajai darba atskaitei saglabā pārbaudi par viena un vairāku projektu izvēli, atkārtotu iesniegšanu, neapstiprināta ieraksta labošanu, jau apstiprināta ieraksta bloķēšanu, Forma 2 atlikumu un fotoattēliem.
 
 Ja galapunkts atgriež `432`, pārbauda Meta lietotnes un `META_APP_SECRET` atbilstību. `421` norāda uz atšifrēšanas kļūdu. Pārbauda sūtītāja publisko atslēgu un servera privāto atslēgu. `427` formas atvēršanā norāda uz sesijas vai piekļuves noraidījumu. Ja `ping` izdodas, bet iesniegšana neizdodas, pārbauda `INIT` un `data_exchange` ar testa darbinieku un pārliecinās par servera un Meta JSON versiju saderību. [Meta galapunkta kļūdu kodi](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/reference/error-codes#endpoint_error_codes)
+
+## Pieņemšanas kontrole
+
+Meta melnraksts **SB Stomme Acceptance Inspection** (`1158519997022016`) izmanto [inspection-flow.json](./inspection-flow.json). Projekta sadaļā **Pieņemšanas kontrole** vadītājs norīko līdz diviem apstiprinātiem darbiniekiem, pārskata iesniegumus un eksportē apstiprinātās kontroles XLSX formātā par izvēlēto nedēļu no pirmdienas līdz svētdienai.
+
+Pirms pilota palaišanas jāpiemēro migrācija `20261217190000_add_sbstomme_inspections` un jāizvieto servera kods. Piesaisti melnrakstu tikai pēc sekmīgas galapunkta veselības pārbaudes. Pēc piesaistes izvieto ar `SBSTOMME_WHATSAPP_INSPECTION_FLOW_ID=1158519997022016` un `SBSTOMME_WHATSAPP_INSPECTION_FLOW_MODE=draft`.
+
+```sh
+npx tsx scripts/provision-sbstomme-whatsapp-flow.ts --waba-id <WABA_ID> \
+  --inspection --connect-draft 1158519997022016 \
+  --endpoint-uri https://www.worksrecorded.com/api/webhook/meta/flow/sbstomme/inspection
+```
+
+Ar norīkotu darbinieku atver **Izvēlne → Pieņemšanas kontrole**. Vadītājs izvēlas projektu ar **Projekts** un atver formu ar **Pārbaude**. Pārbaudi variantu **Bez defektiem** bez foto un kontroli ar defektu un foto. Vadītāja skatā izlabo vienu lauku, apstiprini kontroli un atrodi to attiecīgās nedēļas eksportā.

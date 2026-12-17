@@ -1,6 +1,8 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { AnchorHTMLAttributes, MouseEvent, ReactNode } from "react";
+import { WorkspaceNavigationContext } from "@/components/projects/WorkspaceNavigation";
+import { createWorkspaceStore } from "@/components/projects/workspace-store";
 import { ProjectLoadingProgressProvider } from "@/components/providers/ProjectLoadingProgressProvider";
 import { ProjectProvider } from "@/components/providers/ProjectProvider";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
@@ -799,13 +801,63 @@ it.each([
 		}
 		const summary = project.queryByRole("link", { name: "Kopsavilkums" });
 		if (visible) {
-			expect(summary).toHaveAttribute("href", "/dashboard/owner");
+			expect(summary).toHaveAttribute(
+				"href",
+				`/dashboard/sites/${siteId}/owner`,
+			);
 			expect(forma2.nextElementSibling).toBe(summary);
 		} else {
 			expect(summary).toBeNull();
 		}
 	},
 );
+
+it("keeps the active summary in the selected project and switches to an available project route", async () => {
+	mockPathname = "/dashboard/sites/summary-pilot/owner";
+	const store = createWorkspaceStore("sb-owner-user", "sb-owner-org");
+	render(
+		<WorkspaceNavigationContext.Provider
+			value={{
+				store,
+				sbStommeProjectIds: ["summary-pilot", "summary-warehouse"],
+				navigate: () => false,
+			}}
+		>
+			<ProjectProvider userId="sb-owner-user">
+				<DashboardProjectNavigation
+					organizationLanguage="lv"
+					canAccessSbStommeOwner
+					searchProjects
+					availableProjects={[
+						{ id: "summary-pilot", name: "Ražošanas ēka" },
+						{ id: "summary-warehouse", name: "Noliktava" },
+						{ id: "summary-ordinary", name: "Cits projekts" },
+					]}
+				/>
+			</ProjectProvider>
+		</WorkspaceNavigationContext.Provider>,
+	);
+
+	expect(screen.getByRole("link", { name: "Kopsavilkums" })).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
+	expect(screen.getByRole("link", { name: "Forma 2" })).toHaveAttribute(
+		"href",
+		"/dashboard/sites/summary-pilot/analytics",
+	);
+
+	await userEvent
+		.setup()
+		.click(screen.getByRole("button", { name: "Mainīt projektu" }));
+	expect(screen.getByRole("menuitem", { name: "Noliktava" })).toHaveAttribute(
+		"href",
+		"/dashboard/sites/summary-warehouse/owner",
+	);
+	expect(
+		screen.getByRole("menuitem", { name: "Cits projekts" }),
+	).toHaveAttribute("href", "/dashboard/sites/summary-ordinary/dashboard");
+});
 
 it("keeps the active organization summary accessible in the lower navigation without a selected project", () => {
 	mockPathname = "/dashboard/owner";
@@ -836,14 +888,20 @@ it.each([true, false])(
 		});
 		render(
 			<ProjectProvider userId={siteId}>
-				<MobileMenu organizationLanguage="lv" canAccessSbStommeOwner={allowed} />
+				<MobileMenu
+					organizationLanguage="lv"
+					canAccessSbStommeOwner={allowed}
+				/>
 			</ProjectProvider>,
 		);
 		await userEvent.setup().click(screen.getByRole("button"));
 		const forma2 = await screen.findByRole("menuitem", { name: "Forma 2" });
 		const summary = screen.queryByRole("menuitem", { name: "Kopsavilkums" });
 		if (allowed) {
-			expect(summary).toHaveAttribute("href", "/dashboard/owner");
+			expect(summary).toHaveAttribute(
+				"href",
+				`/dashboard/sites/${siteId}/owner`,
+			);
 			expect(forma2.nextElementSibling).toBe(summary);
 		} else {
 			expect(summary).toBeNull();

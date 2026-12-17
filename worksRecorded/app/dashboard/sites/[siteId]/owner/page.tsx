@@ -1,7 +1,13 @@
-import { notFound, redirect } from "next/navigation";
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import { getWorkspaceAccess } from "@/components/projects/workspace-access";
-import { getSbStommeOwnerAccess } from "@/flows/sbstomme-construction/owner-access";
+import { getSbStommeOwnerProjects } from "@/flows/sbstomme-construction/owner-data";
+import { SbStommeOwnerOverview } from "@/flows/sbstomme-construction/SbStommeOwnerOverview";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
+
+export const metadata: Metadata = {
+  title: "SB Stomme kopsavilkums | WorksRecorded",
+};
 
 export default async function ProjectOwnerPage({
   params,
@@ -13,7 +19,8 @@ export default async function ProjectOwnerPage({
     await getWorkspaceAccess(siteId);
   if (flowModuleKey !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION) notFound();
 
-  if (!(await getSbStommeOwnerAccess(userId, organizationId))) notFound();
+  const projects = await getSbStommeOwnerProjects(userId, organizationId);
+  if (!projects) notFound();
 
-  redirect("/dashboard/owner");
+  return <SbStommeOwnerOverview projects={projects} />;
 }

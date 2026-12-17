@@ -6,6 +6,7 @@ import {
 export const workerMenuReplies = {
   menu: { id: "sbstomme:menu", title: "Izvēlne" },
   new: { id: "sbstomme:new", title: "Iesniegt darbu" },
+  inspection: { id: "sbstomme:inspection", title: "Pieņemšanas kontrole" },
   deviation: { id: "sbstomme:deviation", title: "Novirzes ziņojums" },
   list: { id: "sbstomme:list", title: "Mani ieraksti" },
 } as const;
@@ -70,6 +71,13 @@ export function readWorkerMenuAction(message: {
 }): WorkerMenuAction | null {
   if (message?.type === "text") {
     const body = message.text?.body;
+    if (
+      typeof body === "string" &&
+      /^(pieņemšanas kontrole|pārbaude|inspection|приёмочный контроль|проверка)$/iu.test(
+        body.trim(),
+      )
+    )
+      return { kind: "inspection" };
     if (isWorkFormCommand(body)) return { kind: "new" };
     if (typeof body !== "string") return null;
     return {
@@ -99,6 +107,7 @@ export function readWorkerMenuAction(message: {
   if (id === workerMenuReplies.menu.id || id === "sbstomme:help")
     return { kind: "menu" };
   if (id === workerMenuReplies.new.id) return { kind: "new" };
+  if (id === workerMenuReplies.inspection.id) return { kind: "inspection" };
   if (id === workerMenuReplies.deviation.id) return { kind: "deviation" };
   if (id === workerMenuReplies.list.id) return { kind: "list" };
   const match = /^sbstomme:(before|view|edit):(\d{1,10})$/.exec(id);

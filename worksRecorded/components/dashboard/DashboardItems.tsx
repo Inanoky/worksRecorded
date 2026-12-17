@@ -543,6 +543,14 @@ function ProjectSwitcher({
 			180,
 		);
 	};
+	const getPreferredProjectHref = (projectId: string) => {
+		const fallback = getProjectSwitchHref(
+			projectId,
+			pathname,
+			workspace?.sbStommeProjectIds,
+		);
+		return workspace?.store.preferredHref(projectId, fallback) ?? fallback;
+	};
 	const handleOpenChange = (nextOpen: boolean) => {
 		setOpen(nextOpen);
 		if (!nextOpen) {
@@ -558,12 +566,7 @@ function ProjectSwitcher({
 		const project = alternatives[0];
 		if (!project) return;
 		if (!prefetchOnIntent && !project.fimaActsEnabled) return;
-		const href =
-			workspace?.store.preferredHref(
-				project.id,
-				getProjectSwitchHref(project.id, pathname),
-			) ?? getProjectSwitchHref(project.id, pathname);
-		prepareProject(project.id, href);
+		prepareProject(project.id, getPreferredProjectHref(project.id));
 	};
 	useEffect(
 		() => () => {
@@ -668,10 +671,7 @@ function ProjectSwitcher({
 					const href =
 						project.id === "__all__"
 							? "/dashboard/all-projects"
-							: (workspace?.store.preferredHref(
-									project.id,
-									getProjectSwitchHref(project.id, pathname),
-								) ?? getProjectSwitchHref(project.id, pathname));
+							: getPreferredProjectHref(project.id);
 					return (
 						<DropdownMenuItem key={project.id} asChild>
 							<FimaProjectNavigationLink
@@ -809,12 +809,19 @@ function ProjectMoreMenu({
 	);
 }
 
-function getProjectSwitchHref(projectId: string, pathname: string) {
+function getProjectSwitchHref(
+	projectId: string,
+	pathname: string,
+	sbStommeProjectIds?: readonly string[],
+) {
 	const projectPath = /^\/dashboard\/sites\/[^/]+(?:\/([^?#]+))?/.exec(
 		pathname,
 	)?.[1];
 	const destination =
-		projectPath === "legacy-diary" ? "dashboard" : projectPath;
+		projectPath === "legacy-diary" ||
+		(projectPath === "owner" && !sbStommeProjectIds?.includes(projectId))
+			? "dashboard"
+			: projectPath;
 	return `/dashboard/sites/${projectId}/${destination || "dashboard"}`;
 }
 

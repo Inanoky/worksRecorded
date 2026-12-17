@@ -1,22 +1,16 @@
-import type { Metadata } from "next";
-import { notFound } from "next/navigation";
-import { getSbStommeOwnerProjects } from "@/flows/sbstomme-construction/owner-data";
-import { SbStommeOwnerOverview } from "@/flows/sbstomme-construction/SbStommeOwnerOverview";
-import { loadDashboardAccount } from "@/lib/dashboard/dashboard-request-data";
+import { notFound, redirect } from "next/navigation";
+import { getSbStommeOwnerAccess } from "@/flows/sbstomme-construction/owner-access";
+import { loadDashboardRequestData } from "@/lib/dashboard/dashboard-request-data";
 import { requireUser } from "@/lib/utils/requireUser";
 
-export const metadata: Metadata = {
-	title: "SB Stomme kopsavilkums | WorksRecorded",
-};
-
-export default async function SbStommeOwnerPage() {
+export default async function DashboardOwnerRedirect() {
 	const { id } = await requireUser();
-	const account = await loadDashboardAccount(id);
-	const projects = await getSbStommeOwnerProjects(
-		id,
-		account?.organizationId ?? null,
-	);
-	if (!projects) notFound();
+	const { account, sites } = await loadDashboardRequestData(id);
+	const access = await getSbStommeOwnerAccess(id, account?.organizationId);
+	if (!access) notFound();
 
-	return <SbStommeOwnerOverview projects={projects} />;
+	const project = sites.find(
+		(site) => site.organizationId === access.organizationId,
+	);
+	redirect(project ? `/dashboard/sites/${project.id}/owner` : "/dashboard");
 }

@@ -1,9 +1,8 @@
-import { render, screen, within } from "@testing-library/react";
 import { notFound, redirect } from "next/navigation";
 import OwnerRoute from "@/app/owner/page";
-import { getSbStommeOwnerProjects } from "@/flows/sbstomme-construction/owner-data";
-import { loadDashboardAccount } from "@/lib/dashboard/dashboard-request-data";
-import SbStommeOwnerPage from "./page";
+import { getSbStommeOwnerAccess } from "@/flows/sbstomme-construction/owner-access";
+import { loadDashboardRequestData } from "@/lib/dashboard/dashboard-request-data";
+import DashboardOwnerRedirect from "./page";
 
 jest.mock("next/navigation", () => ({
 	notFound: jest.fn(() => {
@@ -17,11 +16,47 @@ jest.mock("@/lib/utils/requireUser", () => ({
 	requireUser: async () => ({ id: "owner-user" }),
 }));
 jest.mock("@/lib/dashboard/dashboard-request-data", () => ({
-	loadDashboardAccount: jest.fn(async () => ({ organizationId: "owner-org" })),
+	loadDashboardRequestData: jest.fn(),
 }));
-jest.mock("@/flows/sbstomme-construction/owner-data", () => ({
-	getSbStommeOwnerProjects: jest.fn(),
+jest.mock("@/flows/sbstomme-construction/owner-access", () => ({
+	getSbStommeOwnerAccess: jest.fn(),
 }));
+
+const preferredProject = {
+	id: "one",
+	name: "Ražošanas ēka",
+	organizationId: "owner-org",
+	description: "",
+	imageUrl: null,
+	siteDiaryRecordsMap: null,
+	bisCaseId: null,
+};
+const otherProject = {
+	...preferredProject,
+	id: "other",
+	organizationId: "other-org",
+};
+const dashboardData = {
+	account: {
+		email: "owner@example.com",
+		phone: null,
+		userTour: null,
+		organizationId: "owner-org",
+		organization: null,
+	},
+	sites: [otherProject, preferredProject],
+	flowModuleKey: null,
+	isSuperUser: true,
+	organizationId: null,
+};
+
+beforeEach(() => {
+	jest.clearAllMocks();
+	jest.mocked(loadDashboardRequestData).mockResolvedValue(dashboardData);
+	jest
+		.mocked(getSbStommeOwnerAccess)
+		.mockResolvedValue({ organizationId: "owner-org" });
+});
 
 it("routes /owner to the authenticated dashboard summary", () => {
 	expect(OwnerRoute).toThrow("redirect /dashboard/owner");
@@ -29,54 +64,29 @@ it("routes /owner to the authenticated dashboard summary", () => {
 });
 
 it("returns a 404 for users without Owner access", async () => {
-	jest.mocked(getSbStommeOwnerProjects).mockResolvedValue(null);
-	await expect(SbStommeOwnerPage()).rejects.toThrow("not found");
-	expect(loadDashboardAccount).toHaveBeenCalledWith("owner-user");
-	expect(getSbStommeOwnerProjects).toHaveBeenCalledWith(
+	jest.mocked(getSbStommeOwnerAccess).mockResolvedValue(null);
+	await expect(DashboardOwnerRedirect()).rejects.toThrow("not found");
+	expect(getSbStommeOwnerAccess).toHaveBeenCalledWith(
 		"owner-user",
 		"owner-org",
 	);
 	expect(notFound).toHaveBeenCalled();
+	expect(redirect).not.toHaveBeenCalled();
 });
 
-it("opens each project's work entries and reports from its progress row", async () => {
-	jest.mocked(getSbStommeOwnerProjects).mockResolvedValue([
-		{
-			id: "one",
-			name: "Ražošanas ēka",
-			latestEntryDate: "2026-12-15",
-			entryCount: 12,
-			approvedMinutes: 165,
-			pendingCount: 3,
-			plannedPositions: 8,
-			finishedPositions: 2,
-			startedPositions: 1,
-		},
-		{
-			id: "two",
-			name: "Noliktava",
-			latestEntryDate: null,
-			entryCount: 0,
-			approvedMinutes: null,
-			pendingCount: 0,
-			plannedPositions: 0,
-			finishedPositions: 0,
-			startedPositions: 0,
-		},
-	]);
-
-	render(await SbStommeOwnerPage());
-	expect(screen.getByRole("heading", { name: "Kopsavilkums" })).toBeVisible();
-	const projects = within(
-		screen.getByRole("list", { name: "SB Stomme projekti" }),
+it("redirects the old dashboard URL to a project in the approved organization", async () => {
+	await expect(DashboardOwnerRedirect()).rejects.toThrow(
+		"redirect /dashboard/sites/one/owner",
 	);
-	expect(projects.getByText("2 no 8 pabeigtas")).toBeInTheDocument();
-	expect(projects.getByText("Nav plānoto Forma 2 apjomu")).toBeInTheDocument();
-	expect(projects.getByText("2 h 45 min")).toBeInTheDocument();
-	expect(
-		projects.getByRole("link", { name: /Paveiktie darbi.*Ražošanas ēka/ }),
-	).toHaveAttribute("href", "/dashboard/sites/one/siteDiary");
-	expect(
-		projects.getByRole("link", { name: /Atskaites.*Noliktava/ }),
-	).toHaveAttribute("href", "/dashboard/sites/two/analytics");
+	expect(redirect).toHaveBeenCalledWith("/dashboard/sites/one/owner");
+	expect(loadDashboardRequestData).toHaveBeenCalledWith("owner-user");
+});
+
+it("returns to the dashboard if the approved organization has no projects", async () => {
+	jest
+		.mocked(loadDashboardRequestData)
+		.mockResolvedValue({ ...dashboardData, sites: [otherProject] });
+	await expect(DashboardOwnerRedirect()).rejects.toThrow(
+		/^redirect \/dashboard$/,
+	);
 });

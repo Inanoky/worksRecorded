@@ -1,5 +1,1 @@
-import { ProjectOpeningOverlay } from "@/components/providers/ProjectOpeningOverlay";
-
-export default function OwnerLoading() {
-  return <ProjectOpeningOverlay label="Ielādē kopsavilkumu…" primary />;
-}
+export { default } from "@/app/dashboard/sites/[siteId]/owner/loading";

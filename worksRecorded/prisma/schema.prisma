@@ -162,6 +162,7 @@ model Site {
   tgemSiteAccessMemberships TgemSiteAccessMembership[]
   sbStommeProjectMembers SbStommeProjectMember[]
   sbStommeDeviations SbStommeDeviation[]
+  sbStommeInspections SbStommeInspection[]
   sbStommeDeviationAddress String?
   sbStommeDeviationCurrency String?
   tgemAccessAuditEvents TgemAccessAuditEvent[]
@@ -1211,6 +1212,7 @@ model SbStommeProjectMember {
   approvedAt    DateTime?
   approvedByUserId String?
   whatsappLanguage String @default("lv")
+  canSubmitInspection Boolean @default(false)
 
   site   Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
   user   User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -1243,6 +1245,29 @@ model SbStommeDeviation {
   site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
 
   @@index([organizationId, siteId, createdAt, number])
+}
+
+model SbStommeInspection {
+  id             String   @id @db.Uuid
+  number         Int      @unique @default(autoincrement())
+  siteId         String
+  organizationId String
+  submittedById  String
+  submittedByKind String
+  submittedBy    String
+  supplier       String
+  inspectionDate DateTime @db.Date
+  problems       String[]
+  description    String
+  photos         String[] @default([])
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  approvedAt     DateTime?
+  approvedBy     String?
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, siteId, inspectionDate, number], map: "sb_inspections_project_date_idx")
 }
 
 model WhatsAppIdentity {

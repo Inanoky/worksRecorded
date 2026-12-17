@@ -1,1 +1,5 @@
-export { default } from "@/app/dashboard/owner/loading";
+import { ProjectOpeningOverlay } from "@/components/providers/ProjectOpeningOverlay";
+
+export default function OwnerLoading() {
+  return <ProjectOpeningOverlay label="Ielādē kopsavilkumu…" primary />;
+}

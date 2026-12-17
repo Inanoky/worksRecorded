@@ -2,9 +2,14 @@ import "server-only";
 import { prisma } from "@/lib/utils/db";
 import { sendMetaGraphMessage } from "@/lib/utils/whatsapp-helpers/meta/sender";
 import { getMetaReplyContext } from "@/lib/utils/whatsapp-helpers/shared/sender";
-import type { ApprovedWorkerProject } from "./access";
+import type { ApprovedWorkerProject, Principal } from "./access";
 import { deviationText } from "./deviation-copy";
 import { getDeviationFormConfig } from "./deviation-form-config";
+import { inspectionText } from "./inspection-copy";
+import {
+  getInspectionFormConfig,
+  issueInspectionSession,
+} from "./inspection-session";
 import { summarizeDiaryChanges } from "./diary-change-display";
 import { readDiaryEditHistory } from "./diary-edit-history";
 import { diaryEntryRevision } from "./diary-record";
@@ -37,6 +42,7 @@ const pageSize = 8;
 type MenuScope = Omit<WorkerReportScope, "siteId"> & {
   language: WorkerLanguage;
   projects: ApprovedWorkerProject[];
+  canInspect?: boolean;
 };
 
 function reportScope({ organizationId, workerId, projects }: MenuScope) {
@@ -90,9 +96,10 @@ export function sendWorkerMenu(
   recipient: string,
   language: WorkerLanguage,
   text = workerText(language, "chooseAction"),
+  canInspect = false,
 ) {
   const buttons = replies(language);
-  return sendButtons(recipient, text, [
+  const choices = [
     buttons.new,
     buttons.list,
     ...(getDeviationFormConfig()
@@ -103,6 +110,60 @@ export function sendWorkerMenu(
           },
         ]
       : []),
+    ...(canInspect
+      ? [
+          {
+            id: workerMenuReplies.inspection.id,
+            title: inspectionText(language, "title"),
+          },
+        ]
+      : []),
+  ];
+  if (choices.length <= 3) return sendButtons(recipient, text, choices);
+  return sendInteractive(recipient, {
+    type: "list",
+    body: { text },
+    action: {
+      button: buttons.menu.title,
+      sections: [{ title: buttons.menu.title, rows: choices }],
+    },
+  });
+}
+
+export function sendInspectionForm(
+  recipient: string,
+  scope: {
+    principal: Principal;
+    organizationId: string;
+    language: WorkerLanguage;
+    siteId: string | null;
+  },
+) {
+  const config = getInspectionFormConfig();
+  if (!config) return;
+  return sendInteractive(recipient, {
+    type: "flow",
+    body: { text: inspectionText(scope.language, "invite") },
+    action: {
+      name: "flow",
+      parameters: {
+        flow_message_version: "3",
+        flow_id: config.flowId,
+        flow_token: issueInspectionSession(scope, config),
+        flow_cta: inspectionText(scope.language, "start"),
+        flow_action: "data_exchange",
+        mode: config.mode,
+      },
+    },
+  });
+}
+
+export function sendManagerInspectionMenu(recipient: string, text: string) {
+  return sendButtons(recipient, text, [
+    {
+      id: workerMenuReplies.inspection.id,
+      title: inspectionText("lv", "title"),
+    },
   ]);
 }
 
@@ -368,9 +429,23 @@ export async function handleWorkerMenuAction(
         action.showAccess
           ? `${workerText(language, "accessApproved")} ${workerText(language, "chooseAction")}`
           : undefined,
+        scope.canInspect,
       );
     case "new":
       return sendWorkForm(recipient, scope);
+    case "inspection":
+      return scope.canInspect
+        ? sendInspectionForm(recipient, {
+            principal: { kind: "worker", id: scope.workerId },
+            organizationId: scope.organizationId,
+            language,
+            siteId: null,
+          })
+        : sendWorkerMenu(
+            recipient,
+            language,
+            inspectionText(language, "unavailable"),
+          );
     case "deviation":
       return sendDeviationForm(recipient, scope);
     case "list":

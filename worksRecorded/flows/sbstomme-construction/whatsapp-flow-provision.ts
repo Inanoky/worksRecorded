@@ -8,6 +8,7 @@ import {
 } from "node:crypto";
 import { z } from "zod";
 import deviationReport from "./deviation-report.json";
+import inspectionFlow from "./inspection-flow.json";
 import workReport from "./work-report.lv.json";
 
 export const SBSTOMME_WHATSAPP_FLOW_NAME =
@@ -36,6 +37,7 @@ const activePing = z.object({
 
 type ProvisionOptions = {
 	deviation?: boolean;
+	inspection?: boolean;
 	wabaId: string;
 	phoneNumberId: string;
 	accessToken: string;
@@ -215,15 +217,21 @@ export async function provisionSbStommeWhatsAppFlow(
 ) {
 	const wabaId = graphId.parse(options.wabaId);
 	const phoneNumberId = graphId.parse(options.phoneNumberId);
-	const name = options.deviation
-		? "SB Stomme Deviation Report"
-		: SBSTOMME_WHATSAPP_FLOW_NAME;
-	const flowJson = options.deviation ? deviationReport : workReport;
+	if (options.deviation && options.inspection)
+		throw new Error("Choose one SB Stomme form.");
+	const name = options.inspection
+		? "SB Stomme Acceptance Inspection"
+		: options.deviation
+			? "SB Stomme Deviation Report"
+			: SBSTOMME_WHATSAPP_FLOW_NAME;
+	const flowJson = options.inspection
+		? inspectionFlow
+		: options.deviation
+			? deviationReport
+			: workReport;
 	const endpointUri = checkedEndpoint(
 		options.endpointUri,
-		options.deviation
-			? "/api/webhook/meta/flow/sbstomme/deviation"
-			: "/api/webhook/meta/flow/sbstomme",
+		`/api/webhook/meta/flow/sbstomme${options.inspection ? "/inspection" : options.deviation ? "/deviation" : ""}`,
 	);
 	const draft = options.connectDraft;
 	if (
