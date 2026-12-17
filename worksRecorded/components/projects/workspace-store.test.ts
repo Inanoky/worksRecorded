@@ -18,6 +18,31 @@ const descriptor = (
 });
 const href = (id: string) => `/dashboard/sites/${id}/dashboard`;
 
+it("opens each SB Stomme workspace once across the diary and Forma 2 journey", () => {
+	const store = createWorkspaceStore("user", "org");
+	const routeRequests: string[] = [];
+	for (const [siteId, tab] of [
+		["a", "dashboard"],
+		["a", "analytics"],
+		["a", "dashboard"],
+		["b", "dashboard"],
+		["b", "analytics"],
+	]) {
+		const path = `/dashboard/sites/${siteId}/${tab}`;
+		if (!store.hasRoute(path)) {
+			routeRequests.push(path);
+			store.register(
+				descriptor(siteId, { flowModuleKey: "sbstomme-construction" }),
+			);
+		}
+		store.visit(path);
+	}
+	expect(routeRequests).toEqual([href("a"), href("b")]);
+	expect(store.hasRoute("/dashboard/sites/a/settings")).toBe(false);
+	store.remove("a");
+	expect(store.hasRoute(href("a"))).toBe(false);
+});
+
 it("retains five recent projects and evicts the least recently used project", () => {
 	const store = createWorkspaceStore("user", "org");
 	for (const id of ["a", "b", "c", "d", "e"])

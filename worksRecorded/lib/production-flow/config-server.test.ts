@@ -50,7 +50,7 @@ it("reuses preloaded resolution data without another database read", async () =>
 	expect(mockFindOverrides).not.toHaveBeenCalled();
 });
 
-it("suppresses production workers only in the pilot and preserves sibling strategies", async () => {
+it("uses SB Stomme instead of production strategies throughout the assigned organization", async () => {
 	mockGetAssignment.mockResolvedValue({
 		organizationId: DEIVIDS_ORGANIZATION_ID,
 		enabled: true,
@@ -74,6 +74,13 @@ it("suppresses production workers only in the pilot and preserves sibling strate
 			siteId: "pilot",
 		}),
 	).resolves.toBeNull();
+	await expect(
+		resolveProductionFlowConfigForRuntime({
+			organizationId: DEIVIDS_ORGANIZATION_ID,
+			siteId: "sibling",
+		}),
+	).resolves.toBeNull();
+	mockGetAssignment.mockResolvedValue(null);
 	await expect(
 		resolveProductionFlowConfigForRuntime({
 			organizationId: DEIVIDS_ORGANIZATION_ID,

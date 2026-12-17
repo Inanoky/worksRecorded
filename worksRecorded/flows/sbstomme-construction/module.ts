@@ -4,7 +4,7 @@ export const sbStommeConstructionFlowModule = {
   key: FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION,
   name: "SB Stomme Construction",
   description:
-    "Darbu žurnāls ar Forma 2 darba laika analīzi visos organizācijas projektos. WhatsApp testa projektā pieejama komandas piekļuves pārvaldība un darba ievades priekšskatījums.",
+    "Darbu žurnāls, Forma 2, komandas piekļuves pārvaldība un WhatsApp darba atskaites visos organizācijas projektos.",
   category: "construction",
   clientFlowId: "default",
   configurableAreas: [

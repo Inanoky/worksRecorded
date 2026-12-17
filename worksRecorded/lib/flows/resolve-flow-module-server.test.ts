@@ -26,7 +26,7 @@ beforeEach(() => {
 	mockResolveProductionConfig.mockResolvedValue(null);
 });
 
-it("keeps the TGEM flow override without loading production configuration", async () => {
+it("keeps the TGEM flow override without resolving a production configuration", async () => {
 	await expect(
 		resolveFlowModuleKeyForRuntime({
 			organizationId: TGEM_ORGANIZATION_ID,
@@ -34,7 +34,7 @@ it("keeps the TGEM flow override without loading production configuration", asyn
 		}),
 	).resolves.toBe("tgem-invoice-approval");
 
-	expect(mockLoadResolutionData).not.toHaveBeenCalled();
+	expect(mockLoadResolutionData).toHaveBeenCalledWith(TGEM_ORGANIZATION_ID);
 	expect(mockResolveProductionConfig).not.toHaveBeenCalled();
 });
 
@@ -87,158 +87,77 @@ it("keeps default construction as the final fallback", async () => {
 	).resolves.toBe("default-construction");
 });
 
-describe("SB Stomme pilot", () => {
-	const pilot = {
+describe("SB Stomme assignment", () => {
+	const assignment = {
 		enabled: true,
 		organizationId: DEIVIDS_ORGANIZATION_ID,
 		flowModuleKey: "sbstomme-construction",
-		defaultConstructionProfile: "auto:pilot",
 	};
 
-	it.each([
-		[DEIVIDS_ORGANIZATION_ID, "pilot", "sbstomme-construction"],
-		[DEIVIDS_ORGANIZATION_ID, "other", "default-construction"],
-		["other", "pilot", "default-construction"],
-		[DEIVIDS_ORGANIZATION_ID, undefined, "default-construction"],
-	])("scopes %s / %s to %s", async (organizationId, siteId, flow) => {
-		mockLoadResolutionData.mockResolvedValue({
-			assignment: pilot,
-			configs: [],
-		});
+	it("uses an active assignment even without a selected project", async () => {
+		mockLoadResolutionData.mockResolvedValue({ assignment, configs: [] });
 		await expect(
-			resolveFlowModuleKeyForRuntime({ organizationId, siteId }),
-		).resolves.toBe(flow);
+			resolveFlowModuleKeyForRuntime({
+				organizationId: DEIVIDS_ORGANIZATION_ID,
+			}),
+		).resolves.toBe("sbstomme-construction");
+		expect(mockResolveProductionConfig).not.toHaveBeenCalled();
 	});
 
 	it.each([
-		["auto:pilot", "pilot", true],
-		["auto:pilot", "another-project", false],
-		["auto:pilot,pilot-b", "pilot-b", true],
-		["auto:pilot,pilot-b", "another-project", false],
-		["default:pilot", "new-project", false],
-		["auto:", "another-project", false],
-		["default:", "another-project", false],
+		[{ ...assignment, enabled: false }, DEIVIDS_ORGANIZATION_ID],
+		[assignment, "other-organization"],
+		[null, DEIVIDS_ORGANIZATION_ID],
 	])(
-		"shows the organization diary for %s / %s",
-		async (profile, siteId, sbStommePilot) => {
+		"requires an active matching organization assignment",
+		async (row, organizationId) => {
 			mockLoadResolutionData.mockResolvedValue({
-				assignment: { ...pilot, defaultConstructionProfile: profile },
+				assignment: row,
 				configs: [],
 			});
 			await expect(
 				resolveProjectUiFlow({
-					organizationId: DEIVIDS_ORGANIZATION_ID,
-					siteId,
-				}),
-			).resolves.toEqual({
-				flowModuleKey: "sbstomme-construction",
-				sbStommePilot,
-			});
-			expect(mockResolveProductionConfig).not.toHaveBeenCalled();
-		},
-	);
-
-	it.each([
-		[{ ...pilot, enabled: false }, DEIVIDS_ORGANIZATION_ID],
-		[pilot, "other-organization"],
-		[null, DEIVIDS_ORGANIZATION_ID],
-	])(
-		"keeps the normal project UI without an enabled matching assignment",
-		async (assignment, organizationId) => {
-			mockLoadResolutionData.mockResolvedValue({ assignment, configs: [] });
-			await expect(
-				resolveProjectUiFlow({
 					organizationId,
-					siteId: "another-project",
+					siteId: "site",
 				}),
-			).resolves.toEqual({
-				flowModuleKey: "default-construction",
-				sbStommePilot: false,
-			});
+			).resolves.toEqual({ flowModuleKey: "default-construction" });
 		},
 	);
 
-	it.each([
-		{ enabled: false },
-		{ defaultConstructionProfile: null },
-		{ defaultConstructionProfile: "auto:" },
-		{ defaultConstructionProfile: "default:" },
-		{ defaultConstructionProfile: "all" },
-	])("requires an explicit enabled scope", async (override) => {
-		mockLoadResolutionData.mockResolvedValue({
-			assignment: { ...pilot, ...override },
-			configs: [],
+	it("does not enable SB Stomme through a production override", async () => {
+		mockResolveProductionConfig.mockResolvedValue({
+			flowModuleKey: "sbstomme-construction",
 		});
 		await expect(
 			resolveFlowModuleKeyForRuntime({
 				organizationId: DEIVIDS_ORGANIZATION_ID,
-				siteId: "pilot",
+				siteId: "site",
 			}),
 		).resolves.toBe("default-construction");
 	});
+});
 
-	it("preserves previous automatic production resolution on sibling projects", async () => {
+it.each([null, "auto:old-pilot", "default:old-pilot"])(
+	"uses the SB Stomme assignment in every project of an assigned organization (%s)",
+	async (defaultConstructionProfile) => {
 		mockLoadResolutionData.mockResolvedValue({
 			assignment: {
-				...pilot,
-				defaultConstructionProfile: "auto:pilot,pilot-b",
+				organizationId: "new-organization",
+				flowModuleKey: "sbstomme-construction",
+				enabled: true,
+				defaultConstructionProfile,
 			},
 			configs: [],
 		});
-		mockResolveProductionConfig.mockResolvedValue({
-			flowModuleKey: "ztc-production",
-		});
-		await expect(
-			resolveFlowModuleKeyForRuntime({
-				organizationId: DEIVIDS_ORGANIZATION_ID,
-				siteId: "pilot-b",
-			}),
-		).resolves.toBe("sbstomme-construction");
-		await expect(
-			resolveFlowModuleKeyForRuntime({
-				organizationId: DEIVIDS_ORGANIZATION_ID,
-				siteId: "sibling",
-			}),
-		).resolves.toBe("ztc-production");
-		mockLoadResolutionData.mockResolvedValue({
-			assignment: { ...pilot, defaultConstructionProfile: "default:pilot" },
-			configs: [],
-		});
-		await expect(
-			resolveFlowModuleKeyForRuntime({
-				organizationId: DEIVIDS_ORGANIZATION_ID,
-				siteId: "sibling",
-			}),
-		).resolves.toBe("default-construction");
-	});
-
-	it("does not activate the pilot through a production override", async () => {
-		mockResolveProductionConfig.mockResolvedValue({
+		const context = {
+			organizationId: "new-organization",
+			siteId: "new-project",
+		};
+		await expect(resolveFlowModuleKeyForRuntime(context)).resolves.toBe(
+			"sbstomme-construction",
+		);
+		await expect(resolveProjectUiFlow(context)).resolves.toMatchObject({
 			flowModuleKey: "sbstomme-construction",
 		});
-		await expect(
-			resolveFlowModuleKeyForRuntime({
-				organizationId: DEIVIDS_ORGANIZATION_ID,
-				siteId: "pilot",
-			}),
-		).resolves.toBe("default-construction");
-	});
-});
-
-it("ignores an otherwise valid SB Stomme assignment stored for another organization", async () => {
-	mockLoadResolutionData.mockResolvedValue({
-		assignment: {
-			organizationId: "other",
-			enabled: true,
-			flowModuleKey: "sbstomme-construction",
-			defaultConstructionProfile: "auto:pilot",
-		},
-		configs: [],
-	});
-	await expect(
-		resolveFlowModuleKeyForRuntime({
-			organizationId: "other",
-			siteId: "pilot",
-		}),
-	).resolves.toBe("default-construction");
-});
+	},
+);

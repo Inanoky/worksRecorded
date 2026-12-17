@@ -1,23 +1,19 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
 import { cache } from "react";
+import { canAccessFlowConfigAdmin } from "@/lib/production-flow/config";
 import { prisma } from "@/lib/utils/db";
-import {
-  hasSbStommeAssignment,
-  isSbStommePilotOrganization,
-  pilotSiteIds,
-} from "./scope";
+import { hasSbStommeAssignment } from "./scope";
 
 export async function readSbStommeOwnerAccess(
   db: Pick<
     Prisma.TransactionClient,
-    "flowAssignment" | "sbStommeProjectMember"
+    "flowAssignment" | "sbStommeProjectMember" | "user"
   >,
   userId: string,
   organizationId?: string | null,
 ) {
-  if (!organizationId || !isSbStommePilotOrganization(organizationId))
-    return null;
+  if (!organizationId) return null;
 
   const assignment = await db.flowAssignment.findUnique({
     where: { organizationId },
@@ -25,16 +21,20 @@ export async function readSbStommeOwnerAccess(
       organizationId: true,
       flowModuleKey: true,
       enabled: true,
-      defaultConstructionProfile: true,
     },
   });
   if (!hasSbStommeAssignment(assignment, organizationId)) return null;
-  const siteIds = pilotSiteIds(assignment);
-  if (!siteIds.length) return null;
+  if (
+    canAccessFlowConfigAdmin(userId) &&
+    (await db.user.findFirst({
+      where: { id: userId, organizationId, status: "active" },
+      select: { id: true },
+    }))
+  )
+    return { organizationId };
 
   const member = await db.sbStommeProjectMember.findFirst({
     where: {
-      siteId: { in: siteIds },
       userId,
       workerId: null,
       role: "project_manager",

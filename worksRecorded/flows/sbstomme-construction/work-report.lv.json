@@ -143,7 +143,7 @@
             "minutesHint": "Ievadiet no 0 līdz 59 minūtēm.",
             "quantityKind": "Apjoma veids",
             "percent": "Apjoms (%)",
-            "percentHint": "Ievadiet veselu skaitli no 1 līdz 100.",
+            "percentHint": "No Forma 2 plāna. Ievadiet veselu skaitli no 1 līdz 100.",
             "photos": "Darba fotoattēli",
             "review": "Pārbaudīt ievadi"
           }
@@ -159,7 +159,7 @@
           },
           "__example__": [
             { "id": "units", "title": "Darba mērvienībā" },
-            { "id": "percent", "title": "Procentos no zonas" }
+            { "id": "percent", "title": "Procentos no plāna" }
           ]
         },
         "work_options": {

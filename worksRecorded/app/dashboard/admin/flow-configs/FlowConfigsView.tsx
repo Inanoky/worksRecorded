@@ -11,7 +11,6 @@ import {
 	CardHeader,
 	CardTitle,
 } from "@/components/ui/card";
-import { pilotSiteIds } from "@/flows/sbstomme-construction/scope";
 import { FLOW_MODULE_KEYS, type FlowModuleDefinition } from "@/lib/flows/types";
 import { FlowAssignmentForm } from "./FlowAssignmentForm";
 import type { FlowConfigsData } from "./load-settings";
@@ -68,7 +67,6 @@ export function FlowConfigsView({ data }: { data: FlowConfigsData }) {
 									const module = flowModules.find(
 										(module) => module.key === assignment.flowModuleKey,
 									);
-									const pilots = pilotSiteIds(assignment);
 
 									return (
 										<div
@@ -97,19 +95,6 @@ export function FlowConfigsView({ data }: { data: FlowConfigsData }) {
 															FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION &&
 														" · Visi projekti"}
 												</Badge>
-												{assignment.enabled && pilots.length ? (
-													<Badge variant="outline">
-														WhatsApp pilots ·{" "}
-														{pilots
-															.map(
-																(id) =>
-																	organization?.sites.find(
-																		(site) => site.id === id,
-																	)?.name ?? id,
-															)
-															.join(", ")}
-													</Badge>
-												) : null}
 											</div>
 										</div>
 									);
@@ -149,7 +134,6 @@ export function FlowConfigsView({ data }: { data: FlowConfigsData }) {
 							<FlowAssignmentForm
 								organizations={organizations}
 								modules={flowModules}
-								assignments={assignments}
 							/>
 						</CardContent>
 					</Card>

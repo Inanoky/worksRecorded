@@ -1,6 +1,7 @@
 const mockUser = jest.fn();
 const mockAccess = jest.fn();
 const mockFlow = jest.fn();
+const mockOwnerAccess = jest.fn();
 jest.mock("server-only", () => ({}), { virtual: true });
 jest.mock("next/navigation", () => ({
 	notFound: () => {
@@ -15,10 +16,15 @@ jest.mock("@/lib/flows/resolve-flow-module-server", () => ({
 	resolveProjectUiFlow: (...args: unknown[]) => mockFlow(...args),
 }));
 
+jest.mock("@/flows/sbstomme-construction/owner-access", () => ({
+	getSbStommeOwnerAccess: (...args: unknown[]) => mockOwnerAccess(...args),
+}));
+
 import { loadWorkspaceAccess } from "./workspace-access";
 
 beforeEach(() => {
 	jest.clearAllMocks();
+	mockOwnerAccess.mockResolvedValue(null);
 	mockUser.mockResolvedValue({ id: "user" });
 	mockAccess.mockResolvedValue({
 		id: "site",
@@ -29,7 +35,6 @@ beforeEach(() => {
 	});
 	mockFlow.mockResolvedValue({
 		flowModuleKey: "default-construction",
-		sbStommePilot: false,
 	});
 });
 it("authorizes the user against the requested project and returns only workspace capabilities", async () => {
@@ -94,10 +99,9 @@ it("reports cold workspace access phases without changing the result", async () 
 	]);
 });
 
-it("requires a project grant even when the web user belongs to the pilot organization", async () => {
+it("requires project or owner access even for a member of the assigned organization", async () => {
 	mockFlow.mockResolvedValue({
 		flowModuleKey: "sbstomme-construction",
-		sbStommePilot: true,
 	});
 	const access = await import("@/flows/sbstomme-construction/access");
 	const approval = jest.spyOn(access, "readApprovedProjectActor").mockResolvedValue(null);
@@ -121,10 +125,10 @@ it("requires a project grant even when the web user belongs to the pilot organiz
 	}
 });
 
-it("uses the SB Stomme workspace for a sibling project with its existing project access", async () => {
+it("gives the approved organization owner read access to a sibling project", async () => {
+	mockOwnerAccess.mockResolvedValue({ organizationId: "org" });
 	mockFlow.mockResolvedValue({
 		flowModuleKey: "sbstomme-construction",
-		sbStommePilot: false,
 	});
 	const access = await import("@/flows/sbstomme-construction/access");
 	const approval = jest.spyOn(access, "readApprovedProjectActor").mockResolvedValue(null);
@@ -138,7 +142,7 @@ it("uses the SB Stomme workspace for a sibling project with its existing project
 			},
 		});
 		expect(mockAccess).toHaveBeenCalledWith("user", "sibling");
-		expect(approval).not.toHaveBeenCalled();
+		expect(mockOwnerAccess).toHaveBeenCalledWith("user", "org");
 	} finally {
 		approval.mockRestore();
 	}

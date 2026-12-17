@@ -380,7 +380,18 @@ async function persistWorkReport(
     documentId: submission.documentId,
     positionId: submission.positionId,
   };
-  const formMetadata = { ...position, quantityKind: submission.quantityKind };
+  const formMetadata = {
+    ...position,
+    quantityKind: submission.quantityKind,
+    ...(submission.percentage === undefined
+      ? {}
+      : {
+          percentage: {
+            value: submission.percentage,
+            quantity: submission.quantity,
+          },
+        }),
+  };
   const photoUrls = uploaded.map(({ url }) => url);
   const photoAttachments = uploaded.map(({ url }) => ({
     siteId: key.siteId,
@@ -443,6 +454,7 @@ async function persistWorkReport(
         sbStommeWorkForm: {
           ...workerReportMetadata(entry),
           ...formMetadata,
+          percentage: formMetadata.percentage ?? null,
           lastEdit: {
             nonce: session.nonce,
             savedAt,

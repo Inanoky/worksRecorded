@@ -750,51 +750,97 @@ it("opens the selected project's main diary when switching from the standard dia
 	);
 });
 
-it("places the organization summary beside Projects in desktop navigation", async () => {
-	mockPathname = "/dashboard/sites/sbstomme-owner/dashboard";
-	getProjectNavigationRuntimeForSiteMock.mockResolvedValue({
-		productionConfig: null,
-		flowModuleKey: FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION,
-		siteName: "Pilotprojekts",
-	});
+it.each([
+	[FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION, true, true],
+	[FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION, false, false],
+	[FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION, true, false],
+] as const)(
+	"places the approved organization's summary after Forma 2 in project navigation (%s / %s)",
+	async (flowModuleKey, allowed, visible) => {
+		const siteId = `summary-${flowModuleKey}-${allowed}`;
+		mockPathname = `/dashboard/sites/${siteId}/analytics`;
+		getProjectNavigationRuntimeForSiteMock.mockResolvedValue({
+			productionConfig: null,
+			flowModuleKey,
+			siteName: "Projekts",
+		});
+		const navigationOptions = {
+			organizationLanguage: "lv",
+			canAccessSbStommeOwner: allowed,
+		};
+		render(
+			<ProjectProvider userId={siteId}>
+				<nav aria-label="Galvenā navigācija">
+					<DashboardItems organizationLanguage="lv" />
+				</nav>
+				<nav aria-label="Projekta navigācija">
+					<DashboardProjectNavigation {...navigationOptions} />
+				</nav>
+			</ProjectProvider>,
+		);
+
+		const primary = within(
+			screen.getByRole("navigation", { name: "Galvenā navigācija" }),
+		);
+		const project = within(
+			screen.getByRole("navigation", { name: "Projekta navigācija" }),
+		);
+		const forma2 = await project.findByRole("link", { name: "Forma 2" });
+		expect(forma2).toHaveAttribute("aria-current", "page");
+		expect(primary.queryByRole("link", { name: "Kopsavilkums" })).toBeNull();
+		const summary = project.queryByRole("link", { name: "Kopsavilkums" });
+		if (visible) {
+			expect(summary).toHaveAttribute("href", "/dashboard/owner");
+			expect(forma2.nextElementSibling).toBe(summary);
+		} else {
+			expect(summary).toBeNull();
+		}
+	},
+);
+
+it("keeps the active organization summary accessible in the lower navigation without a selected project", () => {
+	mockPathname = "/dashboard/owner";
+	const navigationOptions = {
+		organizationLanguage: "lv",
+		canAccessSbStommeOwner: true,
+	};
 	render(
-		<ProjectProvider userId="sb-owner-nav">
-			<nav aria-label="Galvenā navigācija">
-				<DashboardItems organizationLanguage="lv" canAccessSbStommeOwner />
-			</nav>
-			<nav aria-label="Projekta navigācija">
-				<DashboardProjectNavigation organizationLanguage="lv" />
-			</nav>
+		<ProjectProvider userId="sb-owner-no-project">
+			<DashboardProjectNavigation {...navigationOptions} />
 		</ProjectProvider>,
 	);
-
-	const primary = within(screen.getByRole("navigation", { name: "Galvenā navigācija" }));
-	const summary = primary.getByRole("link", { name: "Kopsavilkums" });
+	const summary = screen.getByRole("link", { name: "Kopsavilkums" });
 	expect(summary).toHaveAttribute("href", "/dashboard/owner");
-	expect(summary.previousElementSibling).toBe(primary.getByRole("link", { name: "Projekti" }));
-	const project = within(screen.getByRole("navigation", { name: "Projekta navigācija" }));
-	expect(await project.findByRole("link", { name: "Darbu žurnāls" })).toHaveAttribute("aria-current", "page");
-	expect(project.queryByRole("link", { name: "Kopsavilkums" })).toBeNull();
+	expect(summary).toHaveAttribute("aria-current", "page");
+	expect(screen.queryByRole("link", { name: "Forma 2" })).toBeNull();
 });
 
-it.each([true, false])("shows the organization summary in mobile navigation for the approved role (%s)", async (allowed) => {
-	mockPathname = "/dashboard";
-	mockSearchParams = "";
-	render(
-		<ProjectProvider userId="sb-owner-mobile">
-			<MobileMenu organizationLanguage="lv" canAccessSbStommeOwner={allowed} />
-		</ProjectProvider>,
-	);
-	await userEvent.setup().click(screen.getByRole("button"));
-	const projects = await screen.findByRole("menuitem", { name: "Projekti" });
-	if (allowed) {
-		const summary = screen.getByRole("menuitem", { name: "Kopsavilkums" });
-		expect(summary).toHaveAttribute("href", "/dashboard/owner");
-		expect(summary.previousElementSibling).toBe(projects);
-	} else {
-		expect(screen.queryByRole("menuitem", { name: "Kopsavilkums" })).toBeNull();
-	}
-});
+it.each([true, false])(
+	"places the organization summary after Forma 2 in mobile project navigation for the approved role (%s)",
+	async (allowed) => {
+		const siteId = `sb-owner-mobile-${allowed}`;
+		mockPathname = `/dashboard/sites/${siteId}/dashboard`;
+		getProjectNavigationRuntimeForSiteMock.mockResolvedValue({
+			productionConfig: null,
+			flowModuleKey: FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION,
+			siteName: "Projekts",
+		});
+		render(
+			<ProjectProvider userId={siteId}>
+				<MobileMenu organizationLanguage="lv" canAccessSbStommeOwner={allowed} />
+			</ProjectProvider>,
+		);
+		await userEvent.setup().click(screen.getByRole("button"));
+		const forma2 = await screen.findByRole("menuitem", { name: "Forma 2" });
+		const summary = screen.queryByRole("menuitem", { name: "Kopsavilkums" });
+		if (allowed) {
+			expect(summary).toHaveAttribute("href", "/dashboard/owner");
+			expect(forma2.nextElementSibling).toBe(summary);
+		} else {
+			expect(summary).toBeNull();
+		}
+	},
+);
 
 it("shows Acts for the enabled FIMA project and preserves the Acts route when switching projects", async () => {
   mockPathname = "/dashboard/sites/fima-acts/acts";

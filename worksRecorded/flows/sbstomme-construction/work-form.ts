@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { rigaDate } from "@/flows/default-construction/lib/diary-intake";
 import {
@@ -11,6 +12,7 @@ import {
   workerLocale,
   workerText,
 } from "./whatsapp-language";
+import { savedWorkPercentage } from "./work-form-report";
 import {
   fitsWorkQuantityBudget,
   type QuantityReport,
@@ -443,11 +445,32 @@ export function checkWorkForm(
   ) {
     return { error: workerText(language, "wrongInteger", { unit: work.unit }) };
   }
-  const unit = percent ? "%" : work.unit;
+  const { unit, plannedQuantity } = work;
+  let quantity = amount.data;
+  if (percent) {
+    const saved = previous && savedWorkPercentage(previous, work);
+    if (saved?.value === amount.data) {
+      quantity = saved.quantity;
+    } else {
+      if (plannedQuantity === null || plannedQuantity <= 0)
+        return { error: workerText(language, "percentMissingPlan") };
+      quantity = new Prisma.Decimal(plannedQuantity)
+        .times(amount.data)
+        .dividedBy(100)
+        .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+        .toNumber();
+      if (quantity === 0)
+        return {
+          error: workerText(language, "percentRoundsToZero", {
+            amount: amountFormat.format(0.01),
+            unit,
+          }),
+        };
+    }
+  }
   if (
-    !percent &&
     work.budget &&
-    work.plannedQuantity !== null &&
+    plannedQuantity !== null &&
     !fitsWorkQuantityBudget(
       work.budget,
       catalog.occurrences,
@@ -455,21 +478,21 @@ export function checkWorkForm(
         position: work,
         date: report.work_date,
         location: location.name,
-        quantity: amount.data,
+        quantity,
         unit,
         shared: true,
       },
       previous,
     )
   ) {
-    const exceedsPlan = amount.data > work.plannedQuantity;
+    const exceedsPlan = quantity > plannedQuantity;
     return {
       error: workerText(
         language,
         exceedsPlan ? "exceedsPlan" : "exceedsRemaining",
         {
           amount: amountFormat.format(
-            exceedsPlan ? work.plannedQuantity : work.budget.remaining,
+            exceedsPlan ? plannedQuantity : work.budget.remaining,
           ),
           unit,
         },
@@ -481,6 +504,10 @@ export function checkWorkForm(
   if (photoCount !== (report.photos?.length ?? 0)) {
     return { error: workerText(language, "repeatedPhoto") };
   }
+  const formattedQuantity = `${amountFormat.format(quantity)} ${unit}`;
+  const formattedPercentage = percent
+    ? ` (${amountFormat.format(amount.data)} %)`
+    : "";
   return {
     submission: {
       documentId: work.documentId,
@@ -489,15 +516,16 @@ export function checkWorkForm(
       location: location.name,
       date: report.work_date,
       minutes: durationMinutes,
-      quantity: amount.data,
+      quantity,
       quantityKind: report.quantity_kind,
+      ...(percent ? { percentage: amount.data } : {}),
       unit,
       photos: report.photos ?? [],
     },
     preview: {
       project: catalog.project,
       date_and_time: `${report.work_date} · ${durationLabel(language, durationMinutes)}`,
-      work_and_quantity: `${work.label}\n${amountFormat.format(amount.data)} ${unit}`,
+      work_and_quantity: `${work.label}\n${formattedQuantity}${formattedPercentage}`,
       location: location.name,
       photos: workerText(language, "chosenPhotos", { count: photoCount }),
     },

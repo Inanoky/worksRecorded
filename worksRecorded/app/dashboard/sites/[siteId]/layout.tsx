@@ -29,10 +29,9 @@ export default async function ProjectLayout({
 	if (siteId === DEMO_SITE_ID) redirect("/demo");
 	const { descriptor, siteDiaryRecordsMap } =
 		await getWorkspaceRouteContext(siteId);
-	if (
-		descriptor.flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION ||
-		(await getLocalSbStommePreviewHost(descriptor))
-	)
+	if (descriptor.flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION)
+		return <RegisterProjectWorkspace descriptor={descriptor}>{children}</RegisterProjectWorkspace>;
+	if (await getLocalSbStommePreviewHost(descriptor))
 		return children;
 	const reviewLink =
 		descriptor.flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION &&

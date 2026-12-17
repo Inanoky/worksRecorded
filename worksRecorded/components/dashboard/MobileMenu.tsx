@@ -204,12 +204,15 @@ export function MobileMenu({
 					</DropdownMenuItem>
 				))}
 
-				{projectName && projectId && isProjectRoute ? (
+				{projectNavLinks.length > 0 &&
+				(!isProjectRoute || (projectName && projectId)) ? (
 					<>
 						<DropdownMenuSeparator />
-						<DropdownMenuLabel className="min-w-0">
-							<span className="block truncate">{projectName}</span>
-						</DropdownMenuLabel>
+						{isProjectRoute ? (
+							<DropdownMenuLabel className="min-w-0">
+								<span className="block truncate">{projectName}</span>
+							</DropdownMenuLabel>
+						) : null}
 						{projectNavLinks.map((item) => (
 							<DropdownMenuItem key={item.path} asChild>
 								<FimaProjectNavigationLink

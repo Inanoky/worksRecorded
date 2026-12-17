@@ -4,6 +4,7 @@ import {
   readApprovedProjectActor,
 } from "@/flows/sbstomme-construction/access";
 import { readSbStommeDiary } from "@/flows/sbstomme-construction/diary-data";
+import { readSbStommeOwnerAccess } from "@/flows/sbstomme-construction/owner-access";
 import { DEIVIDS_ORGANIZATION_ID } from "@/lib/client-flows/constants";
 import { getAuthorizedProjectSite } from "@/lib/projects/authorized-project-site";
 import { fetchSiteWeatherDay } from "@/lib/site-diary/site-day-weather";
@@ -47,6 +48,9 @@ jest.mock("@/flows/sbstomme-construction/access", () => ({
 jest.mock("@/flows/sbstomme-construction/diary-data", () => ({
   readSbStommeDiary: jest.fn(),
 }));
+jest.mock("@/flows/sbstomme-construction/owner-access", () => ({
+  readSbStommeOwnerAccess: jest.fn(),
+}));
 jest.mock("./site-diary-actions", () => ({ getSiteDayWeather: jest.fn() }));
 jest.mock("@/lib/site-diary/site-day-weather", () => ({
   ...jest.requireActual("@/lib/site-diary/site-day-weather"),
@@ -80,18 +84,21 @@ beforeEach(() => {
 });
 
 it.each(["sibling", "new-project"])(
-  "reads %s with its existing organization access",
+  "opens Team for an approved manager in %s",
   async (siteId) => {
+    jest.mocked(readApprovedProjectActor).mockResolvedValueOnce({
+      organizationId: DEIVIDS_ORGANIZATION_ID,
+      actor: { role: "foreman", siteId, userId: "viewer" },
+    });
     await expect(getSbStommeDiary(siteId)).resolves.toEqual({
       snapshot,
-      canManageTeam: false,
+      canManageTeam: true,
     });
     expect(getAuthorizedProjectSite).toHaveBeenCalledWith(
       "viewer",
       siteId,
       mockTx,
     );
-    expect(readApprovedProjectActor).not.toHaveBeenCalled();
     expect(readSbStommeDiary).toHaveBeenCalledWith(
       mockTx,
       expect.objectContaining({
@@ -104,7 +111,7 @@ it.each(["sibling", "new-project"])(
   },
 );
 
-it("keeps the approved manager requirement for the selected pilot site", async () => {
+it("denies unapproved users and allows the approved project manager", async () => {
   jest.mocked(readApprovedProjectActor).mockResolvedValueOnce(null);
   await expect(getSbStommeDiary("pilot")).rejects.toThrow("Nav piekļuves");
   expect(readSbStommeDiary).not.toHaveBeenCalled();

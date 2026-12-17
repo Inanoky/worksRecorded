@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
 import { readApprovedProjectActor } from "@/flows/sbstomme-construction/access";
+import { getSbStommeOwnerAccess } from "@/flows/sbstomme-construction/owner-access";
 import { isFimaDiary } from "@/lib/fima/diary-collaboration";
 import { resolveProjectUiFlow } from "@/lib/flows/resolve-flow-module-server";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
@@ -35,33 +36,41 @@ export async function loadWorkspaceAccess(
 	);
 	if (!site) notFound();
 	const organizationId = site.organizationId ?? null;
-	const { flowModuleKey, sbStommePilot } = await measure("workspaceFlow", () =>
+	const { flowModuleKey } = await measure("workspaceFlow", () =>
 		resolveProjectUiFlow({
 			siteId,
 			organizationId,
 		}),
 	);
-	const pilotActor =
-		sbStommePilot && organizationId
-			? (await measure("workspaceProjectGrant", () =>
-					readApprovedProjectActor(prisma, siteId, organizationId, {
-						kind: "user",
-						id: user.id,
-					}),
-				))?.actor
-			: undefined;
-	if (sbStommePilot && (!pilotActor || pilotActor.role === "worker"))
-		notFound();
 	const sbStomme = flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION;
+	const projectActor =
+		sbStomme && organizationId
+			? (
+					await measure("workspaceProjectGrant", () =>
+						readApprovedProjectActor(prisma, siteId, organizationId, {
+							kind: "user",
+							id: user.id,
+						}),
+					)
+				)?.actor
+			: undefined;
+	const sbStommeRole =
+		projectActor?.role === "worker" ? undefined : projectActor?.role;
+	if (
+		sbStomme &&
+		!sbStommeRole &&
+		!(await measure("workspaceOwnerAccess", () =>
+			getSbStommeOwnerAccess(user.id, organizationId),
+		))
+	)
+		notFound();
 	const descriptor = {
 		siteId,
 		userId: user.id,
 		organizationId,
 		name: site.name,
 		flowModuleKey,
-		...(pilotActor && pilotActor.role !== "worker"
-			? { sbStommeRole: pilotActor.role }
-			: {}),
+		...(sbStommeRole ? { sbStommeRole } : {}),
 		visualPreload:
 			organizationId === LIMENI_ORGANIZATION_ID &&
 			flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION,

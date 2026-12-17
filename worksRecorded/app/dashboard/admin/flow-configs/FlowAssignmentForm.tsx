@@ -7,11 +7,6 @@ import { toast } from "sonner";
 
 import { useRefreshSettings } from "@/components/settings/SettingsRefreshContext";
 import { Button } from "@/components/ui/button";
-import {
-  isSbStommePilotOrganization,
-  pilotSiteIds,
-} from "@/flows/sbstomme-construction/scope";
-import type { FlowAssignmentRow } from "@/lib/flows/assignments-server";
 import { FLOW_MODULE_KEYS, type FlowModuleDefinition } from "@/lib/flows/types";
 import {
   type AssignFlowState,
@@ -21,7 +16,6 @@ import {
 type OrganizationOption = {
   id: string;
   name: string;
-  sites: { id: string; name: string }[];
   _count: {
     sites: number;
     users: number;
@@ -31,28 +25,14 @@ type OrganizationOption = {
 export function FlowAssignmentForm({
   organizations,
   modules,
-  assignments,
 }: {
   organizations: OrganizationOption[];
   modules: FlowModuleDefinition[];
-  assignments: FlowAssignmentRow[];
 }) {
   const [organizationId, setOrganizationId] = useState("");
   const [flow, setFlow] = useState<string>(
     FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION,
   );
-  const projects =
-    organizations.find((org) => org.id === organizationId)?.sites ?? [];
-  const assignment = assignments.find(
-    (entry) => entry.enabled && entry.organizationId === organizationId,
-  );
-  const currentPilots = pilotSiteIds(assignment ?? null);
-  const availableModules = modules.filter(
-    (module) =>
-      module.key !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION ||
-      isSbStommePilotOrganization(organizationId),
-  );
-
   const refreshSettings = useRefreshSettings();
   const [state, formAction] = useActionState<AssignFlowState, FormData>(
     assignFlowToOrganizationAction,
@@ -74,51 +54,13 @@ export function FlowAssignmentForm({
       <OrganizationSelect
         organizations={organizations}
         value={organizationId}
-        onChange={(id) => {
-          setOrganizationId(id);
-          if (
-            flow === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION &&
-            !isSbStommePilotOrganization(id)
-          ) {
-            setFlow(FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION);
-          }
-        }}
+        onChange={setOrganizationId}
       />
       <FlowModuleSelect
-        modules={availableModules}
+        modules={modules}
         value={flow}
         onChange={setFlow}
       />
-      {flow === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION && (
-        <fieldset
-          key={`${organizationId}:${currentPilots.join(",")}`}
-          className="space-y-2 text-sm"
-        >
-          <legend className="mb-1 font-medium">WhatsApp testa projekti</legend>
-          <div className="max-h-52 space-y-1 overflow-y-auto rounded-md border px-3 py-2">
-            {projects.map((site) => (
-              <label key={site.id} className="flex items-center gap-2 py-1">
-                <input
-                  type="checkbox"
-                  name="pilotSiteId"
-                  value={site.id}
-                  defaultChecked={currentPilots.includes(site.id)}
-                />
-                {site.name}
-              </label>
-            ))}
-            {!projects.length && (
-              <span className="text-muted-foreground">
-                Organizācijā vēl nav projektu.
-              </span>
-            )}
-          </div>
-          <span className="block text-xs text-muted-foreground">
-            Darbu žurnāls būs sākumskats visos organizācijas projektos.
-            Atzīmētajos projektos saņemsiet projekta vadītāja tiesības.
-          </span>
-        </fieldset>
-      )}
       <SaveButton />
     </form>
   );

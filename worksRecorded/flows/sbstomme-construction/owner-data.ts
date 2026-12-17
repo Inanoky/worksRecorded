@@ -4,7 +4,6 @@ import { summarizeProjectProgress } from "./diary-analysis";
 import { buildSbStommeDiary } from "./diary-data";
 import { diaryRecordVisibility, diaryReviewFields } from "./diary-record";
 import { readSbStommeOwnerAccess } from "./owner-access";
-import { isSbStommePilotOrganization } from "./scope";
 
 export type SbStommeOwnerProject = ReturnType<
   typeof summarizeProjectProgress
@@ -17,7 +16,7 @@ export async function getSbStommeOwnerProjects(
   userId: string,
   organizationId: string | null,
 ): Promise<SbStommeOwnerProject[] | null> {
-  if (!isSbStommePilotOrganization(organizationId)) return null;
+  if (!organizationId) return null;
 
   return prisma.$transaction(
     async (tx) => {

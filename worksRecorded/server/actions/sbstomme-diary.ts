@@ -28,10 +28,8 @@ import {
   isSubmittedDiaryWork,
 } from "@/flows/sbstomme-construction/diary-record";
 import { canChangeEntry } from "@/flows/sbstomme-construction/permissions";
-import {
-  hasSbStommeAssignment,
-  pilotSiteIds,
-} from "@/flows/sbstomme-construction/scope";
+import { readSbStommeOwnerAccess } from "@/flows/sbstomme-construction/owner-access";
+import { hasSbStommeAssignment } from "@/flows/sbstomme-construction/scope";
 import { getProjectWorkLocations } from "@/flows/sbstomme-construction/work-form";
 import {
   fitsWorkQuantityBudget,
@@ -71,18 +69,20 @@ export async function getSbStommeDiary(siteId: string) {
           throw new Error("Nav piekļuves projektam.");
         }
 
-        const canManageTeam = pilotSiteIds(assignment).includes(siteId);
-        if (canManageTeam) {
-          const access = await trace.measure("projectGrant", () =>
-            readApprovedProjectActor(tx, siteId, organizationId, {
-              kind: "user",
-              id,
-            }),
-          );
-          if (!access || access.actor.role === "worker") {
-            throw new Error("Nav piekļuves projektam.");
-          }
-        }
+        const access = await trace.measure("projectGrant", () =>
+          readApprovedProjectActor(tx, siteId, organizationId, {
+            kind: "user",
+            id,
+          }),
+        );
+        const canManageTeam = Boolean(access && access.actor.role !== "worker");
+        if (
+          !canManageTeam &&
+          !(await trace.measure("ownerAccess", () =>
+            readSbStommeOwnerAccess(tx, id, organizationId),
+          ))
+        )
+          throw new Error("Nav piekļuves projektam.");
 
         return {
           snapshot: await trace.measure("snapshot", () =>

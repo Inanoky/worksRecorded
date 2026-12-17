@@ -47,7 +47,6 @@ export function DashboardItems({
 	organizationLanguage,
 	canAccessAiEvals = false,
 	canAccessFlowConfigAdmin = false,
-	canAccessSbStommeOwner = false,
 	flowModuleKey = null,
 }: {
 	userEmail?: string | null;
@@ -55,7 +54,6 @@ export function DashboardItems({
 	organizationLanguage?: string | null;
 	canAccessAiEvals?: boolean;
 	canAccessFlowConfigAdmin?: boolean;
-	canAccessSbStommeOwner?: boolean;
 	flowModuleKey?: FlowModuleKey | null;
 }) {
 	const pathname = usePathname();
@@ -65,7 +63,6 @@ export function DashboardItems({
 			getNavLinks(organizationLanguage, {
 				canAccessAiEvals,
 				canAccessFlowConfigAdmin,
-				canAccessSbStommeOwner,
 				flowModuleKey,
 				organizationId,
 			}).map((item) => ({
@@ -75,7 +72,6 @@ export function DashboardItems({
 		[
 			canAccessAiEvals,
 			canAccessFlowConfigAdmin,
-			canAccessSbStommeOwner,
 			flowModuleKey,
 			organizationId,
 			organizationLanguage,
@@ -120,6 +116,7 @@ export function DashboardProjectNavigation({
 	organizationLanguage,
 	canAccessAiEvals = false,
 	canAccessFlowConfigAdmin = false,
+	canAccessSbStommeOwner = false,
 	flowModuleKey = null,
 	constructionBootstrapClickOnly = false,
 	searchProjects = false,
@@ -129,6 +126,7 @@ export function DashboardProjectNavigation({
 	organizationLanguage?: string | null;
 	canAccessAiEvals?: boolean;
 	canAccessFlowConfigAdmin?: boolean;
+	canAccessSbStommeOwner?: boolean;
 	flowModuleKey?: FlowModuleKey | null;
 	constructionBootstrapClickOnly?: boolean;
 	searchProjects?: boolean;
@@ -147,6 +145,7 @@ export function DashboardProjectNavigation({
 		organizationLanguage,
 		canAccessAiEvals,
 		canAccessFlowConfigAdmin,
+		canAccessSbStommeOwner,
 		flowModuleKey,
 	});
 	const searchParams = useSearchParams();
@@ -237,27 +236,37 @@ export function DashboardProjectNavigation({
 	const activeProjectName =
 		projectName ||
 		(searchProjects
-			? availableProjects.find((project) => project.id === projectId)?.name
+			? (availableProjects.find((project) => project.id === projectId)?.name ??
+				"")
 			: "");
-	if (!activeProjectName || !projectId || !isProjectRoute) return null;
+	const showProjectSwitcher = Boolean(
+		activeProjectName && projectId && isProjectRoute,
+	);
+	if (
+		!showProjectSwitcher &&
+		(isProjectRoute || !primaryProjectNavLinks.length)
+	)
+		return null;
 
 	return (
 		<div className="hidden min-h-[54px] w-full items-center gap-2 border-t bg-muted/25 px-4 py-1.5 lg:flex lg:px-8">
-			<ProjectSwitcher
-				showAllProjects={fimaCollaborationEnabled}
-				activeProjectId={projectId}
-				activeProjectName={activeProjectName}
-				availableProjects={availableProjects}
-				isActive={isProjectOverviewRoute(projectId, pathname)}
-				labels={labels}
-				onProjectIntent={prefetchProjectBootstrap}
-				onRoutePrefetch={prefetchProjectRoute}
-				onSelectProject={setProject}
-				pathname={pathname}
-				prefetchOnIntent={!constructionBootstrapClickOnly}
-				searchable={searchProjects}
-				recentScope={searchProjects ? (cacheScope ?? undefined) : undefined}
-			/>
+			{showProjectSwitcher ? (
+				<ProjectSwitcher
+					showAllProjects={fimaCollaborationEnabled}
+					activeProjectId={projectId}
+					activeProjectName={activeProjectName}
+					availableProjects={availableProjects}
+					isActive={isProjectOverviewRoute(projectId, pathname)}
+					labels={labels}
+					onProjectIntent={prefetchProjectBootstrap}
+					onRoutePrefetch={prefetchProjectRoute}
+					onSelectProject={setProject}
+					pathname={pathname}
+					prefetchOnIntent={!constructionBootstrapClickOnly}
+					searchable={searchProjects}
+					recentScope={searchProjects ? (cacheScope ?? undefined) : undefined}
+				/>
+			) : null}
 
 			<div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
 				{primaryProjectNavLinks.map((item) => (
@@ -512,6 +521,7 @@ function ProjectSwitcher({
 			projectId === "__all__" ||
 			projectId === activeProjectId ||
 			preparedProjects.current.has(projectId) ||
+			workspace?.sbStommeProjectIds?.includes(projectId) ||
 			workspace?.store.hasRoute(href)
 		)
 			return;

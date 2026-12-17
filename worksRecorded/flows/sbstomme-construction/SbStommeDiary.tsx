@@ -26,6 +26,7 @@ import {
 import { formatAmount, formatDuration } from "./diary-format";
 import type { ManagerRole } from "./permissions";
 import { SbStommeAccess } from "./SbStommeAccess";
+import { SbStommeLoading } from "./SbStommeLoading";
 import { SbStommeDiaryEditor } from "./SbStommeDiaryEditor";
 import {
   type DiaryEntryActions,
@@ -40,6 +41,7 @@ type View = "tasks" | "entries" | "team";
 type TaskSummary = ReturnType<typeof summarizeDiaryTasks>[number];
 type Props = {
   siteId: string;
+  projectName?: string;
   role?: ManagerRole;
   initialView?: "tasks" | "entries";
   previewSnapshot?: DiarySnapshot;
@@ -65,6 +67,7 @@ export function SbStommeDiary(props: Props) {
 
 function DiaryPage({
   siteId,
+  projectName,
   role,
   initialView = "tasks",
   previewSnapshot,
@@ -84,7 +87,7 @@ function DiaryPage({
     enabled: !previewSnapshot,
   });
   const snapshot = previewSnapshot ?? liveDiary?.snapshot;
-  const canManageTeam = !previewSnapshot && liveDiary?.canManageTeam;
+  const canManageTeam = !previewSnapshot && !failed && (liveDiary?.canManageTeam ?? Boolean(role));
   const visibleView = view === "team" && !canManageTeam ? "tasks" : view;
   const [editing, setEditing] = useState<string | null>();
   const [approving, setApproving] = useState<string | null>(null);
@@ -132,12 +135,15 @@ function DiaryPage({
   }
 
   return (
-    <section className="mx-auto max-w-7xl space-y-6 p-4 sm:px-7 sm:py-7">
+    <section
+      className="mx-auto max-w-7xl space-y-6 p-4 sm:px-7 sm:py-7"
+      data-performance-ready={snapshot ? "sbstomme-diary" : undefined}
+    >
       <header className="flex flex-col gap-5 border-b border-teal-900/20 pb-5 dark:border-teal-400/25 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <div className="mb-1.5 flex flex-wrap items-center gap-2">
             <p className="text-xs font-semibold tracking-wide text-teal-800 dark:text-teal-300">
-              {snapshot?.projectName ?? "SB Stomme"}
+              {snapshot?.projectName ?? projectName ?? "SB Stomme"}
             </p>
             {previewSnapshot ? (
               <span className="rounded-md border bg-muted/40 px-2 py-0.5 text-xs">
@@ -244,9 +250,7 @@ function DiaryPage({
           }
         />
       ) : (
-        <output className="block p-3 text-sm text-muted-foreground">
-          Ielādē žurnālu…
-        </output>
+        <SbStommeLoading view="diary" contentOnly />
       )}
       {canManageTeam && editing !== undefined && (
         <SbStommeDiaryEditor

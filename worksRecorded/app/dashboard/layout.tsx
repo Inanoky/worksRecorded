@@ -85,9 +85,11 @@ export default async function DashboardLayout({
 	const organizationLanguage = account?.organization?.orgLanguage ?? "en";
 	const accountOrganizationId = account?.organizationId ?? null;
 	const projectCacheScope = workspaceCatalogScope(userId, accountOrganizationId);
-	const canAccessSbStommeOwner = Boolean(
-		await getSbStommeOwnerAccess(userId, accountOrganizationId),
-	);
+	const sbStommeOwnerAccess = await getSbStommeOwnerAccess(userId, accountOrganizationId);
+	const canAccessSbStommeOwner = Boolean(sbStommeOwnerAccess);
+	const sbStommeOrganizationId = flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION
+		? organizationId
+		: sbStommeOwnerAccess?.organizationId;
 	const projectWorkspaceKey = JSON.stringify([
 		projectCacheScope, flowModuleKey, canAccessSbStommeOwner,
 	]);
@@ -99,8 +101,11 @@ export default async function DashboardLayout({
 		requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host"),
 	);
 	const allHeaderProjects = dashboardData.sites;
+	const sbStommeProjectIds = sbStommeOrganizationId
+		? allHeaderProjects.filter((project) => project.organizationId === sbStommeOrganizationId).map(({ id }) => id)
+		: undefined;
 	const organization = !isSuperUser ? account?.organization : null;
-	const fimaCollaborationEnabled = !isSuperUser && allHeaderProjects.some((project) => project.id !== DEMO_SITE_ID && isFimaDiary(project.siteDiaryRecordsMap));
+	const fimaCollaborationEnabled = !isSuperUser && flowModuleKey !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION && allHeaderProjects.some((project) => project.id !== DEMO_SITE_ID && isFimaDiary(project.siteDiaryRecordsMap));
 	const oceltSuiteEnabled =
 		!isSuperUser && isOceltOrganization(organization?.name);
 	const limeniSuiteEnabled =
@@ -139,7 +144,7 @@ export default async function DashboardLayout({
 					? "WorksRecorded — BB BŪVE business suite"
 					: undefined;
 	let headerProjects = allHeaderProjects.map(({ siteDiaryRecordsMap, bisCaseId, ...project }) => {
-		const fima = isFimaDiary(siteDiaryRecordsMap);
+		const fima = !sbStommeProjectIds?.includes(project.id) && isFimaDiary(siteDiaryRecordsMap);
 		return {
 			...project,
 			fimaActsEnabled: Boolean(bisCaseId && fima),
@@ -177,7 +182,7 @@ export default async function DashboardLayout({
 				fimaActPreloadSites={fimaActProjectIds}
 				fimaForma2PreloadSites={fimaForma2ProjectIds}
 				visualPreloadSites={allHeaderProjects
-					.filter((project) => project.organizationId === LIMENI_ORGANIZATION_ID)
+					.filter((project) => project.organizationId === LIMENI_ORGANIZATION_ID && !sbStommeProjectIds?.includes(project.id))
 					.map((project) => project.id)}
 			>
 			<ZtcNavigationProvider enabled={flowModuleKey === FLOW_MODULE_KEYS.ZTC_PRODUCTION} userId={userId} organizationId={organizationId} projects={allHeaderProjects.map(({ id, name, description, imageUrl }) => ({ id, name, description, imageUrl }))} language={organizationLanguage}>
@@ -199,7 +204,12 @@ export default async function DashboardLayout({
 				canAccessFlowConfigs={canAccessFlowConfigs}
 				organizationLanguage={organizationLanguage}
 			>
-			<ProjectWorkspaceProvider key={projectWorkspaceKey} userId={userId} organizationId={organizationId}>
+			<ProjectWorkspaceProvider
+				key={projectWorkspaceKey}
+				userId={userId}
+				organizationId={organizationId}
+				sbStommeProjectIds={sbStommeProjectIds}
+			>
 			{(isSuperUser || flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION) && (
 				<WorkspaceCatalogRefresh
 					scope={projectCacheScope}
@@ -266,7 +276,6 @@ export default async function DashboardLayout({
 									organizationLanguage={organizationLanguage}
 									canAccessAiEvals={canAccessAiEvals}
 									canAccessFlowConfigAdmin={canAccessFlowConfigs}
-									canAccessSbStommeOwner={canAccessSbStommeOwner}
 									flowModuleKey={flowModuleKey}
 								/>
 							</nav>
@@ -333,6 +342,7 @@ export default async function DashboardLayout({
 						organizationLanguage={organizationLanguage}
 						canAccessAiEvals={canAccessAiEvals}
 						canAccessFlowConfigAdmin={canAccessFlowConfigs}
+						canAccessSbStommeOwner={canAccessSbStommeOwner}
 						flowModuleKey={flowModuleKey}
 						constructionBootstrapClickOnly={
 							flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION &&

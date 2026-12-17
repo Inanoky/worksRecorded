@@ -1,10 +1,6 @@
 "use server";
 
-import {
-  hasSbStommeAssignment,
-  pilotSiteIds,
-  scopedAssignment,
-} from "@/flows/sbstomme-construction/scope";
+import { hasSbStommeAssignment } from "@/flows/sbstomme-construction/scope";
 import { TGEM_ORGANIZATION_ID } from "@/lib/client-flows/constants";
 import { FLOW_MODULE_KEYS, type FlowModuleKey } from "@/lib/flows/types";
 import {
@@ -17,58 +13,37 @@ type FlowContext = {
   siteId?: string | null;
 };
 
-async function resolveFlow(
+export async function resolveFlowModuleKeyForRuntime(
   args: FlowContext,
-  projectUi: boolean,
-): Promise<{ flowModuleKey: FlowModuleKey; sbStommePilot: boolean }> {
-  if (args.organizationId === TGEM_ORGANIZATION_ID) {
-    return {
-      flowModuleKey: FLOW_MODULE_KEYS.TGEM_INVOICE_APPROVAL,
-      sbStommePilot: false,
-    };
-  }
-
+): Promise<FlowModuleKey> {
   const resolutionData = await loadProductionFlowResolutionData(
     args.organizationId,
   );
-  const { assignment: organizationAssignment } = resolutionData;
-  const assignment =
-    projectUi &&
-    hasSbStommeAssignment(organizationAssignment, args.organizationId)
-      ? organizationAssignment
-      : scopedAssignment(organizationAssignment, args);
-  if (assignment?.enabled) {
-    return {
-      flowModuleKey:
-        assignment.flowModuleKey === FLOW_MODULE_KEYS.DEMO
-          ? FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION
-          : assignment.flowModuleKey,
-      sbStommePilot: Boolean(
-        args.siteId && pilotSiteIds(assignment).includes(args.siteId),
-      ),
-    };
-  }
+  const { assignment } = resolutionData;
+  if (hasSbStommeAssignment(assignment, args.organizationId))
+    return FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION;
+  if (args.organizationId === TGEM_ORGANIZATION_ID)
+    return FLOW_MODULE_KEYS.TGEM_INVOICE_APPROVAL;
+  if (
+    assignment?.enabled &&
+    assignment.flowModuleKey !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION
+  )
+    return assignment.flowModuleKey === FLOW_MODULE_KEYS.DEMO
+      ? FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION
+      : assignment.flowModuleKey;
 
   const productionConfig = await resolveProductionFlowConfigForRuntime(
     args,
     resolutionData,
   );
-  return {
-    flowModuleKey:
-      productionConfig?.flowModuleKey &&
-      productionConfig.flowModuleKey !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION
-        ? productionConfig.flowModuleKey
-        : FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION,
-    sbStommePilot: false,
-  };
-}
-
-export async function resolveFlowModuleKeyForRuntime(args: FlowContext) {
-  return (await resolveFlow(args, false)).flowModuleKey;
+  return productionConfig?.flowModuleKey &&
+    productionConfig.flowModuleKey !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION
+    ? productionConfig.flowModuleKey
+    : FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION;
 }
 
 export async function resolveProjectUiFlow(
   args: FlowContext & { siteId: string },
 ) {
-  return resolveFlow(args, true);
+  return { flowModuleKey: await resolveFlowModuleKeyForRuntime(args) };
 }

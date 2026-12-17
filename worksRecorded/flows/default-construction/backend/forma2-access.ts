@@ -5,10 +5,7 @@ import {
 } from "@/flows/sbstomme-construction/access";
 import { getSbStommeOwnerAccess } from "@/flows/sbstomme-construction/owner-access";
 import { projectPermissions } from "@/flows/sbstomme-construction/permissions";
-import {
-	resolveFlowModuleKeyForRuntime,
-	resolveProjectUiFlow,
-} from "@/lib/flows/resolve-flow-module-server";
+import { resolveFlowModuleKeyForRuntime } from "@/lib/flows/resolve-flow-module-server";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import { prisma } from "@/lib/utils/db";
 
@@ -20,18 +17,7 @@ export async function requireForma2FlowAccess(
 	organizationId: string | null,
 	sbStommeAccess?: Forma2Access,
 ) {
-	const context = { siteId, organizationId };
-	const flow =
-		sbStommeAccess === "delete"
-			? (await resolveProjectUiFlow(context)).flowModuleKey
-			: await resolveFlowModuleKeyForRuntime(context);
-	if (
-		flow !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION &&
-		sbStommeAccess === "read" &&
-		(await getSbStommeOwnerAccess(userId, organizationId))
-	) {
-		return { sbStomme: true };
-	}
+	const flow = await resolveFlowModuleKeyForRuntime({ siteId, organizationId });
 	if (flow === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION)
 		return { sbStomme: false };
 
@@ -56,6 +42,12 @@ export async function requireForma2FlowAccess(
 			principal,
 			organizationId ?? undefined,
 		);
+		if (
+			!approval &&
+			sbStommeAccess === "read" &&
+			(await getSbStommeOwnerAccess(userId, organizationId))
+		)
+			return { sbStomme: true };
 		if (!approval) throw new Error("Nav piekļuves Forma 2.");
 		const permissions = projectPermissions(approval.actor);
 		if (!permissions.seeCosts) throw new Error("Nav piekļuves Forma 2.");

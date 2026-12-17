@@ -1,13 +1,21 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
+import { z } from "zod";
+import { normalizeForma2QuantityUnit } from "@/flows/default-construction/lib/forma2-quantities";
 import { readDiaryEditHistory } from "./diary-edit-history";
 import {
+  type DiaryPosition,
   type DiaryReviewMetadata,
   diaryMetadata,
   diaryReviewFields,
 } from "./diary-record";
 import { type WorkerLanguage, workerText } from "./whatsapp-language";
 import type { buildWorkFormCatalog } from "./work-form";
+
+const savedPercentageSchema = z.object({
+  value: z.number().int().min(1).max(100),
+  quantity: z.number().finite().positive(),
+});
 
 export type WorkerReportScope = {
   organizationId: string;
@@ -59,6 +67,29 @@ export function workerReportMetadata(entry: DiaryReviewMetadata) {
   return form && typeof form === "object" && !Array.isArray(form) ? form : {};
 }
 
+export function savedWorkPercentage(
+  entry: DiaryReviewMetadata & Pick<WorkerReport, "Amounts" | "Units">,
+  work: DiaryPosition & { unit: string },
+) {
+  const { form, management } = diaryMetadata(entry);
+  const position =
+    management?.position === undefined ? form : management.position;
+  if (
+    form?.documentId !== work.documentId ||
+    form.positionId !== work.positionId ||
+    position?.documentId !== work.documentId ||
+    position.positionId !== work.positionId ||
+    !entry.Units ||
+    normalizeForma2QuantityUnit(entry.Units) !==
+      normalizeForma2QuantityUnit(work.unit)
+  )
+    return undefined;
+  const saved = savedPercentageSchema.safeParse(
+    workerReportMetadata(entry).percentage,
+  ).data;
+  return saved?.quantity === entry.Amounts ? saved : undefined;
+}
+
 export function lastReportEdit(entry: DiaryReviewMetadata) {
   const { lastEdit } = workerReportMetadata(entry);
   return lastEdit && typeof lastEdit === "object" && !Array.isArray(lastEdit)
@@ -93,7 +124,8 @@ export function workFormEditValues(
   );
   const minutes = Math.round((entry.TimeInvolved ?? 0) * 60);
   const amount = entry.Amounts;
-  const percent = entry.Units === "%";
+  const savedPercentage = work && savedWorkPercentage(entry, work);
+  const percent = Boolean(savedPercentage) || entry.Units === "%";
   return {
     work_date: entry.Date?.toISOString().slice(0, 10),
     work: work?.option.id,
@@ -103,7 +135,7 @@ export function workFormEditValues(
     minutes: minutes % 60,
     quantity_kind: percent ? "percent" : "units",
     quantity: percent ? undefined : amount,
-    percent_quantity: percent ? amount : undefined,
+    percent_quantity: savedPercentage?.value ?? (percent ? amount : undefined),
   };
 }
 

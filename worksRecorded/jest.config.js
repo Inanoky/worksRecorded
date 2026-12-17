@@ -13,6 +13,7 @@ module.exports = {
 	setupFilesAfterEnv: ["./jest.setup.ts"],
 	testPathIgnorePatterns: [
 		"/node_modules/",
+		"<rootDir>/test/e2e/.*\\.spec\\.ts$",
 		"<rootDir>/test/meta-image-.*\\.test\\.ts$",
 	],
 

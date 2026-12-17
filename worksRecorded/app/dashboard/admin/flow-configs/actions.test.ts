@@ -141,140 +141,44 @@ describe("switchUserOrganizationAction", () => {
 		expect(revalidatePath).not.toHaveBeenCalled();
 	});
 
-	function pilotForm() {
+	function sbStommeForm(organizationId = DEIVIDS_ORGANIZATION_ID) {
 		jest
 			.mocked(getFlowModuleByKey)
 			.mockReturnValue({ key: "sbstomme-construction" } as never);
 		const formData = new FormData();
-		formData.set("organizationId", DEIVIDS_ORGANIZATION_ID);
+		formData.set("organizationId", organizationId);
 		formData.set("flowModuleKey", "sbstomme-construction");
-		formData.set("pilotSiteId", "pilot");
 		return formData;
 	}
 
-	it("starts a single project pilot and grants the active admin project access atomically", async () => {
-		mockPrisma.site.findFirst.mockResolvedValue({ name: "Test" });
-		await expect(
-			assignFlowToOrganizationAction(null, pilotForm()),
-		).resolves.toMatchObject({ ok: true });
-		expect(mockPrisma.site.findFirst).toHaveBeenCalledWith(
-			expect.objectContaining({
-				where: {
-					id: "pilot",
-					organizationId: DEIVIDS_ORGANIZATION_ID,
-					organization: { users: { some: { id: userId, status: "active" } } },
-				},
-			}),
-		);
-		expect(mockPrisma.flowAssignment.upsert).toHaveBeenCalledWith(
-			expect.objectContaining({
-				create: {
-					organizationId: DEIVIDS_ORGANIZATION_ID,
-					flowModuleKey: "sbstomme-construction",
-					enabled: true,
-					defaultConstructionProfile: "auto:pilot",
-				},
-			}),
-		);
-		expect(mockPrisma.sbStommeProjectMember.upsert).toHaveBeenCalledWith(
-			expect.objectContaining({
-				create: {
-					siteId: "pilot",
-					userId,
-					role: "project_manager",
-					approvedAt: expect.any(Date),
-					approvedByUserId: userId,
-				},
-			}),
-		);
-		expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
-	});
+	it.each([DEIVIDS_ORGANIZATION_ID, "new-org"])(
+		"assigns SB Stomme to all projects of %s through its organization assignment",
+		async (organizationId) => {
+			await expect(
+				assignFlowToOrganizationAction(null, sbStommeForm(organizationId)),
+			).resolves.toMatchObject({ ok: true });
+			const data = {
+				flowModuleKey: "sbstomme-construction",
+				enabled: true,
+				defaultConstructionProfile: null,
+			};
+			expect(mockPrisma.flowAssignment.upsert).toHaveBeenCalledWith({
+				where: { organizationId },
+				create: { organizationId, ...data },
+				update: data,
+			});
+			expect(mockPrisma.site.findFirst).not.toHaveBeenCalled();
+			expect(mockPrisma.sbStommeProjectMember.upsert).not.toHaveBeenCalled();
+			expect(revalidatePath).toHaveBeenCalledWith("/dashboard", "layout");
+		},
+	);
 
-	it("rejects activation for another organization before assigning the pilot", async () => {
-		const formData = pilotForm();
-		formData.set("organizationId", "new-org");
+	it("rejects a missing organization before creating the assignment", async () => {
+		mockPrisma.organization.findUnique.mockResolvedValueOnce(null);
 		await expect(
-			assignFlowToOrganizationAction(null, formData),
-		).resolves.toMatchObject({ ok: false });
-		expect(mockPrisma.$transaction).not.toHaveBeenCalled();
-		expect(mockPrisma.flowAssignment.upsert).not.toHaveBeenCalled();
-	});
-
-	it("activates only the chosen MyOrg projects and grants the admin access to each", async () => {
-		const form = pilotForm();
-		form.append("pilotSiteId", "pilot-b");
-		mockPrisma.site.findFirst
-			.mockResolvedValueOnce({ name: "MyOrg A" })
-			.mockResolvedValueOnce({ name: "MyOrg B" });
-		await expect(
-			assignFlowToOrganizationAction(null, form),
-		).resolves.toMatchObject({ ok: true });
-		expect(mockPrisma.flowAssignment.upsert).toHaveBeenCalledWith(
-			expect.objectContaining({
-				update: expect.objectContaining({
-					defaultConstructionProfile: "auto:pilot,pilot-b",
-				}),
-			}),
-		);
-		expect(mockPrisma.sbStommeProjectMember.upsert).toHaveBeenCalledTimes(2);
-		expect(mockPrisma.sbStommeProjectMember.upsert).toHaveBeenCalledWith(
-			expect.objectContaining({
-				where: { siteId_userId: { siteId: "pilot-b", userId } },
-			}),
-		);
-	});
-
-	it("assigns the organization diary without activating WhatsApp or creating project roles", async () => {
-		const empty = pilotForm();
-		empty.delete("pilotSiteId");
-		mockPrisma.user.findFirst.mockResolvedValue({ id: userId });
-		await expect(
-			assignFlowToOrganizationAction(null, empty),
-		).resolves.toMatchObject({ ok: true });
-		expect(mockPrisma.user.findFirst).toHaveBeenCalledWith({
-			where: {
-				id: userId,
-				organizationId: DEIVIDS_ORGANIZATION_ID,
-				status: "active",
-			},
-			select: { id: true },
-		});
-		expect(mockPrisma.flowAssignment.upsert).toHaveBeenCalledWith(
-			expect.objectContaining({
-				create: {
-					organizationId: DEIVIDS_ORGANIZATION_ID,
-					enabled: true,
-					flowModuleKey: "sbstomme-construction",
-					defaultConstructionProfile: "auto:",
-				},
-			}),
-		);
-		expect(mockPrisma.site.findFirst).not.toHaveBeenCalled();
-		expect(mockPrisma.sbStommeProjectMember.upsert).not.toHaveBeenCalled();
-	});
-
-	it("rejects a user outside the organization, a foreign site, or overwriting another flow", async () => {
-		const empty = pilotForm();
-		empty.delete("pilotSiteId");
-		mockPrisma.user.findFirst.mockResolvedValue(null);
-		await expect(
-			assignFlowToOrganizationAction(null, empty),
-		).resolves.toMatchObject({ ok: false });
-		mockPrisma.site.findFirst
-			.mockResolvedValueOnce(null)
-			.mockResolvedValueOnce({ name: "Test" });
-		await expect(
-			assignFlowToOrganizationAction(null, pilotForm()),
-		).resolves.toMatchObject({ ok: false });
-		mockPrisma.flowAssignment.findUnique.mockResolvedValue({
-			flowModuleKey: "ztc-production",
-			enabled: true,
-		});
-		await expect(
-			assignFlowToOrganizationAction(null, pilotForm()),
+			assignFlowToOrganizationAction(null, sbStommeForm("missing")),
 		).resolves.toMatchObject({ ok: false });
 		expect(mockPrisma.flowAssignment.upsert).not.toHaveBeenCalled();
-		expect(mockPrisma.sbStommeProjectMember.upsert).not.toHaveBeenCalled();
 	});
 
 	it.each([
@@ -282,7 +186,7 @@ describe("switchUserOrganizationAction", () => {
 		["default:pilot", true],
 		["default:", true],
 	])("restores the previous assignment for %s", async (profile, enabled) => {
-		const form = pilotForm();
+		const form = sbStommeForm();
 		form.set("flowModuleKey", "default-construction");
 		jest
 			.mocked(getFlowModuleByKey)

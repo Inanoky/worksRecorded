@@ -2,8 +2,10 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
+	lazy,
 	memo,
 	type ReactNode,
+	Suspense,
 	useCallback,
 	useContext,
 	useEffect,
@@ -21,6 +23,8 @@ import { RetainedLimeniDiary } from "@/flows/default-construction/frontend/Retai
 import { RetainedLimeniForma2 } from "@/flows/default-construction/frontend/RetainedLimeniForma2";
 import { RetainedLimeniProjectSettings } from "@/flows/default-construction/frontend/RetainedLimeniProjectSettings";
 import { VisualProjectView } from "@/flows/default-construction/visual/VisualProjectView";
+import { SbStommeLoading } from "@/flows/sbstomme-construction/SbStommeLoading";
+import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import { WorkspaceActivityContext } from "./WorkspaceActivity";
 import { WorkspaceNavigationContext as Context } from "./WorkspaceNavigation";
 import {
@@ -38,6 +42,17 @@ export {
 	RegisterProjectWorkspace,
 } from "./ProjectRegistration";
 
+const SbStommeDiary = lazy(() =>
+	import("@/flows/sbstomme-construction/SbStommeDiary").then(
+		({ SbStommeDiary }) => ({ default: SbStommeDiary }),
+	),
+);
+const SbStommeForma2 = lazy(() =>
+	import("@/flows/sbstomme-construction/SbStommeForma2").then(
+		({ SbStommeForma2 }) => ({ default: SbStommeForma2 }),
+	),
+);
+
 function useHref() {
 	const path = usePathname();
 	const query = useSearchParams().toString();
@@ -46,10 +61,12 @@ function useHref() {
 function IdentityWorkspaceProvider({
 	userId,
 	organizationId,
+	sbStommeProjectIds,
 	children,
 }: {
 	userId: string;
 	organizationId: string | null;
+	sbStommeProjectIds?: readonly string[];
 	children: ReactNode;
 }) {
 	const [store] = useState(() => createWorkspaceStore(userId, organizationId));
@@ -101,8 +118,15 @@ function IdentityWorkspaceProvider({
 							router.refresh();
 							return;
 						}
+						if (!store.hasRoute(target)) {
+							if (projectIdFromHref(window.location.pathname) === siteId)
+								router.refresh();
+							return;
+						}
 						if (
 							window.location.pathname + window.location.search === target &&
+							descriptor.flowModuleKey !==
+								FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION &&
 							!/\/(dashboard|siteDiary)$/.test(window.location.pathname) &&
 							!store.isProtected(siteId) &&
 							!descriptor.visualPreload &&
@@ -132,12 +156,16 @@ function IdentityWorkspaceProvider({
 		document.addEventListener("click", logout, true);
 		return () => document.removeEventListener("click", logout, true);
 	}, [store]);
-	const value = useMemo(() => ({ store, navigate }), [store, navigate]);
+	const value = useMemo(
+		() => ({ store, navigate, sbStommeProjectIds }),
+		[store, navigate, sbStommeProjectIds],
+	);
 	return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 export function ProjectWorkspaceProvider(props: {
 	userId: string;
 	organizationId: string | null;
+	sbStommeProjectIds?: readonly string[];
 	children: ReactNode;
 }) {
 	return (
@@ -259,6 +287,35 @@ function Workspace({
 	useEffect(() => {
 		return () => observer.current?.disconnect();
 	}, []);
+	if (
+		entry.descriptor.flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION
+	) {
+		if (!active) return null;
+		const props = {
+			siteId,
+			role: entry.descriptor.sbStommeRole,
+			projectName: name,
+		};
+		const isForma2 = href.endsWith("/analytics");
+		return (
+			<ProjectScope id={siteId} name={name}>
+				<Suspense
+					fallback={
+						<SbStommeLoading
+							view={isForma2 ? "forma2" : "diary"}
+							projectName={name}
+						/>
+					}
+				>
+					{isForma2 ? (
+						<SbStommeForma2 {...props} />
+					) : (
+						<SbStommeDiary {...props} />
+					)}
+				</Suspense>
+			</ProjectScope>
+		);
+	}
 	return (
 		<div
 			ref={root}
@@ -295,8 +352,8 @@ function Workspace({
 										<RetainedLimeniForma2 siteId={siteId} />
 									) : null}
 									{entry.descriptor.visualPreload ? (
-											<RetainedLimeniProjectSettings siteId={siteId} />
-										) : null}
+										<RetainedLimeniProjectSettings siteId={siteId} />
+									) : null}
 								</RetainedLimeniDiary>
 							</VisualProjectView>
 						</LimeniProjectData>

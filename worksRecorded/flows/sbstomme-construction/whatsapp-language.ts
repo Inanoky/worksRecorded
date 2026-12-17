@@ -173,12 +173,12 @@ const translations = {
   minutesUnit: ["min", "min", "мин"],
   quantityKind: ["Apjoma veids", "Quantity type", "Вид объёма"],
   units: ["Darba mērvienībā", "In work units", "В единицах работы"],
-  percent: ["Procentos no zonas", "Percentage of area", "В процентах зоны"],
+  percent: ["Procentos no plāna", "Percentage of plan", "В процентах от плана"],
   percentLabel: ["Apjoms (%)", "Quantity (%)", "Объём (%)"],
   percentHint: [
-    "Ievadiet veselu skaitli no 1 līdz 100.",
-    "Enter a whole number from 1 to 100.",
-    "Введите целое число от 1 до 100.",
+    "No Forma 2 plāna. Ievadiet veselu skaitli no 1 līdz 100.",
+    "Of the Forma 2 plan. Enter a whole number from 1 to 100.",
+    "От плана Forma 2. Введите целое число от 1 до 100.",
   ],
   quantityLabel: ["Apjoms ({unit})", "Quantity ({unit})", "Объём ({unit})"],
   defaultQuantity: [
@@ -294,6 +294,16 @@ const translations = {
     "Ievadiet veselus procentus no 1 līdz 100.",
     "Enter a whole percentage from 1 to 100.",
     "Введите целый процент от 1 до 100.",
+  ],
+  percentMissingPlan: [
+    "Pozīcijai vajadzīgs plānotais apjoms Forma 2. Izvēlieties darba mērvienību.",
+    "This item needs a planned quantity in Forma 2. Choose work units.",
+    "Для позиции нужен плановый объём в Forma 2. Выберите единицы работы.",
+  ],
+  percentRoundsToZero: [
+    "Noapaļotais apjoms ir mazāks par {amount} {unit}. Ievadiet apjomu darba mērvienībā.",
+    "The rounded quantity is below {amount} {unit}. Enter the quantity in work units.",
+    "Округлённый объём меньше {amount} {unit}. Введите объём в единицах работы.",
   ],
   wrongAmount: [
     "Ievadiet apjomu, kas lielāks par nulli.",

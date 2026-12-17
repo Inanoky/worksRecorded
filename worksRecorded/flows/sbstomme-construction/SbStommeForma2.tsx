@@ -5,13 +5,14 @@ import { Button } from "@/components/ui/button";
 import { DefaultConstructionForma2View } from "@/flows/default-construction/frontend/DefaultConstructionForma2View";
 import { Forma2RefreshContext } from "@/flows/default-construction/frontend/forma2-client-refresh";
 import type { ManagerRole } from "./permissions";
+import { SbStommeLoading } from "./SbStommeLoading";
 import {
   type SbStommeForma2Payload,
   useSbStommeProjectCache,
   useSbStommeProjectData,
 } from "./SbStommeProjectCache";
 
-type Props = { siteId: string; role?: ManagerRole };
+type Props = { siteId: string; role?: ManagerRole; projectName?: string };
 
 export function SbStommeForma2(props: Props) {
   return (
@@ -19,7 +20,7 @@ export function SbStommeForma2(props: Props) {
   );
 }
 
-function Forma2Page({ siteId, role }: Props) {
+function Forma2Page({ siteId, role, projectName }: Props) {
   const { forma2 } = useSbStommeProjectCache();
   const load = useCallback(async () => {
     const response = await fetch(
@@ -45,20 +46,17 @@ function Forma2Page({ siteId, role }: Props) {
       </div>
     );
 
-  if (!data)
-    return (
-      <output className="block p-3 text-sm text-muted-foreground">
-        Ielādē Forma 2…
-      </output>
-    );
+  if (!data) return <SbStommeLoading view="forma2" projectName={projectName} />;
 
   return (
     <Forma2RefreshContext.Provider value={reload}>
-      <DefaultConstructionForma2View
-        siteId={siteId}
-        {...data}
-        canDeleteImport={data.canDeleteImport === true}
-      />
+      <div data-performance-ready="sbstomme-forma2">
+        <DefaultConstructionForma2View
+          siteId={siteId}
+          {...data}
+          canDeleteImport={data.canDeleteImport === true}
+        />
+      </div>
     </Forma2RefreshContext.Provider>
   );
 }

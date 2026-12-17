@@ -67,7 +67,9 @@ function installRouteMocks(args?: {
       enabled: true, flowModuleKey: "sbstomme-construction", defaultConstructionProfile: "auto:site-1",
     }) },
     sbStommeProjectMember: {
-      findFirst: jest.fn().mockResolvedValue(args?.pilot === "pending" ? null : { role: args?.pilot }),
+      findFirst: jest.fn().mockResolvedValue(args?.pilot === "pending" ? null : {
+        role: args?.pilot, approvedAt: new Date(), approvedByUserId: "manager",
+      }),
       findMany: jest.fn().mockResolvedValue(args?.pilot === "worker" ? [
         { siteId: "site-1", site: { name: "MyOrg testa projekts" }, whatsappLanguage: "lv" },
       ] : []),
@@ -206,7 +208,7 @@ function installRouteMocks(args?: {
   }));
   jest.doMock("@/lib/flows/worker-runtime-server", () => ({
     resolveWorkerFlowRuntime: jest.fn().mockResolvedValue(args?.pilot ? {
-      flowModuleKey: args.pilotHomeOutside ? "default-construction" : "sbstomme-construction",
+      flowModuleKey: "sbstomme-construction",
       productionConfig: null,
     } : args?.ztcRole ? {
       flowModuleKey: "ztc-production",
@@ -346,7 +348,7 @@ describe("Meta webhook audio replay", () => {
     ["worker", true, true, true],
     ["worker", false, false, false],
     ["pending", true, false, false],
-  ] as const)("issues a distinct SB Stomme form only for signed pilot launches (%s / signed %s / expected %s / outside home %s)", async (pilot, signed, expected, pilotHomeOutside) => {
+  ] as const)("issues a distinct SB Stomme form only for signed launches in an assigned organization (%s / signed %s / expected %s / outside home %s)", async (pilot, signed, expected, pilotHomeOutside) => {
     const flowId = "3818887108273843";
     process.env.META_APP_SECRET = "test-meta-app-secret";
     process.env.SBSTOMME_WHATSAPP_FLOW_ID = flowId;

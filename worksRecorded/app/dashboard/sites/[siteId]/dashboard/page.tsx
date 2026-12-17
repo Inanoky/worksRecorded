@@ -20,9 +20,10 @@ import { SbStommeDiary } from "@/flows/sbstomme-construction/frontend";
 import {
 	canOpenLocalDiaryPreview,
 	getLocalSbStommePreviewHost,
+	isLocalSbStommePreviewOrganization,
 	readLocalSbStommeDiary,
 } from "@/flows/sbstomme-construction/local-preview";
-import { isSbStommePilotOrganization } from "@/flows/sbstomme-construction/scope";
+import { SbStommeWorkspaceFallback } from "@/flows/sbstomme-construction/SbStommeLoading";
 import { getDashboardBisStatus } from "@/lib/bis/dashboard-status";
 import { normalizeOrganizationLanguage } from "@/lib/dashboard-i18n";
 import {
@@ -73,7 +74,7 @@ async function InvoiceRoute({
 	const routeContext = await getWorkspaceRouteContext(siteId);
 	const previewLink =
 		process.env.NODE_ENV === "development" &&
-		isSbStommePilotOrganization(routeContext.descriptor.organizationId) &&
+		isLocalSbStommePreviewOrganization(routeContext.descriptor.organizationId) &&
 		canOpenLocalDiaryPreview((await headers()).get("host")) ? (
 			<div className="flex justify-end px-4 py-2">
 				<a
@@ -254,7 +255,9 @@ export default async function ProjectDashboard(
 	const { descriptor, organizationLanguage } = context;
 	if (descriptor.flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION) {
 		return (
-			<SbStommeDiary siteId={siteId} role={descriptor.sbStommeRole} />
+			<SbStommeWorkspaceFallback view="diary" projectName={descriptor.name}>
+				<SbStommeDiary siteId={siteId} role={descriptor.sbStommeRole} projectName={descriptor.name} />
+			</SbStommeWorkspaceFallback>
 		);
 	}
 	const previewHost = await getLocalSbStommePreviewHost(descriptor);

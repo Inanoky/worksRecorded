@@ -1,9 +1,6 @@
 import { getSbStommeOwnerAccess } from "@/flows/sbstomme-construction/owner-access";
 import { DEIVIDS_ORGANIZATION_ID } from "@/lib/client-flows/constants";
-import {
-	resolveFlowModuleKeyForRuntime,
-	resolveProjectUiFlow,
-} from "@/lib/flows/resolve-flow-module-server";
+import { resolveFlowModuleKeyForRuntime } from "@/lib/flows/resolve-flow-module-server";
 import { prisma } from "@/lib/utils/db";
 import { requireUser } from "@/lib/utils/requireUser";
 import { orgCheck } from "@/server/actions/shared-actions";
@@ -42,10 +39,6 @@ jest.mock("@/lib/utils/requireUser", () => ({
 jest.mock("@/server/actions/shared-actions", () => ({ orgCheck: jest.fn() }));
 jest.mock("@/lib/flows/resolve-flow-module-server", () => ({
 	resolveFlowModuleKeyForRuntime: jest.fn(async () => "default-construction"),
-	resolveProjectUiFlow: jest.fn(async () => ({
-		flowModuleKey: "default-construction",
-		sbStommePilot: false,
-	})),
 }));
 jest.mock("./forma2-auto-assignment", () => ({
 	automaticallyAssignForma2Sources: jest.fn(),
@@ -59,7 +52,7 @@ jest.mock("@/lib/utils/db", () => ({
 			upsert: jest.fn(),
 			updateMany: jest.fn(),
 		},
-		site: { findUnique: jest.fn(), update: jest.fn() },
+		site: { findUnique: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
 		sbStommeProjectMember: { findFirst: jest.fn() },
 		$transaction: jest.fn(),
 		sitediaryrecords: { findMany: jest.fn(), count: jest.fn() },
@@ -167,9 +160,10 @@ describe("Forma 2 diary quantity loaders", () => {
 		expect(resolveFlowModuleKeyForRuntime).not.toHaveBeenCalled();
 	});
 
-	it("reads an Owner's non-pilot report with SB Stomme diary scope", async () => {
+	it("reads an Owner's report with organization-scoped SB Stomme diary data", async () => {
 		const organizationId = DEIVIDS_ORGANIZATION_ID;
 		jest.mocked(orgCheck).mockResolvedValueOnce({ organizationId } as never);
+		jest.mocked(resolveFlowModuleKeyForRuntime).mockResolvedValueOnce("sbstomme-construction");
 		jest.mocked(getSbStommeOwnerAccess).mockResolvedValueOnce({ organizationId });
 
 		await getDefaultConstructionForma2Results("other-site");
@@ -328,15 +322,12 @@ describe("Forma 2 diary quantity loaders", () => {
 		).resolves.toMatchObject({ position: { plannedQuantity: 50 } });
 	});
 
-	it.each(["foreman", null] as const)("denies deleting an outside-pilot SB Stomme import without its project manager grant (%s)", async (role) => {
+	it.each(["foreman", null] as const)("denies deleting an SB Stomme import without its project manager grant (%s)", async (role) => {
 		const organizationId = DEIVIDS_ORGANIZATION_ID;
 		jest.mocked(orgCheck).mockResolvedValueOnce({ organizationId } as never);
-		jest.mocked(resolveProjectUiFlow).mockResolvedValueOnce({
-			flowModuleKey: "sbstomme-construction",
-			sbStommePilot: false,
-		});
+		jest.mocked(resolveFlowModuleKeyForRuntime).mockResolvedValueOnce("sbstomme-construction");
 		jest.mocked(prisma.sbStommeProjectMember.findFirst).mockResolvedValueOnce(
-			role ? ({ role } as never) : null,
+			role ? ({ role, approvedAt: new Date(), approvedByUserId: "manager" } as never) : null,
 		);
 
 		await expect(clearDefaultConstructionForma2Import("site")).rejects.toThrow("Nav piekļuves Forma 2 dzēšanai.");
@@ -344,25 +335,24 @@ describe("Forma 2 diary quantity loaders", () => {
 			where: {
 				siteId: "site",
 				site: { organizationId },
-				approvedAt: { not: null },
-				approvedByUserId: { not: null },
 				userId: "user",
 				workerId: null,
 				user: { organizationId, status: "active" },
 			},
-			select: { role: true },
+			select: { role: true, approvedAt: true, approvedByUserId: true },
 		});
 		expect(getSbStommeOwnerAccess).not.toHaveBeenCalled();
 		expect(prisma.$transaction).not.toHaveBeenCalled();
 	});
 
-	it.each([true, false])("clears the estimate for an approved project manager and checks the grant again on retry (WhatsApp pilot %s)", async (sbStommePilot) => {
+	it("clears the estimate for an approved project manager and checks the grant again on retry", async () => {
 		const organizationId = DEIVIDS_ORGANIZATION_ID;
 		jest.mocked(orgCheck).mockResolvedValueOnce({ organizationId } as never).mockResolvedValueOnce({ organizationId } as never);
-		const uiFlow = { flowModuleKey: "sbstomme-construction", sbStommePilot } as const;
-		jest.mocked(resolveProjectUiFlow).mockResolvedValueOnce(uiFlow).mockResolvedValueOnce(uiFlow);
+		jest.mocked(resolveFlowModuleKeyForRuntime)
+			.mockResolvedValueOnce("sbstomme-construction")
+			.mockResolvedValueOnce("sbstomme-construction");
 		jest.mocked(prisma.sbStommeProjectMember.findFirst)
-			.mockResolvedValueOnce({ role: "project_manager" } as never)
+			.mockResolvedValueOnce({ role: "project_manager", approvedAt: new Date(), approvedByUserId: "manager" } as never)
 			.mockResolvedValueOnce(null);
 		jest.mocked(prisma.$transaction).mockImplementationOnce(async (run) => run(prisma));
 

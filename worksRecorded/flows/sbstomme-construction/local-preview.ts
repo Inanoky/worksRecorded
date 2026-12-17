@@ -6,7 +6,10 @@ import { isLocalhostHost } from "@/lib/production-flow/config";
 import { prisma } from "@/lib/utils/db";
 import { requireUser } from "@/lib/utils/requireUser";
 import { readSbStommeDiary } from "./diary-data";
-import { isSbStommePilotOrganization } from "./scope";
+
+export function isLocalSbStommePreviewOrganization(organizationId?: string | null) {
+  return organizationId === DEIVIDS_ORGANIZATION_ID;
+}
 
 export const localSbStommePreviewCookie =
   "wr-local-sbstomme-organization-preview";
@@ -51,7 +54,7 @@ export const getLocalSbStommePreviewHost = cache(
   }) => {
     if (
       process.env.NODE_ENV !== "development" ||
-      !isSbStommePilotOrganization(organizationId)
+      !isLocalSbStommePreviewOrganization(organizationId)
     )
       return null;
     const host = (await headers()).get("host");

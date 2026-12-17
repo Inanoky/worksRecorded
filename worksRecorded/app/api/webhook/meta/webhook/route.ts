@@ -13,9 +13,7 @@ import { getSiteManagerPhotoSavingAcknowledgement } from "@/flows/default-constr
 import { handleWorkerRoute } from "@/flows/default-production/backend";
 import { handleDefaultProductionQualityRoute } from "@/flows/default-production/backend/whatsapp-quality";
 import { handleDefaultProductionWorkerRoute } from "@/flows/default-production/backend/whatsapp-worker";
-import { listApprovedSbStommeWorkerProjects } from "@/flows/sbstomme-construction/access";
 import { handleSbStommeWhatsapp } from "@/flows/sbstomme-construction/backend";
-import { isSbStommePilotOrganization } from "@/flows/sbstomme-construction/scope";
 import {
 	readWorkerMenuAction,
 	type WorkerMenuAction,
@@ -1108,22 +1106,10 @@ async function runResolvedWhatsappRoutingForMeta(args: {
 		const workerFlowRuntime = worker
 			? await resolveWorkerFlowRuntime(worker)
 			: null;
-		const isHomePilot =
-			workerFlowRuntime?.flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION;
-		const action = args.workerAction;
-		const otherWorkerProjects =
+		if (
 			worker &&
-			!isHomePilot &&
-			isSbStommePilotOrganization(worker.organizationId) &&
-			action &&
-			(action.kind !== "menu" || !action.showAccess)
-				? await listApprovedSbStommeWorkerProjects(
-						prisma,
-						worker.organizationId,
-						worker.id,
-					)
-				: undefined;
-		if (worker && (isHomePilot || otherWorkerProjects?.length)) {
+			workerFlowRuntime?.flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION
+		) {
 			if (getString(formData, "TgemDraftButtonId")) return;
 			routeOutcome = "sbstomme_worker";
 			await handleSbStommeWhatsapp({
@@ -1131,8 +1117,7 @@ async function runResolvedWhatsappRoutingForMeta(args: {
 				organizationId: worker.organizationId,
 				siteId: worker.siteId,
 				recipient: resolved.replyTarget,
-				workerAction: action,
-				workerProjects: otherWorkerProjects,
+				workerAction: args.workerAction,
 			});
 			return;
 		}

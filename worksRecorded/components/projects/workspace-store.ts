@@ -29,7 +29,6 @@ export type ProjectWorkspace = {
 };
 export function retainProjectFlow(flow: FlowModuleKey) {
 	return (
-		flow !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION &&
 		flow !== FLOW_MODULE_KEYS.TGEM_INVOICE_APPROVAL &&
 		flow !== FLOW_MODULE_KEYS.ZTC_PRODUCTION
 	);
@@ -113,7 +112,10 @@ export function createWorkspaceStore(
 				return true;
 			const entry = {
 				descriptor,
-				routes: existing?.routes ?? new Map(),
+				routes:
+					existing?.descriptor.flowModuleKey === descriptor.flowModuleKey
+						? existing.routes
+						: new Map<string, WorkspaceRoute>(),
 				lastHref: existing?.lastHref ?? "",
 				authorizedAt: Date.now(),
 				initialDiary: descriptor.constructionWorkspace
@@ -172,9 +174,14 @@ export function createWorkspaceStore(
 		hasRoute(href: string) {
 			if (roots.has(this.resolveHref(href))) return true;
 			return snapshot.some((entry) => {
+				const base = `/dashboard/sites/${entry.descriptor.siteId}/`;
+				if (
+					entry.descriptor.flowModuleKey ===
+					FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION
+				)
+					return href === `${base}dashboard` || href === `${base}analytics`;
 				if (entry.routes.has(href)) return true;
 				if (!entry.routes.size) return false;
-				const base = `/dashboard/sites/${entry.descriptor.siteId}/`;
 				return (
 					(entry.descriptor.constructionWorkspace &&
 						["dashboard", "analytics"].some((view) => href === base + view)) ||

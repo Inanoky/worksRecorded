@@ -51,7 +51,6 @@ export function getNavLinks(
 	options?: {
 		canAccessAiEvals?: boolean;
 		canAccessFlowConfigAdmin?: boolean;
-		canAccessSbStommeOwner?: boolean;
 		flowModuleKey?: FlowModuleKey | null;
 		organizationId?: string | null;
 	},
@@ -67,15 +66,6 @@ export function getNavLinks(
 		...(isTgem
 			? []
 			: [{ name: t.projects, href: "/dashboard", icon: HardHat }]),
-		...(options?.canAccessSbStommeOwner
-			? [
-					{
-						name: "Kopsavilkums",
-						href: "/dashboard/owner",
-						icon: ChartNoAxesCombined,
-					},
-				]
-			: []),
 		...(options?.flowModuleKey === FLOW_MODULE_KEYS.ZTC_PRODUCTION ||
 		isLimeniConstruction
 			? [
@@ -209,6 +199,7 @@ export function getProjectNavLinks(
 		showAnalytics?: boolean;
 		showVisual?: boolean;
 		showFimaActs?: boolean;
+		showSbStommeOwner?: boolean;
 	},
 ): ProjectNavLink[] {
 	const organizationLanguage = normalizeOrganizationLanguage(language);
@@ -272,6 +263,19 @@ export function getProjectNavLinks(
 						description: descriptions.analytics,
 						href: "/dashboard/analytics",
 						path: "analytics",
+						icon: ChartNoAxesCombined,
+						priority: "primary" as const,
+					},
+				]
+			: []),
+		...(options?.showSbStommeOwner
+			? [
+					{
+						name: "Kopsavilkums",
+						description:
+							"Darbu izpilde un apstiprinājumi visos organizācijas projektos.",
+						href: "/dashboard/owner",
+						path: "owner",
 						icon: ChartNoAxesCombined,
 						priority: "primary" as const,
 					},

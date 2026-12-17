@@ -35,15 +35,14 @@ it("does not load projects for another organization", async () => {
   await expect(
     getSbStommeOwnerProjects(userId, "other-org"),
   ).resolves.toBeNull();
-  expect(mockTx.flowAssignment.findUnique).not.toHaveBeenCalled();
+  expect(mockTx.sbStommeProjectMember.findFirst).not.toHaveBeenCalled();
   expect(mockTx.site.findMany).not.toHaveBeenCalled();
 });
 
 it.each([
   { ...assignment, enabled: false },
-  { ...assignment, defaultConstructionProfile: "auto:" },
   { ...assignment, flowModuleKey: "default-construction" },
-])("requires an active SB Stomme pilot assignment (%j)", async (inactive) => {
+])("requires an active SB Stomme assignment (%j)", async (inactive) => {
   mockTx.flowAssignment.findUnique.mockResolvedValue(inactive);
   await expect(
     getSbStommeOwnerProjects(userId, organizationId),
@@ -52,7 +51,7 @@ it.each([
   expect(mockTx.site.findMany).not.toHaveBeenCalled();
 });
 
-it("requires the approved project manager membership in the current pilot", async () => {
+it("requires the approved project manager membership in the assigned organization", async () => {
   mockTx.flowAssignment.findUnique.mockResolvedValue({
     ...assignment,
     defaultConstructionProfile: "auto:pilot,second",
@@ -63,7 +62,6 @@ it("requires the approved project manager membership in the current pilot", asyn
   ).resolves.toBeNull();
   expect(mockTx.sbStommeProjectMember.findFirst).toHaveBeenCalledWith({
     where: {
-      siteId: { in: ["pilot", "second"] },
       userId,
       workerId: null,
       role: "project_manager",

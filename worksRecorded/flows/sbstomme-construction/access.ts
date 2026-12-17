@@ -1,11 +1,8 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
+import { canAccessFlowConfigAdmin } from "@/lib/production-flow/config";
 import type { ProjectActor } from "./permissions";
-import {
-  hasSbStommeAssignment,
-  isSbStommePilotOrganization,
-  pilotSiteIds,
-} from "./scope";
+import { hasSbStommeAssignment } from "./scope";
 import { type WorkerLanguage, workerLanguage } from "./whatsapp-language";
 
 export type Principal = { kind: "user" | "worker"; id: string };
@@ -30,22 +27,14 @@ export async function listApprovedSbStommeWorkerProjects(
   organizationId: string | null,
   workerId: string,
 ): Promise<ApprovedWorkerProject[]> {
-  if (
-    !organizationId ||
-    !workerId ||
-    !isSbStommePilotOrganization(organizationId)
-  )
-    return [];
+  if (!organizationId || !workerId) return [];
   const assignment = await db.flowAssignment.findUnique({
     where: { organizationId },
   });
   if (!hasSbStommeAssignment(assignment, organizationId)) return [];
-  const siteIds = pilotSiteIds(assignment);
-  if (!siteIds.length) return [];
   const grants = await db.sbStommeProjectMember.findMany({
     where: {
       ...workerGrant(organizationId, workerId),
-      siteId: { in: siteIds },
       site: { organizationId },
       approvedAt: { not: null },
       approvedByUserId: { not: null },
@@ -78,7 +67,6 @@ export async function approvedActor(
   const organizationId = site?.organizationId;
   if (
     !organizationId ||
-    !isSbStommePilotOrganization(organizationId) ||
     (expectedOrganizationId !== undefined &&
       expectedOrganizationId !== organizationId)
   )
@@ -86,8 +74,7 @@ export async function approvedActor(
   const assignment = await db.flowAssignment.findUnique({
     where: { organizationId },
   });
-  if (!assignment?.enabled || !pilotSiteIds(assignment).includes(siteId))
-    return null;
+  if (!hasSbStommeAssignment(assignment, organizationId)) return null;
   return readApprovedProjectActor(db, siteId, organizationId, principal);
 }
 
@@ -97,27 +84,52 @@ export async function readApprovedProjectActor(
   organizationId: string,
   principal: Principal,
 ) {
-  if (!isSbStommePilotOrganization(organizationId)) return null;
   const member = await db.sbStommeProjectMember.findFirst({
     where: {
       siteId,
       site: { organizationId },
-      approvedAt: { not: null },
-      approvedByUserId: { not: null },
       ...(principal.kind === "user"
         ? {
             userId: principal.id,
             workerId: null,
             user: { organizationId, status: "active" },
           }
-        : workerGrant(organizationId, principal.id)),
+        : {
+            ...workerGrant(organizationId, principal.id),
+            approvedAt: { not: null },
+            approvedByUserId: { not: null },
+          }),
     },
     select: {
       role: true,
+      approvedAt: true,
+      approvedByUserId: true,
       ...(principal.kind === "worker" ? { whatsappLanguage: true } : {}),
     },
   });
-  if (!member) return null;
+  if (!member) {
+    if (principal.kind !== "user") return null;
+    const userId = principal.id;
+    const managedSite = await db.site.findFirst({
+      where: {
+        id: siteId,
+        organizationId,
+        ...(canAccessFlowConfigAdmin(userId) ? {} : { userId }),
+        organization: { users: { some: { id: userId, status: "active" } } },
+      },
+      select: { id: true },
+    });
+    if (!managedSite) return null;
+    return {
+      organizationId,
+      actor: { role: "project_manager" as const, siteId, userId },
+    };
+  }
+  if (
+    principal.kind === "user" &&
+    (!member.approvedAt || !member.approvedByUserId)
+  )
+    return null;
   let actor: ProjectActor;
   if (member.role === "worker" && principal.kind === "worker") {
     actor = { role: member.role, siteId, workerId: principal.id };

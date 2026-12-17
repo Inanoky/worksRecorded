@@ -36,17 +36,18 @@ jest.mock("next/headers", () => ({
 	headers: async () => ({ get: () => "worksrecorded.com" }),
 }));
 jest.mock("@/components/dashboard/DashboardItems", () => ({
-	DashboardItems: ({
-		canAccessSbStommeOwner,
-	}: { canAccessSbStommeOwner?: boolean }) => (
-		<div data-testid="desktop-summary" data-allowed={canAccessSbStommeOwner} />
-	),
+	DashboardItems: () => null,
 	DashboardProjectNavigation: ({
 		availableProjects = [],
+		canAccessSbStommeOwner,
 	}: {
 		availableProjects?: Array<{ id: string; name: string }>;
+		canAccessSbStommeOwner?: boolean;
 	}) => (
-		<div data-testid="desktop-projects">
+		<div
+			data-testid="desktop-projects"
+			data-summary-allowed={canAccessSbStommeOwner}
+		>
 			{availableProjects.map(({ name }) => name).join(",")}
 		</div>
 	),
@@ -254,7 +255,7 @@ describe("DashboardLayout project visibility", () => {
 	});
 
 	it.each([true, false])(
-		"passes verified Kopsavilkums access to both menus (%s)",
+		"passes verified Kopsavilkums access to desktop and mobile project navigation (%s)",
 		async (allowed) => {
 			mockResolveFlowModuleKeyForRuntime.mockResolvedValue("default-construction");
 			mockGetSbStommeOwnerAccess.mockResolvedValue(
@@ -264,8 +265,8 @@ describe("DashboardLayout project visibility", () => {
 			render(await DashboardLayout({ children: <div>Page</div> }));
 
 			expect(mockGetSbStommeOwnerAccess).toHaveBeenCalledWith("user-1", "org-1");
-			expect(screen.getByTestId("desktop-summary")).toHaveAttribute(
-				"data-allowed",
+			expect(screen.getByTestId("desktop-projects")).toHaveAttribute(
+				"data-summary-allowed",
 				String(allowed),
 			);
 			expect(screen.getByTestId("mobile-projects")).toHaveAttribute(

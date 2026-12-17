@@ -5,6 +5,7 @@ import type { WorkspaceStore } from "./workspace-store";
 
 export const WorkspaceNavigationContext = createContext<{
 	store: WorkspaceStore;
+	sbStommeProjectIds?: readonly string[];
 	navigate: (
 		href: string,
 		options?: { replace?: boolean; scroll?: boolean },

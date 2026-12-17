@@ -86,51 +86,28 @@ it("denies missing access before reading any Forma 2 data", async () => {
   expect(readAuthorizedForma2Results).not.toHaveBeenCalled();
 });
 
-it("keeps the existing Forma 2 read rules on MyOrg projects outside the pilot", async () => {
-  jest.mocked(getWorkspaceRouteContext).mockResolvedValue({
-    ...access,
-    descriptor: { ...access.descriptor, sbStommeRole: undefined },
-  });
-  jest.mocked(requireForma2FlowAccess).mockResolvedValue({ sbStomme: false });
-  const response = await read();
-  expect(response.status).toBe(200);
-  await expect(response.json()).resolves.toMatchObject({
-    canDeleteImport: false,
-  });
-  expect(requireForma2FlowAccess).toHaveBeenCalledWith(
-    "manager",
-    "pilot",
-    "myorg",
-    "read",
-  );
-  expect(readAuthorizedForma2Results).toHaveBeenCalledWith(
-    "pilot",
-    expect.objectContaining({ sbStommeOrganizationId: null }),
-    expect.anything(),
-  );
-  jest.mocked(requireForma2FlowAccess).mockRejectedValue(new Error("denied"));
-  expect((await read()).status).toBe(403);
-  expect(readAuthorizedForma2Results).toHaveBeenCalledTimes(1);
-});
-
-it.each(["project_manager", undefined] as const)(
-  "shows delete permissions for an approved project manager (%s)",
-  async (sbStommeRole) => {
+it.each([
+  ["project_manager", false],
+  [undefined, true],
+] as const)(
+  "uses the workspace's verified read and edit rules (%s)",
+  async (sbStommeRole, readOnly) => {
     jest.mocked(getWorkspaceRouteContext).mockResolvedValue({
       ...access,
       descriptor: { ...access.descriptor, sbStommeRole },
     });
-    jest.mocked(readApprovedProjectActor).mockResolvedValue({
-      organizationId: "myorg",
-      actor: { role: "project_manager", siteId: "pilot", userId: "manager" },
-    });
-
     const response = await read();
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({
-      readOnly: false,
-      canDeleteImport: true,
+      readOnly,
+      canDeleteImport: !readOnly,
     });
+    expect(readAuthorizedForma2Results).toHaveBeenCalledWith(
+      "pilot",
+      expect.objectContaining({ sbStommeOrganizationId: "myorg" }),
+      expect.anything(),
+    );
     expect(requireForma2FlowAccess).not.toHaveBeenCalled();
+    expect(readApprovedProjectActor).not.toHaveBeenCalled();
   },
 );

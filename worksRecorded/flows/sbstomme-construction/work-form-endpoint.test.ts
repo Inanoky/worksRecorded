@@ -150,6 +150,28 @@ afterEach(() => {
   process.env = originalEnv;
 });
 
+function mockAreaPlan(plannedQuantity: number | null) {
+  mockTx.analytics.findUnique.mockResolvedValue({
+    currentWeekProgress: {
+      [DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY]: {
+        document: {
+          id: "doc",
+          positions: [
+            {
+              id: "p1",
+              code: "B11",
+              name: "Montāža",
+              kind: "work",
+              unit: "m²",
+              plannedQuantity,
+            },
+          ],
+        },
+      },
+    },
+  });
+}
+
 function encodeRequest(payload: unknown) {
   const key = randomBytes(16);
   const iv = randomBytes(16);
@@ -997,8 +1019,11 @@ it("thanks the worker according to the Riga submission day independently of the 
 
 it("allows three workers to report one quantity without using the remaining budget again", async () => {
   const entries = captureDiary();
-  const values = { quantity: "40" };
   for (const workerId of ["worker", "worker-2", "worker-3"]) {
+    const values =
+      workerId === "worker-2"
+        ? { quantity: "40" }
+        : { quantity_kind: "percent", percent_quantity: "100" };
     const report = await startReport(
       issueWorkFormToken({ ...scope, workerId }, config),
     );
@@ -1029,10 +1054,17 @@ it("rechecks the remaining Forma 2 quantity after another report is saved", asyn
     issueWorkFormToken({ ...scope, workerId: "worker-2" }, config),
   );
   const firstValues = { quantity: "25" };
-  const nextValues = { quantity: "25", work_date: "2026-12-15" };
+  const nextValues = {
+    quantity_kind: "percent",
+    percent_quantity: "50",
+    work_date: "2026-12-15",
+  };
   const firstPreview = await first.submit(firstValues);
   const nextPreview = await next.submit(nextValues);
-  expect(nextPreview.screen).toBe("REPORT_PREVIEW");
+  expect(nextPreview).toMatchObject({
+    screen: "REPORT_PREVIEW",
+    data: { work_and_quantity: "B11 · Montāža\n20 m² (50 %)" },
+  });
 
   expect(
     (await first.confirm(firstPreview.data.confirmation, firstValues)).screen,
@@ -1285,8 +1317,13 @@ it("prefills the Riga date after midnight even while UTC is on the previous day"
   }
 });
 
-it("confirms a quick duration and whole percent from the current form", async () => {
-  const { submit, confirm } = await startReport();
+it("previews and saves whole percentages in the selected work's units", async () => {
+  const entries = captureDiary();
+  const { result, submit, confirm } = await startReport();
+  expect(result.data.quantity_modes).toContainEqual({
+    id: "percent",
+    title: "Procentos no plāna",
+  });
   const values = {
     duration_choice: "450",
     hours: null,
@@ -1299,20 +1336,139 @@ it("confirms a quick duration and whole percent from the current form", async ()
     screen: "REPORT_PREVIEW",
     data: {
       date_and_time: "2026-12-14 · 7 h 30 min",
-      work_and_quantity: "B11 · Montāža\n25 %",
+      work_and_quantity: "B11 · Montāža\n10 m² (25 %)",
     },
   });
   const receipt = await confirm(preview.data.confirmation, values);
   expect(receipt.screen).toBe("REPORT_SAVED");
-  expect(mockTx.sitediaryrecords.create).toHaveBeenCalledWith(
-    expect.objectContaining({
-      data: expect.objectContaining({
-        TimeInvolved: 7.5,
-        Amounts: 25,
-        Units: "%",
-      }),
-    }),
+  expect(entries).toMatchObject([
+    {
+      TimeInvolved: 7.5,
+      Amounts: 10,
+      Units: "m²",
+      sbStommeApprovedAt: null,
+      evalMetadata: { sbStommeWorkForm: { positionId: "p1" } },
+    },
+  ]);
+  expect(await confirm(preview.data.confirmation, values)).toEqual(receipt);
+
+  const next = await startReport();
+  expect(next.result.data.work_options[0].description).toBe("m², Atlikums 30");
+  await expect(
+    next.submit({ ...values, percent_quantity: "50", work_date: "2026-12-15" }),
+  ).resolves.toMatchObject({
+    screen: "REPORT_PREVIEW",
+    data: { work_and_quantity: "B11 · Montāža\n20 m² (50 %)" },
+  });
+});
+
+it("rounds a percentage of the original plan half up to two decimal places", async () => {
+  mockAreaPlan(10.05);
+  const entries = captureDiary();
+  const { submit, confirm } = await startReport();
+  const values = { quantity_kind: "percent", percent_quantity: "10" };
+  const preview = await submit(values);
+  expect(preview).toMatchObject({
+    screen: "REPORT_PREVIEW",
+    data: { work_and_quantity: "B11 · Montāža\n1,01 m² (10 %)" },
+  });
+  expect(await confirm(preview.data.confirmation, values)).toMatchObject({
+    screen: "REPORT_SAVED",
+  });
+  expect(entries).toMatchObject([{ Amounts: 1.01, Units: "m²" }]);
+});
+
+it("uses the chosen work's plan and saves decimal results for piece units", async () => {
+  const entries = captureDiary();
+  const { result, submit, confirm } = await startReport();
+  const values = {
+    work: result.data.works[1].id,
+    quantity_kind: "percent",
+    percent_quantity: 10,
+  };
+  const preview = await submit(values);
+  expect(preview).toMatchObject({
+    screen: "REPORT_PREVIEW",
+    data: { work_and_quantity: "B12 · Kolonnas\n1,2 gab. (10 %)" },
+  });
+  expect(await confirm(preview.data.confirmation, values)).toMatchObject({
+    screen: "REPORT_SAVED",
+  });
+  expect(entries).toMatchObject([
+    {
+      Amounts: 1.2,
+      Units: "gab.",
+      evalMetadata: { sbStommeWorkForm: { positionId: "p3" } },
+    },
+  ]);
+});
+
+it.each([
+  [null, /plānotais apjoms/u],
+  [0, /plānotais apjoms/u],
+  [0.03, /0,01/u],
+] as const)(
+  "returns a validation message when the plan %s cannot produce a positive rounded quantity",
+  async (plannedQuantity, error) => {
+    mockAreaPlan(plannedQuantity);
+    const { submit } = await startReport();
+    expect(
+      await submit({ quantity_kind: "percent", percent_quantity: "10" }),
+    ).toMatchObject({
+      screen: "WORK_REPORT",
+      data: { error_message: expect.stringMatching(error) },
+    });
+  },
+);
+
+it("requires a fresh review when the Forma 2 plan changes the confirmed quantity", async () => {
+  const { submit, confirm } = await startReport();
+  const values = { quantity_kind: "percent", percent_quantity: "50" };
+  const preview = await submit(values);
+  expect(preview.screen).toBe("REPORT_PREVIEW");
+  mockAreaPlan(80);
+  expect(await confirm(preview.data.confirmation, values)).toMatchObject({
+    screen: "REPORT_UNAVAILABLE",
+    data: { message: "Ievade ir mainījusies. Pārbaudiet ievadi vēlreiz." },
+  });
+  expect(mockTx.sitediaryrecords.create).not.toHaveBeenCalled();
+});
+
+it("keeps the saved conversion when editing only the duration after a plan change", async () => {
+  const entries = captureDiary();
+  const report = await startReport();
+  const values = { quantity_kind: "percent", percent_quantity: "25" };
+  const preview = await report.submit(values);
+  const receipt = await report.confirm(preview.data.confirmation, values);
+  mockAreaPlan(80);
+  const edit = await sendWorkerMessage(
+    tap("button_reply", `sbstomme:edit:${receipt.data.diary_number}`),
   );
+  const token = edit?.action.parameters?.flow_token;
+  if (!token) throw new Error("Missing edit invitation");
+  const editing = await startReport(token);
+  expect(editing.result.data.init_values).toMatchObject({
+    quantity_kind: "percent",
+    percent_quantity: 25,
+  });
+  const updated = { ...values, duration_choice: "120" };
+  const editPreview = await editing.submit(updated);
+  expect(editPreview).toMatchObject({
+    screen: "REPORT_PREVIEW",
+    data: { work_and_quantity: "B11 · Montāža\n10 m² (25 %)" },
+  });
+  expect(
+    await editing.submit({ ...updated, percent_quantity: "50" }),
+  ).toMatchObject({
+    screen: "REPORT_PREVIEW",
+    data: { work_and_quantity: "B11 · Montāža\n40 m² (50 %)" },
+  });
+  expect(
+    await editing.confirm(editPreview.data.confirmation, updated),
+  ).toMatchObject({ screen: "REPORT_SAVED" });
+  expect(entries).toMatchObject([
+    { diaryNumber: 8123, Amounts: 10, Units: "m²", TimeInvolved: 2 },
+  ]);
 });
 
 it("validates the selected task's unit and planned quantity with a custom duration", async () => {

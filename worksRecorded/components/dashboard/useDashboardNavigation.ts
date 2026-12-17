@@ -1,7 +1,8 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
+import { WorkspaceNavigationContext } from "@/components/projects/WorkspaceNavigation";
 import { useProject } from "@/components/providers/ProjectProvider";
 import { getFlowModuleUi } from "@/lib/flows/registry";
 import { FLOW_MODULE_KEYS, type FlowModuleKey } from "@/lib/flows/types";
@@ -65,6 +66,9 @@ export function useDashboardNavigation({
 	const router = useRouter();
 	const pathProjectId = getProjectIdFromPathname(pathname);
 	const activeProjectId = pathProjectId || projectId;
+	const workspace = useContext(WorkspaceNavigationContext);
+	const knownSbStomme =
+		workspace?.sbStommeProjectIds?.includes(activeProjectId) === true;
 	const [navigationRuntime, setNavigationRuntime] = useState<{
 		siteId: string;
 		data: ProjectNavigationRuntime;
@@ -74,37 +78,43 @@ export function useDashboardNavigation({
 	const knownProject = availableProjects?.find(
 		(project) => project.id === activeProjectId,
 	);
-	const preloadedFimaName =
-		knownProject?.fimaActsEnabled || knownProject?.fimaForma2Enabled
-			? knownProject.name
+	const preloadedProjectName =
+		knownSbStomme ||
+		knownProject?.fimaActsEnabled ||
+		knownProject?.fimaForma2Enabled
+			? (knownProject?.name ?? "")
 			: "";
 	const runtime =
 		navigationRuntime?.siteId === activeProjectId
 			? navigationRuntime.data
 			: null;
 	const productionNavigationConfig = runtime?.productionConfig ?? null;
-	const activeFlowModuleKey =
-		runtime?.flowModuleKey ??
-		(knownProject?.fimaForma2Enabled
-			? FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION
-			: null);
+	const activeFlowModuleKey = knownSbStomme
+		? FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION
+		: (runtime?.flowModuleKey ??
+			(knownProject?.fimaForma2Enabled
+				? FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION
+				: null));
 	const showAnalytics =
 		activeFlowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION ||
 		activeFlowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION;
+	const showSbStommeOwner =
+		canAccessSbStommeOwner &&
+		(!isProjectRoute ||
+			activeFlowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION);
 	const showVisual = runtime?.visualEnabled === true;
 	const showFimaActs =
 		fimaCollaborationEnabled && knownProject?.fimaActsEnabled === true;
 	const activeProjectName =
 		activeProjectId === projectId && projectName
 			? projectName
-			: runtime?.siteName || preloadedFimaName;
+			: runtime?.siteName || preloadedProjectName;
 
 	const globalNavLinks = useMemo<ResolvedGlobalNavLink[]>(
 		() =>
 			getNavLinks(organizationLanguage, {
 				canAccessAiEvals,
 				canAccessFlowConfigAdmin,
-				canAccessSbStommeOwner,
 				flowModuleKey,
 				organizationId,
 			}).map((item) => ({
@@ -114,7 +124,6 @@ export function useDashboardNavigation({
 		[
 			canAccessAiEvals,
 			canAccessFlowConfigAdmin,
-			canAccessSbStommeOwner,
 			flowModuleKey,
 			organizationId,
 			organizationLanguage,
@@ -128,12 +137,19 @@ export function useDashboardNavigation({
 				showAnalytics,
 				showVisual,
 				showFimaActs,
+				showSbStommeOwner,
 			}),
-		[organizationLanguage, showAnalytics, showVisual, showFimaActs],
+		[
+			organizationLanguage,
+			showAnalytics,
+			showVisual,
+			showFimaActs,
+			showSbStommeOwner,
+		],
 	);
 
 	useEffect(() => {
-		if (!activeProjectId || !isProjectRoute) return;
+		if (!activeProjectId || !isProjectRoute || knownSbStomme) return;
 		let cancelled = false;
 
 		getProjectNavigationRuntime(activeProjectId)
@@ -152,7 +168,7 @@ export function useDashboardNavigation({
 		return () => {
 			cancelled = true;
 		};
-	}, [activeProjectId, isProjectRoute, projectId, setProject]);
+	}, [activeProjectId, isProjectRoute, knownSbStomme, projectId, setProject]);
 
 	const flowModuleUi = getFlowModuleUi(activeFlowModuleKey);
 	const flowHiddenProjectNavPaths = flowModuleUi.hiddenProjectNavPaths;
@@ -177,9 +193,14 @@ export function useDashboardNavigation({
 	const projectNavLinks = useMemo<ResolvedProjectNavLink[]>(
 		() =>
 			baseProjectNavLinks
-				.filter((item) => !hiddenProjectNavPaths.has(item.path))
+				.filter(({ path }) =>
+					isProjectRoute ? !hiddenProjectNavPaths.has(path) : path === "owner",
+				)
 				.map((item) => {
-					const href = `/dashboard/sites/${activeProjectId}/${item.path}`;
+					const href =
+						item.path === "owner"
+							? item.href
+							: `/dashboard/sites/${activeProjectId}/${item.path}`;
 					const flowNavigationItem = flowProjectNavigation?.[item.path];
 					const flowLabel = flowNavigationItem
 						? languageLabel === "lv"
@@ -210,6 +231,7 @@ export function useDashboardNavigation({
 			configuredProductionJournalLabel,
 			flowProjectNavigation,
 			hiddenProjectNavPaths,
+			isProjectRoute,
 			languageLabel,
 			pathname,
 			activeProjectId,

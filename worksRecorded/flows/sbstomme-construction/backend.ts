@@ -3,7 +3,6 @@ import { prisma } from "@/lib/utils/db";
 import { handleProjectSelector } from "@/lib/utils/whatsapp-helpers/shared/projectSelector";
 import { sendMessage } from "@/lib/utils/whatsapp-helpers/shared/sender";
 import {
-  type ApprovedWorkerProject,
   approvedActor,
   listApprovedSbStommeWorkerProjects,
   type Principal,
@@ -19,18 +18,16 @@ export async function handleSbStommeWhatsapp(args: {
   siteId: string | null;
   recipient: string | null;
   workerAction?: WorkerMenuAction | null;
-  workerProjects?: ApprovedWorkerProject[];
 }) {
   const { principal, organizationId, siteId, recipient, workerAction } = args;
   if (!recipient) return;
   const projects =
     principal.kind === "worker"
-      ? (args.workerProjects ??
-        (await listApprovedSbStommeWorkerProjects(
+      ? await listApprovedSbStommeWorkerProjects(
           prisma,
           organizationId,
           principal.id,
-        )))
+        )
       : [];
   if (
     principal.kind === "worker" &&

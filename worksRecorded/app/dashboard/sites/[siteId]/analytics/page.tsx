@@ -4,6 +4,7 @@ import { getDefaultConstructionForma2Results } from "@/flows/default-constructio
 import { DefaultConstructionForma2View } from "@/flows/default-construction/frontend/DefaultConstructionForma2View";
 import { getLocalSbStommePreviewHost } from "@/flows/sbstomme-construction/local-preview";
 import { SbStommeForma2 } from "@/flows/sbstomme-construction/SbStommeForma2";
+import { SbStommeWorkspaceFallback } from "@/flows/sbstomme-construction/SbStommeLoading";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import { getOrganizationLanguageByUserId } from "@/server/actions/shared-actions";
 
@@ -16,7 +17,11 @@ async function AnalyticsPage({
 	const workspace = await getWorkspaceAccess(siteId);
 	const preview = await getLocalSbStommePreviewHost(workspace);
 	if (!preview && workspace.flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION)
-		return <SbStommeForma2 siteId={siteId} role={workspace.sbStommeRole} />;
+		return (
+			<SbStommeWorkspaceFallback view="forma2" projectName={workspace.name}>
+				<SbStommeForma2 siteId={siteId} role={workspace.sbStommeRole} projectName={workspace.name} />
+			</SbStommeWorkspaceFallback>
+		);
 	if (
 		(workspace.fimaForma2 ||
 			workspace.visualPreload ||
