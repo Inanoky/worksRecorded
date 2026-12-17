@@ -159,17 +159,17 @@ function form(
 			description_label: t("description"),
 			fix_label: t("fix"),
 			cost_label: t("costs"),
-			amount_label: `${t("amount")} (${project.currency})`,
+			amount_label: `${t("amountField")} (${project.currency})`,
 			photo_label: t("photos"),
 			review_label: t("review"),
 			cost_options: [
 				{ id: "amount", title: t("amount") },
 				{ id: "pending", title: t("pending") },
 			],
-			description: values.description,
-			proposed_fix: values.proposed_fix,
-			cost_kind: values.cost_kind,
-			amount: values.amount,
+			...values,
+			init_values: Object.fromEntries(
+				Object.entries(values).filter(([, value]) => value.trim().length > 0),
+			),
 			message: error ?? t("invalid"),
 			show_error: Boolean(error),
 		},
@@ -339,6 +339,7 @@ async function exchange(payload: FlowPayload): Promise<FlowResult> {
 				: unavailable(language);
 		}
 		if (payload.action !== "INIT") return unavailable(language);
+		const projectId = projects.length === 1 ? projects[0].id : "";
 		return {
 			screen: "DEVIATION_PROJECT",
 			data: {
@@ -349,7 +350,8 @@ async function exchange(payload: FlowPayload): Promise<FlowResult> {
 					id,
 					title: shortenOptionText(name, 30),
 				})),
-				project_id: projects.length === 1 ? projects[0].id : "",
+				project_id: projectId,
+				init_values: projectId ? { project_id: projectId } : {},
 			},
 		};
 	}

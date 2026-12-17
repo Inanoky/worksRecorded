@@ -15,6 +15,8 @@ import { DEIVIDS_ORGANIZATION_ID } from "@/lib/client-flows/constants";
 import { sendMetaGraphMessage } from "@/lib/utils/whatsapp-helpers/meta/sender";
 import { runWithMetaReplyContext } from "@/lib/utils/whatsapp-helpers/shared/sender";
 import { handleSbStommeWhatsapp } from "./backend";
+import { deviationText } from "./deviation-copy";
+import deviationFlow from "./deviation-report.json";
 import { handleWorkFormEnvelope } from "./work-form-endpoint";
 import { issueWorkFormToken } from "./work-form-token";
 import flow from "./work-report.lv.json";
@@ -95,6 +97,8 @@ beforeEach(() => {
     META_APP_SECRET: config.appSecret,
     SBSTOMME_WHATSAPP_FLOW_ID: config.flowId,
     SBSTOMME_WHATSAPP_FLOW_MODE: "published",
+    SBSTOMME_WHATSAPP_DEVIATION_FLOW_ID: "",
+    SBSTOMME_WHATSAPP_DEVIATION_FLOW_MODE: "draft",
     PRIVATE_KEY: Buffer.from(
       privateKey.export({ type: "pkcs8", format: "pem" }),
     ).toString("base64"),
@@ -1787,6 +1791,23 @@ it("answers the signed health check without a session and rejects unsigned reque
   expect(mockAccess).not.toHaveBeenCalled();
 });
 
+it("keeps localized deviation input labels short and binds only supplied initial values", () => {
+  for (const language of ["lv", "en", "ru"] as const) {
+    const labels = [
+      deviationText(language, "description"),
+      deviationText(language, "fix"),
+      `${deviationText(language, "amountField")} (SEK)`,
+    ];
+    for (const label of labels) expect(label.length).toBeLessThanOrEqual(20);
+  }
+  for (const id of ["DEVIATION_PROJECT", "DEVIATION_FORM"]) {
+    const screen = deviationFlow.screens.find((screen) => screen.id === id);
+    const form = screen?.layout.children.find(({ type }) => type === "Form");
+    expect(form).toMatchObject({ "init-values": "${data.init_values}" });
+    expect(screen?.data.init_values?.__example__).toEqual({});
+  }
+});
+
 it("opens the deviation form from the third button and saves the confirmed report once", async () => {
   process.env.SBSTOMME_WHATSAPP_DEVIATION_FLOW_ID = "67890";
   mockTx.site.findFirst.mockResolvedValue({
@@ -1846,13 +1867,24 @@ it("opens the deviation form from the third button and saves the confirmed repor
     427,
   );
   const project = await send({ action: "INIT" });
-  expect(project.data.project_id).toBe(scope.siteId);
+  expect(project.data.init_values).toEqual({ project_id: scope.siteId });
+  mockProjects.mockResolvedValueOnce([
+    { id: scope.siteId, name: "Testa projekts", language: "lv" },
+    { id: "second-site", name: "Otrs projekts", language: "lv" },
+  ]);
+  expect((await send({ action: "INIT" })).data.init_values).toEqual({});
   const form = await send({
     action: "data_exchange",
     screen: project.screen,
     data: { project_id: scope.siteId },
   });
   expect(form.data.summary).toContain("Testa iela 1");
+  expect(form.data).toMatchObject({
+    init_values: {},
+    show_error: false,
+    fix_label: "Kā to novērst?",
+    amount_label: "Summa (SEK)",
+  });
   const data = {
     project_token: form.data.project_token,
     description: "Plaisa sienā",
@@ -1872,6 +1904,20 @@ it("opens the deviation form from the third button and saves the confirmed repor
       },
     ],
   };
+  const invalid = await send({
+    action: "data_exchange",
+    screen: form.screen,
+    data: { ...data, proposed_fix: "  ", amount: "" },
+  });
+  expect(invalid).toMatchObject({
+    screen: "DEVIATION_FORM",
+    data: {
+      show_error: true,
+      init_values: { description: "Plaisa sienā", cost_kind: "amount" },
+    },
+  });
+  expect(invalid.data.init_values).not.toHaveProperty("proposed_fix");
+  expect(invalid.data.init_values).not.toHaveProperty("amount");
   const review = await send({
     action: "data_exchange",
     screen: form.screen,

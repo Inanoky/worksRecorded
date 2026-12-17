@@ -1,8 +1,12 @@
 import { render, screen } from "@testing-library/react";
+import OwnerLoading from "@/app/dashboard/owner/loading";
 import DiaryLoading from "@/app/dashboard/sites/[siteId]/dashboard/loading";
+import DeviationsLoading from "@/app/dashboard/sites/[siteId]/deviations/loading";
 import ProjectLoading from "@/app/dashboard/sites/[siteId]/loading";
+import ProjectOwnerLoading from "@/app/dashboard/sites/[siteId]/owner/loading";
 import CalendarLoading from "@/app/dashboard/sites/[siteId]/siteDiary/loading";
 import ProjectsLoading from "@/app/dashboard/sites/loading";
+import { ProjectPreparationScope } from "./ProjectLoadingProgressProvider";
 
 let ready = false;
 jest.mock("@/flows/default-construction/frontend/RetainedLimeniDiary", () => ({
@@ -35,5 +39,23 @@ it.each([ProjectLoading, DiaryLoading])(
 		ready = true;
 		render(<Component />);
 		expect(screen.queryByRole("status")).toBeNull();
+	},
+);
+
+it.each([
+	{ Loading: DeviationsLoading, label: "Ielādē novirzes…" },
+	{ Loading: OwnerLoading, label: "Ielādē kopsavilkumu…" },
+	{ Loading: ProjectOwnerLoading, label: "Ielādē kopsavilkumu…" },
+])(
+	"shows $label when opening the route from the retained diary",
+	({ Loading, label }) => {
+		ready = true;
+		render(
+			<ProjectPreparationScope siteId="project" managed>
+				<Loading />
+			</ProjectPreparationScope>,
+		);
+
+		expect(screen.getByRole("status", { name: label })).toBeVisible();
 	},
 );

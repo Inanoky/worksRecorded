@@ -25,9 +25,10 @@
 					"type": "string",
 					"__example__": "Turpināt"
 				},
-				"project_id": {
-					"type": "string",
-					"__example__": "project-a"
+				"init_values": {
+					"type": "object",
+					"properties": { "project_id": { "type": "string" } },
+					"__example__": {}
 				},
 				"projects": {
 					"type": "array",
@@ -56,9 +57,7 @@
 					{
 						"type": "Form",
 						"name": "project_selection",
-						"init-values": {
-							"project_id": "${data.project_id}"
-						},
+						"init-values": "${data.init_values}",
 						"children": [
 							{
 								"type": "Dropdown",
@@ -104,7 +103,7 @@
 				},
 				"fix_label": {
 					"type": "string",
-					"__example__": "Kā to varētu novērst?"
+					"__example__": "Kā to novērst?"
 				},
 				"cost_label": {
 					"type": "string",
@@ -112,7 +111,7 @@
 				},
 				"amount_label": {
 					"type": "string",
-					"__example__": "Ievadīt summu (SEK)"
+					"__example__": "Summa (SEK)"
 				},
 				"photo_label": {
 					"type": "string",
@@ -122,21 +121,15 @@
 					"type": "string",
 					"__example__": "Pārbaudīt ziņojumu"
 				},
-				"description": {
-					"type": "string",
-					"__example__": ""
-				},
-				"proposed_fix": {
-					"type": "string",
-					"__example__": ""
-				},
-				"cost_kind": {
-					"type": "string",
-					"__example__": ""
-				},
-				"amount": {
-					"type": "string",
-					"__example__": ""
+				"init_values": {
+					"type": "object",
+					"properties": {
+						"description": { "type": "string" },
+						"proposed_fix": { "type": "string" },
+						"cost_kind": { "type": "string" },
+						"amount": { "type": "string" }
+					},
+					"__example__": {}
 				},
 				"show_error": {
 					"type": "boolean",
@@ -186,12 +179,7 @@
 					{
 						"type": "Form",
 						"name": "deviation",
-						"init-values": {
-							"description": "${data.description}",
-							"proposed_fix": "${data.proposed_fix}",
-							"cost_kind": "${data.cost_kind}",
-							"amount": "${data.amount}"
-						},
+						"init-values": "${data.init_values}",
 						"children": [
 							{
 								"type": "TextArea",
@@ -282,7 +270,7 @@
 				},
 				"fix_label": {
 					"type": "string",
-					"__example__": "Kā to varētu novērst?"
+					"__example__": "Kā to novērst?"
 				},
 				"proposed_fix": {
 					"type": "string",

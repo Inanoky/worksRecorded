@@ -1,7 +1,5 @@
 import { Camera, ChevronDown, ClipboardList } from "lucide-react";
 import Link from "next/link";
-import { notFound } from "next/navigation";
-import { getWorkspaceAccess } from "@/components/projects/workspace-access";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,7 +7,11 @@ import {
 	deviationNumber,
 	deviationTimeZone,
 } from "@/flows/sbstomme-construction/deviation-copy";
-import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
+import {
+	readSbStommeDeviationSummary,
+	requireSbStommeDeviationWorkspace,
+} from "@/flows/sbstomme-construction/deviation-register";
+import { SbStommeDeviationRefresh } from "@/flows/sbstomme-construction/SbStommeDeviationRefresh";
 import { prisma } from "@/lib/utils/db";
 import {
 	resolveSbStommeDeviation,
@@ -31,28 +33,24 @@ export default async function SbStommeDeviationsPage({
 	searchParams: Promise<{ status?: string; page?: string }>;
 }) {
 	const [{ siteId }, query] = await Promise.all([params, searchParams]);
-	const workspace = await getWorkspaceAccess(siteId);
-	if (
-		workspace.flowModuleKey !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION ||
-		!workspace.organizationId
-	)
-		notFound();
+	const workspace = await requireSbStommeDeviationWorkspace(siteId);
 	const status = filters.find(({ id }) => id === query.status)?.id ?? "all";
 	const requestedPage =
 		typeof query.page === "string" && /^\d{1,5}$/.test(query.page)
 			? Math.max(1, Number(query.page))
 			: 1;
+	const scope = { siteId, organizationId: workspace.organizationId };
 	const where = {
-		siteId,
-		organizationId: workspace.organizationId,
+		...scope,
 		...(status === "open"
 			? { resolvedAt: null }
 			: status === "resolved"
 				? { resolvedAt: { not: null } }
 				: {}),
 	};
-	const [count, site] = await Promise.all([
-		prisma.sbStommeDeviation.count({ where }),
+	const [summary, filteredCount, site] = await Promise.all([
+		readSbStommeDeviationSummary(scope),
+		status === "all" ? null : prisma.sbStommeDeviation.count({ where }),
 		prisma.site.findUnique({
 			where: { id: siteId },
 			select: {
@@ -61,6 +59,7 @@ export default async function SbStommeDeviationsPage({
 			},
 		}),
 	]);
+	const count = filteredCount ?? summary.count;
 	const lastPage = Math.max(1, Math.ceil(count / pageSize));
 	const page = Math.min(requestedPage, lastPage);
 	const reports = await prisma.sbStommeDeviation.findMany({
@@ -78,6 +77,7 @@ export default async function SbStommeDeviationsPage({
 
 	return (
 		<main className="mx-auto w-full max-w-5xl space-y-5 px-4 py-6 sm:px-6 sm:py-8">
+			<SbStommeDeviationRefresh siteId={siteId} revision={summary.revision} />
 			<header className="flex flex-wrap items-end justify-between gap-3">
 				<div>
 					<p className="text-sm text-muted-foreground">{workspace.name}</p>

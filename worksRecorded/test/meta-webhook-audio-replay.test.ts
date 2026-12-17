@@ -262,6 +262,7 @@ describe("Meta webhook audio replay", () => {
       META_ACCESS_TOKEN: "test-token",
       WEBHOOK_VERIFY_TOKEN: "test-verify",
       OPENAI_API_KEY: "test-openai",
+      SBSTOMME_WHATSAPP_DEVIATION_FLOW_ID: "",
     };
   });
 

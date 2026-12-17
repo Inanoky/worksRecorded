@@ -4,6 +4,10 @@ import { revalidatePath } from "next/cache";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { approvedActor } from "@/flows/sbstomme-construction/access";
+import {
+	readSbStommeDeviationSummary,
+	requireSbStommeDeviationWorkspace,
+} from "@/flows/sbstomme-construction/deviation-register";
 import { prisma } from "@/lib/utils/db";
 import { requireUser } from "@/lib/utils/requireUser";
 
@@ -11,6 +15,12 @@ const projectSettings = z.object({
 	address: z.string().trim().max(250),
 	currency: z.enum(["SEK", "EUR"]),
 });
+
+export async function getSbStommeDeviationRevision(siteId: string) {
+	const { organizationId } = await requireSbStommeDeviationWorkspace(siteId);
+	const { revision } = await readSbStommeDeviationSummary({ siteId, organizationId });
+	return revision;
+}
 
 export async function resolveSbStommeDeviation(
 	siteId: string,
