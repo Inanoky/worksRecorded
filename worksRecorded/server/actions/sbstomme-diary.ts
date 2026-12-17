@@ -11,10 +11,8 @@ import {
 import { normalizeForma2QuantityUnit } from "@/flows/default-construction/lib/forma2-quantities";
 import { getDefaultConstructionProductivitySettings } from "@/flows/default-construction/lib/site-diary-productivity-settings";
 import { plannerToday } from "@/flows/default-construction/planner/model";
-import {
-  approvedActor,
-  readApprovedProjectActor,
-} from "@/flows/sbstomme-construction/access";
+import { approvedActor } from "@/flows/sbstomme-construction/access";
+import { requireSbStommeDiaryAccess } from "@/flows/sbstomme-construction/diary-access";
 import { readSbStommeDiary } from "@/flows/sbstomme-construction/diary-data";
 import { appendDiaryEdit } from "@/flows/sbstomme-construction/diary-edit-history";
 import {
@@ -28,8 +26,6 @@ import {
   isSubmittedDiaryWork,
 } from "@/flows/sbstomme-construction/diary-record";
 import { canChangeEntry } from "@/flows/sbstomme-construction/permissions";
-import { readSbStommeOwnerAccess } from "@/flows/sbstomme-construction/owner-access";
-import { hasSbStommeAssignment } from "@/flows/sbstomme-construction/scope";
 import { getProjectWorkLocations } from "@/flows/sbstomme-construction/work-form";
 import {
   fitsWorkQuantityBudget,
@@ -37,7 +33,6 @@ import {
   workQuantityUsage,
 } from "@/flows/sbstomme-construction/work-quantity-budget";
 import { createPerfTrace } from "@/lib/observability/perf";
-import { getAuthorizedProjectSite } from "@/lib/projects/authorized-project-site";
 import {
   fetchSiteWeatherDay,
   type SiteDayWeatherHour,
@@ -46,9 +41,34 @@ import {
 import { prisma } from "@/lib/utils/db";
 import { requireUser } from "@/lib/utils/requireUser";
 
-export async function getSbStommeDiary(siteId: string) {
+type DiaryReadContext = {
+  tx: Prisma.TransactionClient;
+  site: Parameters<typeof readSbStommeDiary>[1];
+  canManageTeam: boolean;
+  trace: ReturnType<typeof createPerfTrace>;
+};
+
+async function loadDiarySnapshot({
+  tx,
+  site,
+  canManageTeam,
+  trace,
+}: DiaryReadContext) {
+  return {
+    snapshot: await trace.measure("snapshot", () => readSbStommeDiary(tx, site)),
+    canManageTeam,
+  };
+}
+
+async function readAuthorizedDiary<
+  T extends Awaited<ReturnType<typeof loadDiarySnapshot>> | null,
+>(
+  siteId: string,
+  route: "getSbStommeDiary" | "pollSbStommeDiary",
+  read: (context: DiaryReadContext) => Promise<T>,
+) {
   const trace = createPerfTrace({
-    route: "getSbStommeDiary",
+    route,
     category: "action",
     siteId,
   });
@@ -56,52 +76,57 @@ export async function getSbStommeDiary(siteId: string) {
     const { id } = await trace.measure("auth", () => requireUser());
     const diary = await prisma.$transaction(
       async (tx) => {
-        const site = await trace.measure("siteAccess", () =>
-          getAuthorizedProjectSite(id, siteId, tx),
-        );
-        const organizationId = site?.organizationId;
-        if (!organizationId) throw new Error("Nav piekļuves projektam.");
-
-        const assignment = await trace.measure("assignment", () =>
-          tx.flowAssignment.findUnique({ where: { organizationId } }),
-        );
-        if (!hasSbStommeAssignment(assignment, organizationId)) {
-          throw new Error("Nav piekļuves projektam.");
-        }
-
-        const access = await trace.measure("projectGrant", () =>
-          readApprovedProjectActor(tx, siteId, organizationId, {
-            kind: "user",
-            id,
-          }),
-        );
-        const canManageTeam = Boolean(access && access.actor.role !== "worker");
-        if (
-          !canManageTeam &&
-          !(await trace.measure("ownerAccess", () =>
-            readSbStommeOwnerAccess(tx, id, organizationId),
-          ))
-        )
-          throw new Error("Nav piekļuves projektam.");
-
-        return {
-          snapshot: await trace.measure("snapshot", () =>
-            readSbStommeDiary(tx, { ...site, organizationId }),
-          ),
-          canManageTeam,
-        };
+        const access = await requireSbStommeDiaryAccess(tx, siteId, id, trace);
+        return read({ tx, ...access, trace });
       },
       { isolationLevel: "RepeatableRead" },
     );
     trace.end({
       status: 200,
-      extra: { entries: diary.snapshot.entries.length },
+      extra: diary
+        ? { entries: diary.snapshot.entries.length }
+        : { unchanged: true },
     });
     return diary;
   } catch (error) {
     trace.fail(error, { status: 500 });
     throw error;
   }
+}
+
+export async function getSbStommeDiary(siteId: string) {
+  return readAuthorizedDiary(siteId, "getSbStommeDiary", loadDiarySnapshot);
+}
+
+const diaryPollState = z.object({
+  entryCount: z.number().int().nonnegative(),
+  entryNumberTotal: z.number().int().nonnegative(),
+  canManageTeam: z.boolean(),
+});
+
+export async function pollSbStommeDiary(
+  siteId: string,
+  previous: z.input<typeof diaryPollState>,
+) {
+  const known = diaryPollState.parse(previous);
+  return readAuthorizedDiary(siteId, "pollSbStommeDiary", async (context) => {
+    const { tx, site, canManageTeam, trace } = context;
+    if (known.canManageTeam === canManageTeam) {
+      const totals = await trace.measure("entryTotals", () =>
+        tx.sitediaryrecords.aggregate({
+          where: diaryRecordScope(siteId, site.organizationId),
+          _count: { _all: true },
+          _sum: { diaryNumber: true },
+        }),
+      );
+      if (
+        totals._count._all === known.entryCount &&
+        (totals._sum.diaryNumber ?? 0) === known.entryNumberTotal
+      )
+        return null;
+    }
+    return loadDiarySnapshot(context);
+  });
 }
 
 const dateSchema = z.string().date();

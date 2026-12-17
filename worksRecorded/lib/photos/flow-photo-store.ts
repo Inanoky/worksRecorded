@@ -16,7 +16,7 @@ export function photoStoreForFlow(
 		: client.photos) as unknown as PrismaClient["photos"];
 }
 
-export async function getSitePhotoStore(args: {
+export async function getSitePhotoContext(args: {
 	siteId?: string | null;
 	organizationId?: string | null;
 }) {
@@ -30,11 +30,22 @@ export async function getSitePhotoStore(args: {
 					})
 				)?.organizationId
 			: null);
-	const flow = await resolveFlowModuleKeyForRuntime({
+	const flowModuleKey = await resolveFlowModuleKeyForRuntime({
 		siteId: args.siteId,
 		organizationId,
 	});
-	return photoStoreForFlow(getFlowModuleByKey(flow)?.clientFlowId === "ztc");
+	return {
+		flowModuleKey,
+		photoStore: photoStoreForFlow(
+			getFlowModuleByKey(flowModuleKey)?.clientFlowId === "ztc",
+		),
+	};
+}
+
+export async function getSitePhotoStore(
+	args: Parameters<typeof getSitePhotoContext>[0],
+) {
+	return (await getSitePhotoContext(args)).photoStore;
 }
 
 export async function getUserPhotoStore(userId: string, siteId?: string) {

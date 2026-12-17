@@ -70,6 +70,23 @@ function mockFetchResponse(photos = pageOnePhotos, totalCount = photos.length) {
 }
 
 describe("FullPhotoGallery", () => {
+	it("shows the SB Stomme submitter on each thumbnail and in the photo viewer", async () => {
+		const first = { ...pageOnePhotos[0], submittedBy: "Jānis Bērziņš" };
+		const second = { ...pageOnePhotos[1], submittedBy: "Anna Ozoliņa" };
+		jest
+			.mocked(global.fetch)
+			.mockResolvedValue(mockFetchResponse([first, second]));
+		render(<FullPhotoGallery siteId="myorg-project" />);
+
+		expect(await screen.findByText(first.submittedBy)).toBeVisible();
+		expect(screen.getByText(second.submittedBy)).toBeVisible();
+		fireEvent.click(screen.getByRole("button", { name: first.Comment }));
+		const viewer = within(screen.getByRole("dialog", { name: "Photo viewer" }));
+		expect(viewer.getByText(first.submittedBy)).toBeVisible();
+		fireEvent.click(viewer.getByRole("button", { name: "Next photo" }));
+		expect(viewer.getByText(second.submittedBy)).toBeVisible();
+	});
+
 	it("refreshes diary previews after a confirmed gallery deletion", async () => {
 		jest.spyOn(window, "confirm").mockReturnValue(true);
 		mockDeletePhotoById.mockResolvedValue({ ok: true });

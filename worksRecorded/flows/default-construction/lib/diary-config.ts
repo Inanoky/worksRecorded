@@ -1,4 +1,5 @@
 import defaultConfig from "@/components/sitediary/configs/defaultConfig.json";
+import { SB_STOMME_WORK_PLANS_KEY } from "@/flows/sbstomme-construction/work-plan";
 import { isProdevOrganization } from "@/lib/branding/prodev";
 import { withFimaDiaryColumns } from "@/lib/fima/diary-collaboration";
 import { hasInlineDiaryPhotos } from "./diary-photos";
@@ -25,8 +26,11 @@ export function buildDefaultConstructionDiaryConfig(site: {
 		withDefaultConstructionSystemWorks(map),
 	);
 	const result = applyDefaultConstructionQuantityProfile(map);
-	const { prodevBisReview: _prodevBisReview, ...otherSettings } =
-		result.otherSettings ?? {};
+	const {
+		prodevBisReview: _prodevBisReview,
+		[SB_STOMME_WORK_PLANS_KEY]: _sbStommeWorkPlans,
+		...otherSettings
+	} = result.otherSettings ?? {};
 	result.otherSettings = {
 		...otherSettings,
 		inlineDiaryPhotos: hasInlineDiaryPhotos(site.organizationId ?? null),

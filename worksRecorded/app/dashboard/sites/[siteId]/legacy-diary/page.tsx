@@ -15,16 +15,16 @@ export default async function LegacyDiaryPage({
   const { siteId } = await params;
   const { descriptor, organizationLanguage } =
     await getWorkspaceRouteContext(siteId);
-  const previewHost = await getLocalSbStommePreviewHost(descriptor);
-  if (
-    descriptor.flowModuleKey !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION &&
-    !previewHost
-  )
+  const sbStommeReview =
+    descriptor.flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION;
+  if (!sbStommeReview && !(await getLocalSbStommePreviewHost(descriptor)))
     notFound();
-  const diaryFlow = await resolveFlowModuleKeyForRuntime({
-    organizationId: descriptor.organizationId,
-    siteId,
-  });
+  const batchEditing =
+    !sbStommeReview &&
+    (await resolveFlowModuleKeyForRuntime({
+      organizationId: descriptor.organizationId,
+      siteId,
+    })) === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION;
 
   return (
     <>
@@ -41,8 +41,9 @@ export default async function LegacyDiaryPage({
         siteId={siteId}
         bisEnabled={false}
         showRecordIds
+        sbStommeReview={sbStommeReview}
         organizationLanguage={organizationLanguage}
-        batchEditing={diaryFlow === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION}
+        batchEditing={batchEditing}
       />
     </>
   );

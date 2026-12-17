@@ -1,0 +1,219 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import constructionConfig from "@/components/sitediary/configs/defaultConfig.json";
+import {
+  approveSbStommeDiaryEntry,
+  getSbStommeDiaryEditor,
+  saveSbStommeDiaryEntry,
+} from "@/server/actions/sbstomme-diary";
+import {
+  mockGetConfig,
+  mockMedia,
+  mockPage,
+  SiteDiaryList,
+} from "@/test/fixtures/site-diary-list";
+
+jest.mock("@/flows/ztc-production/backend/actions", () => ({}));
+jest.mock("@/server/actions/sbstomme-diary", () => ({
+  approveSbStommeDiaryEntry: jest.fn(),
+  getSbStommeDiaryEditor: jest.fn(),
+  saveSbStommeDiaryEntry: jest.fn(),
+}));
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockGetConfig.mockResolvedValue(constructionConfig);
+  mockMedia.mockResolvedValue([]);
+});
+
+it("gives SB Stomme diary actions room and shows the submitter in both layouts", async () => {
+  const report = {
+    id: "whatsapp-report",
+    Date: "2026-12-17T00:00:00Z",
+    Works: "Betonēšana",
+    createdBy: "Jānis Testa",
+    sbStommeReview: { status: "pending", revision: "pending-revision" },
+  };
+  mockPage.mockResolvedValue({
+    rows: [report],
+    totalCount: 1,
+    totalPages: 1,
+    page: 1,
+  });
+  render(
+    <SiteDiaryList
+      siteId="myorg-project"
+      showRecordIds
+      sbStommeReview
+      bisEnabled={false}
+      organizationLanguage="lv"
+    />,
+  );
+
+  const table = await screen.findByRole("table");
+  const desktop = within(table);
+  expect(desktop.getByRole("columnheader", { name: "Darbība" })).toHaveStyle({
+    width: "200px",
+  });
+  expect(table.querySelector('col[style="width: 200px;"]')).toBeInTheDocument();
+  expect(desktop.getByText(report.createdBy)).toBeVisible();
+  expect(screen.getAllByText(report.createdBy)).toHaveLength(2);
+});
+
+it("approves and edits a WhatsApp report directly in the standard MyOrg diary", async () => {
+  const report = {
+    id: "whatsapp-report",
+    Date: "2026-12-17T00:00:00Z",
+    Works: "Betonēšana",
+    Location: "1. stāvs",
+    createdBy: "Jānis Testa",
+    TimeInvolved: "2.5",
+    Amounts: "2",
+    Units: "m3",
+    Photos: [],
+    sbStommePlan: { laborNormHoursPerUnit: 0.75, hourlyCost: 21.5 },
+    sbStommeReview: { status: "pending", revision: "pending-revision" },
+  };
+  const page = { rows: [report], totalCount: 1, totalPages: 1, page: 1 };
+  mockPage.mockResolvedValue(page);
+  jest
+    .mocked(approveSbStommeDiaryEntry)
+    .mockResolvedValue({ ok: true, revision: "approved-revision" });
+  jest.mocked(getSbStommeDiaryEditor).mockResolvedValue({
+    works: [],
+    locations: [],
+    today: "2026-12-17",
+    requestId: "02f00dad-bdb1-44d1-b281-86e4c381553c",
+    hasWeatherLocation: true,
+    entry: {
+      date: "2026-12-17",
+      workId: "current",
+      currentWork: report.Works,
+      location: report.Location,
+      minutes: 150,
+      amount: "2",
+      unit: "m3",
+      comments: "",
+      weather: "",
+      revision: "approved-revision",
+    },
+  });
+  jest.mocked(saveSbStommeDiaryEntry).mockImplementation(async () => {
+    mockPage.mockResolvedValue({
+      ...page,
+      rows: [
+        {
+          ...report,
+          Comments: "Pārbaudīts objektā",
+          TimeInvolved: "3.5",
+          sbStommeReview: { status: "pending", revision: "edited-revision" },
+        },
+      ],
+    });
+    return { ok: true, id: report.id };
+  });
+
+  render(
+    <SiteDiaryList
+      siteId="myorg-project"
+      showRecordIds
+      sbStommeReview
+      bisEnabled={false}
+      organizationLanguage="lv"
+    />,
+  );
+  const table = await screen.findByRole("table");
+  const desktop = within(table);
+  const headers = desktop
+    .getAllByRole("columnheader")
+    .map(({ textContent }) => textContent);
+  const commentsIndex = headers.indexOf("Komentāri");
+  expect(headers.slice(commentsIndex, commentsIndex + 3)).toEqual([
+    "Komentāri",
+    "Laika norma",
+    "Plānotā stundas izmaksa",
+  ]);
+  expect(desktop.getByText("0,75")).toBeVisible();
+  expect(desktop.getByText(/21,50\s*€/)).toBeVisible();
+  expect(await desktop.findByText("Gaida apstiprinājumu")).toBeVisible();
+  expect(screen.getAllByText("Gaida apstiprinājumu")).toHaveLength(2);
+  expect(mockPage).toHaveBeenLastCalledWith(
+    "myorg-project",
+    expect.objectContaining({ sbStommeReview: true, page: 1 }),
+  );
+  const pendingRefresh = Promise.withResolvers<typeof page>();
+  mockPage.mockReturnValueOnce(pendingRefresh.promise);
+  fireEvent.click(screen.getByRole("button", { name: "Atjaunot ierakstus" }));
+  const callsDuringRefresh = mockPage.mock.calls.length;
+  fireEvent.click(desktop.getByRole("button", { name: "Apstiprināt" }));
+  expect(await desktop.findByText("Apstiprināts")).toBeVisible();
+  expect(approveSbStommeDiaryEntry).toHaveBeenCalledTimes(1);
+  expect(approveSbStommeDiaryEntry).toHaveBeenCalledWith(
+    "myorg-project",
+    report.id,
+    "pending-revision",
+  );
+  await act(async () => pendingRefresh.resolve(page));
+  expect(desktop.getByText("Apstiprināts")).toBeVisible();
+  expect(mockPage).toHaveBeenCalledTimes(callsDuringRefresh);
+
+  fireEvent.click(desktop.getByRole("button", { name: "Labot" }));
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "Labot darba ierakstu" }),
+  );
+  fireEvent.change(await dialog.findByLabelText("Stundas"), {
+    target: { value: "3" },
+  });
+  fireEvent.change(dialog.getByLabelText("Komentāri"), {
+    target: { value: "Pārbaudīts objektā" },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Saglabāt" }));
+
+  expect(await desktop.findByText("Pārbaudīts objektā")).toBeVisible();
+  expect(desktop.getByText("Gaida apstiprinājumu")).toBeVisible();
+  expect(getSbStommeDiaryEditor).toHaveBeenCalledWith(
+    "myorg-project",
+    report.id,
+  );
+  expect(saveSbStommeDiaryEntry).toHaveBeenCalledWith(
+    "myorg-project",
+    expect.objectContaining({
+      entryId: report.id,
+      minutes: 210,
+      revision: "approved-revision",
+    }),
+  );
+  expect(mockPage).toHaveBeenCalledTimes(callsDuringRefresh + 1);
+});
+
+it("shows review status without edit or approve actions in a read-only project", async () => {
+  mockPage.mockResolvedValue({
+    rows: [
+      {
+        id: "whatsapp-report",
+        Date: "2026-12-17T00:00:00Z",
+        Works: "Betonēšana",
+        sbStommeReview: { status: "pending", revision: null },
+      },
+    ],
+    totalCount: 1,
+    totalPages: 1,
+    page: 1,
+  });
+  render(
+    <SiteDiaryList
+      siteId="myorg-project"
+      showRecordIds
+      sbStommeReview
+      bisEnabled={false}
+      organizationLanguage="lv"
+    />,
+  );
+
+  expect(await screen.findAllByText("Gaida apstiprinājumu")).toHaveLength(2);
+  expect(
+    screen.queryByRole("button", { name: "Apstiprināt" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Labot" }),
+  ).not.toBeInTheDocument();
+});

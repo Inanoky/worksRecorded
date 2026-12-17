@@ -84,9 +84,9 @@ export function SbStommeRouteLoading({ children }: { children: ReactNode }) {
   const siteId = projectIdFromHref(pathname);
   if (!siteId || !workspace?.sbStommeProjectIds?.includes(siteId))
     return children;
-  return (
-    <SbStommeLoading
-      view={pathname.endsWith("/analytics") ? "forma2" : "diary"}
-    />
-  );
+  if (pathname.endsWith("/analytics"))
+    return <SbStommeLoading view="forma2" />;
+  if (pathname.endsWith("/siteDiary"))
+    return <SbStommeLoading view="diary" />;
+  return children;
 }

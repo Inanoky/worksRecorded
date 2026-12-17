@@ -6,9 +6,11 @@ const transactionMock = jest.fn();
 const queryRawMock = jest.fn();
 const updateManyMock = jest.fn();
 const siteFindManyMock = jest.fn();
+const siteFindFirstMock = jest.fn();
 const siteFindUniqueMock = jest.fn();
 const productionFlowConfigOverrideFindManyMock = jest.fn();
 const flowAssignmentFindUniqueMock = jest.fn();
+const projectMemberFindFirstMock = jest.fn();
 const photosFindManyMock = jest.fn();
 const ztcPhotosFindManyMock = jest.fn();
 const ztcRecordsFindManyMock = jest.fn();
@@ -44,6 +46,7 @@ jest.mock("@/lib/utils/db", () => ({
     $queryRaw: queryRawMock,
     site: {
       findMany: siteFindManyMock,
+      findFirst: siteFindFirstMock,
       findUnique: siteFindUniqueMock,
     },
     productionFlowConfigOverride: {
@@ -52,6 +55,7 @@ jest.mock("@/lib/utils/db", () => ({
     flowAssignment: {
       findUnique: flowAssignmentFindUniqueMock,
     },
+    sbStommeProjectMember: { findFirst: projectMemberFindFirstMock },
     photos: {
       findMany: photosFindManyMock,
       findUnique: photosFindUniqueMock,
@@ -118,11 +122,18 @@ jest.mock("./whatsapp-actions", () => ({
   getUserFullNameById: jest.fn(async () => "Test Manager"),
   getWorkerFullNameById: jest.fn(async () => "Test Worker"),
 }));
-jest.mock("@/lib/photos/flow-photo-store", () => ({
-  getSitePhotoStore: jest.fn(async () => require("@/lib/utils/db").prisma.photos),
-  getUserPhotoStore: jest.fn(async () => require("@/lib/utils/db").prisma.photos),
-  photoStoreForFlow: jest.fn(() => require("@/lib/utils/db").prisma.photos),
-}));
+jest.mock("@/lib/photos/flow-photo-store", () => {
+  const getSitePhotoStore = jest.fn(async () => require("@/lib/utils/db").prisma.photos);
+  return {
+    getSitePhotoStore,
+    getSitePhotoContext: jest.fn(async () => ({
+      flowModuleKey: "default-construction",
+      photoStore: await getSitePhotoStore(),
+    })),
+    getUserPhotoStore: jest.fn(async () => require("@/lib/utils/db").prisma.photos),
+    photoStoreForFlow: jest.fn(() => require("@/lib/utils/db").prisma.photos),
+  };
+});
 jest.mock("@/flows/ztc-production/backend/site-configuration", () => ({
   loadZtcSiteConfiguration: jest.fn((siteId: string) => siteFindUniqueMock({ where: { id: siteId }, select: { siteDiaryRecordsMap: true } })),
   saveZtcSiteConfiguration: jest.fn(),
@@ -151,11 +162,173 @@ import { validateBisDiaryReferences } from "./bis-diary-references";
 import { requireBisAccessTokenForSite, getBisBaseUrl } from "./BIS/service";
 import { bisFetch } from "./BIS/TestBisEnv/relay";
 import { requireUser } from "@/lib/utils/requireUser";
-import { getSitePhotoStore } from "@/lib/photos/flow-photo-store";
+import { getSitePhotoContext, getSitePhotoStore } from "@/lib/photos/flow-photo-store";
 import { prisma } from "@/lib/utils/db";
 import { orgCheck } from "./shared-actions";
 import { runWithWhatsappSourceContext } from "@/server/ai-flows/agents/whatsapp-agent/whatsappSourceContext";
 import * as diaryReviewQueue from "@/flows/default-construction/backend/diary-review-queue";
+import { diaryContentVersion } from "@/flows/sbstomme-construction/diary-record";
+
+describe("SB Stomme reviews in the standard diary page", () => {
+  const siteId = "myorg-project";
+  const organizationId = "myorg";
+  const options = { flowId: "default" as const, sbStommeReview: true, page: 2, pageSize: 10 };
+  const date = new Date("2026-12-17T00:00:00Z");
+  const assignment = { organizationId, enabled: true, flowModuleKey: "sbstomme-construction" };
+  const report = {
+    id: "whatsapp-pending",
+    Date: date,
+    Works: "Betonēšana",
+    Location: "1. stāvs",
+    Amounts: 2,
+    Units: "m3",
+    TimeInvolved: 3,
+    WorkersInvolved: 1,
+    workerId: "worker-1",
+    sbStommeApprovedAt: null,
+    sbStommeApprovedByUserId: null,
+    evalMetadata: { sbStommeWorkForm: { documentId: "forma2", positionId: "p1" } },
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.mocked(requireUser).mockResolvedValueOnce({ id: "foreman-1" } as never);
+    siteFindFirstMock.mockResolvedValueOnce({ id: siteId, organizationId });
+    flowAssignmentFindUniqueMock.mockResolvedValueOnce(assignment);
+    projectMemberFindFirstMock.mockResolvedValueOnce({
+      role: "foreman",
+      approvedAt: date,
+      approvedByUserId: "manager-1",
+    });
+    siteDiaryCountMock.mockResolvedValue(24);
+  });
+
+  afterEach(() => {
+    jest.mocked(requireUser).mockReset();
+    siteFindFirstMock.mockReset();
+    flowAssignmentFindUniqueMock.mockReset();
+    projectMemberFindFirstMock.mockReset();
+  });
+
+  it("includes current review state from the paginated MyOrg query", async () => {
+    const approved = { ...report, id: "whatsapp-approved" };
+    const approvedFields = { sbStommeApprovedAt: date, sbStommeApprovedByUserId: "foreman-1" };
+    siteDiaryFindManyMock.mockResolvedValueOnce([
+      report,
+      {
+        ...approved,
+        ...approvedFields,
+        evalMetadata: { ...report.evalMetadata, sbStommeApprovedVersion: diaryContentVersion(approved) },
+      },
+      {
+        ...report,
+        ...approvedFields,
+        id: "whatsapp-changed",
+        evalMetadata: { ...report.evalMetadata, sbStommeApprovedVersion: "old-content" },
+      },
+      { ...report, id: "ordinary-diary-row", evalMetadata: null },
+    ]);
+
+    const page = await getSiteDiaryRecordsPage(siteId, options);
+
+    expect(page).toMatchObject({ page: 2, totalCount: 24 });
+    expect(page.rows.map((row) => row.sbStommeReview?.status)).toEqual([
+      "pending", "approved", "pending", undefined,
+    ]);
+    expect(page.rows[0]).toMatchObject({
+      id: report.id,
+      sbStommeReview: { status: "pending", revision: expect.any(String) },
+    });
+    expect(page.rows[0]).not.toHaveProperty("evalMetadata");
+    expect(page.rows[0]).not.toHaveProperty("workerId");
+    expect(siteDiaryFindManyMock).toHaveBeenCalledTimes(1);
+    expect(siteDiaryFindManyMock).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ siteId, archivedAt: null, OR: [{ organizationId }, { organizationId: null }] }),
+      skip: 10,
+      take: 10,
+      select: expect.objectContaining({ sbStommeApprovedAt: true, sbStommeApprovedByUserId: true }),
+    }));
+  });
+
+  it("displays the assigned worker when a manager also authored the report", async () => {
+    siteDiaryFindManyMock.mockResolvedValueOnce([{
+      ...report,
+      User: { firstName: "Darbu", lastName: "Vadītājs" },
+      Worker: { name: "Jānis", surname: "Bērziņš" },
+    }]);
+
+    const page = await getSiteDiaryRecordsPage(siteId, options);
+
+    expect(page.rows[0].createdBy).toBe("Jānis Bērziņš");
+  });
+
+  it("shows pending reports to an owner with read-only project access", async () => {
+    projectMemberFindFirstMock.mockReset()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ siteId: "other-myorg-project" });
+    siteFindFirstMock.mockResolvedValueOnce(null);
+    flowAssignmentFindUniqueMock.mockResolvedValueOnce(assignment);
+    siteDiaryFindManyMock.mockResolvedValueOnce([report]);
+
+    await expect(getSiteDiaryRecordsPage(siteId, options)).resolves.toMatchObject({
+      rows: [{ id: report.id, sbStommeReview: { status: "pending", revision: null } }],
+    });
+  });
+
+  it("matches planning fields to the submitted Forma 2 position and leaves unconfigured work blank", async () => {
+    const planned = { laborNormHoursPerUnit: 0.75, hourlyCost: 21.5 };
+    siteFindFirstMock.mockReset().mockResolvedValueOnce({
+      id: siteId,
+      organizationId,
+      siteDiaryRecordsMap: {
+        otherSettings: {
+          sbStommeWorkPlans: { "2 betonēšana": planned, "betonēšana": { laborNormHoursPerUnit: 3, hourlyCost: 15 } },
+          defaultConstructionForma2WorkSync: {
+            documentId: "forma2",
+            entries: [{ positionId: "p1", work: "1 Betonēšana" }, { positionId: "p2", work: "2 Betonēšana" }],
+          },
+        },
+      },
+    });
+    siteDiaryFindManyMock.mockResolvedValueOnce([
+      report,
+      { ...report, id: "planned-report", evalMetadata: { sbStommeWorkForm: { documentId: "forma2", positionId: "p2" } } },
+      { ...report, id: "manual-report", evalMetadata: null },
+    ]);
+
+    const page = await getSiteDiaryRecordsPage(siteId, options);
+
+    expect(page.rows.map((row) => row.sbStommePlan)).toEqual([undefined, planned, { laborNormHoursPerUnit: 3, hourlyCost: 15 }]);
+    expect(siteDiaryFindManyMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects review reads before querying rows if the assignment is disabled", async () => {
+    flowAssignmentFindUniqueMock.mockReset().mockResolvedValueOnce({ ...assignment, enabled: false });
+
+    await expect(getSiteDiaryRecordsPage(siteId, options)).rejects.toThrow("Nav piekļuves projektam.");
+    expect(siteDiaryFindManyMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects a user without approved project or owner access before querying rows", async () => {
+    projectMemberFindFirstMock.mockReset()
+      .mockResolvedValueOnce({ role: "foreman", approvedAt: null, approvedByUserId: null })
+      .mockResolvedValueOnce(null);
+    flowAssignmentFindUniqueMock.mockResolvedValueOnce(assignment);
+
+    await expect(getSiteDiaryRecordsPage(siteId, options)).rejects.toThrow("Nav piekļuves projektam.");
+    expect(siteDiaryFindManyMock).not.toHaveBeenCalled();
+  });
+
+  it("does not load review fields or scope for an ordinary diary request", async () => {
+    siteDiaryFindManyMock.mockResolvedValueOnce([report]);
+
+    const page = await getSiteDiaryRecordsPage(siteId, { flowId: "default" });
+
+    expect(page.rows[0]).not.toHaveProperty("sbStommeReview");
+    expect(siteFindFirstMock).not.toHaveBeenCalled();
+    expect(siteDiaryFindManyMock.mock.calls[0][0].select).not.toHaveProperty("sbStommeApprovedAt");
+  });
+});
 
 it("loads Līmeni weather from the project name without browser coordinates", async () => {
   jest.mocked(requireUser).mockResolvedValueOnce({ id: "user-1" } as never);
@@ -1173,6 +1346,26 @@ describe("saveSiteDiaryRecord originalAudioUrl", () => {
     expect(photosFindManyMock).not.toHaveBeenCalled();
     expect(siteDiaryFindManyMock).not.toHaveBeenCalled();
     expect(ztcRecordsFindManyMock).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ siteId: "site-1", organizationId: "org-1" }) }));
+  });
+
+  it("includes the original worker name in the SB Stomme day gallery", async () => {
+    jest.mocked(getSitePhotoContext).mockResolvedValueOnce({
+      flowModuleKey: "sbstomme-construction",
+      photoStore: prisma.photos,
+    });
+    const photo = { id: "photo-1", siteId: "site-1", userId: null, Comment: "Wall photo" };
+    photosFindManyMock.mockResolvedValue([{
+      ...photo,
+      Worker: { name: "Jānis", surname: "Bērziņš" },
+      User: null,
+      diaryRecord: null,
+    }]);
+    siteDiaryFindManyMock.mockResolvedValue([]);
+
+    const result = await getPhotosByDate({ siteId: "site-1", startISO: "2026-06-08T00:00:00Z", endISO: "2026-06-09T00:00:00Z" });
+
+    expect(result).toEqual({ photos: [{ ...photo, submittedBy: "Jānis Bērziņš" }], audioRecords: [] });
+    expect(photosFindManyMock).toHaveBeenCalledTimes(1);
   });
 
   it("returns photos and same-day audio diary records for the media dialog", async () => {

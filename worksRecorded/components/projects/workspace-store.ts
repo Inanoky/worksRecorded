@@ -175,12 +175,12 @@ export function createWorkspaceStore(
 			if (roots.has(this.resolveHref(href))) return true;
 			return snapshot.some((entry) => {
 				const base = `/dashboard/sites/${entry.descriptor.siteId}/`;
+				if (entry.routes.has(href)) return true;
 				if (
 					entry.descriptor.flowModuleKey ===
 					FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION
 				)
-					return href === `${base}dashboard` || href === `${base}analytics`;
-				if (entry.routes.has(href)) return true;
+					return href === `${base}siteDiary` || href === `${base}analytics`;
 				if (!entry.routes.size) return false;
 				return (
 					(entry.descriptor.constructionWorkspace &&

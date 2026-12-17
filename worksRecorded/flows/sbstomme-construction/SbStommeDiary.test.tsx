@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -10,6 +11,7 @@ import {
   getSbStommeDiary,
   getSbStommeDiaryEditor,
   getSbStommeDiaryWeather,
+  pollSbStommeDiary,
   saveSbStommeDiaryEntry,
 } from "@/server/actions/sbstomme-diary";
 import type { DiarySnapshot } from "./diary-analysis";
@@ -20,6 +22,7 @@ jest.mock("@/server/actions/sbstomme-diary", () => ({
   getSbStommeDiary: jest.fn(),
   getSbStommeDiaryEditor: jest.fn(),
   getSbStommeDiaryWeather: jest.fn(),
+  pollSbStommeDiary: jest.fn(),
   saveSbStommeDiaryEntry: jest.fn(),
 }));
 jest.mock("./SbStommeAccess", () => ({
@@ -72,12 +75,27 @@ const snapshot: DiarySnapshot = {
   ],
 };
 
+const snapshotWithNewReport: DiarySnapshot = {
+  ...snapshot,
+  entries: [
+    {
+      ...snapshot.entries[0],
+      id: "new-whatsapp-report",
+      number: 125,
+      workerName: "Anna Testa",
+      status: "pending",
+    },
+    ...snapshot.entries,
+  ],
+};
+
 beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(getSbStommeDiary).mockResolvedValue({
     snapshot,
     canManageTeam: true,
   });
+  jest.mocked(pollSbStommeDiary).mockResolvedValue(null);
 });
 
 it("shows the worker's saved changes in the journal", async () => {
@@ -145,12 +163,112 @@ it("uses the chosen period for both displayed rows and the summary", async () =>
   expect(screen.queryByText("2 h 30 min")).toBeNull();
 });
 
+it("refreshes entries from the table header and keeps the selected filter", async () => {
+  render(<SbStommeDiary siteId="pilot" initialView="entries" />);
+  await screen.findByText("Jānis Testa");
+  fireEvent.change(screen.getByLabelText("Forma 2 pozīcija"), {
+    target: { value: "task" },
+  });
+  const heading = screen.getByRole("heading", { name: /Darbu ieraksti/ });
+  if (!heading.parentElement) throw new Error("Missing diary table header");
+  const header = within(heading.parentElement);
+  expect(header.getByRole("button", { name: "Jauns ieraksts" })).toBeVisible();
+  const refresh = header.getByRole("button", { name: "Atjaunot ierakstus" });
+  let release = (_value: Awaited<ReturnType<typeof getSbStommeDiary>>) => {};
+  jest.mocked(getSbStommeDiary).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+  );
+  fireEvent.click(refresh);
+  await waitFor(() => expect(getSbStommeDiary).toHaveBeenCalledTimes(2));
+  expect(refresh).toBeDisabled();
+  expect(screen.getByText("Jānis Testa")).toBeVisible();
+  expect(screen.queryByText("Cits darbs")).toBeNull();
+
+  await act(async () =>
+    release({ snapshot: snapshotWithNewReport, canManageTeam: true }),
+  );
+  expect(await screen.findByText("Anna Testa")).toBeVisible();
+  expect(screen.getByLabelText("Forma 2 pozīcija")).toHaveValue("task");
+  expect(refresh).toBeEnabled();
+  expect(pollSbStommeDiary).not.toHaveBeenCalled();
+});
+
+it("checks for new entries every 30 seconds in the visible diary without another full read", async () => {
+  jest.useFakeTimers();
+  const visibility = jest.spyOn(document, "visibilityState", "get");
+  try {
+    visibility.mockReturnValue("visible");
+    const app = render(<SbStommeDiary siteId="pilot" initialView="entries" />);
+    await screen.findByText("Jānis Testa");
+    expect(pollSbStommeDiary).not.toHaveBeenCalled();
+
+    await act(async () => jest.advanceTimersByTimeAsync(30_000));
+    expect(pollSbStommeDiary).toHaveBeenCalledWith("pilot", {
+      entryCount: 2,
+      entryNumberTotal: 247,
+      canManageTeam: true,
+    });
+    expect(screen.getByText("Jānis Testa")).toBeVisible();
+
+    visibility.mockReturnValue("hidden");
+    await act(async () => jest.advanceTimersByTimeAsync(30_000));
+    expect(pollSbStommeDiary).toHaveBeenCalledTimes(1);
+
+    visibility.mockReturnValue("visible");
+    jest.mocked(pollSbStommeDiary).mockResolvedValueOnce({
+      snapshot: snapshotWithNewReport,
+      canManageTeam: true,
+    });
+    await act(async () => jest.advanceTimersByTimeAsync(30_000));
+    const newRow = screen.getByRole("row", { name: /Anna Testa/ });
+    expect(within(newRow).getByText("Gaida apstiprinājumu")).toBeVisible();
+    expect(getSbStommeDiary).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Komanda" }));
+    await act(async () => jest.advanceTimersByTimeAsync(30_000));
+    expect(pollSbStommeDiary).toHaveBeenCalledTimes(2);
+    app.unmount();
+    await act(async () => jest.advanceTimersByTimeAsync(30_000));
+    expect(pollSbStommeDiary).toHaveBeenCalledTimes(2);
+  } finally {
+    visibility.mockRestore();
+    jest.useRealTimers();
+  }
+});
+
+it("shares an in-flight poll and still revalidates the full cached snapshot when returning to the tab", async () => {
+  jest.useFakeTimers();
+  try {
+    let finishPoll = () => {};
+    jest.mocked(pollSbStommeDiary).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishPoll = () => resolve(null);
+        }),
+    );
+    render(<SbStommeDiary siteId="pilot" initialView="entries" />);
+    await screen.findByText("Jānis Testa");
+    await act(async () => jest.advanceTimersByTimeAsync(60_000));
+    expect(pollSbStommeDiary).toHaveBeenCalledTimes(1);
+    expect(getSbStommeDiary).toHaveBeenCalledTimes(1);
+    await act(async () => finishPoll());
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(getSbStommeDiary).toHaveBeenCalledTimes(2);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it("renders the preview snapshot with journal views and leaves the live actions untouched", () => {
   render(<SbStommeDiary siteId="pilot" previewSnapshot={snapshot} />);
   expect(screen.getByText(snapshot.projectName)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Veidņu montāža/ })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Komanda" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Jauns ieraksts" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Atjaunot ierakstus" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Ieraksti" }));
   expect(screen.getByText("Cits darbs")).toBeInTheDocument();
   expect(getSbStommeDiary).not.toHaveBeenCalled();
@@ -167,7 +285,7 @@ it("opens the standard diary from the secondary menu", async () => {
   });
   expect(
     screen.getByRole("menuitem", { name: "Standarta būvdarbu žurnāls" }),
-  ).toHaveAttribute("href", "/dashboard/sites/pilot/legacy-diary");
+  ).toHaveAttribute("href", "/dashboard/sites/pilot/dashboard");
   expect(
     screen.queryByRole("menuitem", { name: "Beigt priekšskatījumu" }),
   ).toBeNull();

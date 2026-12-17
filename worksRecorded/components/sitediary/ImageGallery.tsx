@@ -23,6 +23,7 @@ import {
 	normalizeOrganizationLanguage,
 } from "@/lib/dashboard-i18n";
 import { deletePhotoById } from "@/lib/photos/delete-photo-client";
+import { photoSubmitterLabel } from "@/lib/photos/photo-submitter-label";
 import { cn } from "@/lib/utils/utils";
 import {
 	getPhotosByDate,
@@ -48,6 +49,7 @@ type PhotoRow = {
 	Location: string | null;
 	siteId: string | null;
 	userId: string | null;
+	submittedBy?: string | null;
 };
 
 type AudioRow = {
@@ -115,9 +117,8 @@ export function ImageGallery({
 	organizationLanguage,
 	onMediaChanged,
 }: ImageGalleryProps) {
-	const t = getSiteDiaryDialogMessages(
-		normalizeOrganizationLanguage(organizationLanguage),
-	);
+	const language = normalizeOrganizationLanguage(organizationLanguage);
+	const t = getSiteDiaryDialogMessages(language);
 	const [mounted, setMounted] = React.useState(false);
 	React.useEffect(() => setMounted(true), []);
 
@@ -183,9 +184,11 @@ export function ImageGallery({
 				id: p.id,
 				src: p.URL || p.fileUrl || "",
 				caption: p.Comment ?? "",
+				submitter: photoSubmitterLabel(p.submittedBy, language),
 			})),
-		[photos],
+		[photos, language],
 	);
+	const currentImage = imageList[currentIndex];
 	const selectedPhotoCount = selectedPhotoIds.size;
 
 	function openLightboxAt(index: number) {
@@ -722,6 +725,7 @@ export function ImageGallery({
 											const thumbnailLoaded = loadedThumbnailIds.has(p.id);
 											const thumbnailFailed =
 												failedThumbnailIds.has(p.id) || !src;
+											const submitter = imageList[idx]?.submitter;
 
 											return (
 												<div
@@ -845,9 +849,23 @@ export function ImageGallery({
 													>
 														<X className="h-4 w-4" />
 													</button>
-													{p.Comment ? (
-														<div className="pointer-events-none absolute bottom-0 left-0 right-0 bg-black/50 p-1 text-[11px] text-white line-clamp-2">
-															{p.Comment}
+													{submitter || p.Comment ? (
+														<div
+															className={cn(
+																"pointer-events-none absolute bottom-0 left-0 right-0 bg-black/50 p-1 text-[11px] text-white",
+																submitter ? "break-words" : "line-clamp-2",
+															)}
+														>
+															{submitter ? (
+																<>
+																	<p className="font-medium">{submitter}</p>
+																	{p.Comment ? (
+																		<p className="line-clamp-2">{p.Comment}</p>
+																	) : null}
+																</>
+															) : (
+																p.Comment
+															)}
 														</div>
 													) : null}
 												</div>
@@ -1055,9 +1073,14 @@ export function ImageGallery({
 									/>
 								</div>
 
-								{imageList[currentIndex]?.caption ? (
+								{currentImage?.submitter ? (
+									<p className="mt-3 text-center text-sm font-medium text-white">
+										{currentImage.submitter}
+									</p>
+								) : null}
+								{currentImage?.caption ? (
 									<div className="mx-auto mt-3 max-h-24 max-w-4xl overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-black/40 px-3 py-2 text-center text-sm leading-snug text-white/90">
-										{imageList[currentIndex].caption}
+										{currentImage.caption}
 									</div>
 								) : null}
 								<div className="mt-1 text-center text-xs text-white/70">

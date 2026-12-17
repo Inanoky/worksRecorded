@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import {
   Check,
   Loader2,
@@ -10,12 +9,8 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import * as React from "react";
 import { toast } from "sonner";
-
-import {
-  getDefaultConstructionSiteDiaryOptions,
-  saveDefaultConstructionSiteDiaryOptions,
-} from "@/flows/default-construction/backend/site-diary-options-actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -30,11 +25,21 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
+  getDefaultConstructionSiteDiaryOptions,
+  saveDefaultConstructionSiteDiaryOptions,
+} from "@/flows/default-construction/backend/site-diary-options-actions";
+import { normalizeForma2WorkOptionKey } from "@/flows/default-construction/lib/forma2-work-options-manifest";
+import { matchesPersistedWorkSearch } from "@/flows/default-construction/lib/site-diary-options-search";
+import { groupDefaultConstructionSiteDiaryWorks } from "@/flows/default-construction/lib/site-diary-work-order";
+import {
+  sbStommeWorkPlanLabels,
+  sbStommeWorkPlanSchema,
+} from "@/flows/sbstomme-construction/work-plan";
+import {
   getSiteDiaryDialogMessages,
   normalizeOrganizationLanguage,
 } from "@/lib/dashboard-i18n";
-import { matchesPersistedWorkSearch } from "@/flows/default-construction/lib/site-diary-options-search";
-import { groupDefaultConstructionSiteDiaryWorks } from "@/flows/default-construction/lib/site-diary-work-order";
+import { cn } from "@/lib/utils/utils";
 
 const MAX_OPTION_LENGTH = 200;
 type ManagedField = "Location" | "Works";
@@ -45,6 +50,8 @@ type WorkDraft = {
   unit: string;
   laborNormHoursPerUnit: string;
   hourlyCost: string;
+  plannedLaborNorm: string;
+  plannedHourlyCost: string;
   costCalculationMode: "hourly" | "output";
   source?:
     | {
@@ -114,18 +121,29 @@ const PRODUCTIVITY_MESSAGES = {
   },
 } as const;
 
+function parseOptionalDecimal(value: string) {
+  const trimmed = value.trim();
+  return trimmed ? Number(trimmed.replace(",", ".")) : null;
+}
+
 export function SiteDiaryOptionsManager({
   siteId,
   organizationLanguage,
+  sbStommePlanning = false,
   onSaved,
 }: {
   siteId: string;
   organizationLanguage?: string | null;
+  sbStommePlanning?: boolean;
   onSaved?: () => void;
 }) {
   const language = normalizeOrganizationLanguage(organizationLanguage);
   const t = getSiteDiaryDialogMessages(language);
   const p = PRODUCTIVITY_MESSAGES[language === "lv" ? "lv" : "en"];
+  const planLabels = sbStommeWorkPlanLabels[language];
+  const workColumns = sbStommePlanning
+    ? "min-w-[1080px] grid-cols-[minmax(190px,1fr)_88px_116px_116px_110px_148px_188px_40px]"
+    : "grid-cols-[minmax(220px,1fr)_120px_135px_135px_220px_40px]";
   const [open, setOpen] = React.useState(false);
   const [activeField, setActiveField] =
     React.useState<ManagedField>("Location");
@@ -159,25 +177,33 @@ export function SiteDiaryOptionsManager({
     setLoading(true);
     resetEditor();
 
-    getDefaultConstructionSiteDiaryOptions(siteId)
+    getDefaultConstructionSiteDiaryOptions(
+      siteId,
+      sbStommePlanning ? { sbStommePlanning } : undefined,
+    )
       .then((result) => {
         if (cancelled) return;
         setLocations(result.locations);
         setUnitOptions(result.units);
         setWorks(
-          result.productivity.works.map((row) => ({
-            id: createWorkDraftId(),
-            savedWork: row.work,
-            work: row.work,
-            unit: row.unit,
-            laborNormHoursPerUnit:
-              row.laborNormHoursPerUnit == null
-                ? ""
-                : String(row.laborNormHoursPerUnit),
-            hourlyCost: row.hourlyCost == null ? "" : String(row.hourlyCost),
-            costCalculationMode: row.costCalculationMode ?? "output",
-            source: row.source,
-          })),
+          result.productivity.works.map((row) => {
+            const plan =
+              result.sbStommeWorkPlans?.[
+                normalizeForma2WorkOptionKey(row.work)
+              ];
+            return {
+              id: createWorkDraftId(),
+              savedWork: row.work,
+              work: row.work,
+              unit: row.unit,
+              laborNormHoursPerUnit: String(row.laborNormHoursPerUnit ?? ""),
+              hourlyCost: String(row.hourlyCost ?? ""),
+              plannedLaborNorm: String(plan?.laborNormHoursPerUnit ?? ""),
+              plannedHourlyCost: String(plan?.hourlyCost ?? ""),
+              costCalculationMode: row.costCalculationMode ?? "output",
+              source: row.source,
+            };
+          }),
         );
       })
       .catch((error: any) => {
@@ -195,6 +221,7 @@ export function SiteDiaryOptionsManager({
     createWorkDraftId,
     open,
     resetEditor,
+    sbStommePlanning,
     siteId,
     t.failedUpdateDropdownOptions,
   ]);
@@ -283,13 +310,9 @@ export function SiteDiaryOptionsManager({
     }
 
     const seenWorks = new Set<string>();
-    const normalizedWorks: Array<{
-      work: string;
-      unit: string;
-      laborNormHoursPerUnit: number | null;
-      hourlyCost: number | null;
-      costCalculationMode: "hourly" | "output";
-    }> = [];
+    const normalizedWorks: Parameters<
+      typeof saveDefaultConstructionSiteDiaryOptions
+    >[0]["works"] = [];
     for (const row of works) {
       const work = row.work.trim();
       const unit = row.unit.trim();
@@ -308,12 +331,10 @@ export function SiteDiaryOptionsManager({
       }
       seenWorks.add(key);
 
-      const rawNorm = row.laborNormHoursPerUnit.trim();
-      const parsedNorm =
-        rawNorm === "" ? null : Number(rawNorm.replace(",", "."));
+      const parsedNorm = parseOptionalDecimal(row.laborNormHoursPerUnit);
       if (
-        rawNorm !== "" &&
-        (!Number.isFinite(parsedNorm) || Number(parsedNorm) <= 0)
+        parsedNorm !== null &&
+        (!Number.isFinite(parsedNorm) || parsedNorm <= 0)
       ) {
         toast.error(p.invalidNorm);
         return;
@@ -322,14 +343,30 @@ export function SiteDiaryOptionsManager({
         toast.error(p.unitRequired);
         return;
       }
-      const rawHourlyCost = row.hourlyCost.trim();
-      const parsedHourlyCost =
-        rawHourlyCost === "" ? null : Number(rawHourlyCost.replace(",", "."));
+      const parsedHourlyCost = parseOptionalDecimal(row.hourlyCost);
       if (
-        rawHourlyCost !== "" &&
-        (!Number.isFinite(parsedHourlyCost) || Number(parsedHourlyCost) < 0)
+        parsedHourlyCost !== null &&
+        (!Number.isFinite(parsedHourlyCost) || parsedHourlyCost < 0)
       ) {
         toast.error(p.invalidHourlyCost);
+        return;
+      }
+      const plan = sbStommePlanning
+        ? sbStommeWorkPlanSchema.safeParse({
+            laborNormHoursPerUnit: parseOptionalDecimal(row.plannedLaborNorm),
+            hourlyCost: parseOptionalDecimal(row.plannedHourlyCost),
+          })
+        : undefined;
+      if (plan && !plan.success) {
+        toast.error(
+          plan.error.issues[0]?.path[0] === "laborNormHoursPerUnit"
+            ? p.invalidNorm
+            : p.invalidHourlyCost,
+        );
+        return;
+      }
+      if (plan?.data.laborNormHoursPerUnit != null && !unit) {
+        toast.error(p.unitRequired);
         return;
       }
       normalizedWorks.push({
@@ -338,6 +375,7 @@ export function SiteDiaryOptionsManager({
         laborNormHoursPerUnit: parsedNorm,
         hourlyCost: parsedHourlyCost,
         costCalculationMode: row.costCalculationMode,
+        ...(plan ? { sbStommePlan: plan.data } : {}),
       });
     }
 
@@ -347,6 +385,7 @@ export function SiteDiaryOptionsManager({
         siteId,
         locations: locations.map((value) => value.trim()),
         works: normalizedWorks,
+        ...(sbStommePlanning ? { sbStommePlanning } : {}),
       });
       toast.success(t.dropdownOptionsUpdated);
       setOpen(false);
@@ -366,7 +405,14 @@ export function SiteDiaryOptionsManager({
       </Button>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="flex h-[75vh] max-h-[75vh] w-[96vw] max-w-[1120px] flex-col overflow-hidden sm:max-w-[1120px]">
+        <DialogContent
+          className={cn(
+            "flex h-[75vh] max-h-[75vh] w-[96vw] flex-col overflow-hidden",
+            sbStommePlanning
+              ? "max-w-[1340px] sm:max-w-[1340px]"
+              : "max-w-[1120px] sm:max-w-[1120px]",
+          )}
+        >
           <DialogHeader>
             <DialogTitle>{t.manageOptionsTitle}</DialogTitle>
           </DialogHeader>
@@ -432,6 +478,8 @@ export function SiteDiaryOptionsManager({
                     unit: "",
                     laborNormHoursPerUnit: "",
                     hourlyCost: "",
+                    plannedLaborNorm: "",
+                    plannedHourlyCost: "",
                     costCalculationMode: "output",
                     source: undefined,
                   },
@@ -443,7 +491,13 @@ export function SiteDiaryOptionsManager({
             </Button>
           )}
 
-          <ScrollArea className="min-h-0 flex-1 pr-6">
+          <ScrollArea
+            className={cn(
+              "min-h-0 flex-1 pr-6",
+              sbStommePlanning &&
+                "[&>[data-slot=scroll-area-viewport]]:!overflow-x-auto",
+            )}
+          >
             {loading ? (
               <div className="flex h-full min-h-32 items-center justify-center">
                 <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
@@ -532,11 +586,28 @@ export function SiteDiaryOptionsManager({
               </div>
             ) : (
               <div className="space-y-2">
-                <div className="grid grid-cols-[minmax(220px,1fr)_120px_135px_135px_220px_40px] gap-2 px-2 text-xs font-medium text-muted-foreground">
+                <div
+                  className={cn(
+                    "grid gap-2 px-2 text-xs font-medium text-muted-foreground",
+                    workColumns,
+                  )}
+                >
                   <div>{p.workName}</div>
                   <div>{p.unit}</div>
-                  <div>{p.timeNorm}</div>
+                  <div>
+                    {sbStommePlanning
+                      ? language === "lv"
+                        ? "Aprēķina norma"
+                        : "Costing norm"
+                      : p.timeNorm}
+                  </div>
                   <div>{p.hourlyCost}</div>
+                  {sbStommePlanning ? (
+                    <>
+                      <div>{planLabels.laborNormHoursPerUnit}</div>
+                      <div>{planLabels.hourlyCost}</div>
+                    </>
+                  ) : null}
                   <div title={p.costModeHint}>{p.costMode}</div>
                   <div />
                 </div>
@@ -563,7 +634,10 @@ export function SiteDiaryOptionsManager({
                       return (
                         <div
                           key={work.id}
-                          className="grid grid-cols-[minmax(220px,1fr)_120px_135px_135px_220px_40px] items-center gap-2 rounded-md border p-2"
+                          className={cn(
+                            "grid items-center gap-2 rounded-md border p-2",
+                            workColumns,
+                          )}
                         >
                           <div className="flex min-w-0 items-center gap-2">
                             <Input
@@ -629,6 +703,32 @@ export function SiteDiaryOptionsManager({
                               })
                             }
                           />
+                          {sbStommePlanning ? (
+                            <>
+                              <Input
+                                aria-label={`${planLabels.laborNormHoursPerUnit} · ${work.work || p.workName}`}
+                                inputMode="decimal"
+                                placeholder={p.normHint}
+                                value={work.plannedLaborNorm}
+                                onChange={(event) =>
+                                  updateWork(index, {
+                                    plannedLaborNorm: event.target.value,
+                                  })
+                                }
+                              />
+                              <Input
+                                aria-label={`${planLabels.hourlyCost} · ${work.work || p.workName}`}
+                                inputMode="decimal"
+                                placeholder={p.hourlyCostHint}
+                                value={work.plannedHourlyCost}
+                                onChange={(event) =>
+                                  updateWork(index, {
+                                    plannedHourlyCost: event.target.value,
+                                  })
+                                }
+                              />
+                            </>
+                          ) : null}
                           <div
                             className="flex h-10 items-center justify-center gap-2 rounded-md border border-input px-2"
                             title={p.costModeHint}
@@ -675,7 +775,7 @@ export function SiteDiaryOptionsManager({
                               setWorks((current) =>
                                 current.filter(
                                   (_, rowIndex) => rowIndex !== index,
-                                )
+                                ),
                               )
                             }
                             disabled={isLockedWorkName}

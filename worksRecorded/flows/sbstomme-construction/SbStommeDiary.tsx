@@ -1,8 +1,8 @@
 "use client";
 
-import { ChevronDown, Plus } from "lucide-react";
-import Link from "next/link";
+import { ChevronDown, Plus, RefreshCw } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
+import { FimaProjectNavigationLink } from "@/components/fima/FimaProjectNavigationLink";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -13,6 +13,7 @@ import {
 import {
   approveSbStommeDiaryEntry,
   getSbStommeDiary,
+  pollSbStommeDiary,
 } from "@/server/actions/sbstomme-diary";
 import {
   type DiaryEntry,
@@ -26,12 +27,12 @@ import {
 import { formatAmount, formatDuration } from "./diary-format";
 import type { ManagerRole } from "./permissions";
 import { SbStommeAccess } from "./SbStommeAccess";
-import { SbStommeLoading } from "./SbStommeLoading";
 import { SbStommeDiaryEditor } from "./SbStommeDiaryEditor";
 import {
   type DiaryEntryActions,
   SbStommeDiaryEntries,
 } from "./SbStommeDiaryEntries";
+import { SbStommeLoading } from "./SbStommeLoading";
 import {
   useSbStommeProjectCache,
   useSbStommeProjectData,
@@ -75,15 +76,29 @@ function DiaryPage({
   const [view, setView] = useState<View>(initialView);
   const cache = useSbStommeProjectCache();
   const load = useCallback(() => getSbStommeDiary(siteId), [siteId]);
+  const poll = useCallback(
+    ({ snapshot, canManageTeam }: Awaited<ReturnType<typeof getSbStommeDiary>>) =>
+      pollSbStommeDiary(siteId, {
+        entryCount: snapshot.entries.length,
+        entryNumberTotal: snapshot.entries.reduce(
+          (sum, entry) => sum + entry.number,
+          0,
+        ),
+        canManageTeam,
+      }),
+    [siteId],
+  );
   const {
     data: liveDiary,
     failed,
+    refreshing,
     reload,
     patch,
   } = useSbStommeProjectData(cache.diary, {
     siteId,
     role,
     load,
+    poll: view === "team" ? undefined : poll,
     enabled: !previewSnapshot,
   });
   const snapshot = previewSnapshot ?? liveDiary?.snapshot;
@@ -190,9 +205,11 @@ function DiaryPage({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem asChild>
-                <Link href={`${projectPath}/legacy-diary`} prefetch={false}>
+                <FimaProjectNavigationLink
+                  href={`${projectPath}/${previewSnapshot ? "legacy-diary" : "dashboard"}`}
+                >
                   Standarta būvdarbu žurnāls
-                </Link>
+                </FimaProjectNavigationLink>
               </DropdownMenuItem>
               {previewSnapshot ? (
                 <DropdownMenuItem asChild>
@@ -239,6 +256,8 @@ function DiaryPage({
           snapshot={snapshot}
           view={visibleView}
           onCreate={canManageTeam ? () => openEditor(null) : undefined}
+          onRefresh={previewSnapshot ? undefined : reload}
+          refreshing={refreshing}
           actions={
             canManageTeam
               ? {
@@ -275,11 +294,15 @@ function DiaryContent({
   view,
   actions,
   onCreate,
+  onRefresh,
+  refreshing,
 }: {
   snapshot: DiarySnapshot;
   view: "tasks" | "entries";
   actions?: DiaryEntryActions;
   onCreate?: () => void;
+  onRefresh?: () => void;
+  refreshing: boolean;
 }) {
   const [period, setPeriod] = useState<DiaryPeriod>(allDates);
   const [taskFilter, setTaskFilter] = useState("");
@@ -309,11 +332,30 @@ function DiaryContent({
             : entry.taskId === taskFilter,
         );
 
-  const createButton = onCreate && (
-    <Button type="button" size="sm" onClick={onCreate}>
-      <Plus aria-hidden="true" />
-      Jauns ieraksts
-    </Button>
+  const tableActions = (onRefresh || onCreate) && (
+    <div className="flex flex-wrap items-center gap-2">
+      {onRefresh && (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={refreshing}
+          onClick={onRefresh}
+        >
+          <RefreshCw
+            aria-hidden="true"
+            className={refreshing ? "motion-safe:animate-spin" : undefined}
+          />
+          Atjaunot ierakstus
+        </Button>
+      )}
+      {onCreate && (
+        <Button type="button" size="sm" onClick={onCreate}>
+          <Plus aria-hidden="true" />
+          Jauns ieraksts
+        </Button>
+      )}
+    </div>
   );
 
   return (
@@ -395,7 +437,7 @@ function DiaryContent({
                 salīdzināmu apjomu.
               </p>
             </div>
-            {createButton}
+            {tableActions}
           </div>
           {taskSummaries.length ? (
             <ul className="divide-y">
@@ -448,7 +490,7 @@ function DiaryContent({
                 ))}
               </select>
             </label>
-            {createButton}
+            {tableActions}
           </div>
           <SbStommeDiaryEntries
             key={taskFilter}

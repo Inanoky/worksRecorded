@@ -31,8 +31,10 @@ it("opens each SB Stomme workspace once across the diary and Forma 2 journey", (
 		const path = `/dashboard/sites/${siteId}/${tab}`;
 		if (!store.hasRoute(path)) {
 			routeRequests.push(path);
-			store.register(
+			store.registerRoute(
 				descriptor(siteId, { flowModuleKey: "sbstomme-construction" }),
+				path,
+				"Standard diary",
 			);
 		}
 		store.visit(path);
@@ -41,6 +43,18 @@ it("opens each SB Stomme workspace once across the diary and Forma 2 journey", (
 	expect(store.hasRoute("/dashboard/sites/a/settings")).toBe(false);
 	store.remove("a");
 	expect(store.hasRoute(href("a"))).toBe(false);
+});
+
+it("waits for the main SB Stomme diary route to be registered and still opens the work review locally", () => {
+	const store = createWorkspaceStore("user", "org");
+	const sbStomme = descriptor("a", { flowModuleKey: "sbstomme-construction" });
+	store.register(sbStomme);
+	expect(store.hasRoute(href("a"))).toBe(false);
+	expect(store.hasRoute("/dashboard/sites/a/siteDiary")).toBe(true);
+	expect(store.hasRoute("/dashboard/sites/a/analytics")).toBe(true);
+
+	store.registerRoute(sbStomme, href("a"), "Standard diary");
+	expect(store.hasRoute(href("a"))).toBe(true);
 });
 
 it("retains five recent projects and evicts the least recently used project", () => {

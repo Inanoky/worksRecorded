@@ -47,7 +47,8 @@ function createProjectCache<T>() {
     load(
       siteId: string,
       role: ManagerRole | undefined,
-      fetchValue: () => Promise<T>,
+      fetchValue: (previous?: T) => Promise<T | null>,
+      force = false,
     ) {
       const entry: Entry = find(siteId, role) ?? {
         role,
@@ -61,16 +62,17 @@ function createProjectCache<T>() {
         if (oldest !== undefined) entries.delete(oldest);
       }
 
-      if (!entry.stale && Date.now() - entry.savedAt < freshFor)
-        return Promise.resolve(entry.value);
       if (entry.request) return entry.request;
+      if (!force && !entry.stale && Date.now() - entry.savedAt < freshFor)
+        return Promise.resolve(entry.value);
 
       const publish = () =>
         entries.get(siteId) === entry && entry.request === request;
       const request: Promise<T | undefined> = Promise.resolve()
-        .then(fetchValue)
+        .then(() => fetchValue(entry.value))
         .then((value) => {
           if (!publish()) return undefined;
+          if (value === null) return entry.value;
           entry.value = value;
           entry.savedAt = Date.now();
           entry.stale = false;
@@ -163,11 +165,13 @@ export function useSbStommeProjectData<T>(
     siteId,
     role,
     load,
+    poll,
     enabled = true,
   }: {
     siteId: string;
     role?: ManagerRole;
     load: () => Promise<T>;
+    poll?: (previous: T) => Promise<T | null>;
     enabled?: boolean;
   },
 ) {
@@ -175,22 +179,38 @@ export function useSbStommeProjectData<T>(
     enabled ? cache.read(siteId, role) : undefined,
   );
   const [failed, setFailed] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
     if (!enabled) return;
     let active = true;
-    const refresh = () => {
+    let pending: Promise<T | undefined> | undefined;
+    const refresh = (
+      fetchValue: (previous?: T) => Promise<T | null> = load,
+      force = false,
+    ) => {
+      const request = cache.load(siteId, role, fetchValue, force);
+      if (request === pending) return;
+      pending = request;
       setFailed(false);
-      void cache.load(siteId, role, load).then(
-        (value) => {
-          if (active && value !== undefined) setData(value);
-        },
-        () => {
-          if (!active) return;
-          setData(undefined);
-          setFailed(true);
-        },
-      );
+      setRefreshing(true);
+      void request
+        .then(
+          (value) => {
+            if (active && pending === request && value !== undefined)
+              setData(value);
+          },
+          () => {
+            if (!active || pending !== request) return;
+            setData(undefined);
+            setFailed(true);
+          },
+        )
+        .finally(() => {
+          if (!active || pending !== request) return;
+          pending = undefined;
+          setRefreshing(false);
+        });
     };
     const unsubscribe = cache.subscribe((changedSiteId) => {
       if (changedSiteId === siteId) refresh();
@@ -201,17 +221,29 @@ export function useSbStommeProjectData<T>(
     refresh();
     window.addEventListener("focus", check);
     document.addEventListener("visibilitychange", check);
+    const timer = poll
+      ? window.setInterval(() => {
+          if (document.visibilityState === "hidden" || !navigator.onLine)
+            return;
+          refresh(
+            (previous) => (previous === undefined ? load() : poll(previous)),
+            true,
+          );
+        }, freshFor)
+      : undefined;
     return () => {
       active = false;
       unsubscribe();
       window.removeEventListener("focus", check);
       document.removeEventListener("visibilitychange", check);
+      window.clearInterval(timer);
     };
-  }, [cache, enabled, load, role, siteId]);
+  }, [cache, enabled, load, poll, role, siteId]);
 
   return {
     data,
     failed,
+    refreshing,
     reload: () => cache.invalidate(siteId),
     patch(update: (value: T) => T) {
       const value = cache.patch(siteId, role, update);

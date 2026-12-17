@@ -17,13 +17,27 @@ import {
   mapConstructionDiaryListRecord,
   type ConstructionDiaryListRow,
 } from "@/flows/default-construction/backend/diary-list-record";
+import { requireSbStommeDiaryAccess } from "@/flows/sbstomme-construction/diary-access";
+import {
+  createSbStommeDiaryPlanLookup,
+  diaryRecordVisibility,
+  diaryReviewFields,
+  readSbStommeLegacyReview,
+  type SbStommeLegacyReview,
+} from "@/flows/sbstomme-construction/diary-record";
+import type { SbStommeWorkPlan } from "@/flows/sbstomme-construction/work-plan";
+import {
+  sbStommePhotoAuthorSelect,
+  withSbStommePhotoAuthor,
+} from "@/flows/sbstomme-construction/photo-author";
 import {
   ztcDiaryListSelect,
   mapZtcDiaryListRecord,
 } from "@/flows/ztc-production/backend/diary-list-record";
 import { revalidatePath } from "next/cache";
+import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import { deleteDiaryPhoto } from "@/lib/photos/delete-diary-photo";
-import { getSitePhotoStore, getUserPhotoStore, photoStoreForFlow } from "@/lib/photos/flow-photo-store";
+import { getSitePhotoContext, getSitePhotoStore, getUserPhotoStore, photoStoreForFlow } from "@/lib/photos/flow-photo-store";
 import { loadZtcSiteConfiguration, saveZtcSiteConfiguration } from "@/flows/ztc-production/backend/site-configuration";
 import { ensureDiaryPhotoAttachments, ensureDiaryPhotoAttachmentsById } from "@/lib/photos/diary-photo-attachments";
 import { diaryDayPhotoWhere } from "@/lib/photos/diary-day-photo-where";
@@ -2385,6 +2399,12 @@ type SiteDiaryRecordsPageOptions = SiteDiaryFlowHint & FimaDiaryFilters & {
   elementFilter?: string;
   workerFilter?: string;
   keyword?: string;
+  sbStommeReview?: boolean;
+};
+
+type SiteDiaryPageRow = ConstructionDiaryListRow & {
+  sbStommeReview?: SbStommeLegacyReview;
+  sbStommePlan?: SbStommeWorkPlan;
 };
 
 const SITE_DIARY_LIST_DEFAULT_PAGE_SIZE = 50;
@@ -2614,7 +2634,7 @@ export async function getSiteDiaryRecordsPage(
   siteId: string,
   options: SiteDiaryRecordsPageOptions = {},
 ): Promise<{
-  rows: ConstructionDiaryListRow[];
+  rows: SiteDiaryPageRow[];
   totalCount: number;
   page: number;
   pageSize: number;
@@ -2682,7 +2702,26 @@ export async function getSiteDiaryRecordsPage(
       return { rows, totalCount, page, pageSize, totalPages };
     }
 
-    const [records, totalCount] = await trace.measure("recordsPageQuery", () =>
+    const sbStommeAccess =
+      !useZtcRecords && options.sbStommeReview === true
+        ? await requireSbStommeDiaryAccess(
+            prisma,
+            siteId,
+            (await trace.measure("auth", () => requireUser())).id,
+            trace,
+          )
+        : null;
+    const scopedWhere = sbStommeAccess
+      ? {
+          ...where,
+          ...diaryRecordVisibility(sbStommeAccess.site.organizationId),
+        }
+      : where;
+    const sbStommePlanFor = sbStommeAccess
+      ? createSbStommeDiaryPlanLookup(sbStommeAccess.site.siteDiaryRecordsMap)
+      : undefined;
+
+    const [pageRows, totalCount] = await trace.measure("recordsPageQuery", () =>
       useZtcRecords
         ? Promise.all([
             prisma.ztcRecords.findMany({
@@ -2691,23 +2730,41 @@ export async function getSiteDiaryRecordsPage(
               skip,
               take: pageSize,
               select: ztcDiaryListSelect,
-            }),
+            }).then((records) => records.map(mapZtcDiaryListRecord)),
             prisma.ztcRecords.count({ where }),
           ])
         : Promise.all([
-            prisma.sitediaryrecords.findMany({
-              where,
-              orderBy,
-              skip,
-              take: pageSize,
-              select: constructionDiaryListSelect,
-            }),
-            prisma.sitediaryrecords.count({ where }),
+            prisma.sitediaryrecords
+              .findMany({
+                where: scopedWhere,
+                orderBy,
+                skip,
+                take: pageSize,
+                select: {
+                  ...constructionDiaryListSelect,
+                  ...(sbStommeAccess ? diaryReviewFields : {}),
+                },
+              })
+              .then((records) => records.map((record): SiteDiaryPageRow => {
+                const row = mapConstructionDiaryListRecord(record);
+                if (!sbStommeAccess) return row;
+                const workerName = [record.Worker?.name, record.Worker?.surname]
+                  .map((part) => part?.trim())
+                  .filter(Boolean)
+                  .join(" ");
+                const review = readSbStommeLegacyReview(record, sbStommeAccess.canManageTeam);
+                const plan = sbStommePlanFor?.(record);
+                return {
+                  ...row,
+                  createdBy: workerName || row.createdBy,
+                  ...(review ? { sbStommeReview: review } : {}),
+                  ...(plan ? { sbStommePlan: plan } : {}),
+                };
+              })),
+            prisma.sitediaryrecords.count({ where: scopedWhere }),
           ]),
     );
-    let rows: ConstructionDiaryListRow[] = useZtcRecords
-      ? records.map(mapZtcDiaryListRecord)
-      : records.map(mapConstructionDiaryListRecord);
+    let rows: SiteDiaryPageRow[] = pageRows;
     if (!useZtcRecords && rows.some(row => row.fimaCollaboration?.examples?.entries.length)) {
       const user = await requireUser();
       const site = await orgCheck(user.id, siteId);
@@ -4808,8 +4865,28 @@ export async function getPhotosByDate({
     const site = await orgCheck(user.id, siteId);
     if (!site || !site.organizationId) throw new Error("Project access denied");
     const photoWhere = await diaryDayPhotoWhere({ siteId, organizationId: site.organizationId, start, end });
-    const photoStore = await getSitePhotoStore({ siteId, organizationId: site.organizationId });
+    const { photoStore, flowModuleKey } = await getSitePhotoContext({ siteId, organizationId: site.organizationId });
+    const showAuthor = flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION;
     const useZtcRecords = photoStore === (prisma.ztcPhoto as unknown);
+    const photoQuery = { where: photoWhere, orderBy: { Date: "desc" as const } };
+    const photoSelect = {
+      id: true,
+      Date: true,
+      URL: true,
+      fileUrl: true,
+      Comment: true,
+      Location: true,
+      siteId: true,
+      userId: true,
+    } as const;
+    const readDayPhotos = async () => {
+      if (!showAuthor) return photoStore.findMany({ ...photoQuery, select: photoSelect });
+      const records = await photoStore.findMany({
+        ...photoQuery,
+        select: { ...photoSelect, ...sbStommePhotoAuthorSelect },
+      });
+      return records.map((photo) => withSbStommePhotoAuthor(photo, site));
+    };
     const audioWhere = {
       siteId,
       organizationId: site.organizationId,
@@ -4823,20 +4900,7 @@ export async function getPhotosByDate({
     } as const;
     const [photos, audioRecords] = await trace.measure("dateQueries", () =>
       Promise.all([
-        photoStore.findMany({
-          where: photoWhere,
-          orderBy: { Date: "desc" },
-          select: {
-            id: true,
-            Date: true,
-            URL: true,
-            fileUrl: true,
-            Comment: true,
-            Location: true,
-            siteId: true,
-            userId: true,
-          },
-        }),
+        readDayPhotos(),
         useZtcRecords
           ? prisma.ztcRecords.findMany({ where: audioWhere, orderBy: { Date: "desc" }, select: audioSelect })
           : prisma.sitediaryrecords.findMany({ where: { ...audioWhere, archivedAt: null }, orderBy: { Date: "desc" }, select: audioSelect }),

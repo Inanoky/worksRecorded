@@ -290,30 +290,58 @@ function Workspace({
 	if (
 		entry.descriptor.flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION
 	) {
-		if (!active) return null;
 		const props = {
 			siteId,
 			role: entry.descriptor.sbStommeRole,
 			projectName: name,
 		};
-		const isForma2 = href.endsWith("/analytics");
+		const reviewHref = `/dashboard/sites/${siteId}/siteDiary`;
+		const forma2Href = `/dashboard/sites/${siteId}/analytics`;
+		const pathname = href.split("?", 1)[0];
+		const isForma2 = pathname === forma2Href;
+		const isReview = pathname === reviewHref;
 		return (
-			<ProjectScope id={siteId} name={name}>
-				<Suspense
-					fallback={
-						<SbStommeLoading
-							view={isForma2 ? "forma2" : "diary"}
-							projectName={name}
-						/>
-					}
-				>
-					{isForma2 ? (
-						<SbStommeForma2 {...props} />
-					) : (
-						<SbStommeDiary {...props} />
-					)}
-				</Suspense>
-			</ProjectScope>
+			<div
+				ref={root}
+				hidden={!active}
+				inert={!active}
+				data-project-workspace={siteId}
+				onInputCapture={captureDraft}
+				onChangeCapture={captureDraft}
+			>
+				<WorkspaceActivityContext.Provider value={activity}>
+					<ProjectScope id={siteId} name={name}>
+						{[...entry.routes.values()].map((route) => {
+							const routePath = route.href.split("?", 1)[0];
+							if (routePath === reviewHref || routePath === forma2Href)
+								return null;
+							return (
+								<RetainedRoute
+									key={route.href}
+									route={route}
+									active={active && href === route.href}
+								/>
+							);
+						})}
+						{active && (isForma2 || isReview) ? (
+							<Suspense
+								fallback={
+									<SbStommeLoading
+										view={isForma2 ? "forma2" : "diary"}
+										projectName={name}
+									/>
+								}
+							>
+								{isForma2 ? (
+									<SbStommeForma2 {...props} />
+								) : (
+									<SbStommeDiary {...props} initialView="entries" />
+								)}
+							</Suspense>
+						) : null}
+					</ProjectScope>
+				</WorkspaceActivityContext.Provider>
+			</div>
 		);
 	}
 	return (

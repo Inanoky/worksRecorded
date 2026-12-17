@@ -6,26 +6,11 @@ const secondProject = process.env.PERF_SBSTOMME_SITE_B;
 const checkRequests = process.env.PERF_SBSTOMME_ASSERT_REQUESTS === "true";
 
 async function waitForView(page: Page, view: "diary" | "forma2") {
-	await page.waitForFunction((currentView) => {
-		if (
-			document.querySelector(
-				`[data-performance-ready="sbstomme-${currentView}"]`,
-			)
-		)
-			return true;
-		if (document.querySelector(`[data-sbstomme-loading="${currentView}"]`))
-			return false;
-		return currentView === "diary"
-			? [...document.querySelectorAll("label")].some((label) =>
-					label.textContent?.includes("No datuma"),
-				)
-			: [...document.querySelectorAll("h1")].some(
-					(heading) => heading.textContent?.trim() === "Forma 2",
-				);
-	}, view);
+	const readyView = view === "diary" ? "project-diary" : "sbstomme-forma2";
+	await page.locator(`[data-performance-ready="${readyView}"]:visible`).first().waitFor();
 }
 
-test("records the SB Stomme diary and Forma 2 requests across two projects", async ({
+test("records the standard diary and Forma 2 requests across two SB Stomme projects", async ({
 	browser,
 	baseURL,
 }, testInfo) => {

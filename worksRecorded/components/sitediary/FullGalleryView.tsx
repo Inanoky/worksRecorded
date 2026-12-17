@@ -20,7 +20,9 @@ import {
 } from "@/components/ui/pagination";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDiaryImagePreload } from "@/flows/default-construction/frontend/useDiaryImagePreload";
+import { normalizeOrganizationLanguage } from "@/lib/dashboard-i18n";
 import { deletePhotoById } from "@/lib/photos/delete-photo-client";
+import { photoSubmitterLabel } from "@/lib/photos/photo-submitter-label";
 import { cn } from "@/lib/utils/utils";
 
 // ----------------------------
@@ -33,6 +35,7 @@ interface Photo {
 	Date: Date | string | null;
 	Comment: string | null;
 	Location: string | null;
+	submittedBy?: string | null;
 }
 
 const PHOTOS_PER_PAGE = 30;
@@ -160,6 +163,7 @@ function GalleryPagination({
 type FullPhotoGalleryProps = {
 	siteId: string;
 	preloadAll?: boolean;
+	organizationLanguage?: string | null;
 	onMediaChanged?: () => void | Promise<void>;
 };
 
@@ -170,8 +174,10 @@ export default function FullPhotoGallery(props: FullPhotoGalleryProps) {
 function SitePhotoGallery({
 	siteId,
 	preloadAll = false,
+	organizationLanguage,
 	onMediaChanged,
 }: FullPhotoGalleryProps) {
+	const language = normalizeOrganizationLanguage(organizationLanguage);
 	// --- State ---
 	const [photos, setPhotos] = useState<Photo[]>([]);
 	const [loading, setLoading] = useState(true);
@@ -606,6 +612,10 @@ function SitePhotoGallery({
 
 	const currentPhoto =
 		selectedPhotoIndex !== null ? photos[selectedPhotoIndex] : null;
+	const currentSubmitter = photoSubmitterLabel(
+		currentPhoto?.submittedBy,
+		language,
+	);
 	const currentPhotoIsLoading =
 		currentPhoto !== null && viewerLoadingUrl === currentPhoto.fileUrl;
 	const viewerIsTransitioning = currentPhotoIsLoading;
@@ -693,6 +703,10 @@ function SitePhotoGallery({
 										loadedThumbnailIds.has(photo.id);
 									const thumbnailFailed =
 										failedThumbnailIds.has(photo.id) || !photo.fileUrl;
+									const submitter = photoSubmitterLabel(
+										photo.submittedBy,
+										language,
+									);
 									return (
 										<div
 											key={photo.id}
@@ -765,6 +779,11 @@ function SitePhotoGallery({
 													/>
 												) : null}
 											</button>
+											{submitter ? (
+												<p className="pointer-events-none absolute inset-x-0 bottom-0 break-words bg-black/70 px-2 py-1 text-xs font-medium text-white">
+													{submitter}
+												</p>
+											) : null}
 											<button
 												type="button"
 												onClick={(event) => {
@@ -1066,6 +1085,9 @@ function SitePhotoGallery({
 							style={{ color: "white", textAlign: "center" }}
 						>
 							<p className="font-semibold">{currentPhoto.Comment}</p>
+							{currentSubmitter ? (
+								<p className="text-sm font-medium">{currentSubmitter}</p>
+							) : null}
 							<p className="text-sm">
 								Taken: {formatPhotoDate(currentPhoto.Date)} at{" "}
 								{currentPhoto.Location || "N/A"}

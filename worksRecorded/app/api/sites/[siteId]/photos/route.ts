@@ -1,9 +1,14 @@
-import { NextResponse } from "next/server";
 import { getKindeServerSession } from "@kinde-oss/kinde-auth-nextjs/server";
+import { NextResponse } from "next/server";
 
+import {
+  sbStommePhotoAuthorSelect,
+  withSbStommePhotoAuthor,
+} from "@/flows/sbstomme-construction/photo-author";
+import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import { createPerfTrace } from "@/lib/observability/perf";
+import { getSitePhotoContext } from "@/lib/photos/flow-photo-store";
 import { siteDiaryPhotoPurposeWhere } from "@/lib/photos/media-purpose";
-import { getSitePhotoStore } from "@/lib/photos/flow-photo-store";
 import { orgCheck } from "@/server/actions/shared-actions";
 
 export const dynamic = "force-dynamic";
@@ -33,18 +38,32 @@ export async function GET(
     if (!user) {
       trace.end({
         status: 401,
-        extra: { userId, page, pageSize: PHOTOS_PER_PAGE, returnedCount, totalCount },
+        extra: {
+          userId,
+          page,
+          pageSize: PHOTOS_PER_PAGE,
+          returnedCount,
+          totalCount,
+        },
       });
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     userId = user.id;
 
-    const site = await trace.measure("orgCheck", () => orgCheck(user.id, siteId));
+    const site = await trace.measure("orgCheck", () =>
+      orgCheck(user.id, siteId),
+    );
 
     if (!site) {
       trace.end({
         status: 404,
-        extra: { userId, page, pageSize: PHOTOS_PER_PAGE, returnedCount, totalCount },
+        extra: {
+          userId,
+          page,
+          pageSize: PHOTOS_PER_PAGE,
+          returnedCount,
+          totalCount,
+        },
       });
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }
@@ -52,28 +71,50 @@ export async function GET(
     const { searchParams } = new URL(request.url);
     page = Math.max(1, Number(searchParams.get("page") ?? "1") || 1);
     const skip = (page - 1) * PHOTOS_PER_PAGE;
+    const { photoStore, flowModuleKey } = await getSitePhotoContext({
+      siteId,
+      organizationId: site.organizationId,
+    });
+    const showAuthor = flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION;
     const where = {
       siteId,
-      AND: [{ fileUrl: { not: null } }, { fileUrl: { not: "" } }, siteDiaryPhotoPurposeWhere()],
+      AND: [
+        { fileUrl: { not: null } },
+        { fileUrl: { not: "" } },
+        siteDiaryPhotoPurposeWhere(),
+      ],
+      ...(showAuthor
+        ? {
+            OR: [
+              { organizationId: site.organizationId },
+              { organizationId: null },
+            ],
+          }
+        : {}),
     };
+    const query = {
+      where,
+      orderBy: { Date: "desc" as const },
+      skip,
+      take: PHOTOS_PER_PAGE,
+    };
+    const select = {
+      id: true,
+      fileUrl: true,
+      Date: true,
+      Comment: true,
+      Location: true,
+    } as const;
 
-    const photoStore = await getSitePhotoStore({ siteId, organizationId: site.organizationId });
     const [photos, countedPhotos] = await Promise.all([
-      trace.measure("photosQuery", () =>
-        photoStore.findMany({
-          where,
-          orderBy: { Date: "desc" },
-          skip,
-          take: PHOTOS_PER_PAGE,
-          select: {
-            id: true,
-            fileUrl: true,
-            Date: true,
-            Comment: true,
-            Location: true,
-          },
-        }),
-      ),
+      trace.measure("photosQuery", async () => {
+        if (!showAuthor) return photoStore.findMany({ ...query, select });
+        const records = await photoStore.findMany({
+          ...query,
+          select: { ...select, ...sbStommePhotoAuthorSelect },
+        });
+        return records.map((photo) => withSbStommePhotoAuthor(photo, site));
+      }),
       trace.measure("countQuery", () => photoStore.count({ where })),
     ]);
     returnedCount = photos.length;
@@ -81,15 +122,30 @@ export async function GET(
 
     trace.end({
       status: 200,
-      extra: { userId, page, pageSize: PHOTOS_PER_PAGE, returnedCount, totalCount },
+      extra: {
+        userId,
+        page,
+        pageSize: PHOTOS_PER_PAGE,
+        returnedCount,
+        totalCount,
+      },
     });
     return NextResponse.json({ photos, totalCount });
   } catch (error) {
     trace.fail(error, {
       status: 500,
-      extra: { userId, page, pageSize: PHOTOS_PER_PAGE, returnedCount, totalCount },
+      extra: {
+        userId,
+        page,
+        pageSize: PHOTOS_PER_PAGE,
+        returnedCount,
+        totalCount,
+      },
     });
     console.error("[api/sites/photos] failed", error);
-    return NextResponse.json({ error: "Could not retrieve photos" }, { status: 500 });
+    return NextResponse.json(
+      { error: "Could not retrieve photos" },
+      { status: 500 },
+    );
   }
 }

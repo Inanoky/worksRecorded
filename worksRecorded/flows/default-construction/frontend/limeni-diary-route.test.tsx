@@ -75,6 +75,10 @@ jest.mock("@/components/joyride/TourRunner", () => ({
 	__esModule: true,
 	default: () => null,
 }));
+jest.mock("@/components/sitediary/SiteDiaryList", () => ({
+	__esModule: true,
+	default: () => null,
+}));
 jest.mock("@/components/joyride/JoyRideSteps", () => ({
 	getJoyRideSteps: () => ({ steps_dashboard_siteid_dashboard: [] }),
 }));

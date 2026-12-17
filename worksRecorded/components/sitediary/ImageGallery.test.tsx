@@ -4,6 +4,7 @@ import {
 	render,
 	screen,
 	waitFor,
+	within,
 } from "@testing-library/react";
 import * as React from "react";
 import { ImageGallery } from "@/components/sitediary/ImageGallery";
@@ -37,6 +38,32 @@ jest.mock("@/server/actions/site-diary-actions", () => ({
 }));
 
 describe("ImageGallery photo moves", () => {
+	it("shows the SB Stomme submitter in the day gallery and lightbox", async () => {
+		mockGetPhotosByDate.mockResolvedValueOnce({
+			photos: [
+				{
+					id: "photo-1",
+					fileUrl: "https://ut.test.ufs.sh/f/progress.jpg",
+					Comment: "Paveiktais darbs",
+					submittedBy: "Jānis Bērziņš",
+				},
+			],
+			audioRecords: [],
+		});
+		render(
+			<ImageGallery
+				date={new Date("2026-08-05T12:00:00Z")}
+				siteId="myorg-project"
+			/>,
+		);
+
+		expect(await screen.findByText("Jānis Bērziņš")).toBeVisible();
+		fireEvent.click(screen.getByRole("button", { name: "Paveiktais darbs" }));
+		expect(
+			within(screen.getByRole("dialog")).getByText("Jānis Bērziņš"),
+		).toBeVisible();
+	});
+
 	it("keeps the photo visible if deletion fails", async () => {
 		jest.spyOn(window, "confirm").mockReturnValue(true);
 		mockDeletePhotoById.mockRejectedValue(new Error("failed"));

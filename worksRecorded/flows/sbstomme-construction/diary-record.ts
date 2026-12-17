@@ -2,6 +2,11 @@ import "server-only";
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
+import {
+  getDefaultConstructionForma2WorkSyncManifest,
+  normalizeForma2WorkOptionKey,
+} from "@/flows/default-construction/lib/forma2-work-options-manifest";
+import { readSbStommeWorkPlans } from "./work-plan";
 
 const positionSchema = z.object({
   documentId: z.string().min(1),
@@ -17,6 +22,11 @@ const managementSchema = z.object({
 export type DiaryPosition = z.infer<typeof positionSchema>;
 
 export type DiaryReviewMetadata = { evalMetadata?: Prisma.JsonValue };
+
+export type SbStommeLegacyReview = {
+  status: "pending" | "approved";
+  revision: string | null;
+};
 
 type ReviewContent = {
   id: string;
@@ -133,4 +143,49 @@ export function isDiaryApprovalCurrent(record: ReviewContent) {
     return false;
   const { approvedVersion } = diaryMetadata(record);
   return !approvedVersion || approvedVersion === diaryContentVersion(record);
+}
+
+export function readSbStommeLegacyReview(
+  record: ReviewContent,
+  canManage: boolean,
+): SbStommeLegacyReview | undefined {
+  if (
+    !record.workerId ||
+    !diaryMetadata(record).form ||
+    !isSubmittedDiaryWork(record)
+  )
+    return undefined;
+  return {
+    status: isDiaryApprovalCurrent(record) ? "approved" : "pending",
+    revision: canManage ? diaryEntryRevision(record) : null,
+  };
+}
+
+export function createSbStommeDiaryPlanLookup(config: unknown) {
+  const plans = new Map(Object.entries(readSbStommeWorkPlans(config)));
+  const manifest =
+    config && typeof config === "object"
+      ? getDefaultConstructionForma2WorkSyncManifest(config)
+      : null;
+  const workByPosition = new Map(
+    manifest?.entries.map(({ positionId, work }) => [
+      positionId,
+      normalizeForma2WorkOptionKey(work),
+    ]),
+  );
+
+  return (record: { Works: string | null } & DiaryReviewMetadata) => {
+    if (plans.size === 0) return undefined;
+    const { management, form } = diaryMetadata(record);
+    const position =
+      management?.position === undefined ? form : management.position;
+    if (position) {
+      const work =
+        manifest?.documentId === position.documentId
+          ? workByPosition.get(position.positionId)
+          : undefined;
+      return work ? plans.get(work) : undefined;
+    }
+    return plans.get(normalizeForma2WorkOptionKey(record.Works));
+  };
 }

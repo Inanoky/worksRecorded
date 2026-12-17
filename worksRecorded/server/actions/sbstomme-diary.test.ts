@@ -13,6 +13,7 @@ import {
   getSbStommeDiary,
   getSbStommeDiaryEditor,
   getSbStommeDiaryWeather,
+  pollSbStommeDiary,
   saveSbStommeDiaryEntry,
 } from "./sbstomme-diary";
 import { getSiteDayWeather } from "./site-diary-actions";
@@ -22,6 +23,7 @@ const mockTx = {
   site: { findFirst: jest.fn() },
   analytics: { findUnique: jest.fn() },
   sitediaryrecords: {
+    aggregate: jest.fn(),
     findFirst: jest.fn(),
     findMany: jest.fn(),
     create: jest.fn(),
@@ -150,6 +152,64 @@ const projectScope = {
   archivedAt: null,
   OR: [{ organizationId: DEIVIDS_ORGANIZATION_ID }, { organizationId: null }],
 };
+
+it("checks the entry totals inside the authorized project before reading another diary snapshot", async () => {
+  const current = { entryCount: 2, entryNumberTotal: 247, canManageTeam: true };
+  jest.mocked(readApprovedProjectActor).mockResolvedValue({
+    organizationId: DEIVIDS_ORGANIZATION_ID,
+    actor: { role: "foreman", siteId: "pilot", userId: "viewer" },
+  });
+  mockTx.sitediaryrecords.aggregate.mockResolvedValueOnce({
+    _count: { _all: 2 },
+    _sum: { diaryNumber: 247 },
+  });
+  await expect(pollSbStommeDiary("pilot", current)).resolves.toBeNull();
+  expect(mockTx.sitediaryrecords.aggregate).toHaveBeenCalledWith({
+    where: projectScope,
+    _count: { _all: true },
+    _sum: { diaryNumber: true },
+  });
+  expect(readSbStommeDiary).not.toHaveBeenCalled();
+
+  mockTx.sitediaryrecords.aggregate.mockResolvedValueOnce({
+    _count: { _all: 3 },
+    _sum: { diaryNumber: 369 },
+  });
+  await expect(pollSbStommeDiary("pilot", current)).resolves.toEqual({
+    snapshot,
+    canManageTeam: true,
+  });
+  expect(readSbStommeDiary).toHaveBeenCalledTimes(1);
+});
+
+it("rejects a diary poll after access is revoked before reading entry totals", async () => {
+  jest.mocked(readApprovedProjectActor).mockResolvedValue(null);
+  await expect(
+    pollSbStommeDiary("pilot", {
+      entryCount: 2,
+      entryNumberTotal: 247,
+      canManageTeam: true,
+    }),
+  ).rejects.toThrow("Nav piekļuves projektam.");
+  expect(mockTx.sitediaryrecords.aggregate).not.toHaveBeenCalled();
+  expect(readSbStommeDiary).not.toHaveBeenCalled();
+});
+
+it("updates the diary controls if a poll viewer now has read-only access", async () => {
+  jest.mocked(readApprovedProjectActor).mockResolvedValue(null);
+  jest.mocked(readSbStommeOwnerAccess).mockResolvedValue({
+    organizationId: DEIVIDS_ORGANIZATION_ID,
+  });
+  await expect(
+    pollSbStommeDiary("pilot", {
+      entryCount: 0,
+      entryNumberTotal: 0,
+      canManageTeam: true,
+    }),
+  ).resolves.toEqual({ snapshot, canManageTeam: false });
+  expect(mockTx.sitediaryrecords.aggregate).not.toHaveBeenCalled();
+});
+
 const record = {
   siteId: "pilot",
   organizationId: DEIVIDS_ORGANIZATION_ID,

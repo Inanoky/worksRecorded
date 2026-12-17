@@ -1,6 +1,6 @@
 # SB Stomme darbu žurnāls un WhatsApp
 
-Piešķirot organizācijai **SB Stomme Construction**, visos tās esošajos un jaunajos projektos atveras **Darbu žurnāls** ar **Forma 2**. Vadītāji pārvalda dalību sadaļā **Komanda**. WhatsApp darba atskaites ir pieejamas darbiniekiem apstiprinātajos projektos. Izvēlnē **Vairāk** var atvērt **Standarta būvdarbu žurnālu**.
+Piešķirot organizācijai **SB Stomme Construction**, atverot projektu vai izvēloties **Darbu žurnāls**, redzams standarta būvdarbu žurnāls. Saite **SB Stomme žurnāls** atver ierakstu apstiprināšanu un sadaļu **Komanda**. **Forma 2** pieejama projekta navigācijā. WhatsApp darba atskaites ir pieejamas darbiniekiem apstiprinātajos projektos.
 
 | Loma | Piešķiršana | Iespējas |
 | --- | --- | --- |
@@ -29,23 +29,26 @@ Pārbaudes aptver žurnāla atvēršanu organizācijas projektos, WhatsApp atska
 | **Labot**, mainot apjomu no 12 uz 10 | Lokālie testi izturēti, tostarp ar izolētu PostgreSQL. Žurnālā saglabājas viens ieraksts ar to pašu numuru, darbinieku un esošajiem fotoattēliem. |
 | **Procentos no plāna** | Pieņemšanas testi izturēti. Izolētā PostgreSQL divos sintētiskos MyOrg projektos 10 % no 1,05 m² un 50 % no 40 m² žurnālā saglabājās kā 0,11 m² un 20 m² ar statusu **Gaida apstiprinājumu**. Pārbaudīti abi atlikumi, kopīgs darbs un labojumi pēc plāna maiņas. |
 | Vadītājs apstiprina darbu, kamēr atvērta labojuma forma | WhatsApp parāda **Ieraksts jau ir apstiprināts. To vairs nevar labot.** Paziņojums parādās arī tad, ja nospiež vecu pogu **Labot**. |
-| MyOrg testa tālrunis | Meta melnraksta maršrutēšanas modelis pārbaudīts. Tālruņa pārbaude gaida servera labojuma izvietošanu. |
+| MyOrg testa tālrunis | Reāla WhatsApp atskaite nonāca SBSTOMME žurnālā ar statusu **Gaida apstiprinājumu**. |
 
 ## Darbu vadītāja pārbaudes statuss
 
 | Pārbaude | Rezultāts |
 | --- | --- |
-| Darbinieka iesniegtā darba apstiprināšana | Lokālie testi izturēti. Apstiprinājums saglabā lietotāju un laiku. Pēc servera atbildes žurnāls atjauno ieraksta statusu un kopsummas. Ja darbs pa šo laiku ir mainījies, žurnāls piedāvā atkārtoti ielādēt datus. |
-| Iesniegtā darba labošana | Lokālie testi izturēti. Saglabāta darbinieka autorība un fotoattēli. Pēc labojuma darbs atkal gaida apstiprinājumu. |
+| Darbinieka iesniegtā darba apstiprināšana | Lokālie testi izturēti. Standarta žurnālā WhatsApp atskaite rāda **Gaida apstiprinājumu**. **Apstiprināt** saglabā vadītāju un laiku, un tabulā uzreiz mainās attiecīgās rindas statuss. Produkcijā standarta žurnālā vēl jāpārbauda. |
+| Iesniegtā darba labošana | Lokālie testi izturēti. **Labot** standarta žurnālā atver SB Stomme redaktoru. Pēc labojuma darbs atkal gaida apstiprinājumu, un saglabājas darbinieka autorība un fotoattēli. |
+| Darbinieka vārds žurnālā un galerijā | Lokālie testi izturēti. SB Stomme žurnālā darbību kolonna ir 200 px plata, un pie darba nosaukuma redzams darbinieka vārds un uzvārds. Projekta un dienas galerijā iesniedzējs redzams pie foto sīktēla un atvērtā attēlā. Fotoattēliem ar trūkstošu autorību redzams **Iesniedzējs nav zināms**. |
+| Laika norma un plānotā stundas izmaksa | **Lokācijas/Darbi → Darbi** var aizpildīt vai notīrīt laika normu stundās uz mērvienību un plānoto izmaksu EUR stundā. Žurnāls tās rāda blakus komentāriem, izmantojot ieraksta Forma 2 pozīciju vai izvēlēto noklusējuma darbu. Lokāli pārbaudīti tukšie lauki un vienādi darbu nosaukumi dažādās pozīcijās. Forma 2 automātiska aizpildīšana ir atvērta. |
 | Labojumu vēsture | Atvērts. Ierakstam saglabā pēdējā labojuma veicēju un laiku. |
 | Vadītāja paša darbs | Lokālie testi izturēti. Poga **Jauns ieraksts** ir tabulas virsrakstā. Darbu izvēlas no Forma 2 vai projekta noklusējuma saraksta, arī projektā, kuram vēl nav Forma 2. |
 | Projekta Forma 2 | Sadaļa atrodas blakus **Darbu žurnālam** un izmanto standarta būvniecības tāmi. Darbu vadītājs var skatīt datus un eksportēt atskaiti. Importēto tāmi var dzēst lietotājs ar apstiprinātu projekta vadītāja lomu šajā projektā. |
 | Atkārtota žurnāla un Forma 2 atvēršana | Lokālie testi izturēti. Tās pašas paneļa sesijas laikā jau ielādēto skatu parāda uzreiz. Pēc 30 sekundēm datus fonā pārbauda, atgriežoties skatā vai pārlūka cilnē. Žurnāla un Forma 2 izmaiņas atjauno saistītos datus. |
+| Jaunu ierakstu ielāde atvērtā žurnālā | Lokālie testi pārbauda **Atjaunot ierakstus** blakus **Jauns ieraksts**, filtru saglabāšanu un jaunu atskaišu parādīšanos. Redzamā cilnē ik pēc 30 sekundēm pārbauda piekļuvi un ierakstu kopsavilkumu. Pilnu žurnālu ielādē, ja mainījies ierakstu kopums vai lietotājs nospiež pogu. |
 | **Kopsavilkums** | Saite uz organizācijas kopsavilkumu projekta navigācijā blakus **Forma 2**. Tā pieejama lietotājiem ar apstiprinātu projekta vadītāja lomu organizācijas projektā vai plūsmu administratora tiesībām savā organizācijā. Secība pārbaudīta datora un mobilajā izvēlnē. |
 | Laikapstākļi pēc darba datuma | Lokālie testi izturēti. Open‑Meteo 2026. gada 15. decembrim atgrieza 24 stundu datus Rīgas testa vietai. |
 | Google Maps ģeozona produkcijā | MyOrg pilotprojekta kartē konstatēta `BillingNotEnabledMapError`. Pārbaudes brīdī projektam nav saglabāta ģeozona vai koordinātu saite. Pēc Google Cloud norēķinu aktivizēšanas jāpārbauda ģeozonas uzzīmēšana un saglabāšana. |
 
-Apstiprināšana, labošana un paša darba ievade ir pieejama apstiprinātajiem darbu un projekta vadītājiem attiecīgajā projektā. Darbu var apstiprināt gan skatā **Ieraksti**, gan atvērtas Forma 2 pozīcijas ierakstu sarakstā.
+Apstiprināšana, labošana un paša darba ievade ir pieejama apstiprinātajiem darbu un projekta vadītājiem attiecīgajā projektā. WhatsApp atskaites var apstiprināt standarta **Darbu žurnālā**, SB Stomme skatā **Ieraksti** un atvērtas Forma 2 pozīcijas ierakstu sarakstā.
 
 Sadaļā **Projekta iestatījumi → Projekta koordinātas laikapstākļiem** var ievadīt un mainīt platumu un garumu. Poga **Ielasīt laikapstākļus** vispirms izmanto saglabāto punktu. Ja ir saglabāta tikai ģeozona, izmanto tās centru. Ja projektam vēl nav atrašanās vietas, ieraksta forma parāda saiti uz iestatījumiem. Laikapstākļus var arī ierakstīt ar roku.
 
@@ -59,7 +62,7 @@ Atveriet savas organizācijas projektu lokālajā izstrādes serverī un izvēli
 
 1. Pirms pārslēgšanas pārbaudiet divu organizācijas projektu sākumskatus.
 2. Sadaļā `/dashboard/admin/flow-configs` piešķiriet testa organizācijai **SB Stomme Construction**. Pārbaudei izvēlieties divus šīs organizācijas projektus.
-3. Abos projektos atveriet **Darbu žurnāls → Komanda** un apstipriniet vienu un to pašu testa darbinieku. Katrā projektā sagatavojiet Forma 2 darba pozīciju un vietu ar atšķirīgu nosaukumu.
+3. Abos projektos pārbaudiet, ka sākumskatā ir standarta žurnāls. Atveriet **SB Stomme žurnāls → Komanda** un apstipriniet vienu un to pašu testa darbinieku. Katrā projektā sagatavojiet Forma 2 darba pozīciju un vietu ar atšķirīgu nosaukumu.
 4. No MyOrg testa numura nosūtiet **Darbs**. Izvēlieties pirmo projektu un iesniedziet atskaiti. Vēlreiz nosūtiet **Darbs** un iesniedziet atskaiti otrajā projektā ar to pašu darba datumu. Pārbaudiet katra projekta darbus, vietas un atsevišķo ierakstu žurnālā. Sadaļā **Mani ieraksti** atveriet vienu atskaiti un pārbaudiet, ka labojuma projekta izvēlnē ir tikai tās projekts. Atsauciet piekļuvi otrajam projektam un pārbaudiet, ka jaunās formas izvēlnē redzams tikai pirmais projekts.
 5. Testa projektā iesniedziet darbu ar fotoattēlu. Atveriet **Mani ieraksti** un samaziniet apjomu. Žurnālā saglabājas viens ieraksts ar to pašu numuru un fotoattēlu. Vēlreiz atveriet labojumu un tikmēr apstipriniet darbu vadītāja skatā. Saglabājot formu, jāparādās statusam **Apstiprināts**.
 6. Vadītāja kontā WhatsApp ierakstiet **Projekts** un izvēlieties testa projektu. Pārbaudiet lomu, pēc tam ar **Projekts** atgriezieties iepriekšējā projektā. Meta tīmekļa āķa adrese paliek nemainīga.
@@ -108,7 +111,7 @@ Kopīgu WhatsApp darbu atpazīst pēc vienādas Forma 2 pozīcijas, darba datuma
 
 ## Darba laiks pa Forma 2 pozīcijām
 
-Atveriet darbu žurnālu un izvēlieties datumu intervālu. Skatā **Pa darbiem** atveriet Forma 2 pozīciju, lai redzētu tās saistītos ierakstus. Skatā **Ieraksti** var atlasīt arī rindas bez Forma 2 piesaistes.
+Atveriet **SB Stomme žurnāls** un izvēlieties datumu intervālu. Skatā **Pa darbiem** atveriet Forma 2 pozīciju, lai redzētu tās saistītos ierakstus. Skatā **Ieraksti** var atlasīt arī rindas bez Forma 2 piesaistes.
 
 Apstiprinātais un gaidošais laiks tiek rādīts pa pozīcijām. Vēsturiskos ilgumus var apskatīt pie ierakstiem. Dienas vai brigādes ilgums kopsummās netiek pieskaitīts darbinieku laikam. Normas salīdzinājumā iekļauj apstiprinātus darbinieku ierakstus, kuru apjoms ir zināms, atbilst pozīcijas mērvienībai un nav ziņots kā kopīgs. Atšķirība ir salīdzināmais faktiskais laiks mīnus apjoms, kas reizināts ar Forma 2 laika normu.
 
@@ -126,9 +129,9 @@ Piekļuvi glabā `SbStommeProjectMember`. Pirms saglabāšanas serveris pārbaud
 
 ## Navigācijas veiktspējas pārbaude
 
-Tests atver projekta A žurnālu, Forma 2, atgriežas žurnālā, atver projekta B žurnālu un tā Forma 2. Pirmajā reizē katram projektam vajag servera apstiprinātu darba skatu. Pārslēgšanās starp abām sadaļām notiek atvērtajā darba skatā. Katram projektam testā ir viens žurnāla un viens Forma 2 datu pieprasījums. Atgriežoties svaigā žurnālā, izmanto sesijā saglabātos datus.
+Tests atver projekta A standarta žurnālu un Forma 2, atgriežas žurnālā, pēc tam atkārto secību projektā B. Pirmajā reizē katram projektam vajag servera apstiprinātu darba skatu. Atgriežoties jau atvērtā žurnālā, saglabājas skatā atlasītie filtri un tabulas dati.
 
-Lokālajā Chromium pārbaudē ar imitētiem datu galapunktiem secībai bija seši lietotnes pieprasījumi. Atgriešanās žurnālā izmantoja jau ielādētos datus. Izolētā PostgreSQL pārbaudē darbojās divi vienas organizācijas projekti, arī projekts ārpus vēsturiskā testa saraksta. Izvietotās lietotnes mērījums gaida aktīvu MyOrg sesiju.
+Lokālais maršrutu tests pārbauda standarta žurnālu divos projektos, atgriešanos pie atlasītajiem ierakstiem un piekļuvi SB Stomme žurnālam. Izvietotās lietotnes mērījums gaida aktīvu MyOrg sesiju.
 
 Pārlūka tests reģistrē katra soļa ielādes laiku un lietotnes pieprasījumus. Palaidiet ar abu testa projektu ID un derīgu MyOrg testa sesiju.
 

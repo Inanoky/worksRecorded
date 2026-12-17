@@ -4,11 +4,13 @@ import { after } from "next/server";
 import { Suspense } from "react";
 import AiWidgetRag from "@/components/ai/AiChatLazy";
 import { ClientFlowDashboard } from "@/components/client-flows/ClientFlowDashboard";
+import { FimaProjectNavigationLink } from "@/components/fima/FimaProjectNavigationLink";
 import { getJoyRideSteps } from "@/components/joyride/JoyRideSteps";
 import TourRunner from "@/components/joyride/TourRunner";
 import { RegisterProjectPage } from "@/components/projects/ProjectRegistration";
 import { withRetainedProjectPage } from "@/components/projects/withRetainedProjectPage";
 import { getWorkspaceRouteContext } from "@/components/projects/workspace-access";
+import SiteDiaryList from "@/components/sitediary/SiteDiaryList";
 import { readAuthorizedConstructionBootstrap } from "@/flows/default-construction/backend/construction-project-bootstrap";
 import {
 	ClearRetainedDiary,
@@ -23,7 +25,6 @@ import {
 	isLocalSbStommePreviewOrganization,
 	readLocalSbStommeDiary,
 } from "@/flows/sbstomme-construction/local-preview";
-import { SbStommeWorkspaceFallback } from "@/flows/sbstomme-construction/SbStommeLoading";
 import { getDashboardBisStatus } from "@/lib/bis/dashboard-status";
 import { normalizeOrganizationLanguage } from "@/lib/dashboard-i18n";
 import {
@@ -221,6 +222,38 @@ async function InvoiceRoute({
 
 const RetainedDashboard = withRetainedProjectPage(InvoiceRoute, "dashboard");
 
+type DashboardPageProps = Parameters<typeof InvoiceRoute>[0] & {
+	searchParams?: Promise<Record<string, string | string[] | undefined>>;
+};
+
+const RetainedSbStommeMainDiary = withRetainedProjectPage(
+	({
+		siteId,
+		organizationLanguage,
+	}: DashboardPageProps & { siteId: string; organizationLanguage: string }) => (
+		<>
+			<div className="flex justify-end px-2 pt-4 sm:px-4">
+				<FimaProjectNavigationLink
+					href={`/dashboard/sites/${siteId}/siteDiary`}
+					className="text-sm font-medium underline underline-offset-4"
+				>
+					{normalizeOrganizationLanguage(organizationLanguage) === "lv"
+						? "SB Stomme žurnāls"
+						: "SB Stomme work diary"}
+				</FimaProjectNavigationLink>
+			</div>
+			<SiteDiaryList
+				siteId={siteId}
+				bisEnabled={false}
+				showRecordIds
+				sbStommeReview
+				organizationLanguage={organizationLanguage}
+			/>
+		</>
+	),
+	"dashboard",
+);
+
 async function StreamedProjectTab({
 	siteId,
 	view,
@@ -248,17 +281,13 @@ async function StreamedProjectTab({
 }
 
 export default async function ProjectDashboard(
-	props: Parameters<typeof InvoiceRoute>[0],
+	props: DashboardPageProps,
 ) {
 	const { siteId } = await props.params;
 	const context = await getWorkspaceRouteContext(siteId);
 	const { descriptor, organizationLanguage } = context;
 	if (descriptor.flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION) {
-		return (
-			<SbStommeWorkspaceFallback view="diary" projectName={descriptor.name}>
-				<SbStommeDiary siteId={siteId} role={descriptor.sbStommeRole} projectName={descriptor.name} />
-			</SbStommeWorkspaceFallback>
-		);
+		return RetainedSbStommeMainDiary({ ...props, siteId, organizationLanguage });
 	}
 	const previewHost = await getLocalSbStommePreviewHost(descriptor);
 	if (previewHost) {
