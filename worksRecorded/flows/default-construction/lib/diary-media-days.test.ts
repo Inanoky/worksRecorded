@@ -43,6 +43,12 @@ it("does not attribute standalone photos to a selected work", () => {
 	).toEqual([]);
 });
 
+it("keeps photos from any selected location", () => {
+	const result = getClientDiaryMediaDays(photos, [], { ...filters, location: ["Floor 1", "Floor 2"] });
+	expect(result.map((day) => day.photoCount)).toEqual([1, 2]);
+	expect(getClientDiaryMediaDays(photos, [], { ...filters, location: ["Floor 2", "Roof"] }).map((day) => day.photoCount)).toEqual([1]);
+});
+
 it("ignores photos without a usable date", () => {
 	expect(
 		getClientDiaryMediaDays(

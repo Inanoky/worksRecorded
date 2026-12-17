@@ -2396,6 +2396,8 @@ type SiteDiaryRecordsPageOptions = SiteDiaryFlowHint & FimaDiaryFilters & {
   pageSize?: number;
   workFilter?: string;
   floorFilter?: string;
+  workFilters?: string[];
+  floorFilters?: string[];
   elementFilter?: string;
   workerFilter?: string;
   keyword?: string;
@@ -2428,6 +2430,15 @@ function normalizeSiteDiaryPageSize(value: unknown) {
 function compactFilterValue(value?: string | null) {
   const trimmed = value?.trim();
   return trimmed && trimmed !== "__ALL__" ? trimmed : null;
+}
+
+function diaryFilterCondition(value?: string, values?: string[]) {
+  if (!Array.isArray(values)) return compactFilterValue(value);
+  const selected = values.flatMap((item) => {
+    const option = typeof item === "string" ? compactFilterValue(item) : null;
+    return option ? [option] : [];
+  });
+  return selected.length ? { in: [...new Set(selected)] } : compactFilterValue(value);
 }
 
 async function loadZtcFilterRates(siteId: string): Promise<ZtcRateProject[]> {
@@ -2505,16 +2516,17 @@ function buildSiteDiaryListWhere(
   const dateFilter = buildSiteDiaryListDateFilter(options);
   if (Object.keys(dateFilter).length > 0) andFilters.push({ Date: dateFilter });
 
-  const workFilter = compactFilterValue(options.workFilter);
-  if (workFilter) {
-    andFilters.push(
-      useZtcRecords
-        ? buildZtcWorkFilterWhere(workFilter)
-        : { Works: workFilter },
-    );
+  if (useZtcRecords) {
+    const work = compactFilterValue(options.workFilter);
+    if (work) andFilters.push(buildZtcWorkFilterWhere(work));
+  } else {
+    const works = diaryFilterCondition(options.workFilter, options.workFilters);
+    if (works) andFilters.push({ Works: works });
   }
-
-  const floorFilter = compactFilterValue(options.floorFilter);
+  const floorFilter = diaryFilterCondition(
+    options.floorFilter,
+    useZtcRecords ? undefined : options.floorFilters,
+  );
   if (floorFilter) andFilters.push({ Location: floorFilter });
 
   const elementFilter = compactFilterValue(options.elementFilter);
@@ -2606,6 +2618,26 @@ export async function getConstructionDiarySnapshot(siteId:string,options:Constru
   const user=await requireUser();
   const access=await requireConstructionProjectAccess(user.id,siteId);
   return readConstructionDiarySnapshot(siteId,access.organizationId,options);
+}
+
+export async function getConstructionDiaryFilterOptions(siteId: string) {
+  const user = await requireUser();
+  const { organizationId } = await requireConstructionProjectAccess(user.id, siteId);
+  const where = { siteId, organizationId, archivedAt: null };
+  const [works, locations] = await Promise.all([
+    prisma.sitediaryrecords.groupBy({
+      by: ["Works"],
+      where: { ...where, Works: { not: null } },
+    }),
+    prisma.sitediaryrecords.groupBy({
+      by: ["Location"],
+      where: { ...where, Location: { not: null } },
+    }),
+  ]);
+  return {
+    works: works.flatMap(({ Works }) => Works?.trim() ? [Works.trim()] : []),
+    locations: locations.flatMap(({ Location }) => Location?.trim() ? [Location.trim()] : []),
+  };
 }
 
 export async function getLimeniDiarySnapshot(siteId: string, options: { ids?: string[]; media?: boolean } = {}) {
@@ -2819,7 +2851,7 @@ export async function getSiteDiaryMediaOnlyDays(
     ],
   };
 
-  const locationFilter = compactFilterValue(options.floorFilter);
+  const locationFilter = diaryFilterCondition(options.floorFilter, options.floorFilters);
   if (locationFilter && !useZtcRecords) {
     photoWhere.Location = locationFilter;
   }

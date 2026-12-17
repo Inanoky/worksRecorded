@@ -22,6 +22,7 @@ const photosUpdateManyMock = jest.fn();
 const photosDeleteMock = jest.fn();
 const bisMaterialFindManyMock = jest.fn();
 const siteDiaryFindManyMock = jest.fn();
+const siteDiaryGroupByMock = jest.fn();
 const siteDiaryFindUniqueMock = jest.fn();
 const siteDiaryFindFirstMock = jest.fn();
 const batchCreateMock = jest.fn();
@@ -75,6 +76,7 @@ jest.mock("@/lib/utils/db", () => ({
       update: updateMock,
       updateMany: updateManyMock,
       findMany: siteDiaryFindManyMock,
+      groupBy: siteDiaryGroupByMock,
       count: siteDiaryCountMock,
       findUnique: siteDiaryFindUniqueMock,
       findFirst: siteDiaryFindFirstMock,
@@ -144,6 +146,7 @@ import {
   copySiteDiaryRecordsToProject,
   copySiteDiaryRecordToDate,
   getConfig,
+  getConstructionDiaryFilterOptions,
   getLimeniDiarySnapshot,
   getPendingSiteDiaryCorrection,
   getPhotosByDate,
@@ -725,6 +728,50 @@ describe("saveSiteDiaryRecord originalAudioUrl", () => {
 		expect(siteDiaryFindManyMock).toHaveBeenCalledWith(expect.objectContaining({ select: expect.objectContaining({ evalMetadata: true }) }));
 		expect(result.rows[0]).toMatchObject({ fimaBisRecords: [{ id: "123", number: "456" }], hasFimaBisReferences: true, fimaCollaboration: { version: 3, status: "needs_changes" } });
 		expect(ztcRecordsFindManyMock).not.toHaveBeenCalled();
+	});
+	it("applies multiple work and location filters to the full diary before paginating and exporting", async () => {
+		siteDiaryFindManyMock.mockResolvedValue([]);
+		siteDiaryCountMock.mockResolvedValue(26);
+		const options = {
+			flowId: "default" as const,
+			workFilters: ["Concrete", "Masonry"],
+			floorFilters: ["Basement", "Floor 2"],
+			page: 2,
+			pageSize: 10,
+		};
+		const where = {
+			siteId: "site-1",
+			archivedAt: null,
+			AND: [{ Works: { in: options.workFilters } }, { Location: { in: options.floorFilters } }],
+		};
+		const page = await getSiteDiaryRecordsPage("site-1", options);
+		expect(page).toMatchObject({ page: 2, totalCount: 26, totalPages: 3 });
+		expect(siteDiaryFindManyMock).toHaveBeenNthCalledWith(1, expect.objectContaining({ where, skip: 10, take: 10 }));
+		expect(siteDiaryCountMock).toHaveBeenCalledWith({ where });
+		await getSitediaryRecordsBySiteIdForExcel("site-1", options);
+		expect(siteDiaryFindManyMock).toHaveBeenNthCalledWith(2, expect.objectContaining({ where }));
+		expect(siteDiaryFindManyMock.mock.calls[1][0]).not.toHaveProperty("take");
+	});
+	it("reads work and location choices across the authorized project's active diary records", async () => {
+		const originalClone = global.structuredClone;
+		global.structuredClone = (value) => JSON.parse(JSON.stringify(value));
+		try {
+			siteFindFirstMock.mockResolvedValueOnce({ id: "site-1", organizationId: "org-1", name: "Construction" });
+			siteDiaryGroupByMock.mockResolvedValueOnce([{ Works: " Concrete " }, { Works: " " }]);
+			siteDiaryGroupByMock.mockResolvedValueOnce([{ Location: "Basement" }]);
+			await expect(getConstructionDiaryFilterOptions("site-1")).resolves.toEqual({
+				works: ["Concrete"],
+				locations: ["Basement"],
+			});
+			const where = { siteId: "site-1", organizationId: "org-1", archivedAt: null };
+			expect(siteDiaryGroupByMock).toHaveBeenNthCalledWith(1, { by: ["Works"], where: { ...where, Works: { not: null } } });
+			expect(siteDiaryGroupByMock).toHaveBeenNthCalledWith(2, { by: ["Location"], where: { ...where, Location: { not: null } } });
+			siteFindFirstMock.mockResolvedValueOnce(null);
+			await expect(getConstructionDiaryFilterOptions("site-other-org")).rejects.toThrow("Project access denied");
+			expect(siteDiaryGroupByMock).toHaveBeenCalledTimes(2);
+		} finally {
+			global.structuredClone = originalClone;
+		}
 	});
 	it("does not insert another note when the source message batch already exists", async () => {
 		batchCreateMock.mockRejectedValueOnce(Object.assign(new Error("Unique constraint failed: sourceMessageId"), { code: "P2002" }));

@@ -17,11 +17,14 @@ export function getClientDiaryMediaDays(
 		dateFrom?: Date | null;
 		dateTo?: Date | null;
 		work: string;
-		location: string;
+		location: string | string[];
 		keyword: string;
 	},
 ) {
 	if (filters.work !== "__ALL__") return [];
+	const locations = typeof filters.location === "string"
+		? filters.location === "__ALL__" ? [] : [filters.location]
+		: filters.location;
 	const records = new Set(recordDates.map((date) => dayKey(new Date(date))));
 	const keyword = filters.keyword.trim().toLowerCase();
 	const days = new Map<
@@ -43,7 +46,7 @@ export function getClientDiaryMediaDays(
 		const text = [photo.Comment, photo.Location].filter(Boolean).join(" ");
 		if (filters.dateFrom && key < dayKey(filters.dateFrom)) continue;
 		if (filters.dateTo && key > dayKey(filters.dateTo)) continue;
-		if (filters.location !== "__ALL__" && photo.Location !== filters.location)
+		if (locations.length && !locations.includes(photo.Location ?? ""))
 			continue;
 		if (keyword && !text.toLowerCase().includes(keyword)) continue;
 		const existing = days.get(key);

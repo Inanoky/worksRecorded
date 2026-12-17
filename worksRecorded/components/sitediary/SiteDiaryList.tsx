@@ -221,6 +221,7 @@ import {
   getSiteDiaryRecordBisUrl,
   getSiteDiaryRecordsPage,
   getLimeniDiarySnapshot,
+  getConstructionDiaryFilterOptions,
   getConstructionDiarySnapshot,
   getSitediaryRecordsBySiteIdForExcel,
   getSiteGalleryAttachments,
@@ -545,35 +546,38 @@ type SearchableFilterSelectOption = {
   label: string;
 };
 
-function SearchableFilterSelect({
-  value,
-  onValueChange,
-  options,
-  allLabel,
-  placeholder,
-  searchPlaceholder,
-  className,
-}: {
-  value: string;
-  onValueChange: (value: string) => void;
+type SearchableFilterSelectProps = {
   options: SearchableFilterSelectOption[];
   allLabel: string;
   placeholder: string;
   searchPlaceholder: string;
   className?: string;
-}) {
+  emptyLabel?: string;
+} & (
+  | { multiple: true; value: string[]; onValueChange: (values: string[]) => void }
+  | { multiple?: false; value: string; onValueChange: (value: string) => void }
+);
+
+function SearchableFilterSelect(props: SearchableFilterSelectProps) {
+  const { options, allLabel, placeholder, searchPlaceholder, className, emptyLabel = "Nav atrasts" } = props;
   const [open, setOpen] = React.useState(false);
   const [search, setSearch] = React.useState("");
   const normalizedSearch = search.trim().toLocaleLowerCase("lv");
   const filteredOptions = options.filter((option) =>
     option.label.toLocaleLowerCase("lv").includes(normalizedSearch),
   );
-  const selectedLabel =
-    value === "__ALL__"
-      ? allLabel
-      : (options.find((option) => option.value === value)?.label ??
-        value ??
-        placeholder);
+  const selected = props.multiple ? props.value : props.value === "__ALL__" ? [] : [props.value];
+  const selectedLabel = selected.map((value) => options.find((option) => option.value === value)?.label ?? value).join(", ");
+  const select = (value: string | null) => {
+    if (props.multiple) {
+      props.onValueChange(value === null ? [] : selected.includes(value)
+        ? selected.filter((item) => item !== value)
+        : [...selected, value]);
+      return;
+    }
+    props.onValueChange(value ?? "__ALL__");
+    setOpen(false);
+  };
 
   return (
     <Popover
@@ -590,6 +594,7 @@ function SearchableFilterSelect({
           size="sm"
           role="combobox"
           aria-expanded={open}
+          aria-label={props.multiple ? placeholder : undefined}
           className={cn(
             "h-9 w-full justify-between text-left font-normal",
             className,
@@ -598,11 +603,15 @@ function SearchableFilterSelect({
           <span
             className={cn(
               "truncate",
-              value === "__ALL__" && "text-muted-foreground",
+              selected.length === 0 && "text-muted-foreground",
             )}
+            title={selectedLabel || undefined}
           >
-            {selectedLabel || placeholder}
+            {selectedLabel || allLabel}
           </span>
+          {props.multiple && selected.length > 1 ? (
+            <Badge variant="secondary" className="ml-auto shrink-0">{selected.length}</Badge>
+          ) : null}
           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
@@ -630,13 +639,11 @@ function SearchableFilterSelect({
           <button
             type="button"
             className="flex w-full min-w-0 items-start gap-2 rounded-sm px-2 py-2 text-left text-sm hover:bg-accent"
-            onClick={() => {
-              onValueChange("__ALL__");
-              setOpen(false);
-            }}
+            aria-pressed={props.multiple ? selected.length === 0 : undefined}
+            onClick={() => select(null)}
           >
             <Check
-              className={`mt-0.5 h-4 w-4 shrink-0 ${value === "__ALL__" ? "opacity-100" : "opacity-0"}`}
+              className={`mt-0.5 h-4 w-4 shrink-0 ${selected.length === 0 ? "opacity-100" : "opacity-0"}`}
             />
             <span className="min-w-0 truncate">{allLabel}</span>
           </button>
@@ -645,14 +652,16 @@ function SearchableFilterSelect({
               key={option.value}
               type="button"
               className="flex w-full min-w-0 items-start gap-2 rounded-sm px-2 py-2 text-left text-sm hover:bg-accent"
-              onClick={() => {
-                onValueChange(option.value);
-                setOpen(false);
-              }}
+              aria-pressed={props.multiple ? selected.includes(option.value) : undefined}
+              onClick={() => select(option.value)}
             >
-              <Check
-                className={`mt-0.5 h-4 w-4 shrink-0 ${value === option.value ? "opacity-100" : "opacity-0"}`}
-              />
+              {props.multiple ? (
+                <span aria-hidden="true" className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-sm border">
+                  {selected.includes(option.value) ? <Check className="size-3" /> : null}
+                </span>
+              ) : (
+                <Check className={`mt-0.5 h-4 w-4 shrink-0 ${selected.includes(option.value) ? "opacity-100" : "opacity-0"}`} />
+              )}
               <span className="min-w-0 whitespace-normal break-words">
                 {option.label}
               </span>
@@ -660,7 +669,7 @@ function SearchableFilterSelect({
           ))}
           {filteredOptions.length === 0 ? (
             <p className="px-3 py-6 text-center text-sm text-muted-foreground">
-              Nav atrasts
+              {emptyLabel}
             </p>
           ) : null}
         </div>
@@ -916,14 +925,20 @@ export default function SiteDiaryCalendar({
   const [loading, setLoading] = React.useState(Boolean(siteId));
   const [olderDaysLoading, setOlderDaysLoading] = React.useState(false);
   const [historyLoadedSiteId, setHistoryLoadedSiteId] = React.useState<string | null>(null);
+  const [historyRequestSiteId, setHistoryRequestSiteId] = React.useState<string | null>(null);
+  const completeDiarySiteId = React.useRef<string | null>(null);
   const [hasLoadedRowsOnce, setHasLoadedRowsOnce] = React.useState(false);
   const [showDelayedListSkeleton, setShowDelayedListSkeleton] =
     React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [dateFrom, setDateFrom] = React.useState<Date | null>(null);
   const [dateTo, setDateTo] = React.useState<Date | null>(null);
-  const [workFilter, setWorkFilter] = React.useState<string>("__ALL__");
-  const [floorFilter, setFloorFilter] = React.useState<string>("__ALL__");
+  const [workFilters, setWorkFilters] = React.useState<string[]>([]);
+  const [floorFilters, setFloorFilters] = React.useState<string[]>([]);
+  const workFilter = workFilters[0] ?? "__ALL__";
+  const floorFilter = floorFilters[0] ?? "__ALL__";
+  const setWorkFilter = React.useCallback((value: string) => setWorkFilters(value === "__ALL__" ? [] : [value]), []);
+  const setFloorFilter = React.useCallback((value: string) => setFloorFilters(value === "__ALL__" ? [] : [value]), []);
   const [elementFilter, setElementFilter] = React.useState<string>("__ALL__");
   const [workerFilter, setWorkerFilter] = React.useState<string>("__ALL__");
   const [keywordFilter, setKeywordFilter] = React.useState<string>("");
@@ -981,6 +996,32 @@ export default function SiteDiaryCalendar({
     (showRecordIds || prodevBisReview) && !fimaDiary && !isZtcFlow;
   const compactDiaryTable = recordIdsEnabled &&
     (prodevBisReview || !defaultMap?.otherSettings?.inlineDiaryPhotos);
+  const multiSelectDiaryFilters = !sbStommeReview && compactDiaryTable &&
+    initialLimeniProject?.settings.organizationId !== LIMENI_ORGANIZATION_ID;
+  const filterNeedsDiaryHistory = multiSelectDiaryFilters && clientDiary && initialLimeniProject?.bootstrap === true &&
+    Boolean(dateFrom || dateTo || workFilters.length || floorFilters.length || keywordFilter.trim());
+  const loadDiaryHistory = siteId !== null && historyRequestSiteId === siteId;
+  React.useEffect(() => {
+    if (siteId && filterNeedsDiaryHistory && historyLoadedSiteId !== siteId) setHistoryRequestSiteId(siteId);
+  }, [siteId, filterNeedsDiaryHistory, historyLoadedSiteId]);
+  const [constructionFilterOptions, setConstructionFilterOptions] = React.useState<{
+    siteId: string;
+    options: Awaited<ReturnType<typeof getConstructionDiaryFilterOptions>>;
+  } | null>(null);
+  const loadConstructionFilterOptions = active && multiSelectDiaryFilters && configSiteId === siteId &&
+    (!clientDiary || (initialLimeniProject?.bootstrap === true && historyLoadedSiteId !== siteId));
+  React.useEffect(() => {
+    if (!siteId || !loadConstructionFilterOptions) return;
+    let cancelled = false;
+    void getConstructionDiaryFilterOptions(siteId)
+      .then((options) => {
+        if (!cancelled) setConstructionFilterOptions({ siteId, options });
+      })
+      .catch(() => {
+        if (!cancelled) toast.error(language === "lv" ? "Neizdevās ielādēt visus projekta filtrus." : "Could not load all project filter options.");
+      });
+    return () => { cancelled = true; };
+  }, [siteId, language, optionsRevision, loadConstructionFilterOptions]);
   const bisReviewColumns = prodevBisReview ? ["ProdevBisReview"] : undefined;
   const canSendToBis = (row: DiaryRow) =>
     !prodevBisReview || (
@@ -1576,8 +1617,8 @@ export default function SiteDiaryCalendar({
     organizationLanguage,
     refreshKey: rows,
     optionsRevision,
-    locationFilter: floorFilter,
-    workFilter,
+    locationFilter: floorFilters.length === 1 ? floorFilter : "__ALL__",
+    workFilter: workFilters.length === 1 ? workFilter : "__ALL__",
     setViewMode,
     setLocationFilter: setFloorFilter,
     setWorkFilter,
@@ -1664,7 +1705,7 @@ export default function SiteDiaryCalendar({
   const remoteQueryKey = JSON.stringify(clientDiary || isZtcSite ? {} : {
     dateFrom: dateFrom ? toLocalDateKey(dateFrom) : undefined,
     dateTo: dateTo ? toLocalDateKey(dateTo) : undefined,
-    workFilter, floorFilter,
+    ...(multiSelectDiaryFilters ? { workFilters, floorFilters } : { workFilter, floorFilter }),
     elementFilter: isZtcSite ? elementFilter : undefined,
     workerFilter: isZtcSite ? workerFilter : undefined,
     keyword: keywordFilter, page: listPage,
@@ -1707,8 +1748,14 @@ export default function SiteDiaryCalendar({
       if (clientDiary) {
         const seed = limeniProjectSeed.current;
         const readSnapshot = seed && seed.settings.organizationId !== LIMENI_ORGANIZATION_ID ? getConstructionDiarySnapshot : getLimeniDiarySnapshot;
-        const result = options?.useCache && seed?.settings.siteId === siteId ? seed.diary : await readSnapshot(siteId);
+        const cachedDiary = options?.useCache && seed?.settings.siteId === siteId &&
+          (!seed.bootstrap || (!loadDiaryHistory && completeDiarySiteId.current !== siteId)) ? seed : null;
+        const result = cachedDiary ? cachedDiary.diary : await readSnapshot(siteId);
         if (diaryRowsRequestRef.current !== requestId) return result.rows;
+        if (!cachedDiary?.bootstrap) {
+          completeDiarySiteId.current = siteId;
+          setHistoryLoadedSiteId(siteId);
+        }
         diaryLastLoaded.current = Date.now();
         setRows(result.rows);
         setClientMediaPhotos(result.mediaPhotos);
@@ -1722,7 +1769,7 @@ export default function SiteDiaryCalendar({
         ...remoteFilters,
       };
       const canShowMediaOnlyDays =
-        remoteFilters.workFilter === "__ALL__" &&
+        !remoteFilters.workFilters?.length && (!remoteFilters.workFilter || remoteFilters.workFilter === "__ALL__") &&
         (!isZtcSite || remoteFilters.elementFilter === "__ALL__") &&
         (!isZtcSite || remoteFilters.workerFilter === "__ALL__") &&
         (!isZtcSite || remoteFilters.floorFilter === "__ALL__");
@@ -1812,6 +1859,7 @@ export default function SiteDiaryCalendar({
     [
       bisUiEnabled,
       clientDiary,
+      loadDiaryHistory,
       remoteQueryKey,
       isZtcSite,
       siteDiaryFlowId,
@@ -1893,8 +1941,13 @@ export default function SiteDiaryCalendar({
     setRows(current => mergeDiaryEditChanges(current, acknowledged));
     onFimaRowsChange?.(acknowledged.rows as unknown as ConstructionDiaryListRow[], acknowledged.deletedIds);
     reloadFilledDays();
-    if (!clientDiary && !fimaClientData) void refreshRowsWithBisSync({ skipSync: true }).catch(() => {});
-  }, [diarySaveSnapshot.revision, diarySaveSnapshot.confirmed, diarySaveSnapshot.confirmedRevisions, clientDiary, reloadFilledDays, refreshRowsWithBisSync, onFimaRowsChange, fimaClientData]);
+    const awaitingHistory = loadDiaryHistory && completeDiarySiteId.current !== siteId;
+    if (awaitingHistory || (!clientDiary && !fimaClientData)) {
+      void refreshRowsWithBisSync({ skipSync: true }).catch((error) => {
+        if (awaitingHistory) setError(error instanceof Error ? error.message : language === "lv" ? "Neizdevās ielādēt vecākus ierakstus." : "Could not load older records.");
+      });
+    }
+  }, [diarySaveSnapshot.revision, diarySaveSnapshot.confirmed, diarySaveSnapshot.confirmedRevisions, clientDiary, reloadFilledDays, refreshRowsWithBisSync, onFimaRowsChange, fimaClientData, loadDiaryHistory, siteId, language]);
   React.useEffect(() => {
     const reload = () => { void refreshRowsWithBisSync({ skipSync: true }).catch(() => {}); };
     window.addEventListener("construction-diary-queue-discarded", reload);
@@ -1907,8 +1960,8 @@ export default function SiteDiaryCalendar({
   }, [
     dateFrom,
     dateTo,
-    workFilter,
-    floorFilter,
+    workFilters,
+    floorFilters,
     elementFilter,
     workerFilter,
     keywordFilter,
@@ -2155,6 +2208,9 @@ export default function SiteDiaryCalendar({
   const hasRecords = rows.length > 0;
   const GALLERY_PAGE_SIZE = 20;
 
+  const projectFilterOptions = constructionFilterOptions?.siteId === siteId &&
+    (!clientDiary || historyLoadedSiteId !== siteId) ? constructionFilterOptions.options : null;
+
   // Works filter options
   const pageWorksOptions = React.useMemo(() => {
     const set = new Set<string>();
@@ -2185,9 +2241,12 @@ export default function SiteDiaryCalendar({
     () => {
       if (isZtcSite) return ztcFilterOptions.works;
       if (fimaDiary) return withSelectedOption(fimaFilterOptions?.works ?? pageWorksOptions, workFilter);
+      if (multiSelectDiaryFilters) return sortDefaultConstructionSiteDiaryWorks([...new Set([
+        ...(projectFilterOptions?.works ?? []), ...pageWorksOptions, ...workFilters,
+      ])]);
       return pageWorksOptions;
     },
-    [isZtcSite, fimaDiary, fimaFilterOptions, pageWorksOptions, workFilter, ztcFilterOptions.works],
+    [isZtcSite, fimaDiary, fimaFilterOptions, pageWorksOptions, multiSelectDiaryFilters, projectFilterOptions, workFilter, workFilters, ztcFilterOptions.works],
   );
   const groupedWorksOptions = React.useMemo(
     () => groupDefaultConstructionSiteDiaryWorks(worksOptions, (work) => work),
@@ -2219,9 +2278,12 @@ export default function SiteDiaryCalendar({
     () => {
       if (isZtcSite) return withSelectedOption(ztcFilterOptions.projects, floorFilter);
       if (fimaDiary) return withSelectedOption(fimaFilterOptions?.locations ?? pageFloorOptions, floorFilter);
+      if (multiSelectDiaryFilters) return [...new Set([
+        ...(projectFilterOptions?.locations ?? []), ...pageFloorOptions, ...floorFilters,
+      ])].sort((a, b) => a.localeCompare(b, dateLocale));
       return pageFloorOptions;
     },
-    [floorFilter, isZtcSite, fimaDiary, fimaFilterOptions, pageFloorOptions, ztcFilterOptions.projects],
+    [floorFilter, floorFilters, isZtcSite, fimaDiary, fimaFilterOptions, pageFloorOptions, multiSelectDiaryFilters, projectFilterOptions, dateLocale, ztcFilterOptions.projects],
   );
 
   const pageElementOptions = React.useMemo(() => {
@@ -2294,14 +2356,12 @@ export default function SiteDiaryCalendar({
       if (startMs !== null && t < startMs) return false;
       if (endMs !== null && t > endMs) return false;
 
-      if (
-        workFilter !== "__ALL__" &&
-        !ztcRowMatchesConfiguredWorkFilter(r, workFilter, ztc.defaultRates)
-      )
-        return false;
-
-      if (floorFilter !== "__ALL__") {
-        if (!r.Location || r.Location !== floorFilter) return false;
+      if (multiSelectDiaryFilters) {
+        if (workFilters.length && !workFilters.includes(String(r.Works ?? "").trim())) return false;
+        if (floorFilters.length && !floorFilters.includes(String(r.Location ?? "").trim())) return false;
+      } else {
+        if (workFilter !== "__ALL__" && !ztcRowMatchesConfiguredWorkFilter(r, workFilter, ztc.defaultRates)) return false;
+        if (floorFilter !== "__ALL__" && r.Location !== floorFilter) return false;
       }
 
       if (isZtcSite && elementFilter !== "__ALL__") {
@@ -2320,8 +2380,11 @@ export default function SiteDiaryCalendar({
     rows,
     dateFrom,
     dateTo,
+    multiSelectDiaryFilters,
     workFilter,
+    workFilters,
     floorFilter,
+    floorFilters,
     elementFilter,
     workerFilter,
     isZtcSite,
@@ -2349,9 +2412,9 @@ export default function SiteDiaryCalendar({
       ? (ztcWorkspace.data?.mediaOnlyDays ?? []).filter(day => (!dateFrom || day.key >= toLocalDateKey(dateFrom)) && (!dateTo || day.key <= toLocalDateKey(dateTo)))
       : [])
     : clientDiary
-    ? getClientDiaryMediaDays(clientMediaPhotos, filteredRows.filter(row => diaryRowMatchesKeyword(row, keywordFilter)).map(row => row.Date), { dateFrom, dateTo, work: workFilter, location: floorFilter, keyword: keywordFilter })
+    ? getClientDiaryMediaDays(clientMediaPhotos, filteredRows.filter(row => diaryRowMatchesKeyword(row, keywordFilter)).map(row => row.Date), { dateFrom, dateTo, work: workFilter, location: multiSelectDiaryFilters ? floorFilters : floorFilter, keyword: keywordFilter })
     : serverMediaOnlyDays,
-    [isZtcSite, ztcWorkspace.data, elementFilter, workerFilter, clientDiary, clientMediaPhotos, filteredRows, keywordFilter, dateFrom, dateTo, workFilter, floorFilter, serverMediaOnlyDays]);
+    [isZtcSite, ztcWorkspace.data, elementFilter, workerFilter, clientDiary, clientMediaPhotos, filteredRows, keywordFilter, dateFrom, dateTo, workFilter, floorFilter, floorFilters, multiSelectDiaryFilters, serverMediaOnlyDays]);
 
   // Group filtered rows by day
   const dayGroups: DayGroup[] = React.useMemo(() => {
@@ -2423,8 +2486,8 @@ export default function SiteDiaryCalendar({
   const visiblePlanRows = planner.diaryRows.filter((row) =>
     (!dateFrom || row.date >= toLocalDateKey(dateFrom)) &&
     (!dateTo || row.date <= toLocalDateKey(dateTo)) &&
-    (workFilter === "__ALL__" || row.plan?.work === workFilter) &&
-    (floorFilter === "__ALL__" || row.location === floorFilter) &&
+    (!workFilters.length || workFilters.includes(row.plan?.work ?? "")) &&
+    (!floorFilters.length || floorFilters.includes(row.location ?? "")) &&
     (!keywordFilter.trim() || `${row.plan?.work} ${row.location} ${row.unit}`.toLowerCase().includes(keywordFilter.trim().toLowerCase()))
   );
   const planByRecordId = React.useMemo(() => {
@@ -2435,7 +2498,7 @@ export default function SiteDiaryCalendar({
 
   const allKeywordMatchedDayGroups: DayGroup[] = React.useMemo(() => {
     const normalizedKeyword = keywordFilter.trim().toLowerCase();
-    const recordGroups = !normalizedKeyword || fimaDiary
+    const recordGroups = !normalizedKeyword || fimaDiary || (multiSelectDiaryFilters && !clientDiary)
       ? dayGroups
       : dayGroups
           .map((group) => ({
@@ -2471,9 +2534,9 @@ export default function SiteDiaryCalendar({
     return combinedGroups.sort(
       (a, b) => b.date.getTime() - a.date.getTime(),
     );
-  }, [dayGroups, keywordFilter, mediaOnlyDayGroups, beginHours.enabled, beginHours.days, beginHours.diaryDates, listPage, workFilter, floorFilter, dateFrom, dateTo, isZtcSite, fimaDiary, planner.show, visiblePlanRows]);
+  }, [dayGroups, keywordFilter, mediaOnlyDayGroups, beginHours.enabled, beginHours.days, beginHours.diaryDates, listPage, workFilter, floorFilter, dateFrom, dateTo, isZtcSite, fimaDiary, multiSelectDiaryFilters, clientDiary, planner.show, visiblePlanRows]);
 
-  const clientPagination = useDiaryDayPagination(allKeywordMatchedDayGroups, JSON.stringify([siteId, dateFrom, dateTo, workFilter, floorFilter, keywordFilter, planner.show]), undefined, constructionClientDiary ? 3 : undefined);
+  const clientPagination = useDiaryDayPagination(allKeywordMatchedDayGroups, JSON.stringify([siteId, dateFrom, dateTo, workFilters, floorFilters, keywordFilter, planner.show]), undefined, constructionClientDiary ? 3 : undefined);
   const clientPaginationRecordCount = React.useMemo(
     () => allKeywordMatchedDayGroups.reduce((total, group) => total + group.rows.length, 0),
     [allKeywordMatchedDayGroups],
@@ -2505,7 +2568,7 @@ export default function SiteDiaryCalendar({
   const imagesPreloading = clientDiary && (diarySnapshotSiteId !== siteId || (!constructionClientDiary && !limeniClientDiary && pageImagesLoading));
   useProjectPreparationStep(siteId ?? "", "settings", configSiteId === siteId, !!error);
   useProjectPreparationStep(siteId ?? "", "diary", hasLoadedRowsOnce && !imagesPreloading, !!error);
-  const showInitialListSkeleton = ((loading && !hasLoadedRowsOnce) || imagesPreloading) && !error;
+  const showInitialListSkeleton = ((loading && !hasLoadedRowsOnce) || imagesPreloading || (filterNeedsDiaryHistory && historyLoadedSiteId !== siteId)) && !error;
   const showUpdatingListSkeleton =
     loading && hasLoadedRowsOnce && showDelayedListSkeleton && !error;
 
@@ -2749,12 +2812,12 @@ export default function SiteDiaryCalendar({
       flowId: siteDiaryFlowId,
       dateFrom: dateFrom ? toLocalDateKey(dateFrom) : undefined,
       dateTo: dateTo ? toLocalDateKey(dateTo) : undefined,
-      workFilter,
-      floorFilter,
+      ...(multiSelectDiaryFilters ? { workFilters, floorFilters } : { workFilter, floorFilter }),
       elementFilter: isZtcSite ? elementFilter : undefined,
       workerFilter: isZtcSite ? workerFilter : undefined,
       keyword: keywordFilter || undefined,
     })) as DiaryRow[];
+    if (multiSelectDiaryFilters) return allRows;
     const normalizedKeyword = keywordFilter.trim().toLowerCase();
     return allRows.filter((row) => {
       if (
@@ -2784,12 +2847,15 @@ export default function SiteDiaryCalendar({
     dateTo,
     elementFilter,
     floorFilter,
+    floorFilters,
     isZtcSite,
     keywordFilter,
     siteDiaryFlowId,
     siteId,
     ztc.defaultRates,
     workFilter,
+    workFilters,
+    multiSelectDiaryFilters,
     workerFilter,
     fimaDiary,
     fimaFilters,
@@ -4262,6 +4328,31 @@ export default function SiteDiaryCalendar({
                           placeholder="Darbi"
                           searchPlaceholder="Meklēt darbu..."
                           className="sm:w-[190px]"
+                        />
+                      </>
+                    ) : multiSelectDiaryFilters ? (
+                      <>
+                        <SearchableFilterSelect
+                          multiple
+                          value={workFilters}
+                          onValueChange={(values) => { setWorkFilters(values); setListPage(1); }}
+                          options={worksOptions.map((value) => ({ value, label: value }))}
+                          allLabel={t.allWorks}
+                          placeholder={t.filterByWorks}
+                          searchPlaceholder={language === "lv" ? "Meklēt darbu…" : "Search work…"}
+                          emptyLabel={language === "lv" ? "Nav atrasts" : "No matches"}
+                          className="sm:w-[220px]"
+                        />
+                        <SearchableFilterSelect
+                          multiple
+                          value={floorFilters}
+                          onValueChange={(values) => { setFloorFilters(values); setListPage(1); }}
+                          options={floorOptions.map((value) => ({ value, label: value }))}
+                          allLabel={t.allFloorsLocations}
+                          placeholder={t.filterByFloorLocation}
+                          searchPlaceholder={language === "lv" ? "Meklēt lokāciju…" : "Search location…"}
+                          emptyLabel={language === "lv" ? "Nav atrasts" : "No matches"}
+                          className="sm:w-[200px]"
                         />
                       </>
                     ) : (
