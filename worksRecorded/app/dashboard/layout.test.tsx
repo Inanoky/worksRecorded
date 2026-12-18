@@ -84,6 +84,14 @@ jest.mock("@/components/fima/FimaProjectProvider", () => ({
 		<>{children}</>
 	),
 }));
+jest.mock(
+	"@/flows/default-construction/frontend/CachedLimeniProjectComparison",
+	() => ({
+		CachedLimeniProjectComparison: ({ scope }: { scope: string }) => (
+			<div data-testid="limeni-comparison" data-scope={scope} />
+		),
+	}),
+);
 jest.mock("@/components/projects/ProjectWorkspaces", () => ({
 	ProjectWorkspaceProvider: ({ children }: { children: React.ReactNode }) => (
 		<>{children}</>
@@ -231,6 +239,7 @@ describe("DashboardLayout project visibility", () => {
 				"Hidden project",
 			);
 		}
+		expect(screen.queryByTestId("limeni-comparison")).not.toBeInTheDocument();
 		expect(
 			screen.queryByRole("img", { name: "Līmenī" }),
 		).not.toBeInTheDocument();
@@ -307,6 +316,10 @@ describe("DashboardLayout project visibility", () => {
 		).toBeInTheDocument();
 		expect(screen.getByRole("img", { name: "Līmenī" })).toBeInTheDocument();
 		expect(screen.getByText("business suite")).toBeInTheDocument();
+		expect(screen.getByTestId("limeni-comparison")).toHaveAttribute(
+			"data-scope",
+			`user-1:${LIMENI_ORGANIZATION_ID}`,
+		);
 		expect(container.querySelector(".limeni-suite")).not.toBeNull();
 		expect(document.documentElement.dataset.limeniSuite).toBe("true");
 		expect(document.documentElement.dataset.fimaSuite).toBeUndefined();
@@ -317,10 +330,14 @@ describe("DashboardLayout project visibility", () => {
 
 	it("does not apply Limeni branding to another organization viewing a Limeni project", async () => {
 		setDashboardAccount("org-1", "Līmenī");
+		mockResolveFlowModuleKeyForRuntime.mockResolvedValue(
+			"default-construction",
+		);
 		mockSiteFindMany.mockResolvedValue([
 			{ ...projects[0], organizationId: LIMENI_ORGANIZATION_ID },
 		]);
 		render(await DashboardLayout({ children: <div>Page</div> }));
+		expect(screen.queryByTestId("limeni-comparison")).not.toBeInTheDocument();
 		expect(
 			screen.queryByRole("img", { name: "Līmenī" }),
 		).not.toBeInTheDocument();

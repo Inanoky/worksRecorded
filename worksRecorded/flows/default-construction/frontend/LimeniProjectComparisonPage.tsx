@@ -54,10 +54,12 @@ type DataCoverageFilter = "all" | "complete" | "partial";
 export function LimeniProjectComparisonPage({
 	data,
 	refreshing,
+	checkedAt,
 	onRefresh,
 }: {
 	data: LimeniProjectComparisonData;
 	refreshing: boolean;
+	checkedAt?: number;
 	onRefresh: () => void;
 }) {
 	const benchmarkSliderId = useId();
@@ -73,8 +75,6 @@ export function LimeniProjectComparisonPage({
 		detail && detailProject
 			? (detailProject.works[detail.group]?.incompleteRecords ?? [])
 			: [];
-	const [selectedGroup, setSelectedGroup] =
-		useState<LimeniComparisonGroup | null>(null);
 	const [projectIds, setProjectIds] = useState<ReadonlySet<string>>(
 		() => new Set(),
 	);
@@ -89,15 +89,17 @@ export function LimeniProjectComparisonPage({
 			return next;
 		});
 	}
-	const group =
-		selectedGroup ??
-		[...limeniComparisonGroupIds].sort((a, b) => {
-			const count = (id: LimeniComparisonGroup) =>
-				data.projects.filter(
-					(project) => limeniWorkCostPerSquareMetre(project.works[id]) !== null,
-				).length;
-			return count(b) - count(a);
-		})[0];
+	const [group, setSelectedGroup] = useState<LimeniComparisonGroup>(
+		() =>
+			[...limeniComparisonGroupIds].sort((a, b) => {
+				const count = (id: LimeniComparisonGroup) =>
+					data.projects.filter(
+						(project) =>
+							limeniWorkCostPerSquareMetre(project.works[id]) !== null,
+					).length;
+				return count(b) - count(a);
+			})[0],
+	);
 	const rows = data.projects
 		.map((project) => {
 			const work = project.works[group];
@@ -161,13 +163,31 @@ export function LimeniProjectComparisonPage({
 						izmaksas par faktisko m² projektos bez tāmes.
 					</p>
 				</div>
-				<Button variant="outline" disabled={refreshing} onClick={onRefresh}>
-					<RefreshCw
-						aria-hidden="true"
-						className={cn(refreshing && "motion-safe:animate-spin")}
-					/>
-					{refreshing ? "Atjauno…" : "Atjaunot"}
-				</Button>
+				<div className="flex items-center gap-3">
+					{checkedAt !== undefined && (
+						<time
+							className="text-xs text-muted-foreground"
+							dateTime={new Date(checkedAt).toISOString()}
+						>
+							Atjaunots{" "}
+							{date.format(checkedAt) === date.format(Date.now())
+								? ""
+								: `${date.format(checkedAt)} `}
+							{new Date(checkedAt).toLocaleTimeString("lv-LV", {
+								hour: "2-digit",
+								minute: "2-digit",
+								timeZone: "Europe/Riga",
+							})}
+						</time>
+					)}
+					<Button variant="outline" disabled={refreshing} onClick={onRefresh}>
+						<RefreshCw
+							aria-hidden="true"
+							className={cn(refreshing && "motion-safe:animate-spin")}
+						/>
+						{refreshing ? "Atjauno…" : "Atjaunot"}
+					</Button>
+				</div>
 			</header>
 			{rows.length ? (
 				<>
