@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { getWorkspaceRouteContext } from "@/components/projects/workspace-access";
 import SiteDiaryList from "@/components/sitediary/SiteDiaryList";
 import { getLocalSbStommePreviewHost } from "@/flows/sbstomme-construction/local-preview";
+import { SbStommeTeamLink } from "@/flows/sbstomme-construction/SbStommeTeamLink";
 import { resolveFlowModuleKeyForRuntime } from "@/lib/flows/resolve-flow-module-server";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 
@@ -28,7 +29,7 @@ export default async function LegacyDiaryPage({
 
   return (
     <>
-      <div className="px-2 pt-4 sm:px-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-2 pt-4 sm:px-4">
         <Link
           href={`/dashboard/sites/${siteId}/dashboard`}
           className="inline-flex items-center gap-2 text-sm font-medium underline-offset-4 hover:underline"
@@ -36,6 +37,12 @@ export default async function LegacyDiaryPage({
           <ArrowLeft className="size-4" aria-hidden="true" />
           Atpakaļ uz darbu žurnālu
         </Link>
+        {sbStommeReview && descriptor.sbStommeRole ? (
+          <SbStommeTeamLink
+            siteId={siteId}
+            organizationLanguage={organizationLanguage}
+          />
+        ) : null}
       </div>
       <SiteDiaryList
         siteId={siteId}

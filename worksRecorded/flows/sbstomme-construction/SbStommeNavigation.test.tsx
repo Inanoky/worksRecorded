@@ -122,7 +122,7 @@ function projectDescriptor(siteId: string): WorkspaceDescriptor {
     organizationId: "myorg",
     name: `MyOrg ${siteId.toUpperCase()}`,
     flowModuleKey: "sbstomme-construction",
-    sbStommeRole: "project_manager",
+    sbStommeRole: siteId === "read-only" ? undefined : "project_manager",
   };
 }
 const steps = [
@@ -139,6 +139,14 @@ it("enables WhatsApp reviews when opening the legacy diary link directly", async
 
   expect(screen.getByRole("heading", { name: "Standarta žurnāls a" })).toBeVisible();
   expect(screen.getByText("WhatsApp apstiprinājumi")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Komanda" })).toHaveAttribute(
+    "href", "/dashboard/sites/a/settings?section=team",
+  );
+});
+
+it("keeps the team link hidden for read-only access to the project diary", async () => {
+  render(await LegacyDiaryPage({ params: Promise.resolve({ siteId: "read-only" }) }));
+  expect(screen.queryByRole("link", { name: "Komanda" })).not.toBeInTheDocument();
 });
 
 function Navigator({
@@ -234,6 +242,9 @@ it("opens and retains the standard diary as the main view and keeps the SB Stomm
     expect(screen.getByRole("link", { name: "SB Stomme žurnāls" })).toHaveAttribute(
       "href",
       "/dashboard/sites/a/siteDiary",
+    );
+    expect(screen.getByRole("link", { name: "Komanda" })).toHaveAttribute(
+      "href", "/dashboard/sites/a/settings?section=team",
     );
     expect(diary).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Atlasīt ierakstus" }));

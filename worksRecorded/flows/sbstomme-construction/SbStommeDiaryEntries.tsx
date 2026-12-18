@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import type { DiaryEntry, DiaryTask } from "./diary-analysis";
 import { diaryChangeLabel, diaryChangeValue } from "./diary-change-display";
 import { formatAmount, formatDiaryDate, formatDuration } from "./diary-format";
+import { SbStommeReportPhotos } from "./SbStommeReportPhotos";
 
 const batchSize = 25;
 const editedTime = new Intl.DateTimeFormat("lv-LV", {
@@ -113,21 +114,11 @@ export function SbStommeDiaryEntries({
                       </p>
                     )}
                     {entry.photoUrls?.length ? (
-                      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
-                        {entry.photoUrls.map((url, index) => (
-                          <a
-                            key={url}
-                            href={url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-xs underline underline-offset-2"
-                          >
-                            {entry.photoUrls?.length === 1
-                              ? "Foto"
-                              : `Foto ${index + 1}`}
-                          </a>
-                        ))}
-                      </div>
+                      <SbStommeReportPhotos
+                        photos={entry.photoUrls}
+                        author={entry.workerName}
+                        className="mt-2"
+                      />
                     ) : null}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">

@@ -859,22 +859,41 @@ it("keeps the active summary in the selected project and switches to an availabl
 	).toHaveAttribute("href", "/dashboard/sites/summary-ordinary/dashboard");
 });
 
-it("keeps the active organization summary accessible in the lower navigation without a selected project", () => {
-	mockPathname = "/dashboard/owner";
-	const navigationOptions = {
-		organizationLanguage: "lv",
-		canAccessSbStommeOwner: true,
-	};
-	render(
-		<ProjectProvider userId="sb-owner-no-project">
-			<DashboardProjectNavigation {...navigationOptions} />
-		</ProjectProvider>,
-	);
-	const summary = screen.getByRole("link", { name: "Kopsavilkums" });
-	expect(summary).toHaveAttribute("href", "/dashboard/owner");
-	expect(summary).toHaveAttribute("aria-current", "page");
-	expect(screen.queryByRole("link", { name: "Forma 2" })).toBeNull();
-});
+it.each([
+	"/dashboard",
+	"/dashboard/sites",
+	"/dashboard/settings",
+	"/dashboard/owner",
+])(
+	"hides the organization summary outside project routes (%s)",
+	async (pathname) => {
+		mockPathname = pathname;
+		seedProject("sb-owner-no-project", "summary-pilot", "SB Stomme");
+		const navigationOptions = {
+			organizationLanguage: "lv",
+			canAccessSbStommeOwner: true,
+			flowModuleKey: FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION,
+		};
+		render(
+			<ProjectProvider userId="sb-owner-no-project">
+				<nav aria-label="Projekta navigācija">
+					<DashboardProjectNavigation {...navigationOptions} />
+				</nav>
+				<MobileMenu {...navigationOptions} />
+			</ProjectProvider>,
+		);
+		const desktop = within(
+			screen.getByRole("navigation", { name: "Projekta navigācija" }),
+		);
+		expect(desktop.queryByRole("link", { name: "Kopsavilkums" })).toBeNull();
+		expect(desktop.queryByRole("link", { name: "Forma 2" })).toBeNull();
+		await userEvent
+			.setup()
+			.click(screen.getByRole("button", { name: "Darba vide" }));
+		expect(screen.queryByRole("menuitem", { name: "Kopsavilkums" })).toBeNull();
+		expect(screen.queryByRole("menuitem", { name: "Forma 2" })).toBeNull();
+	},
+);
 
 it.each([true, false])(
 	"places the organization summary after Forma 2 in mobile project navigation for the approved role (%s)",

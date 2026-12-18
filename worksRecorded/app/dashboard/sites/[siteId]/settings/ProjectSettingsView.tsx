@@ -2,7 +2,7 @@
 
 import { ChevronLeft } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { DashboardSettingsLink } from "@/components/dashboard/DashboardSettingsLink";
 import { getJoyRideSteps } from "@/components/joyride/JoyRideSteps";
 import TourRunner from "@/components/joyride/TourRunner";
@@ -22,6 +22,7 @@ import {
 	CardHeader,
 	CardTitle,
 } from "@/components/ui/card";
+import { SbStommeAccess } from "@/flows/sbstomme-construction/SbStommeAccess";
 import { getSiteSettingsMessages } from "@/lib/dashboard-i18n";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import type { ProjectSettingsData } from "./load-settings";
@@ -45,6 +46,15 @@ export function ProjectSettingsView({
 	const t = getSiteSettingsMessages(organizationLanguage);
 	const search = useSearchParams();
 	const visible = useWorkspaceVisible();
+	const teamSection = useRef<HTMLDivElement>(null);
+	const openTeam = search.get("section") === "team";
+	useEffect(() => {
+		if (!visible || !data.showSbStommeTeam || !openTeam) return;
+		const frame = requestAnimationFrame(() => {
+			teamSection.current?.scrollIntoView({ block: "start" });
+		});
+		return () => cancelAnimationFrame(frame);
+	}, [data.showSbStommeTeam, openTeam, visible]);
 	useEffect(() => {
 		if (!visible || !data.showVisualPlanningContacts) return;
 		const anchor = `whatsapp-groups-${siteId}`;
@@ -149,6 +159,15 @@ export function ProjectSettingsView({
 					hideSiteArea={data.hideSiteAreaSettings}
 				/>
 			</div>
+			{data.showSbStommeTeam ? (
+				<Card ref={teamSection} className="mt-6 scroll-mt-24">
+					<SbStommeAccess
+						siteId={siteId}
+						organizationLanguage={organizationLanguage}
+						inSettings
+					/>
+				</Card>
+			) : null}
 			{data.showVisualPlanningContacts ? (
 				<div className="flex flex-col gap-6">
 					<VisualPlanningContactsCard

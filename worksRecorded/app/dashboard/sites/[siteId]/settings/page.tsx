@@ -7,6 +7,7 @@ async function SettingsSiteRoute({
 	params,
 }: {
 	params: Promise<{ siteId: string }>;
+	searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
 	const { siteId } = await params;
 	const workspace = await getWorkspaceAccess(siteId);

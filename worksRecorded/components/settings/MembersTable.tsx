@@ -181,7 +181,7 @@ const PatchSchema = z.object({
 export function MembersTable({
   data,
   pageSize,
-  userid: _userid,
+  userid,
   orgId,
   organizationLanguage,
   hideReminders = false,
@@ -246,7 +246,11 @@ export function MembersTable({
 
     try {
       await editUserData(id, patch);
-      return { ok: true };
+      const ownRoleChanged =
+        id === userid &&
+        patch.role !== undefined &&
+        data.some((member) => member.id === id && member.role !== patch.role);
+      return { ok: true, ownRoleChanged };
     } catch (e: any) {
       return { ok: false, message: e?.message ?? "Failed to update" };
     }
@@ -258,7 +262,7 @@ export function MembersTable({
       setDraftById({});
       setEditRowId(null);
       setAnyChanges(false);
-      refreshSettings();
+      refreshSettings(result.ownRoleChanged);
     } else if (result && result.ok === false) {
       toast.error(result.message ?? t.updateFailed);
     }

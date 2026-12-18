@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { WorkspaceView } from "@/components/projects/WorkspaceActivity";
 import {
   getSbStommeTeam,
   setSbStommeMember,
@@ -44,6 +45,40 @@ const team = {
 beforeEach(() => {
   jest.resetAllMocks();
   jest.mocked(getSbStommeTeam).mockResolvedValue(team);
+});
+
+it("loads the roster when the retained settings view is opened and refreshes it when revisited", async () => {
+  const view = render(
+    <WorkspaceView active={false}>
+      <SbStommeAccess siteId="pilot" inSettings />
+    </WorkspaceView>,
+  );
+  expect(getSbStommeTeam).not.toHaveBeenCalled();
+  view.rerender(
+    <WorkspaceView active>
+      <SbStommeAccess siteId="pilot" inSettings />
+    </WorkspaceView>,
+  );
+  expect(await screen.findByText("Jānis")).toBeVisible();
+  expect(getSbStommeTeam).toHaveBeenCalledTimes(1);
+  view.rerender(
+    <WorkspaceView active={false}>
+      <SbStommeAccess siteId="pilot" inSettings />
+    </WorkspaceView>,
+  );
+  jest.mocked(getSbStommeTeam).mockResolvedValueOnce({ ...team, workers: [] });
+  view.rerender(
+    <WorkspaceView active>
+      <SbStommeAccess siteId="pilot" inSettings />
+    </WorkspaceView>,
+  );
+  expect(
+    await screen.findByText(
+      "Projektam vēl nav piesaistīts neviens darbinieks.",
+    ),
+  ).toBeVisible();
+  expect(screen.queryByText("Jānis")).not.toBeInTheDocument();
+  expect(getSbStommeTeam).toHaveBeenCalledTimes(2);
 });
 
 it("approves a worker, reloads the roster and allows revocation", async () => {

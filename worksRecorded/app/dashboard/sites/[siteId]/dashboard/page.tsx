@@ -19,6 +19,7 @@ import {
 import { buildDefaultConstructionDiaryConfig } from "@/flows/default-construction/lib/diary-config";
 import { hasInlineDiaryPhotos } from "@/flows/default-construction/lib/diary-photos";
 import { SbStommeDiary } from "@/flows/sbstomme-construction/frontend";
+import { SbStommeTeamLink } from "@/flows/sbstomme-construction/SbStommeTeamLink";
 import {
 	canOpenLocalDiaryPreview,
 	getLocalSbStommePreviewHost,
@@ -230,9 +231,17 @@ const RetainedSbStommeMainDiary = withRetainedProjectPage(
 	({
 		siteId,
 		organizationLanguage,
-	}: DashboardPageProps & { siteId: string; organizationLanguage: string }) => (
+		canManageTeam,
+	}: DashboardPageProps & {
+		siteId: string;
+		organizationLanguage: string;
+		canManageTeam: boolean;
+	}) => (
 		<>
-			<div className="flex justify-end px-2 pt-4 sm:px-4">
+			<div className="flex flex-wrap items-center justify-end gap-4 px-2 pt-4 sm:px-4">
+				{canManageTeam && (
+					<SbStommeTeamLink siteId={siteId} organizationLanguage={organizationLanguage} />
+				)}
 				<FimaProjectNavigationLink
 					href={`/dashboard/sites/${siteId}/siteDiary`}
 					className="text-sm font-medium underline underline-offset-4"
@@ -287,7 +296,12 @@ export default async function ProjectDashboard(
 	const context = await getWorkspaceRouteContext(siteId);
 	const { descriptor, organizationLanguage } = context;
 	if (descriptor.flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION) {
-		return RetainedSbStommeMainDiary({ ...props, siteId, organizationLanguage });
+		return RetainedSbStommeMainDiary({
+			...props,
+			siteId,
+			organizationLanguage,
+			canManageTeam: Boolean(descriptor.sbStommeRole),
+		});
 	}
 	const previewHost = await getLocalSbStommePreviewHost(descriptor);
 	if (previewHost) {

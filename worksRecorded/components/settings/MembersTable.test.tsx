@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { editUserData } from "@/server/actions/settings-actions";
 import { getSettingsUiMessages } from "@/lib/dashboard-i18n";
 import { MembersTable, type Member } from "./MembersTable";
+import { SettingsRefreshContext } from "./SettingsRefreshContext";
 
 const mockRefresh = jest.fn();
 jest.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mockRefresh }) }));
@@ -19,6 +20,13 @@ const member: Member = {
   reminderTime: "1970-01-01T15:00:00Z", remindersEnabled: true, reminderText: "Daily reminder",
 };
 const t = getSettingsUiMessages("lv");
+
+beforeAll(() => {
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+    configurable: true,
+    value: jest.fn(),
+  });
+});
 
 it("shows Komanda and edits only retained fields without overwriting hidden values", async () => {
   const user = userEvent.setup();
@@ -57,3 +65,44 @@ it("localizes the team title in English", () => {
   render(<MembersTable data={[]} pageSize={5} organizationLanguage="en" titleVariant="team" />);
   expect(screen.getByText("Team")).toBeInTheDocument();
 });
+
+it.each([
+  [true, "project manager", "site manager", "Site manager"],
+  [true, "site manager", "project manager", "Project manager"],
+  [false, "site manager", "project manager", "Project manager"],
+] as const)(
+  "refreshes navigation only for an own role change (%s / %s / %s)",
+  async (ownRole, previousRole, nextRole, nextRoleLabel) => {
+    const user = userEvent.setup();
+    const refreshSettings = jest.fn();
+    mockRefresh.mockClear();
+    jest.mocked(editUserData).mockClear();
+    render(
+      <SettingsRefreshContext.Provider value={refreshSettings}>
+        <MembersTable
+          data={[{ ...member, role: previousRole }]}
+          pageSize={5}
+          userid={ownRole ? member.id : "another-user"}
+          organizationLanguage="lv"
+          hidePhone
+          hideReminders
+        />
+      </SettingsRefreshContext.Provider>,
+    );
+    await user.click(screen.getByRole("button", { name: t.actions }));
+    await user.click(screen.getByRole("menuitem", { name: t.edit }));
+    const role = screen.getByRole("combobox");
+    role.focus();
+    await user.keyboard("{Enter}");
+    await user.click(screen.getByRole("option", { name: nextRoleLabel }));
+    await user.click(screen.getByRole("button", { name: t.saveChanges }));
+    await waitFor(() => {
+      expect(editUserData).toHaveBeenCalledWith(
+        member.id,
+        expect.objectContaining({ role: nextRole }),
+      );
+      expect(refreshSettings).toHaveBeenCalledTimes(1);
+      expect(mockRefresh).toHaveBeenCalledTimes(ownRole ? 1 : 0);
+    });
+  },
+);

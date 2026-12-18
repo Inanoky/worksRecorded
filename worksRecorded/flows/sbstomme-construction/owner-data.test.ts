@@ -2,11 +2,13 @@
 
 import { DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY } from "@/flows/default-construction/lib/forma2-analytics";
 import { DEIVIDS_ORGANIZATION_ID } from "@/lib/client-flows/constants";
+import { FLOW_CONFIG_ADMIN_USER_ID } from "@/lib/production-flow/config";
 import { getSbStommeOwnerProjects } from "./owner-data";
 
 const mockTx = {
   flowAssignment: { findUnique: jest.fn() },
   sbStommeProjectMember: { findFirst: jest.fn() },
+  user: { findFirst: jest.fn() },
   site: { findMany: jest.fn() },
 };
 
@@ -68,12 +70,45 @@ it("requires the approved project manager membership in the assigned organizatio
       approvedAt: { not: null },
       approvedByUserId: { not: null },
       site: { organizationId },
-      user: { organizationId, status: "active" },
+      user: { organizationId, status: "active", role: "project manager" },
     },
     select: { siteId: true },
   });
   expect(mockTx.site.findMany).not.toHaveBeenCalled();
 });
+
+it.each([
+  [userId, "site manager", false],
+  [userId, null, false],
+  [userId, "project manager", true],
+  [FLOW_CONFIG_ADMIN_USER_ID, "site manager", false],
+  [FLOW_CONFIG_ADMIN_USER_ID, "project manager", true],
+] as const)(
+  "requires the organization Project manager role even when the owner has an approved grant (%s / %s)",
+  async (id, organizationRole, allowed) => {
+    mockTx.user.findFirst.mockImplementation(async ({ where }) =>
+      where.role === undefined || where.role === organizationRole
+        ? { id }
+        : null,
+    );
+    mockTx.sbStommeProjectMember.findFirst.mockImplementation(
+      async ({ where }) =>
+        where.user.role === undefined || where.user.role === organizationRole
+          ? { siteId: "pilot" }
+          : null,
+    );
+    mockTx.site.findMany.mockResolvedValue([]);
+
+    await expect(getSbStommeOwnerProjects(id, organizationId)).resolves.toEqual(
+      allowed ? [] : null,
+    );
+    if (allowed) {
+      expect(mockTx.site.findMany).toHaveBeenCalledTimes(1);
+    } else {
+      expect(mockTx.site.findMany).not.toHaveBeenCalled();
+    }
+  },
+);
 
 it("summarizes all organization projects with confirmed quantities and per-worker time", async () => {
   const date = new Date("2026-12-15T00:00:00.000Z");

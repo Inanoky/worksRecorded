@@ -6,6 +6,7 @@ import type { WorkspaceDescriptor } from "@/components/projects/workspace-store"
 import type { BisIntegrationCard } from "@/components/settings/BisIntegrationCard";
 import { listVisualPlanningContacts } from "@/flows/default-construction/visual/planning-contacts";
 import { getFlowModuleUi } from "@/lib/flows/registry";
+import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import { siteDiaryPhotoPurposeWhere } from "@/lib/photos/media-purpose";
 import { siteWeatherMapLocation } from "@/lib/site-diary/site-day-weather";
 import { prisma } from "@/lib/utils/db";
@@ -146,6 +147,9 @@ export async function readProjectSettings(
 		siteId,
 		organizationLanguage,
 		flowModuleKey,
+		showSbStommeTeam:
+			flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION &&
+			Boolean(workspace.sbStommeRole),
 		showVisualPlanningContacts: !!visualPreload,
 		hideSiteAreaSettings: !!flowUi.hideSiteAreaSettings,
 		visualPlanningContacts,

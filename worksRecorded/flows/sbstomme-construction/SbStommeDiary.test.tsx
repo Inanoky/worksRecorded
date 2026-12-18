@@ -127,6 +127,37 @@ it("shows the worker's saved changes in the journal", async () => {
   expect(within(row).getByText("Apjoms 1 gab → 2 gab")).toBeInTheDocument();
 });
 
+it.each(["entries", "tasks"] as const)(
+  "opens the selected report photo inside the %s report view",
+  async (initialView) => {
+    const photos = ["https://utfs.io/f/first", "https://utfs.io/f/second"];
+    jest.mocked(getSbStommeDiary).mockResolvedValueOnce({
+      snapshot: {
+        ...snapshot,
+        entries: [
+          { ...snapshot.entries[0], photoUrls: photos },
+          snapshot.entries[1],
+        ],
+      },
+      canManageTeam: true,
+    });
+    render(
+      <SbStommeDiary siteId="reports-with-photos" initialView={initialView} />,
+    );
+    if (initialView === "tasks") {
+      fireEvent.click(
+        await screen.findByRole("button", { name: /Veidņu montāža/ }),
+      );
+    }
+    const row = within(await screen.findByRole("row", { name: /Jānis Testa/ }));
+    fireEvent.click(row.getByRole("button", { name: "Foto 2" }));
+    const modal = within(screen.getByRole("dialog", { name: "Ziņojuma foto" }));
+    expect(modal.getByRole("img")).toHaveAttribute("src", photos[1]);
+    fireEvent.click(modal.getByRole("button", { name: "Iepriekšējais foto" }));
+    expect(modal.getByRole("img")).toHaveAttribute("src", photos[0]);
+  },
+);
+
 it("drills into one task, switches to the diary rows and still provides team access", async () => {
   render(<SbStommeDiary siteId="pilot" />);
   const task = await screen.findByRole("button", { name: /Veidņu montāža/ });

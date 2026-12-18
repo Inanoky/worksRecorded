@@ -6,6 +6,8 @@ import {
   saveSbStommeDiaryEntry,
 } from "@/server/actions/sbstomme-diary";
 import {
+  mockConstructionFilterOptions,
+  mockFilledDays,
   mockGetConfig,
   mockMedia,
   mockPage,
@@ -216,4 +218,110 @@ it("shows review status without edit or approve actions in a read-only project",
   expect(
     screen.queryByRole("button", { name: "Labot" }),
   ).not.toBeInTheDocument();
+});
+
+it.each([false, true])(
+  "opens only the selected diary row's photos in both layouts with inline photos set to %s",
+  async (inlineDiaryPhotos) => {
+    mockGetConfig.mockResolvedValue({
+      ...constructionConfig,
+      otherSettings: { ...constructionConfig.otherSettings, inlineDiaryPhotos },
+    });
+    const photos = Array.from(
+      { length: 10 },
+      (_, index) => `https://utfs.io/f/work-${index + 1}`,
+    );
+    const report = {
+      id: "whatsapp-photos",
+      Date: "2026-12-17T00:00:00Z",
+      Works: "Betonēšana",
+      createdBy: "Jānis Testa",
+      Photos: photos,
+    };
+    mockPage.mockResolvedValue({
+      rows: [
+        report,
+        {
+          ...report,
+          id: "second-work",
+          Works: "Krāsošana",
+          Photos: ["https://utfs.io/f/other-work"],
+        },
+        { ...report, id: "third-work", Works: "Montāža", Photos: [] },
+      ],
+      totalCount: 3,
+      totalPages: 1,
+      page: 1,
+    });
+    render(
+      <SiteDiaryList
+        siteId="myorg-photos"
+        showRecordIds
+        sbStommeReview
+        bisEnabled={false}
+        organizationLanguage="lv"
+      />,
+    );
+    const table = within(await screen.findByRole("table"));
+    const row = table.getByRole("row", { name: /Betonēšana/ });
+    const trigger = within(row).getByRole("button", { name: "10 foto" });
+    expect(screen.getAllByRole("button", { name: "10 foto" })).toHaveLength(2);
+    expect(
+      within(table.getByRole("row", { name: /Montāža/ })).queryByRole(
+        "button",
+        {
+          name: /foto/i,
+        },
+      ),
+    ).toBeNull();
+    const priorRequests = mockPage.mock.calls.length;
+    fireEvent.click(trigger);
+    const dialog = within(
+      screen.getByRole("dialog", { name: "Ziņojuma foto" }),
+    );
+    expect(dialog.getByRole("img")).toHaveAttribute("src", photos[0]);
+    expect(dialog.getByText("Jānis Testa", { exact: false })).toBeVisible();
+    expect(dialog.getByLabelText("Foto numurs")).toHaveTextContent("1 / 10");
+    fireEvent.click(dialog.getByRole("button", { name: "Nākamais foto" }));
+    expect(dialog.getByRole("img")).toHaveAttribute("src", photos[1]);
+    expect(mockPage).toHaveBeenCalledTimes(priorRequests);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+
+    fireEvent.click(table.getByRole("button", { name: "1 foto" }));
+    expect(within(screen.getByRole("dialog")).getByRole("img")).toHaveAttribute(
+      "src",
+      "https://utfs.io/f/other-work",
+    );
+  },
+);
+
+it("keeps the SB Stomme photo action out of the regular construction diary", async () => {
+  mockConstructionFilterOptions.mockResolvedValue({
+    works: ["Betonēšana"],
+    locations: [],
+  });
+  mockFilledDays.mockResolvedValue([]);
+  mockPage.mockResolvedValue({
+    rows: [
+      {
+        id: "standard-record",
+        Date: "2026-12-17T00:00:00Z",
+        Works: "Betonēšana",
+        Photos: ["https://utfs.io/f/ordinary"],
+      },
+    ],
+    totalCount: 1,
+    totalPages: 1,
+    page: 1,
+  });
+  render(
+    <SiteDiaryList
+      siteId="ordinary-photo-project"
+      showRecordIds
+      bisEnabled={false}
+      organizationLanguage="lv"
+    />,
+  );
+  expect(await screen.findByRole("table")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "1 foto" })).toBeNull();
 });

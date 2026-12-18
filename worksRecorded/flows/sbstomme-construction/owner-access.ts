@@ -24,10 +24,15 @@ export async function readSbStommeOwnerAccess(
     },
   });
   if (!hasSbStommeAssignment(assignment, organizationId)) return null;
+  const activeProjectManager = {
+    organizationId,
+    status: "active",
+    role: "project manager",
+  };
   if (
     canAccessFlowConfigAdmin(userId) &&
     (await db.user.findFirst({
-      where: { id: userId, organizationId, status: "active" },
+      where: { id: userId, ...activeProjectManager },
       select: { id: true },
     }))
   )
@@ -41,7 +46,7 @@ export async function readSbStommeOwnerAccess(
       approvedAt: { not: null },
       approvedByUserId: { not: null },
       site: { organizationId },
-      user: { organizationId, status: "active" },
+      user: activeProjectManager,
     },
     select: { siteId: true },
   });

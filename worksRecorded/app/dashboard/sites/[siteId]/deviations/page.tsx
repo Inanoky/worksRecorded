@@ -1,4 +1,4 @@
-import { Camera, ChevronDown, ClipboardList } from "lucide-react";
+import { ChevronDown, ClipboardList } from "lucide-react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import {
 	requireSbStommeDeviationWorkspace,
 } from "@/flows/sbstomme-construction/deviation-register";
 import { SbStommeDeviationRefresh } from "@/flows/sbstomme-construction/SbStommeDeviationRefresh";
+import { SbStommeReportPhotos } from "@/flows/sbstomme-construction/SbStommeReportPhotos";
 import { prisma } from "@/lib/utils/db";
 import {
 	resolveSbStommeDeviation,
@@ -230,21 +231,11 @@ export default async function SbStommeDeviationsPage({
 									</p>
 								</section>
 								{report.photos.length > 0 && (
-									<ul
-										aria-label="Pievienotie foto"
-										className="flex flex-wrap gap-2"
-									>
-										{report.photos.map((url, index) => (
-											<li key={url}>
-												<Button variant="outline" size="sm" asChild>
-													<a href={url} target="_blank" rel="noreferrer">
-														<Camera aria-hidden="true" />
-														Foto {index + 1}
-													</a>
-												</Button>
-											</li>
-										))}
-									</ul>
+									<SbStommeReportPhotos
+										photos={report.photos}
+										title="Novirzes foto"
+										author={report.reportedBy}
+									/>
 								)}
 								{!report.resolvedAt && workspace.sbStommeRole && (
 									<form

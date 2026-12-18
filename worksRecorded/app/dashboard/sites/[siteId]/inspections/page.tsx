@@ -1,4 +1,4 @@
-import { Camera, ChevronDown, ClipboardCheck, Download } from "lucide-react";
+import { ChevronDown, ClipboardCheck, Download } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getWorkspaceAccess } from "@/components/projects/workspace-access";
@@ -13,6 +13,7 @@ import {
 	inspectionToday,
 	inspectionWeek,
 } from "@/flows/sbstomme-construction/inspection-fields";
+import { SbStommeReportPhotos } from "@/flows/sbstomme-construction/SbStommeReportPhotos";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import { prisma } from "@/lib/utils/db";
 import {
@@ -294,21 +295,11 @@ export default async function SbStommeInspectionsPage({
 									</p>
 								)}
 								{report.photos.length > 0 && (
-									<ul
-										aria-label="Pārbaudes foto"
-										className="flex flex-wrap gap-2"
-									>
-										{report.photos.map((url, index) => (
-											<li key={url}>
-												<Button variant="outline" size="sm" asChild>
-													<a href={url} target="_blank" rel="noreferrer">
-														<Camera aria-hidden="true" />
-														Foto {index + 1}
-													</a>
-												</Button>
-											</li>
-										))}
-									</ul>
+									<SbStommeReportPhotos
+										photos={report.photos}
+										title="Pārbaudes foto"
+										author={report.submittedBy}
+									/>
 								)}
 								{manager && (
 									<>

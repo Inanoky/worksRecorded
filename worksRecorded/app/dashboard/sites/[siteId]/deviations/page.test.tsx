@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { getSbStommeDeviationRevision } from "@/server/actions/sbstomme-deviations";
 import SbStommeDeviationsPage from "./page";
@@ -142,4 +143,24 @@ it("uses the SB Stomme project access guard on the background request", async ()
     "not found",
   );
   expect(mockAggregate).not.toHaveBeenCalled();
+});
+
+it("opens a deviation attachment at the selected image and browses the report photos", async () => {
+  const photos = [
+    "https://utfs.io/f/deviation-1",
+    "https://utfs.io/f/deviation-2",
+  ];
+  mockFindReports.mockResolvedValue([{ ...existing, photos }, newReport]);
+  const page = await renderPage();
+  await act(async () => render(page));
+  fireEvent.click(
+    screen.getByText(existing.description, { selector: "summary span" }),
+  );
+  expect(screen.queryByRole("img")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Foto 2" }));
+  const modal = within(screen.getByRole("dialog", { name: "Novirzes foto" }));
+  expect(modal.getByRole("img")).toHaveAttribute("src", photos[1]);
+  fireEvent.click(modal.getByRole("button", { name: "Iepriekšējais foto" }));
+  expect(modal.getByRole("img")).toHaveAttribute("src", photos[0]);
+  expect(mockFindReports).toHaveBeenCalledTimes(1);
 });

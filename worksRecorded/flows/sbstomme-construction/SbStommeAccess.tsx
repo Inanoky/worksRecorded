@@ -2,8 +2,10 @@
 
 import { CheckCircle2, HardHat, RefreshCw } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useWorkspaceVisible } from "@/components/projects/WorkspaceActivity";
 import { Button } from "@/components/ui/button";
+import { normalizeOrganizationLanguage } from "@/lib/dashboard-i18n";
 import {
   getSbStommeTeam,
   setSbStommeMember,
@@ -14,32 +16,108 @@ import { workerLanguage, workerLanguageLabels } from "./whatsapp-language";
 
 type Team = Awaited<ReturnType<typeof getSbStommeTeam>>;
 
-export function SbStommeAccess({ siteId }: { siteId: string }) {
-  return <AccessRoster key={siteId} siteId={siteId} />;
+const messages = {
+  lv: {
+    team: "Komanda",
+    projectAccess: "Projekta piekļuve",
+    refresh: "Atjaunot",
+    loadError: "Neizdevās ielādēt komandu. Pārbaudiet savu piekļuvi projektam.",
+    saveError:
+      "Neizdevās saglabāt izmaiņas. Atjaunojiet sarakstu un mēģiniet vēlreiz.",
+    loading: "Ielādē komandu…",
+    workers: "Darbinieki · WhatsApp",
+    workersHint:
+      "Pirms apstiprināšanas pārbaudiet tālruņa numuru. Darbiniekus pievieno",
+    organizationSettings: "organizācijas iestatījumos",
+    noWorkers: "Projektam vēl nav piesaistīts neviens darbinieks.",
+    missingPhone: "Trūkst tālruņa numura",
+    approved: "Apstiprināts",
+    awaitingApproval: "Nav apstiprināts",
+    whatsappLanguage: "WhatsApp valoda",
+    revoke: "Atsaukt piekļuvi",
+    approve: "Apstiprināt",
+    managers: "Vadītāji · tīmeklis",
+    managersHint:
+      "Darbu vadītājs apstiprina darbiniekus. Projekta vadītājs arī piešķir vadītāju lomas.",
+    you: "Jūs",
+    projectRole: "Loma projektā",
+    noAccess: "Bez piekļuves",
+    roles: roleNames,
+  },
+  en: {
+    team: "Team",
+    projectAccess: "Project access",
+    refresh: "Refresh",
+    loadError: "Could not load the team. Check your project access.",
+    saveError: "Could not save your changes. Refresh the list and try again.",
+    loading: "Loading team…",
+    workers: "Workers · WhatsApp",
+    workersHint: "Check the phone number before approving. Add workers in",
+    organizationSettings: "organization settings",
+    noWorkers: "No workers have been assigned to this project yet.",
+    missingPhone: "Missing phone number",
+    approved: "Approved",
+    awaitingApproval: "Not approved",
+    whatsappLanguage: "WhatsApp language",
+    revoke: "Revoke access",
+    approve: "Approve",
+    managers: "Managers · Web",
+    managersHint:
+      "Site managers approve workers. Project managers can also assign management roles.",
+    you: "You",
+    projectRole: "Project role",
+    noAccess: "No access",
+    roles: {
+      worker: "Worker",
+      foreman: "Site manager",
+      project_manager: "Project manager",
+    },
+  },
+} as const;
+
+type AccessProps = {
+  siteId: string;
+  organizationLanguage?: string | null;
+  inSettings?: boolean;
+};
+
+export function SbStommeAccess(props: AccessProps) {
+  return <AccessRoster key={props.siteId} {...props} />;
 }
 
-function AccessRoster({ siteId }: { siteId: string }) {
+function AccessRoster({
+  siteId,
+  organizationLanguage = "lv",
+  inSettings = false,
+}: AccessProps) {
+  const language = normalizeOrganizationLanguage(organizationLanguage);
+  const t = messages[language];
+  const visible = useWorkspaceVisible();
+  const Title = inSettings ? "h2" : "h1";
+  const GroupTitle = inSettings ? "h3" : "h2";
   const [team, setTeam] = useState<Team>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const loadSequence = useRef(0);
   const refresh = useCallback(async () => {
+    const sequence = ++loadSequence.current;
     setBusy(true);
     setError("");
     try {
-      setTeam(await getSbStommeTeam(siteId));
+      const current = await getSbStommeTeam(siteId);
+      if (sequence === loadSequence.current) setTeam(current);
     } catch {
+      if (sequence !== loadSequence.current) return;
       setTeam(undefined);
-      setError(
-        "Neizdevās ielādēt komandu. Pārbaudiet savu piekļuvi projektam.",
-      );
+      setError(t.loadError);
     } finally {
-      setBusy(false);
+      if (sequence === loadSequence.current) setBusy(false);
     }
-  }, [siteId]);
+  }, [siteId, t.loadError]);
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    if (visible) void refresh();
+  }, [refresh, visible]);
 
   async function change(save: () => Promise<void>) {
     setBusy(true);
@@ -48,66 +126,60 @@ function AccessRoster({ siteId }: { siteId: string }) {
       await save();
       await refresh();
     } catch {
-      setError(
-        "Neizdevās saglabāt izmaiņas. Atjaunojiet sarakstu un mēģiniet vēlreiz.",
-      );
+      setError(t.saveError);
       setBusy(false);
     }
   }
 
   return (
     <section
-      className="mx-auto max-w-4xl space-y-7 px-4 py-8 text-sm"
+      className={
+        inSettings
+          ? "space-y-6 px-4 text-sm sm:px-6"
+          : "mx-auto max-w-4xl space-y-7 px-4 py-8 text-sm"
+      }
       aria-busy={busy}
     >
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <div className="mb-1 flex items-center gap-2 text-xs font-medium text-muted-foreground">
             <HardHat size={17} /> SB Stomme{" "}
-            {team && `· ${roleNames[team.actor.role]}`}
+            {team && `· ${t.roles[team.actor.role]}`}
           </div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Projekta piekļuve
-          </h1>
+          <Title className="text-2xl font-semibold tracking-tight">
+            {inSettings ? t.team : t.projectAccess}
+          </Title>
         </div>
         <Button size="sm" variant="outline" disabled={busy} onClick={refresh}>
           <RefreshCw className={busy ? "motion-safe:animate-spin" : ""} />{" "}
-          Atjaunot
+          {t.refresh}
         </Button>
       </header>
-      <p className="flex items-stretch gap-3 rounded-md bg-amber-50 pr-4 text-amber-950 dark:bg-amber-950 dark:text-amber-100">
-        <span className="w-2 shrink-0 rounded-l-md bg-[repeating-linear-gradient(-45deg,#fbbf24_0_6px,#78350f_6px_12px)]" />
-        <span className="py-3">
-          <strong>Izmēģinājums.</strong> Apstiprināta darbinieka WhatsApp
-          atskaite nonāk darbu žurnālā ar statusu «Gaida apstiprinājumu».
-        </span>
-      </p>
       {error && (
         <p role="alert" className="text-destructive">
           {error}
         </p>
       )}
-      {!team && !error && <output>Ielādē komandu…</output>}
+      {!team && !error && <output>{t.loading}</output>}
       {team && (
         <>
           <div>
-            <h2 className="text-base font-semibold">Darbinieki · WhatsApp</h2>
+            <GroupTitle className="text-base font-semibold">
+              {t.workers}
+            </GroupTitle>
             <p className="mb-3 text-muted-foreground">
-              Pirms apstiprināšanas pārbaudiet tālruņa numuru. Darbiniekus
-              projektam pievieno{" "}
+              {t.workersHint}{" "}
               <Link
                 href="/dashboard/settings"
                 className="underline underline-offset-2"
               >
-                organizācijas iestatījumos
+                {t.organizationSettings}
               </Link>
               .
             </p>
             <ul className="divide-y rounded-lg border">
               {!team.workers.length && (
-                <li className="p-5 text-muted-foreground">
-                  Projektam vēl nav piesaistīts neviens darbinieks.
-                </li>
+                <li className="p-5 text-muted-foreground">{t.noWorkers}</li>
               )}
               {team.workers.map((worker) => (
                 <li
@@ -117,24 +189,26 @@ function AccessRoster({ siteId }: { siteId: string }) {
                   <div className="min-w-40 flex-1">
                     <div className="font-medium">{worker.name}</div>
                     <span className="font-mono text-xs text-muted-foreground">
-                      {worker.phone || "Trūkst tālruņa numura"}
+                      {worker.phone || t.missingPhone}
                     </span>
                   </div>
                   {worker.approvedAt ? (
                     <span className="flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-300">
-                      <CheckCircle2 size={14} /> Apstiprināts{" "}
-                      {worker.approvedAt.toLocaleDateString("lv-LV")}
+                      <CheckCircle2 size={14} /> {t.approved}{" "}
+                      {worker.approvedAt.toLocaleDateString(
+                        language === "lv" ? "lv-LV" : "en-GB",
+                      )}
                     </span>
                   ) : (
                     <span className="text-xs text-muted-foreground">
-                      Nav apstiprināts
+                      {t.awaitingApproval}
                     </span>
                   )}
                   <label className="flex items-center gap-2 text-xs">
-                    WhatsApp valoda
+                    {t.whatsappLanguage}
                     <select
                       className="rounded-md border bg-background px-2 py-1.5"
-                      aria-label={`WhatsApp valoda · ${worker.name}`}
+                      aria-label={`${t.whatsappLanguage} · ${worker.name}`}
                       disabled={busy}
                       value={worker.whatsappLanguage}
                       onChange={(event) => {
@@ -171,7 +245,7 @@ function AccessRoster({ siteId }: { siteId: string }) {
                       )
                     }
                   >
-                    {worker.approvedAt ? "Atsaukt piekļuvi" : "Apstiprināt"}
+                    {worker.approvedAt ? t.revoke : t.approve}
                   </Button>
                 </li>
               ))}
@@ -179,11 +253,10 @@ function AccessRoster({ siteId }: { siteId: string }) {
           </div>
           {team.actor.role === "project_manager" && (
             <div>
-              <h2 className="text-base font-semibold">Vadītāji · tīmeklis</h2>
-              <p className="mb-3 text-muted-foreground">
-                Darbu vadītājs apstiprina darbiniekus. Projekta vadītājs arī
-                piešķir vadītāju lomas.
-              </p>
+              <GroupTitle className="text-base font-semibold">
+                {t.managers}
+              </GroupTitle>
+              <p className="mb-3 text-muted-foreground">{t.managersHint}</p>
               <ul className="divide-y rounded-lg border">
                 {team.users.map((user) => (
                   <li
@@ -197,11 +270,13 @@ function AccessRoster({ siteId }: { siteId: string }) {
                       </span>
                     </div>
                     {user.id === team.actor.userId ? (
-                      <span>{roleNames[team.actor.role]} · Jūs</span>
+                      <span>
+                        {t.roles[team.actor.role]} · {t.you}
+                      </span>
                     ) : (
                       <select
                         className="rounded-md border bg-background px-3 py-2"
-                        aria-label={`Loma projektā · ${user.name}`}
+                        aria-label={`${t.projectRole} · ${user.name}`}
                         disabled={busy}
                         value={user.role ?? ""}
                         onChange={(event) => {
@@ -218,10 +293,10 @@ function AccessRoster({ siteId }: { siteId: string }) {
                           );
                         }}
                       >
-                        <option value="">Bez piekļuves</option>
-                        <option value="foreman">{roleNames.foreman}</option>
+                        <option value="">{t.noAccess}</option>
+                        <option value="foreman">{t.roles.foreman}</option>
                         <option value="project_manager">
-                          {roleNames.project_manager}
+                          {t.roles.project_manager}
                         </option>
                       </select>
                     )}

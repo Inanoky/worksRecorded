@@ -41,6 +41,7 @@ import { formatLimeniDiaryHours } from "@/flows/default-construction/lib/diary-h
 import { useDiaryRevalidation } from "@/flows/default-construction/frontend/useDiaryRevalidation";
 import type { SbStommeLegacyReview } from "@/flows/sbstomme-construction/diary-record";
 import { useSbStommeProjectCache } from "@/flows/sbstomme-construction/SbStommeProjectCache";
+import { SbStommeReportPhotos } from "@/flows/sbstomme-construction/SbStommeReportPhotos";
 import { sbStommeWorkPlanLabels, type SbStommeWorkPlan } from "@/flows/sbstomme-construction/work-plan";
 import { mergeDiaryEditChanges, type DiaryEditChanges } from "@/flows/default-construction/lib/diary-edit";
 import { patchProject } from "@/flows/default-construction/visual/project-sync";
@@ -1912,6 +1913,19 @@ export default function SiteDiaryCalendar({
     return author && author !== "N/A" ? (
       <span className="mt-1 block text-xs text-muted-foreground">{author}</span>
     ) : null;
+  }
+
+  function renderSbStommeDiaryPhotos(row: DiaryRow, className?: string) {
+    if (!sbStommeReview || !row.Photos?.length) return null;
+    return (
+      <SbStommeReportPhotos
+        photos={row.Photos}
+        author={row.createdBy}
+        compact
+        language={language}
+        className={className}
+      />
+    );
   }
 
   function formatSbStommePlanValue(row: DiaryRow, field: keyof SbStommeWorkPlan) {
@@ -5629,7 +5643,7 @@ export default function SiteDiaryCalendar({
                                     )}
                                   </div> : null}
 
-                                  {!isZtcSite && defaultMap?.otherSettings?.inlineDiaryPhotos ? (
+                                  {sbStommeReview ? renderSbStommeDiaryPhotos(r, "mt-2") : !isZtcSite && defaultMap?.otherSettings?.inlineDiaryPhotos ? (
                                     <div className="mt-2"><DiaryRecordPhotos photos={r.Photos} language={language} /></div>
                                   ) : null}
                                   {sbStommeReview ? (
@@ -6799,6 +6813,8 @@ export default function SiteDiaryCalendar({
                                                     <FimaDiaryCell field={field} siteId={siteId!} row={originalRow} caseNumber={defaultMap.otherSettings?.bisCaseNumber} caseId={defaultMap.otherSettings?.bisCaseId} onOpenRecord={() => openFimaRecord(originalRow)} onChange={updateFimaCollaboration} />
                                                   ) : fimaDiary && originalRow.id && isFimaInlineField(field) ? (
                                                     <FimaInlineCell siteId={siteId!} recordId={originalRow.id} field={field} value={originalRow[field]} onSaved={updateFimaField} />
+                                                  ) : field === "Photos" && sbStommeReview ? (
+                                                    renderSbStommeDiaryPhotos(originalRow)
                                                   ) : field === "Photos" && defaultMap?.otherSettings?.inlineDiaryPhotos ? (
                                                     <DiaryRecordPhotos photos={originalRow.Photos} language={language} />
                                                   ) : showDayPlan && field === "Amounts" ? (
@@ -7016,6 +7032,7 @@ export default function SiteDiaryCalendar({
                                             style={{ width: sbStommeReview ? SB_STOMME_DIARY_ACTION_WIDTH : 100 }}
                                           >
                                             {renderSbStommeReview(group.rows[i] ?? row)}
+                                            {!dayTableHeads.includes("Photos") ? renderSbStommeDiaryPhotos(group.rows[i] ?? row, "mt-1 justify-center") : null}
                                             {fimaDiary ? <div className="mb-1"><FimaOpenRecordButton disabled={!row.id} onOpen={(trigger) => openFimaRecord(group.rows[i] ?? row, trigger)} /></div> : null}
                                             {!row.externalBisRecordUrl && (!group.rows[i]?.sbStommeReview || group.rows[i]?.sbStommeReview?.revision) ? <DropdownMenu>
                                               <DropdownMenuTrigger asChild>

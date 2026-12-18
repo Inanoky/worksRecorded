@@ -101,9 +101,9 @@ export function useDashboardNavigation({
 	const showSbStommeDeviations =
 		activeFlowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION;
 	const showSbStommeOwner =
+		isProjectRoute &&
 		canAccessSbStommeOwner &&
-		(!isProjectRoute ||
-			activeFlowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION);
+		activeFlowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION;
 	const showVisual = runtime?.visualEnabled === true;
 	const showFimaActs =
 		fimaCollaborationEnabled && knownProject?.fimaActsEnabled === true;
@@ -197,13 +197,11 @@ export function useDashboardNavigation({
 	const projectNavLinks = useMemo<ResolvedProjectNavLink[]>(
 		() =>
 			baseProjectNavLinks
-				.filter(({ path }) =>
-					isProjectRoute ? !hiddenProjectNavPaths.has(path) : path === "owner",
+				.filter(
+					({ path }) => isProjectRoute && !hiddenProjectNavPaths.has(path),
 				)
 				.map((item) => {
-					const href = isProjectRoute
-						? `/dashboard/sites/${activeProjectId}/${item.path}`
-						: item.href;
+					const href = `/dashboard/sites/${activeProjectId}/${item.path}`;
 					const flowNavigationItem = flowProjectNavigation?.[item.path];
 					const flowLabel = flowNavigationItem
 						? languageLabel === "lv"
