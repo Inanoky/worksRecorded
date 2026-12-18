@@ -52,6 +52,18 @@ it("waits for the main SB Stomme diary route to be registered and still opens th
 	expect(store.hasRoute(href("a"))).toBe(false);
 	expect(store.hasRoute("/dashboard/sites/a/siteDiary")).toBe(true);
 	expect(store.hasRoute("/dashboard/sites/a/analytics")).toBe(true);
+	expect(store.hasRoute("/dashboard/sites/a/deviations")).toBe(true);
+	expect(
+		store.hasRoute("/dashboard/sites/a/deviations?status=open&page=2"),
+	).toBe(true);
+	expect(
+		store.hasRoute(
+			"/dashboard/sites/a/inspections?week=2026-12-14&status=pending",
+		),
+	).toBe(true);
+	expect(store.hasRoute("/dashboard/sites/b/inspections")).toBe(false);
+	store.register(descriptor("b"));
+	expect(store.hasRoute("/dashboard/sites/b/inspections")).toBe(false);
 
 	store.registerRoute(sbStomme, href("a"), "Standard diary");
 	expect(store.hasRoute(href("a"))).toBe(true);

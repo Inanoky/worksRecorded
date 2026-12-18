@@ -3,6 +3,7 @@
 import {
   createContext,
   type ReactNode,
+  useCallback,
   useContext,
   useEffect,
   useState,
@@ -10,7 +11,9 @@ import {
 import type { getDefaultConstructionForma2Results } from "@/flows/default-construction/backend/forma2-analytics-actions";
 import { FORMA2_CHANGED } from "@/flows/default-construction/frontend/forma2-client-refresh";
 import { DIARY_RECORD_UPDATED } from "@/flows/default-construction/lib/diary-record-updated-event";
+import type { getSbStommeDeviationPage } from "@/server/actions/sbstomme-deviations";
 import type { getSbStommeDiary } from "@/server/actions/sbstomme-diary";
+import type { getSbStommeInspectionPage } from "@/server/actions/sbstomme-inspections";
 import type { ManagerRole } from "./permissions";
 
 const freshFor = 30_000;
@@ -24,8 +27,9 @@ export type SbStommeForma2Payload = {
   canDeleteImport: boolean;
 };
 
-function createProjectCache<T>() {
+function createProjectCache<T>(limit = projectLimit) {
   type Entry = {
+    siteId: string;
     role?: ManagerRole;
     value?: T;
     savedAt: number;
@@ -34,14 +38,16 @@ function createProjectCache<T>() {
   };
   const entries = new Map<string, Entry>();
   const invalidation = new Set<(siteId: string) => void>();
-  const find = (siteId: string, role?: ManagerRole) => {
-    const entry = entries.get(siteId);
+  const entryKey = (siteId: string, viewKey = "") =>
+    JSON.stringify([siteId, viewKey]);
+  const find = (siteId: string, role?: ManagerRole, viewKey?: string) => {
+    const entry = entries.get(entryKey(siteId, viewKey));
     return entry?.role === role ? entry : undefined;
   };
 
   return {
-    read(siteId: string, role?: ManagerRole) {
-      const entry = find(siteId, role);
+    read(siteId: string, role?: ManagerRole, viewKey?: string) {
+      const entry = find(siteId, role, viewKey);
       if (entry && Date.now() - entry.savedAt < retainFor) return entry.value;
     },
     load(
@@ -49,15 +55,18 @@ function createProjectCache<T>() {
       role: ManagerRole | undefined,
       fetchValue: (previous?: T) => Promise<T | null>,
       force = false,
+      viewKey?: string,
     ) {
-      const entry: Entry = find(siteId, role) ?? {
+      const key = entryKey(siteId, viewKey);
+      const entry: Entry = find(siteId, role, viewKey) ?? {
+        siteId,
         role,
         savedAt: 0,
         stale: true,
       };
-      entries.delete(siteId);
-      entries.set(siteId, entry);
-      if (entries.size > projectLimit) {
+      entries.delete(key);
+      entries.set(key, entry);
+      if (entries.size > limit) {
         const oldest = entries.keys().next().value;
         if (oldest !== undefined) entries.delete(oldest);
       }
@@ -67,9 +76,9 @@ function createProjectCache<T>() {
         return Promise.resolve(entry.value);
 
       const publish = () =>
-        entries.get(siteId) === entry && entry.request === request;
+        entries.get(key) === entry && entry.request === request;
       const request: Promise<T | undefined> = Promise.resolve()
-        .then(() => fetchValue(entry.value))
+        .then(() => fetchValue(entry.stale ? undefined : entry.value))
         .then((value) => {
           if (!publish()) return undefined;
           if (value === null) return entry.value;
@@ -80,7 +89,7 @@ function createProjectCache<T>() {
         })
         .catch((error: unknown) => {
           if (!publish()) return undefined;
-          entries.delete(siteId);
+          entries.delete(key);
           throw error;
         })
         .finally(() => {
@@ -96,10 +105,11 @@ function createProjectCache<T>() {
       };
     },
     invalidate(siteId: string) {
-      const entry = entries.get(siteId);
-      if (entry) {
-        entry.stale = true;
-        entry.request = undefined;
+      for (const entry of entries.values()) {
+        if (entry.siteId === siteId) {
+          entry.stale = true;
+          entry.request = undefined;
+        }
       }
       for (const listener of invalidation) listener(siteId);
     },
@@ -107,8 +117,9 @@ function createProjectCache<T>() {
       siteId: string,
       role: ManagerRole | undefined,
       update: (value: T) => T,
+      viewKey?: string,
     ) {
-      const entry = find(siteId, role);
+      const entry = find(siteId, role, viewKey);
       if (entry?.value === undefined) return;
       entry.request = undefined;
       entry.value = update(entry.value);
@@ -121,6 +132,12 @@ function createProjectCaches() {
   return {
     diary: createProjectCache<Awaited<ReturnType<typeof getSbStommeDiary>>>(),
     forma2: createProjectCache<SbStommeForma2Payload>(),
+    deviations: createProjectCache<
+      Awaited<ReturnType<typeof getSbStommeDeviationPage>>
+    >(projectLimit * 5),
+    inspections: createProjectCache<
+      Awaited<ReturnType<typeof getSbStommeInspectionPage>>
+    >(projectLimit * 5),
   };
 }
 
@@ -166,20 +183,25 @@ export function useSbStommeProjectData<T>(
     role,
     load,
     poll,
+    viewKey,
+    revalidateOnOpen,
     enabled = true,
   }: {
     siteId: string;
     role?: ManagerRole;
     load: () => Promise<T>;
     poll?: (previous: T) => Promise<T | null>;
+    viewKey?: string;
+    revalidateOnOpen?: (previous: T) => Promise<T | null>;
     enabled?: boolean;
   },
 ) {
   const [data, setData] = useState(() =>
-    enabled ? cache.read(siteId, role) : undefined,
+    enabled ? cache.read(siteId, role, viewKey) : undefined,
   );
   const [failed, setFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const reload = useCallback(() => cache.invalidate(siteId), [cache, siteId]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -189,7 +211,7 @@ export function useSbStommeProjectData<T>(
       fetchValue: (previous?: T) => Promise<T | null> = load,
       force = false,
     ) => {
-      const request = cache.load(siteId, role, fetchValue, force);
+      const request = cache.load(siteId, role, fetchValue, force, viewKey);
       if (request === pending) return;
       pending = request;
       setFailed(false);
@@ -216,11 +238,23 @@ export function useSbStommeProjectData<T>(
       if (changedSiteId === siteId) refresh();
     });
     const check = () => {
-      if (document.visibilityState !== "hidden") refresh();
+      if (document.visibilityState === "hidden") return;
+      if (revalidateOnOpen) {
+        refresh(
+          (previous) =>
+            previous !== undefined ? revalidateOnOpen(previous) : load(),
+          true,
+        );
+      } else refresh();
     };
-    refresh();
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted && revalidateOnOpen) check();
+    };
+    if (revalidateOnOpen) check();
+    else refresh();
     window.addEventListener("focus", check);
     document.addEventListener("visibilitychange", check);
+    if (revalidateOnOpen) window.addEventListener("pageshow", restore);
     const timer = poll
       ? window.setInterval(() => {
           if (document.visibilityState === "hidden" || !navigator.onLine)
@@ -236,17 +270,18 @@ export function useSbStommeProjectData<T>(
       unsubscribe();
       window.removeEventListener("focus", check);
       document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("pageshow", restore);
       window.clearInterval(timer);
     };
-  }, [cache, enabled, load, poll, role, siteId]);
+  }, [cache, enabled, load, poll, revalidateOnOpen, role, siteId, viewKey]);
 
   return {
     data,
     failed,
     refreshing,
-    reload: () => cache.invalidate(siteId),
+    reload,
     patch(update: (value: T) => T) {
-      const value = cache.patch(siteId, role, update);
+      const value = cache.patch(siteId, role, update, viewKey);
       if (value !== undefined) setData(value);
     },
   };

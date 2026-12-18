@@ -3,6 +3,7 @@
 "use server";
 
 import { parseWithZod } from "@conform-to/zod";
+import { Prisma } from "@prisma/client";
 import { redirect } from "next/navigation";
 import defaultConfig from "@/components/sitediary/configs/defaultConfig.json";
 import defaultConfigLV from "@/components/sitediary/configs/defaultConfigLV_27042026.json";
@@ -12,7 +13,12 @@ import {
 } from "@/flows/default-construction/lib/quantity-plan-actual";
 import { approvedActor } from "@/flows/sbstomme-construction/access";
 import { getToastMessages } from "@/lib/dashboard-i18n";
-import { isWeatherLocation } from "@/lib/site-diary/site-day-weather";
+import {
+  isWeatherLocation,
+  parseSiteArea,
+  siteAreaCenter,
+  siteMapLink,
+} from "@/lib/site-location";
 import { defaultProgram } from "@/lib/utils/DefaultProgram";
 import { prisma } from "@/lib/utils/db";
 import { requireInternationalPhoneForWhatsApp } from "@/lib/utils/phone/international-phone";
@@ -243,8 +249,21 @@ export async function updateSiteAction(formData: FormData) {
   const name = (formData.get("name") as string)?.trim();
   const description = (formData.get("description") as string)?.trim();
   const subdirectory = (formData.get("subdirectory") as string)?.trim();
-  const geofencePolygonRaw = (formData.get("geofencePolygon") as string) || "";
-  let geofenceMapLink = (formData.get("geofenceMapLink") as string) || "";
+  const updatesGeofence = formData.has("geofencePolygon");
+  const geofencePolygonRaw = String(formData.get("geofencePolygon") ?? "").trim();
+  const geofencePolygon = geofencePolygonRaw
+    ? parseSiteArea(geofencePolygonRaw)
+    : null;
+  const areaLocation = geofencePolygon ? siteAreaCenter(geofencePolygon) : null;
+  if (geofencePolygonRaw && !areaLocation) {
+    return { success: false, message: "Invalid geofence polygon format." };
+  }
+  let geofenceMapLink = formData.has("geofenceMapLink")
+    ? String(formData.get("geofenceMapLink") ?? "")
+    : undefined;
+  if (updatesGeofence) {
+    geofenceMapLink = areaLocation ? siteMapLink(areaLocation) : "";
+  }
   const latitude = String(formData.get("weatherLatitude") ?? "").trim();
   const longitude = String(formData.get("weatherLongitude") ?? "").trim();
   const updatesWeatherLocation =
@@ -265,13 +284,11 @@ export async function updateSiteAction(formData: FormData) {
         message: "Norādiet platumu no −90 līdz 90 un garumu no −180 līdz 180.",
       };
     }
-    const coordinate = new Intl.NumberFormat("en-US", {
-      useGrouping: false,
-      maximumFractionDigits: 9,
-    });
     geofenceMapLink = isWeatherLocation(point)
-      ? `https://www.google.com/maps/@${coordinate.format(point.latitude)},${coordinate.format(point.longitude)},18z`
-      : "";
+      ? siteMapLink(point)
+      : areaLocation
+        ? siteMapLink(areaLocation)
+        : "";
   }
 
   console.log("[updateSiteAction] incoming payload", {
@@ -305,20 +322,6 @@ export async function updateSiteAction(formData: FormData) {
     };
   }
 
-  let geofencePolygon: unknown = null;
-
-  if (geofencePolygonRaw.trim().length > 0) {
-    try {
-      geofencePolygon = JSON.parse(geofencePolygonRaw);
-      console.log(
-        "[updateSiteAction] parsed geofence polygon",
-        geofencePolygon,
-      );
-    } catch {
-      return { success: false, message: "Invalid geofence polygon format." };
-    }
-  }
-
   try {
     const user = await requireUser();
     const site = await orgCheck(user.id, siteId);
@@ -342,8 +345,10 @@ export async function updateSiteAction(formData: FormData) {
         name,
         description,
         subdirectory,
-        geofencePolygon: geofencePolygon as any,
-        geofenceMapLink,
+        ...(updatesGeofence
+          ? { geofencePolygon: geofencePolygon ?? Prisma.DbNull }
+          : {}),
+        ...(geofenceMapLink !== undefined ? { geofenceMapLink } : {}),
       },
     });
 

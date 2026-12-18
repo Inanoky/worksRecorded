@@ -1,5 +1,13 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { type ReactNode, useState, useSyncExternalStore } from "react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { RouterContext } from "next/dist/shared/lib/router-context.shared-runtime";
+import type { NextRouter } from "next/router";
+import { type ReactNode, useMemo, useState, useSyncExternalStore } from "react";
 import ProjectDashboard from "@/app/dashboard/sites/[siteId]/dashboard/page";
 import LegacyDiaryPage from "@/app/dashboard/sites/[siteId]/legacy-diary/page";
 import { DashboardProjectNavigation } from "@/components/dashboard/DashboardItems";
@@ -12,17 +20,28 @@ import { useWorkspaceNavigation } from "@/components/projects/WorkspaceNavigatio
 import type { WorkspaceDescriptor } from "@/components/projects/workspace-store";
 import { ProjectProvider } from "@/components/providers/ProjectProvider";
 import { getProjectNavigationRuntimeForSite } from "@/lib/production-flow/runtime-server";
+import {
+  getSbStommeDeviationPage,
+  getSbStommeDeviationRevision,
+} from "@/server/actions/sbstomme-deviations";
 import { getSbStommeDiary } from "@/server/actions/sbstomme-diary";
+import { getSbStommeInspectionPage } from "@/server/actions/sbstomme-inspections";
 import { SbStommeProjectCacheProvider } from "./SbStommeProjectCache";
 
 const mockRouter = {
+  pathname: "/dashboard",
+  asPath: "/dashboard",
+  basePath: "",
+  back: jest.fn(),
+  forward: jest.fn(),
+  push: jest.fn(),
   prefetch: jest.fn(),
   refresh: jest.fn(),
   replace: jest.fn(),
 };
-const mockSearchParams = new URLSearchParams();
 const routeEvent = "test:sb-stomme-route";
 const locationPath = () => window.location.pathname;
+const locationSearch = () => window.location.search;
 const subscribeToRoutes = (notify: () => void) => {
   window.addEventListener(routeEvent, notify);
   return () => window.removeEventListener(routeEvent, notify);
@@ -30,14 +49,25 @@ const subscribeToRoutes = (notify: () => void) => {
 
 jest.mock("next/navigation", () => ({
   usePathname: () => useSyncExternalStore(subscribeToRoutes, locationPath),
-  useSearchParams: () => mockSearchParams,
+  useSearchParams: () => {
+    const search = useSyncExternalStore(subscribeToRoutes, locationSearch);
+    return useMemo(() => new URLSearchParams(search), [search]);
+  },
   useRouter: () => mockRouter,
 }));
 jest.mock("next/headers", () => ({ headers: jest.fn() }));
 jest.mock("next/server", () => ({ after: jest.fn() }));
-jest.mock("@/components/ai/AiChatLazy", () => ({ __esModule: true, default: () => null }));
-jest.mock("@/components/client-flows/ClientFlowDashboard", () => ({ ClientFlowDashboard: () => null }));
-jest.mock("@/components/joyride/TourRunner", () => ({ __esModule: true, default: () => null }));
+jest.mock("@/components/ai/AiChatLazy", () => ({
+  __esModule: true,
+  default: () => null,
+}));
+jest.mock("@/components/client-flows/ClientFlowDashboard", () => ({
+  ClientFlowDashboard: () => null,
+}));
+jest.mock("@/components/joyride/TourRunner", () => ({
+  __esModule: true,
+  default: () => null,
+}));
 jest.mock("@/components/projects/workspace-access", () => ({
   getWorkspaceRouteContext: async (siteId: string) => ({
     descriptor: projectDescriptor(siteId),
@@ -46,12 +76,24 @@ jest.mock("@/components/projects/workspace-access", () => ({
 }));
 jest.mock("@/components/sitediary/SiteDiaryList", () => ({
   __esModule: true,
-  default: function StandardDiary({ siteId, showRecordIds, sbStommeReview }: { siteId: string; showRecordIds: boolean; sbStommeReview?: boolean }) {
+  default: function StandardDiary({
+    siteId,
+    showRecordIds,
+    sbStommeReview,
+  }: {
+    siteId: string;
+    showRecordIds: boolean;
+    sbStommeReview?: boolean;
+  }) {
     const [filtered, setFiltered] = useState(false);
     return (
       <>
         <h1>Standarta žurnāls {siteId}</h1>
-        <button type="button" aria-pressed={filtered} onClick={() => setFiltered(true)}>
+        <button
+          type="button"
+          aria-pressed={filtered}
+          onClick={() => setFiltered(true)}
+        >
           Atlasīt ierakstus
         </button>
         {showRecordIds && <span>Ieraksta numurs</span>}
@@ -60,14 +102,21 @@ jest.mock("@/components/sitediary/SiteDiaryList", () => ({
     );
   },
 }));
-jest.mock("@/flows/default-construction/backend/construction-project-bootstrap", () => ({
-  readAuthorizedConstructionBootstrap: jest.fn(),
-}));
+jest.mock(
+  "@/flows/default-construction/backend/construction-project-bootstrap",
+  () => ({
+    readAuthorizedConstructionBootstrap: jest.fn(),
+  }),
+);
 jest.mock("@/flows/sbstomme-construction/local-preview", () => ({
   getLocalSbStommePreviewHost: jest.fn(),
 }));
-jest.mock("@/lib/bis/dashboard-status", () => ({ getDashboardBisStatus: jest.fn() }));
-jest.mock("@/lib/flows/resolve-flow-module-server", () => ({ resolveFlowModuleKeyForRuntime: jest.fn() }));
+jest.mock("@/lib/bis/dashboard-status", () => ({
+  getDashboardBisStatus: jest.fn(),
+}));
+jest.mock("@/lib/flows/resolve-flow-module-server", () => ({
+  resolveFlowModuleKeyForRuntime: jest.fn(),
+}));
 jest.mock("@/lib/utils/db", () => ({ prisma: {} }));
 jest.mock("@/lib/utils/requireUser", () => ({ requireUser: jest.fn() }));
 jest.mock("@/server/actions/shared-actions", () => ({}));
@@ -76,6 +125,17 @@ jest.mock("@/server/onboarding/send-first-project-welcome-template", () => ({
 }));
 jest.mock("@/server/actions/sbstomme-diary", () => ({
   getSbStommeDiary: jest.fn(),
+}));
+jest.mock("@/server/actions/sbstomme-deviations", () => ({
+  getSbStommeDeviationPage: jest.fn(),
+  getSbStommeDeviationRevision: jest.fn(),
+  resolveSbStommeDeviation: jest.fn(),
+  updateSbStommeDeviationSettings: jest.fn(),
+}));
+jest.mock("@/server/actions/sbstomme-inspections", () => ({
+  getSbStommeInspectionPage: jest.fn(),
+  reviewSbStommeInspection: jest.fn(),
+  setSbStommeInspectionWorkers: jest.fn(),
 }));
 jest.mock("@/lib/production-flow/runtime-server", () => ({
   getProjectNavigationRuntimeForSite: jest.fn(),
@@ -137,16 +197,23 @@ const steps = [
 it("enables WhatsApp reviews when opening the legacy diary link directly", async () => {
   render(await LegacyDiaryPage({ params: Promise.resolve({ siteId: "a" }) }));
 
-  expect(screen.getByRole("heading", { name: "Standarta žurnāls a" })).toBeVisible();
+  expect(
+    screen.getByRole("heading", { name: "Standarta žurnāls a" }),
+  ).toBeVisible();
   expect(screen.getByText("WhatsApp apstiprinājumi")).toBeVisible();
   expect(screen.getByRole("link", { name: "Komanda" })).toHaveAttribute(
-    "href", "/dashboard/sites/a/settings?section=team",
+    "href",
+    "/dashboard/sites/a/settings?section=team",
   );
 });
 
 it("keeps the team link hidden for read-only access to the project diary", async () => {
-  render(await LegacyDiaryPage({ params: Promise.resolve({ siteId: "read-only" }) }));
-  expect(screen.queryByRole("link", { name: "Komanda" })).not.toBeInTheDocument();
+  render(
+    await LegacyDiaryPage({ params: Promise.resolve({ siteId: "read-only" }) }),
+  );
+  expect(
+    screen.queryByRole("link", { name: "Komanda" }),
+  ).not.toBeInTheDocument();
 });
 
 function Navigator({
@@ -214,7 +281,10 @@ it("opens and retains the standard diary as the main view and keeps the SB Stomm
   });
   const dashboards = new Map<string, ReactNode>();
   for (const siteId of siteIds) {
-    dashboards.set(siteId, await ProjectDashboard({ params: Promise.resolve({ siteId }) }));
+    dashboards.set(
+      siteId,
+      await ProjectDashboard({ params: Promise.resolve({ siteId }) }),
+    );
   }
   global.fetch = fetchData as unknown as typeof fetch;
   const initialPath = window.location.pathname;
@@ -236,15 +306,17 @@ it("opens and retains the standard diary as the main view and keeps the SB Stomm
     await act(async () =>
       fireEvent.click(screen.getByRole("button", { name: "Atvērt A" })),
     );
-    expect(await screen.findByRole("heading", { name: "Standarta žurnāls a" })).toBeVisible();
+    expect(
+      await screen.findByRole("heading", { name: "Standarta žurnāls a" }),
+    ).toBeVisible();
     expect(screen.getByText("Ieraksta numurs")).toBeVisible();
     expect(screen.getByText("WhatsApp apstiprinājumi")).toBeVisible();
-    expect(screen.getByRole("link", { name: "SB Stomme žurnāls" })).toHaveAttribute(
-      "href",
-      "/dashboard/sites/a/siteDiary",
-    );
+    expect(
+      screen.getByRole("link", { name: "SB Stomme žurnāls" }),
+    ).toHaveAttribute("href", "/dashboard/sites/a/siteDiary");
     expect(screen.getByRole("link", { name: "Komanda" })).toHaveAttribute(
-      "href", "/dashboard/sites/a/settings?section=team",
+      "href",
+      "/dashboard/sites/a/settings?section=team",
     );
     expect(diary).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Atlasīt ierakstus" }));
@@ -256,17 +328,22 @@ it("opens and retains the standard diary as the main view and keeps the SB Stomm
     fireEvent.click(
       screen.getByRole("button", { name: "Atpakaļ uz žurnālu A" }),
     );
-    expect(screen.getByRole("heading", { name: "Standarta žurnāls a" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Atlasīt ierakstus" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
+    expect(
+      screen.getByRole("heading", { name: "Standarta žurnāls a" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Atlasīt ierakstus" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Atvērt SB Stomme skatu A" }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Atvērt SB Stomme skatu A" }));
     expect(await screen.findByText("Žurnāls a")).toBeVisible();
     expect(screen.getByRole("button", { name: "Komanda" })).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "Atvērt B" }));
-    expect(await screen.findByRole("heading", { name: "Standarta žurnāls b" })).toBeVisible();
+    expect(
+      await screen.findByRole("heading", { name: "Standarta žurnāls b" }),
+    ).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Forma 2 B" }));
     expect(
       await screen.findByRole("heading", { name: "Forma 2 b" }),
@@ -282,6 +359,150 @@ it("opens and retains the standard diary as the main view and keeps the SB Stomm
     expect(getProjectNavigationRuntimeForSite).not.toHaveBeenCalled();
   } finally {
     global.fetch = originalFetch;
+    window.history.replaceState(null, "", initialPath);
+  }
+});
+
+it("switches to the register shells immediately and restores loaded reports without another route request", async () => {
+  const requests: string[] = [];
+  const deviations =
+    Promise.withResolvers<
+      Awaited<ReturnType<typeof getSbStommeDeviationPage>>
+    >();
+  const inspections =
+    Promise.withResolvers<
+      Awaited<ReturnType<typeof getSbStommeInspectionPage>>
+    >();
+  jest.mocked(getSbStommeDeviationPage).mockReturnValueOnce(deviations.promise);
+  jest.mocked(getSbStommeInspectionPage).mockReturnValue(inspections.promise);
+  jest.mocked(getSbStommeDeviationRevision).mockResolvedValue("1:0:1");
+  const dashboards = new Map<string, ReactNode>([
+    ["a", await ProjectDashboard({ params: Promise.resolve({ siteId: "a" }) })],
+  ]);
+  const initialPath = window.location.pathname;
+  window.history.replaceState(null, "", "/dashboard");
+  try {
+    render(
+      <RouterContext.Provider value={mockRouter as unknown as NextRouter}>
+        <ProjectProvider>
+          <ProjectWorkspaceProvider
+            userId="manager"
+            organizationId="myorg"
+            sbStommeProjectIds={siteIds}
+          >
+            <SbStommeProjectCacheProvider>
+              <Navigator requests={requests} dashboards={dashboards} />
+            </SbStommeProjectCacheProvider>
+          </ProjectWorkspaceProvider>
+        </ProjectProvider>
+      </RouterContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Atvērt A" }));
+    await screen.findByRole("heading", { name: "Standarta žurnāls a" });
+    const clickLink = (name: string) => {
+      act(() => {
+        fireEvent.click(screen.getByRole("link", { name }));
+        window.dispatchEvent(new Event(routeEvent));
+      });
+    };
+
+    clickLink("Novirzes");
+    expect(screen.getByRole("heading", { name: "Novirzes" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Atvērtas" })).toBeVisible();
+    expect(
+      screen.getByRole("status", { name: "Ielādē novirzes…" }),
+    ).toBeVisible();
+    await act(async () =>
+      deviations.resolve({
+        projectName: "MyOrg A",
+        role: "project_manager",
+        count: 1,
+        page: 1,
+        lastPage: 1,
+        revision: "1:0:1",
+        site: null,
+        reports: [
+          {
+            id: "dev",
+            number: 1,
+            createdAt: new Date(),
+            description: "Bojāts panelis",
+            reportedBy: "Jānis",
+            proposedFix: "Labot",
+            projectAddress: null,
+            estimatedCost: null,
+            currency: "SEK",
+            resolvedAt: null,
+            photos: [],
+          },
+        ],
+      }),
+    );
+    expect(await screen.findAllByText("Bojāts panelis")).not.toHaveLength(0);
+
+    clickLink("Pieņemšanas kontrole");
+    expect(
+      screen.getByRole("heading", { name: "Pieņemšanas kontrole" }),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Pārskata nedēļa")).toBeVisible();
+    expect(
+      screen.getByRole("status", { name: "Ielādē pieņemšanas kontroli…" }),
+    ).toBeVisible();
+    await act(async () =>
+      inspections.resolve({
+        projectName: "MyOrg A",
+        role: "project_manager",
+        count: 0,
+        page: 1,
+        lastPage: 1,
+        workers: [],
+        reports: [],
+      }),
+    );
+    expect(
+      await screen.findByText("Šajā nedēļā nav atbilstošu pārbaužu."),
+    ).toBeVisible();
+
+    clickLink("Novirzes");
+    expect(screen.getByText("Kopā 1")).toBeVisible();
+    expect(
+      screen.queryByRole("status", { name: "Ielādē novirzes…" }),
+    ).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(getSbStommeDeviationRevision).toHaveBeenCalledWith("a"),
+    );
+    expect(getSbStommeDeviationPage).toHaveBeenCalledTimes(1);
+    clickLink("Pieņemšanas kontrole");
+    expect(
+      screen.getByText("Šajā nedēļā nav atbilstošu pārbaužu."),
+    ).toBeVisible();
+    expect(getSbStommeInspectionPage).toHaveBeenCalledTimes(1);
+
+    jest.mocked(getSbStommeInspectionPage).mockResolvedValueOnce({
+      projectName: "MyOrg A",
+      role: "project_manager",
+      count: 0,
+      page: 1,
+      lastPage: 1,
+      workers: [],
+      reports: [],
+    });
+    clickLink("Apstiprinātas");
+    expect(screen.getByRole("link", { name: "Apstiprinātas" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(
+      screen.getByRole("status", { name: "Ielādē pieņemšanas kontroli…" }),
+    ).toBeVisible();
+    await screen.findByText("Šajā nedēļā nav atbilstošu pārbaužu.");
+    expect(getSbStommeInspectionPage).toHaveBeenLastCalledWith(
+      "a",
+      expect.objectContaining({ status: "approved", page: 1 }),
+    );
+    expect(mockRouter.push).not.toHaveBeenCalled();
+    expect(requests).toEqual(["route /dashboard/sites/a/dashboard"]);
+  } finally {
     window.history.replaceState(null, "", initialPath);
   }
 });

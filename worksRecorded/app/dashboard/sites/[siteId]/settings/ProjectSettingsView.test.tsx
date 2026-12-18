@@ -60,7 +60,7 @@ jest.mock("@/components/settings/PhotoExportCard", () => ({
 	PhotoExportCard: () => null,
 }));
 jest.mock("@/components/settings/UploadImageForm", () => ({
-	UploadImageForm: () => null,
+	UploadImageForm: () => <h2>Projekta attēls</h2>,
 }));
 jest.mock("@/components/settings/VisualPlanningContactsCard", () => ({
 	VisualPlanningContactsCard: () => null,
@@ -71,7 +71,9 @@ jest.mock("@/components/settings/VisualWhatsAppConnectionsCard", () => ({
 jest.mock("@/components/settings/VisualWhatsAppGroupsCard", () => ({
 	VisualWhatsAppGroupsCard: () => null,
 }));
-jest.mock("./updatesiteform", () => ({ UpdateSiteForm: () => null }));
+jest.mock("./updatesiteform", () => ({
+	UpdateSiteForm: () => <h2>Projekta informācija</h2>,
+}));
 
 function descriptor(
 	siteId: string,
@@ -123,15 +125,21 @@ it.each([
 		jest.mocked(setSbStommeMember).mockResolvedValue(undefined);
 		render(await ProjectSettingsPage({ params: Promise.resolve({ siteId }) }));
 
-		expect(screen.getByRole("heading", { name: "Komanda" })).toBeVisible();
+		const teamHeading = screen.getByRole("heading", { name: "Komanda" });
+		expect(teamHeading).toBeVisible();
+		for (const name of ["Projekta attēls", "Projekta informācija"]) {
+			expect(
+				teamHeading.compareDocumentPosition(
+					screen.getByRole("heading", { name }),
+				),
+			).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+		}
 		expect(await screen.findByText(`Darbinieks ${siteId}`)).toBeVisible();
 		expect(getSbStommeTeam).toHaveBeenCalledWith(siteId);
-		jest
-			.mocked(getSbStommeTeam)
-			.mockResolvedValueOnce({
-				...team,
-				workers: [{ ...team.workers[0], approvedAt: new Date() }],
-			});
+		jest.mocked(getSbStommeTeam).mockResolvedValueOnce({
+			...team,
+			workers: [{ ...team.workers[0], approvedAt: new Date() }],
+		});
 		fireEvent.click(screen.getByRole("button", { name: "Apstiprināt" }));
 		await waitFor(() =>
 			expect(setSbStommeMember).toHaveBeenCalledWith(siteId, {
@@ -169,14 +177,12 @@ it("opens the Team section directly and uses the organization's language", async
 		.mocked(getWorkspaceAccess)
 		.mockResolvedValue(descriptor(siteId, actor.role));
 	jest.mocked(getOrganizationLanguageByUserId).mockResolvedValue("en");
-	jest
-		.mocked(getSbStommeTeam)
-		.mockResolvedValue({
-			actor,
-			permissions: projectPermissions(actor),
-			workers: [],
-			users: [],
-		});
+	jest.mocked(getSbStommeTeam).mockResolvedValue({
+		actor,
+		permissions: projectPermissions(actor),
+		workers: [],
+		users: [],
+	});
 	mockSearch.set("section", "team");
 	const previous = Object.getOwnPropertyDescriptor(
 		HTMLElement.prototype,

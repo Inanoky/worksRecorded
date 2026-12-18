@@ -45,6 +45,7 @@ jest.mock("@/lib/utils/stripe", () => ({
 	},
 }));
 
+import { Prisma } from "@prisma/client";
 import defaultConfigLV from "@/components/sitediary/configs/defaultConfigLV_27042026.json";
 import { approvedActor } from "@/flows/sbstomme-construction/access";
 import { FLOW_CONFIG_ADMIN_USER_ID } from "@/lib/production-flow/config";
@@ -120,11 +121,103 @@ describe("SB Stomme project weather coordinates", () => {
 		expect(prisma.site.update).toHaveBeenCalledWith(
 			expect.objectContaining({
 				data: expect.objectContaining({
-					geofenceMapLink: "https://www.google.com/maps/@56.95,24.1,18z",
+					geofenceMapLink:
+						"https://www.openstreetmap.org/?mlat=56.95&mlon=24.1#map=18/56.95/24.1",
 					geofencePolygon: JSON.parse(String(form.get("geofencePolygon"))),
 				}),
 			}),
 		);
+	});
+
+	it("saves a drawn project area and derives its weather location", async () => {
+		const polygon = [
+			{ lat: 56.94, lng: 24.09 },
+			{ lat: 56.94, lng: 24.11 },
+			{ lat: 56.96, lng: 24.11 },
+			{ lat: 56.96, lng: 24.09 },
+		];
+		const form = coordinateForm("", "");
+		form.set("geofencePolygon", JSON.stringify(polygon));
+		await expect(updateSiteAction(form)).resolves.toMatchObject({
+			success: true,
+		});
+		expect(prisma.site.update).toHaveBeenCalledWith(
+			expect.objectContaining({
+				data: expect.objectContaining({
+					geofencePolygon: polygon,
+					geofenceMapLink:
+						"https://www.openstreetmap.org/?mlat=56.95&mlon=24.1#map=18/56.95/24.1",
+				}),
+			}),
+		);
+	});
+
+	it("saves a project area from settings outside the pilot weather form", async () => {
+		const form = createSiteFormData();
+		form.set("siteId", "pilot");
+		const polygon = [
+			{ lat: 59.3321, lng: 18.0611 },
+			{ lat: 59.3321, lng: 18.0627 },
+			{ lat: 59.3327, lng: 18.0627 },
+			{ lat: 59.3327, lng: 18.0611 },
+		];
+		form.set("geofencePolygon", JSON.stringify(polygon));
+		await expect(updateSiteAction(form)).resolves.toMatchObject({
+			success: true,
+		});
+		expect(prisma.site.update).toHaveBeenCalledWith(
+			expect.objectContaining({
+				data: expect.objectContaining({
+					geofencePolygon: polygon,
+					geofenceMapLink:
+						"https://www.openstreetmap.org/?mlat=59.3324&mlon=18.0619#map=18/59.3324/18.0619",
+				}),
+			}),
+		);
+	});
+
+	it("clears the stored area only when the form explicitly submits an empty area", async () => {
+		const form = createSiteFormData();
+		form.set("siteId", "pilot");
+		form.set("geofencePolygon", "");
+		await expect(updateSiteAction(form)).resolves.toMatchObject({
+			success: true,
+		});
+		expect(prisma.site.update).toHaveBeenCalledWith(
+			expect.objectContaining({
+				data: expect.objectContaining({
+					geofencePolygon: Prisma.DbNull,
+					geofenceMapLink: "",
+				}),
+			}),
+		);
+	});
+
+	it("preserves the area when the map fields are absent", async () => {
+		const form = createSiteFormData();
+		form.set("siteId", "pilot");
+		await expect(updateSiteAction(form)).resolves.toMatchObject({
+			success: true,
+		});
+		const [{ data }] = jest.mocked(prisma.site.update).mock.calls[0];
+		expect(data).not.toHaveProperty("geofencePolygon");
+		expect(data).not.toHaveProperty("geofenceMapLink");
+	});
+
+	it("rejects an invalid polygon instead of storing an unusable geofence", async () => {
+		const form = coordinateForm("", "");
+		form.set(
+			"geofencePolygon",
+			JSON.stringify([
+				{ lat: 56.95, lng: 24.1 },
+				{ lat: 57, lng: 200 },
+				{ lat: 56.96, lng: 24.1 },
+			]),
+		);
+		await expect(updateSiteAction(form)).resolves.toMatchObject({
+			success: false,
+		});
+		expect(prisma.site.update).not.toHaveBeenCalled();
 	});
 
 	it("rejects incomplete or invalid coordinate pairs and checks pilot permission before saving", async () => {

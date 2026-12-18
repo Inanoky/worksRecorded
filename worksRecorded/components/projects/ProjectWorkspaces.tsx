@@ -24,6 +24,7 @@ import { RetainedLimeniForma2 } from "@/flows/default-construction/frontend/Reta
 import { RetainedLimeniProjectSettings } from "@/flows/default-construction/frontend/RetainedLimeniProjectSettings";
 import { VisualProjectView } from "@/flows/default-construction/visual/VisualProjectView";
 import { SbStommeLoading } from "@/flows/sbstomme-construction/SbStommeLoading";
+import { SbStommeRegisterLoading } from "@/flows/sbstomme-construction/SbStommeRegisterLayout";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import { WorkspaceActivityContext } from "./WorkspaceActivity";
 import { WorkspaceNavigationContext as Context } from "./WorkspaceNavigation";
@@ -50,6 +51,16 @@ const SbStommeDiary = lazy(() =>
 const SbStommeForma2 = lazy(() =>
 	import("@/flows/sbstomme-construction/SbStommeForma2").then(
 		({ SbStommeForma2 }) => ({ default: SbStommeForma2 }),
+	),
+);
+const SbStommeDeviations = lazy(() =>
+	import("@/flows/sbstomme-construction/SbStommeDeviations").then(
+		({ SbStommeDeviations }) => ({ default: SbStommeDeviations }),
+	),
+);
+const SbStommeInspections = lazy(() =>
+	import("@/flows/sbstomme-construction/SbStommeInspections").then(
+		({ SbStommeInspections }) => ({ default: SbStommeInspections }),
 	),
 );
 
@@ -297,9 +308,25 @@ function Workspace({
 		};
 		const reviewHref = `/dashboard/sites/${siteId}/siteDiary`;
 		const forma2Href = `/dashboard/sites/${siteId}/analytics`;
+		const deviationsHref = `/dashboard/sites/${siteId}/deviations`;
+		const inspectionsHref = `/dashboard/sites/${siteId}/inspections`;
+		const localPaths = [
+			reviewHref,
+			forma2Href,
+			deviationsHref,
+			inspectionsHref,
+		];
 		const pathname = href.split("?", 1)[0];
 		const isForma2 = pathname === forma2Href;
 		const isReview = pathname === reviewHref;
+		const registerView =
+			pathname === deviationsHref
+				? "deviations"
+				: pathname === inspectionsHref
+					? "inspections"
+					: undefined;
+		const Register =
+			registerView === "deviations" ? SbStommeDeviations : SbStommeInspections;
 		return (
 			<div
 				ref={root}
@@ -313,8 +340,7 @@ function Workspace({
 					<ProjectScope id={siteId} name={name}>
 						{[...entry.routes.values()].map((route) => {
 							const routePath = route.href.split("?", 1)[0];
-							if (routePath === reviewHref || routePath === forma2Href)
-								return null;
+							if (localPaths.includes(routePath)) return null;
 							return (
 								<RetainedRoute
 									key={route.href}
@@ -323,6 +349,16 @@ function Workspace({
 								/>
 							);
 						})}
+						{active && registerView && (
+							<Suspense
+								key={registerView}
+								fallback={
+									<SbStommeRegisterLoading {...props} view={registerView} />
+								}
+							>
+								<Register {...props} />
+							</Suspense>
+						)}
 						{active && (isForma2 || isReview) ? (
 							<Suspense
 								fallback={

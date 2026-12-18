@@ -1,340 +1,342 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { setOptions, importLibrary } from "@googlemaps/js-api-loader";
+import "maplibre-gl/dist/maplibre-gl.css";
+import type { Map as MapLibreMap } from "maplibre-gl";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  type GeoJSONStoreFeatures,
   TerraDraw,
   TerraDrawPolygonMode,
   TerraDrawSelectMode,
 } from "terra-draw";
-import { TerraDrawGoogleMapsAdapter } from "terra-draw-google-maps-adapter";
+import { Button } from "@/components/ui/button";
+import {
+  parseSiteArea,
+  type SiteAreaPoint,
+  sameSitePoint,
+  siteAreaCenter,
+  siteWeatherMapLocation,
+  type WeatherCoordinates,
+} from "@/lib/site-location";
 
-type LatLngPoint = { lat: number; lng: number };
+const mapStyle =
+  process.env.NEXT_PUBLIC_PROJECT_MAP_STYLE_URL ||
+  "https://tiles.openfreemap.org/styles/liberty";
 
 type GeoMapProps = {
-  initialPolygon?: LatLngPoint[] | null;
+  initialPolygon?: SiteAreaPoint[] | null;
   initialMapLink?: string | null;
+  latvian?: boolean;
+  onAreaLocationChange?: (location: WeatherCoordinates) => void;
 };
 
-type TerraFeature = {
-  id?: string;
-  type: "Feature";
-  properties?: Record<string, unknown>;
-  geometry?: {
-    type?: string;
-    coordinates?: unknown;
-  };
-};
+type MapStatus = "loading" | "ready" | "drawing" | "invalid" | "error";
 
-function isValidPoint(value: unknown): value is LatLngPoint {
-  if (!value || typeof value !== "object") return false;
-  const obj = value as Record<string, unknown>;
-  return typeof obj.lat === "number" && typeof obj.lng === "number";
-}
-
-function sanitizePolygon(points: unknown): LatLngPoint[] {
-  if (!Array.isArray(points)) return [];
-  return points.filter(isValidPoint);
-}
-
-function pointsToFeature(points: LatLngPoint[]): TerraFeature | null {
-  if (points.length < 3) return null;
-
+function polygonFeature(points: SiteAreaPoint[]): GeoJSONStoreFeatures {
+  const ring = points.map(({ lat, lng }) => [lng, lat]);
   return {
     type: "Feature",
     properties: { mode: "polygon" },
     geometry: {
       type: "Polygon",
-      coordinates: [
-        [...points.map((p) => [p.lng, p.lat]), [points[0].lng, points[0].lat]],
-      ],
+      coordinates: [[...ring, ring[0]]],
     },
   };
 }
 
-function featureToPoints(feature: TerraFeature | undefined): LatLngPoint[] {
-  if (!feature || feature.geometry?.type !== "Polygon") return [];
-
-  const coordinates = feature.geometry.coordinates;
-  if (!Array.isArray(coordinates) || !Array.isArray(coordinates[0])) return [];
-
-  const ring = coordinates[0] as unknown[];
-  if (ring.length < 4) return [];
-
-  return ring
-    .slice(0, -1)
-    .map((coord) => {
-      if (!Array.isArray(coord) || coord.length < 2) return null;
-      const [lng, lat] = coord;
-      if (typeof lat !== "number" || typeof lng !== "number") return null;
-      return { lat, lng };
-    })
-    .filter((p): p is LatLngPoint => Boolean(p));
+function areaFromFeature(feature?: GeoJSONStoreFeatures) {
+  return feature?.geometry.type === "Polygon" ? parseSiteArea(feature) : null;
 }
 
-function buildMapLink(point?: LatLngPoint, zoom = 18) {
-  if (!point) return "";
-  return `https://www.google.com/maps/@${point.lat},${point.lng},${zoom}z`;
+function polygonsMatch(a: SiteAreaPoint[], b: SiteAreaPoint[]) {
+  return (
+    a.length === b.length &&
+    a.every((point, index) => sameSitePoint(point, b[index]))
+  );
+}
+
+function areaFeatures(draw: TerraDraw) {
+  return draw
+    .getSnapshot()
+    .filter(
+      (feature) =>
+        feature.geometry.type === "Polygon" &&
+        !feature.properties?.currentlyDrawing,
+    );
 }
 
 export default function GeoMap({
   initialPolygon,
   initialMapLink,
+  latvian = false,
+  onAreaLocationChange,
 }: GeoMapProps) {
-  const mapRef = useRef<HTMLDivElement | null>(null);
-  const googleMapRef = useRef<google.maps.Map | null>(null);
+  const containerRef = useRef<HTMLElement | null>(null);
   const drawRef = useRef<TerraDraw | null>(null);
-  const initializedRef = useRef(false);
-
-  const safeInitialPolygon = useMemo(
-    () => sanitizePolygon(initialPolygon),
-    [initialPolygon]
+  const initialArea = useMemo(
+    () => parseSiteArea(initialPolygon) ?? [],
+    [initialPolygon],
   );
+  const polygonRef = useRef(initialArea);
+  const [polygon, setPolygon] = useState(initialArea);
+  const [changed, setChanged] = useState(false);
+  const [status, setStatus] = useState<MapStatus>("loading");
 
-  const [status, setStatus] = useState("Loading map...");
-  const [isReady, setIsReady] = useState(false);
-  const [polygon, setPolygon] = useState<LatLngPoint[]>(safeInitialPolygon);
-  const [mapLink, setMapLink] = useState(
-    initialMapLink ?? buildMapLink(safeInitialPolygon[0])
+  const publishArea = useCallback(
+    (points: SiteAreaPoint[]) => {
+      if (polygonsMatch(polygonRef.current, points)) return;
+      const location = points.length ? siteAreaCenter(points) : null;
+      if (points.length && !location) return;
+      polygonRef.current = points;
+      setPolygon(points);
+      setChanged(true);
+      if (location) onAreaLocationChange?.(location);
+    },
+    [onAreaLocationChange],
   );
-
-  useEffect(() => {
-    setPolygon(safeInitialPolygon);
-    setMapLink(initialMapLink ?? buildMapLink(safeInitialPolygon[0]));
-  }, [safeInitialPolygon, initialMapLink]);
-
-  useEffect(() => {
-    console.log("[GeoMap] initialPolygon received", {
-      count: safeInitialPolygon.length,
-      firstPoint: safeInitialPolygon[0] ?? null,
-      initialMapLink,
-    });
-  }, [initialMapLink, safeInitialPolygon]);
 
   useEffect(() => {
     let cancelled = false;
+    let map: MapLibreMap | undefined;
+    let drawingTool: TerraDraw | undefined;
+    polygonRef.current = initialArea;
+    setPolygon(initialArea);
+    setChanged(false);
+    setStatus("loading");
 
     async function init() {
       try {
-        const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
-        if (!apiKey) throw new Error("Missing NEXT_PUBLIC_GOOGLE_MAPS_API_KEY");
-        if (!mapRef.current) throw new Error("Map container not found");
+        const [maplibre, { TerraDrawMapLibreGLAdapter }] = await Promise.all([
+          import("maplibre-gl"),
+          import("terra-draw-maplibre-gl-adapter"),
+        ]);
+        if (cancelled || !containerRef.current) return;
+        const savedLocation = siteWeatherMapLocation(initialMapLink ?? null);
+        const point =
+          initialArea[0] ??
+          (savedLocation
+            ? { lat: savedLocation.latitude, lng: savedLocation.longitude }
+            : { lat: 56.9496, lng: 24.1052 });
 
-        setOptions({
-          key: apiKey,
-          v: "weekly",
+        const instance = new maplibre.Map({
+          container: containerRef.current,
+          style: mapStyle,
+          center: [point.lng, Math.max(-85, Math.min(85, point.lat))],
+          zoom: initialArea.length || savedLocation ? 17 : 12,
+          dragRotate: false,
+          pitchWithRotate: false,
+          renderWorldCopies: false,
         });
-
-        const { Map } =
-          (await importLibrary("maps")) as google.maps.MapsLibrary;
-
-        if (cancelled || !mapRef.current) return;
-
-        const center = safeInitialPolygon[0] ?? { lat: 56.9496, lng: 24.1052 };
-
-        const map = new Map(mapRef.current, {
-          center,
-          zoom: 18,
-          mapTypeId: "roadmap",
-          gestureHandling: "greedy",
-          fullscreenControl: false,
-          streetViewControl: false,
-          mapTypeControl: true,
-          clickableIcons: false,
+        map = instance;
+        instance.addControl(
+          new maplibre.NavigationControl({ showCompass: false }),
+          "top-right",
+        );
+        instance.on("error", () => {
+          if (!cancelled && !drawingTool) setStatus("error");
         });
-
-        googleMapRef.current = map;
-
-        google.maps.event.addListenerOnce(map, "idle", () => {
-          if (cancelled || initializedRef.current) return;
-          initializedRef.current = true;
-
-          const draw = new TerraDraw({
-            adapter: new TerraDrawGoogleMapsAdapter({
-              map,
-              lib: google.maps,
-              coordinatePrecision: 9,
-            }),
-            modes: [
-              new TerraDrawSelectMode({
-                flags: {
-                  polygon: {
-                    feature: {
-                      draggable: true,
-                      rotateable: false,
-                      coordinates: {
-                        midpoints: true,
+        instance.once("load", () => {
+          if (cancelled) return;
+          try {
+            const draw = new TerraDraw({
+              adapter: new TerraDrawMapLibreGLAdapter({
+                map: instance,
+                coordinatePrecision: 9,
+              }),
+              modes: [
+                new TerraDrawSelectMode({
+                  flags: {
+                    polygon: {
+                      feature: {
                         draggable: true,
-                        deletable: true,
+                        rotateable: false,
+                        coordinates: {
+                          midpoints: true,
+                          draggable: true,
+                          deletable: true,
+                        },
                       },
                     },
                   },
-                },
-              }),
-              new TerraDrawPolygonMode({
-                editable: true,
-              }),
-            ],
-          });
-
-          drawRef.current = draw;
-          draw.start();
-
-          if (safeInitialPolygon.length >= 3) {
-  const initialFeature = pointsToFeature(safeInitialPolygon);
-  if (initialFeature) {
-    console.log("[GeoMap] adding initial polygon feature", initialFeature);
-    try {
-      draw.addFeatures([initialFeature as never]);
-
-      const bounds = new google.maps.LatLngBounds();
-      for (const point of safeInitialPolygon) {
-        bounds.extend(point);
-      }
-
-      if (!bounds.isEmpty()) {
-        map.fitBounds(bounds, 80);
-      }
-
-      console.log("[GeoMap] snapshot after addFeatures", draw.getSnapshot());
-    } catch (error) {
-      console.error("[GeoMap] addFeatures failed", error);
-    }
-  }
-} else {
-            console.log("[GeoMap] initial polygon skipped (needs >= 3 points)", {
-              count: safeInitialPolygon.length,
+                }),
+                new TerraDrawPolygonMode({
+                  editable: true,
+                  styles: {
+                    fillColor: "#176c7a",
+                    fillOpacity: 0.22,
+                    outlineColor: "#126577",
+                    outlineWidth: 3,
+                  },
+                }),
+              ],
             });
-          }
-
-          draw.on("change", () => {
-            const snapshot = (draw.getSnapshot() as TerraFeature[]).filter(
-              (f) => f.geometry?.type === "Polygon"
-            );
-
-            const latest = snapshot[snapshot.length - 1];
-            const points = featureToPoints(latest);
-
-            if (snapshot.length > 1) {
-              const idsToRemove = snapshot
-                .slice(0, -1)
-                .map((f) => f.id)
-                .filter((id): id is string => Boolean(id));
-
-              if (idsToRemove.length > 0) {
-                draw.removeFeatures(idsToRemove);
-              }
+            drawingTool = draw;
+            drawRef.current = draw;
+            draw.start();
+            draw.setMode("select");
+            if (initialArea.length) {
+              draw.addFeatures([polygonFeature(initialArea)]);
+              const bounds = new maplibre.LngLatBounds();
+              for (const { lat, lng } of initialArea) bounds.extend([lng, lat]);
+              instance.fitBounds(bounds, {
+                padding: 48,
+                maxZoom: 19,
+                duration: 0,
+              });
             }
 
-            setPolygon(points);
-            setMapLink(buildMapLink(points[0]));
-          });
-
-          setIsReady(true);
-          setStatus("Ready");
-          draw.setMode("select");
+            draw.on("change", () => {
+              if (cancelled || draw.getMode() !== "select") return;
+              const [feature] = areaFeatures(draw);
+              const points = areaFromFeature(feature);
+              if (points) publishArea(points);
+              else if (!feature) publishArea([]);
+            });
+            draw.on("finish", (id, context) => {
+              if (
+                cancelled ||
+                context.action !== "draw" ||
+                context.mode !== "polygon"
+              )
+                return;
+              const points = areaFromFeature(draw.getSnapshotFeature(id));
+              if (!points || !siteAreaCenter(points)) {
+                draw.removeFeatures([id]);
+                draw.setMode("select");
+                setStatus("invalid");
+                return;
+              }
+              const otherIds = areaFeatures(draw).flatMap((feature) =>
+                feature.id !== undefined && feature.id !== id
+                  ? [feature.id]
+                  : [],
+              );
+              if (otherIds.length) draw.removeFeatures(otherIds);
+              draw.setMode("select");
+              publishArea(points);
+              setStatus("ready");
+            });
+            setStatus("ready");
+          } catch (error) {
+            if (!cancelled) setStatus("error");
+            console.error("Could not start project area editor", error);
+          }
         });
       } catch (error) {
-        console.error("[GeoMap] init failed", error);
-        setStatus(
-          error instanceof Error ? error.message : "Failed to initialize map"
-        );
+        if (!cancelled) setStatus("error");
+        console.error("Could not load project map", error);
       }
     }
 
-    init();
-
+    void init();
     return () => {
       cancelled = true;
-      try {
-        drawRef.current?.stop();
-      } catch {}
-      drawRef.current = null;
-      googleMapRef.current = null;
+      if (drawRef.current === drawingTool) drawRef.current = null;
+      if (drawingTool?.enabled) drawingTool.stop();
+      map?.remove();
     };
-  }, [safeInitialPolygon, initialMapLink]);
+  }, [initialArea, initialMapLink, publishArea]);
+
+  const isReady =
+    status === "ready" || status === "drawing" || status === "invalid";
+  const center = siteAreaCenter(polygon);
 
   const handleDraw = () => {
-    const draw = drawRef.current;
-    if (!draw) return;
-
-    const snapshot = draw.getSnapshot() as TerraFeature[];
-    const ids = snapshot
-      .map((f) => f.id)
-      .filter((id): id is string => Boolean(id));
-
-    if (ids.length > 0) {
-      draw.removeFeatures(ids);
-    }
-
-    setPolygon([]);
-    setMapLink("");
-    draw.setMode("polygon");
+    drawRef.current?.setMode("polygon");
+    setStatus("drawing");
   };
 
   const handleEdit = () => {
-    drawRef.current?.setMode("select");
+    const draw = drawRef.current;
+    if (!draw) return;
+    draw.setMode("select");
+    const feature = areaFeatures(draw)[0];
+    if (feature?.id !== undefined) draw.selectFeature(feature.id);
+    setStatus("ready");
   };
 
   const handleClear = () => {
     const draw = drawRef.current;
     if (!draw) return;
-
-    draw.clear();
     draw.setMode("select");
-    setPolygon([]);
-    setMapLink("");
+    draw.clear();
+    publishArea([]);
+    setStatus("ready");
   };
+
+  const statusText = {
+    loading: latvian ? "Ielādē karti…" : "Loading map…",
+    ready: polygon.length
+      ? latvian
+        ? "Atlasiet teritoriju kartē, lai pārvietotu tās stūrus."
+        : "Select the area on the map to move its corners."
+      : latvian
+        ? "Pietuviniet kartē objekta atrašanās vietu un atzīmējiet tā robežas."
+        : "Zoom in to the project location and outline the area.",
+    drawing: latvian
+      ? "Atzīmējiet stūrus kartē un nospiediet sākuma punktu, lai aizvērtu teritoriju."
+      : "Mark the corners on the map and select the first point to close the area.",
+    invalid: latvian
+      ? "Teritorijai vajadzīgi vismaz trīs derīgi stūri."
+      : "The area needs at least three valid corners.",
+    error: latvian
+      ? "Karti neizdevās ielādēt. Pārlādējiet lapu, lai mēģinātu vēlreiz."
+      : "The map could not be loaded. Reload the page to try again.",
+  }[status];
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
-        <button
+        <Button
           type="button"
+          variant={status === "drawing" ? "default" : "outline"}
           onClick={handleDraw}
           disabled={!isReady}
-          className="px-3 py-2 rounded border text-sm disabled:opacity-50"
+          aria-pressed={status === "drawing"}
         >
-          Draw site area
-        </button>
-{/* 
-        <button
+          {latvian ? "Uzzīmēt teritoriju" : "Draw site area"}
+        </Button>
+        <Button
           type="button"
+          variant="outline"
           onClick={handleEdit}
-          disabled={!isReady}
-          className="px-3 py-2 rounded border text-sm disabled:opacity-50"
+          disabled={!isReady || !polygon.length}
         >
-          Edit area
-        </button> */}
-
-        <button
+          {latvian ? "Labot teritoriju" : "Edit area"}
+        </Button>
+        <Button
           type="button"
+          variant="outline"
           onClick={handleClear}
-          disabled={!isReady}
-          className="px-3 py-2 rounded border text-sm disabled:opacity-50"
+          disabled={!isReady || (!polygon.length && status !== "drawing")}
         >
-          Clear area
-        </button>
+          {latvian ? "Notīrīt teritoriju" : "Clear area"}
+        </Button>
       </div>
-
-      <div ref={mapRef} className="w-full h-[40rem] rounded-lg border" />
-
+      <section
+        ref={containerRef}
+        aria-label={latvian ? "Objekta teritorijas karte" : "Project area map"}
+        className="h-[24rem] w-full overflow-hidden rounded-lg border sm:h-[36rem]"
+      />
       <input
         type="hidden"
         name="geofencePolygon"
-        value={polygon.length > 0 ? JSON.stringify(polygon) : ""}
+        value={polygon.length ? JSON.stringify(polygon) : ""}
+        disabled={!changed}
         readOnly
       />
-      <input
-        type="hidden"
-        name="geofenceMapLink"
-        value={mapLink}
-        readOnly
-      />
-
-   
-
-      <p className="text-xs text-muted-foreground">{status}</p>
+      <div
+        className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground"
+        aria-live="polite"
+      >
+        <span>{statusText}</span>
+        {center && (
+          <span>
+            {latvian ? "Teritorijas centrs" : "Area center"}{" "}
+            {center.latitude.toFixed(5)}, {center.longitude.toFixed(5)}
+          </span>
+        )}
+      </div>
     </div>
   );
 }

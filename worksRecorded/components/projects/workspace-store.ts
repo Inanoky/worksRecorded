@@ -183,8 +183,15 @@ export function createWorkspaceStore(
 				if (
 					entry.descriptor.flowModuleKey ===
 					FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION
-				)
-					return href === `${base}siteDiary` || href === `${base}analytics`;
+				) {
+					const path = href.split(/[?#]/, 1)[0];
+					return (
+						href === `${base}siteDiary` ||
+						href === `${base}analytics` ||
+						path === `${base}deviations` ||
+						path === `${base}inspections`
+					);
+				}
 				if (!entry.routes.size) return false;
 				return (
 					(entry.descriptor.constructionWorkspace &&

@@ -31,8 +31,8 @@ export function ProjectWeatherCoordinatesFields({
 			</legend>
 			<p className="text-xs text-muted-foreground">
 				{latvian
-					? "Norādiet platumu un garumu, lai žurnālā ielasītu laikapstākļus."
-					: "Enter the latitude and longitude to look up weather in the diary."}
+					? "Uzzīmējiet teritoriju kartē, lai aizpildītu koordinātas, vai norādiet tās ar roku."
+					: "Draw the site area on the map or enter the coordinates manually."}
 			</p>
 			<div className="grid gap-3 sm:grid-cols-2">
 				<label htmlFor={`${id}-latitude`} className="grid gap-1 text-sm">

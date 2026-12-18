@@ -93,6 +93,15 @@ export function ProjectSettingsView({
 				</Button>
 				<h3 className="text-xl font-semibold">{t.goBack}</h3>
 			</div>
+			{data.showSbStommeTeam ? (
+				<Card ref={teamSection} className="mb-6 scroll-mt-24">
+					<SbStommeAccess
+						siteId={siteId}
+						organizationLanguage={organizationLanguage}
+						inSettings
+					/>
+				</Card>
+			) : null}
 			<div data-tour="settings-image">
 				<UploadImageForm
 					siteId={siteId}
@@ -159,15 +168,6 @@ export function ProjectSettingsView({
 					hideSiteArea={data.hideSiteAreaSettings}
 				/>
 			</div>
-			{data.showSbStommeTeam ? (
-				<Card ref={teamSection} className="mt-6 scroll-mt-24">
-					<SbStommeAccess
-						siteId={siteId}
-						organizationLanguage={organizationLanguage}
-						inSettings
-					/>
-				</Card>
-			) : null}
 			{data.showVisualPlanningContacts ? (
 				<div className="flex flex-col gap-6">
 					<VisualPlanningContactsCard

@@ -8,6 +8,11 @@ import {
 	readSbStommeDeviationSummary,
 	requireSbStommeDeviationWorkspace,
 } from "@/flows/sbstomme-construction/deviation-register";
+import {
+	deviationQuery,
+	type RegisterSearch,
+	registerPageSize,
+} from "@/flows/sbstomme-construction/register-query";
 import { prisma } from "@/lib/utils/db";
 import { requireUser } from "@/lib/utils/requireUser";
 
@@ -18,8 +23,76 @@ const projectSettings = z.object({
 
 export async function getSbStommeDeviationRevision(siteId: string) {
 	const { organizationId } = await requireSbStommeDeviationWorkspace(siteId);
-	const { revision } = await readSbStommeDeviationSummary({ siteId, organizationId });
+	const { revision } = await readSbStommeDeviationSummary({
+		siteId,
+		organizationId,
+	});
 	return revision;
+}
+
+export async function getSbStommeDeviationPage(
+	siteId: string,
+	search: RegisterSearch,
+) {
+	const workspace = await requireSbStommeDeviationWorkspace(siteId);
+	const { status, page: requestedPage } = deviationQuery(search);
+	const scope = { siteId, organizationId: workspace.organizationId };
+	const where = {
+		...scope,
+		...(status === "open"
+			? { resolvedAt: null }
+			: status === "resolved"
+				? { resolvedAt: { not: null } }
+				: {}),
+	};
+	const [summary, filteredCount, site] = await Promise.all([
+		readSbStommeDeviationSummary(scope),
+		status === "all" ? null : prisma.sbStommeDeviation.count({ where }),
+		workspace.sbStommeRole === "project_manager"
+			? prisma.site.findUnique({
+					where: { id: siteId },
+					select: {
+						sbStommeDeviationAddress: true,
+						sbStommeDeviationCurrency: true,
+					},
+				})
+			: null,
+	]);
+	const count = filteredCount ?? summary.count;
+	const lastPage = Math.max(1, Math.ceil(count / registerPageSize));
+	const page = Math.min(requestedPage, lastPage);
+	const records = await prisma.sbStommeDeviation.findMany({
+		where,
+		orderBy: [{ createdAt: "desc" }, { number: "desc" }],
+		skip: (page - 1) * registerPageSize,
+		take: registerPageSize,
+		select: {
+			id: true,
+			number: true,
+			createdAt: true,
+			description: true,
+			reportedBy: true,
+			projectAddress: true,
+			estimatedCost: true,
+			currency: true,
+			resolvedAt: true,
+			proposedFix: true,
+			photos: true,
+		},
+	});
+	return {
+		projectName: workspace.name,
+		role: workspace.sbStommeRole,
+		count,
+		page,
+		lastPage,
+		revision: summary.revision,
+		site,
+		reports: records.map(({ estimatedCost, ...report }) => ({
+			...report,
+			estimatedCost: estimatedCost === null ? null : estimatedCost.toNumber(),
+		})),
+	};
 }
 
 export async function resolveSbStommeDeviation(

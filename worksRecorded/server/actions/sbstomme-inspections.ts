@@ -3,13 +3,107 @@
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
+import { getWorkspaceAccess } from "@/components/projects/workspace-access";
 import { approvedActor } from "@/flows/sbstomme-construction/access";
 import {
 	inspectionFields,
 	inspectionWeek,
 } from "@/flows/sbstomme-construction/inspection-fields";
+import {
+	inspectionQuery,
+	type RegisterSearch,
+	registerPageSize,
+} from "@/flows/sbstomme-construction/register-query";
+import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import { prisma } from "@/lib/utils/db";
 import { requireUser } from "@/lib/utils/requireUser";
+
+export async function getSbStommeInspectionPage(
+	siteId: string,
+	search: RegisterSearch,
+) {
+	if (typeof siteId !== "string" || !siteId) notFound();
+	const workspace = await getWorkspaceAccess(siteId);
+	if (
+		workspace.flowModuleKey !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION ||
+		!workspace.organizationId
+	)
+		notFound();
+	const { status, week, page: requestedPage } = inspectionQuery(search);
+	const { start, end } = inspectionWeek(week);
+	const scope = { siteId, organizationId: workspace.organizationId };
+	const where = {
+		...scope,
+		inspectionDate: { gte: start, lt: end },
+		...(status === "approved"
+			? { approvedAt: { not: null } }
+			: status === "pending"
+				? { approvedAt: null }
+				: {}),
+	};
+	const [count, workers] = await Promise.all([
+		prisma.sbStommeInspection.count({ where }),
+		workspace.sbStommeRole
+			? prisma.sbStommeProjectMember.findMany({
+					where: {
+						role: "worker",
+						siteId,
+						userId: null,
+						worker: { organizationId: scope.organizationId },
+						approvedAt: { not: null },
+						approvedByUserId: { not: null },
+					},
+					select: {
+						workerId: true,
+						canSubmitInspection: true,
+						worker: { select: { name: true, surname: true, phone: true } },
+					},
+					orderBy: [
+						{ worker: { name: "asc" } },
+						{ worker: { surname: "asc" } },
+					],
+				})
+			: [],
+	]);
+	const lastPage = Math.max(1, Math.ceil(count / registerPageSize));
+	const page = Math.min(requestedPage, lastPage);
+	const reports = await prisma.sbStommeInspection.findMany({
+		where,
+		orderBy: [{ inspectionDate: "desc" }, { number: "desc" }],
+		skip: (page - 1) * registerPageSize,
+		take: registerPageSize,
+		select: {
+			id: true,
+			number: true,
+			inspectionDate: true,
+			supplier: true,
+			submittedBy: true,
+			problems: true,
+			description: true,
+			photos: true,
+			updatedAt: true,
+			approvedAt: true,
+		},
+	});
+	return {
+		projectName: workspace.name,
+		role: workspace.sbStommeRole,
+		count,
+		page,
+		lastPage,
+		workers: workers.map(({ worker, ...member }) => ({
+			...member,
+			worker: worker
+				? {
+						name: worker.name,
+						surname: worker.surname,
+						hasPhone: Boolean(worker.phone),
+					}
+				: null,
+		})),
+		reports,
+	};
+}
 
 export async function setSbStommeInspectionWorkers(
 	siteId: string,

@@ -1,5 +1,5 @@
-import { ProjectOpeningOverlay } from "@/components/providers/ProjectOpeningOverlay";
+import { SbStommeRegisterRouteLoading } from "@/flows/sbstomme-construction/SbStommeRegisterLayout";
 
 export default function DeviationsLoading() {
-  return <ProjectOpeningOverlay label="Ielādē novirzes…" primary />;
+  return <SbStommeRegisterRouteLoading view="deviations" />;
 }

@@ -358,6 +358,41 @@ it("loads Līmeni weather from the project name without browser coordinates", as
   }
 });
 
+it("uses the area saved by the new project settings map for ordinary project weather", async () => {
+  jest.mocked(requireUser).mockResolvedValueOnce({ id: "manager-1" } as never);
+  jest.mocked(orgCheck).mockResolvedValueOnce({ organizationId: "myorg" } as never);
+  siteFindUniqueMock.mockResolvedValueOnce({
+    name: "Synthetic MyOrg project",
+    geofencePolygon: [
+      { lat: 59.3321, lng: 18.0611 },
+      { lat: 59.3321, lng: 18.0627 },
+      { lat: 59.3327, lng: 18.0627 },
+      { lat: 59.3327, lng: 18.0611 },
+    ],
+    geofenceMapLink: "https://www.openstreetmap.org/?mlat=59.3324&mlon=18.0619#map=18/59.3324/18.0619",
+  });
+  const originalFetch = globalThis.fetch;
+  const fetchWeather = jest.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({
+      hourly: { time: ["2026-11-17T00:00"], temperature_2m: [4] },
+    }),
+  });
+  globalThis.fetch = fetchWeather;
+  try {
+    await expect(getSiteDayWeather({ siteId: "test-project", dayISO: "2026-11-17" })).resolves.toMatchObject({
+      hours: [{ hour: 0, temperatureC: 4 }],
+    });
+    expect(fetchWeather).toHaveBeenCalledTimes(1);
+    const request = new URL(fetchWeather.mock.calls[0][0]);
+    expect(Number(request.searchParams.get("latitude"))).toBeCloseTo(59.3324, 4);
+    expect(Number(request.searchParams.get("longitude"))).toBeCloseTo(18.0619, 4);
+    expect(request.searchParams.get("start_date")).toBe("2026-11-17");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 describe("BIS estimate quantity units", () => {
 	const options = {
 		estimatePositionId: "10",

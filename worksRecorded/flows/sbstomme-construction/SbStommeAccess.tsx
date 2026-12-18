@@ -12,6 +12,7 @@ import {
   setSbStommeWorkerLanguage,
 } from "@/server/actions/sbstomme-access";
 import { roleNames } from "./permissions";
+import { useSbStommeProjectCache } from "./SbStommeProjectCache";
 import { workerLanguage, workerLanguageLabels } from "./whatsapp-language";
 
 type Team = Awaited<ReturnType<typeof getSbStommeTeam>>;
@@ -93,6 +94,7 @@ function AccessRoster({
   const language = normalizeOrganizationLanguage(organizationLanguage);
   const t = messages[language];
   const visible = useWorkspaceVisible();
+  const { inspections } = useSbStommeProjectCache();
   const Title = inSettings ? "h2" : "h1";
   const GroupTitle = inSettings ? "h3" : "h2";
   const [team, setTeam] = useState<Team>();
@@ -124,6 +126,7 @@ function AccessRoster({
     setError("");
     try {
       await save();
+      inspections.invalidate(siteId);
       await refresh();
     } catch {
       setError(t.saveError);

@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import OwnerLoading from "@/app/dashboard/owner/loading";
 import DiaryLoading from "@/app/dashboard/sites/[siteId]/dashboard/loading";
 import DeviationsLoading from "@/app/dashboard/sites/[siteId]/deviations/loading";
+import InspectionsLoading from "@/app/dashboard/sites/[siteId]/inspections/loading";
 import ProjectLoading from "@/app/dashboard/sites/[siteId]/loading";
 import ProjectOwnerLoading from "@/app/dashboard/sites/[siteId]/owner/loading";
 import CalendarLoading from "@/app/dashboard/sites/[siteId]/siteDiary/loading";
@@ -44,6 +45,7 @@ it.each([ProjectLoading, DiaryLoading])(
 
 it.each([
 	{ Loading: DeviationsLoading, label: "Ielādē novirzes…" },
+	{ Loading: InspectionsLoading, label: "Ielādē pieņemšanas kontroli…" },
 	{ Loading: OwnerLoading, label: "Ielādē kopsavilkumu…" },
 	{ Loading: ProjectOwnerLoading, label: "Ielādē kopsavilkumu…" },
 ])(

@@ -469,6 +469,35 @@ describe("SB Stomme darbu vadītāja žurnāls", () => {
     expect(getSiteDayWeather).not.toHaveBeenCalled();
   });
 
+  it("loads the requested day's weather from the saved OpenStreetMap area location", async () => {
+    mockTx.site.findFirst.mockResolvedValue({
+      geofencePolygon: [
+        { lat: 56.94, lng: 24.09 },
+        { lat: 56.94, lng: 24.11 },
+        { lat: 56.96, lng: 24.11 },
+        { lat: 56.96, lng: 24.09 },
+      ],
+      geofenceMapLink:
+        "https://www.openstreetmap.org/?mlat=56.95&mlon=24.1#map=18/56.95/24.1",
+    });
+    jest
+      .mocked(fetchSiteWeatherDay)
+      .mockResolvedValue([
+        { hour: 10, temperatureC: 5, windSpeedMs: 2, precipitationMm: 0 },
+      ]);
+    await expect(
+      getSbStommeDiaryWeather("pilot", "2026-12-15"),
+    ).resolves.toMatchObject({
+      ok: true,
+      weather: expect.stringContaining("5 °C"),
+    });
+    expect(fetchSiteWeatherDay).toHaveBeenCalledWith(
+      "2026-12-15",
+      expect.any(String),
+      { latitude: 56.95, longitude: 24.1 },
+    );
+  });
+
   it("uses coordinates saved in project settings ahead of the geofence", async () => {
     mockTx.site.findFirst.mockResolvedValue({
       geofencePolygon: [{ lat: 57, lng: 24 }],

@@ -88,6 +88,22 @@ it.each([
 	expect(siteWeatherMapLocation(url)).toBeNull();
 });
 
+it.each([
+	"https://www.openstreetmap.org/?mlat=56.95&mlon=24.1#map=17/57.2/23.95",
+	"https://www.openstreetmap.org/#map=18/56.95/24.1",
+	"https://openstreetmap.org/?mlat=56.95&mlon=24.1",
+])("reads stored OpenStreetMap project coordinates from %s", (url) => {
+	expect(siteWeatherMapLocation(url)).toEqual(location);
+});
+
+it.each([
+	"https://www.openstreetmap.org/#map=18/56.95/185",
+	"https://www.openstreetmap.org/?mlat=56.95&mlon=",
+	"https://openstreetmap.org.example.com/#map=18/56.95/24.1",
+])("rejects invalid or unrelated OpenStreetMap coordinate links %s", (url) => {
+	expect(siteWeatherMapLocation(url)).toBeNull();
+});
+
 function registryResponse(records: object[]) {
 	weatherFetch.mockResolvedValue({
 		ok: true,

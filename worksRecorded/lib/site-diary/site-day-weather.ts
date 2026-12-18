@@ -2,8 +2,13 @@ import {
 	addDays,
 	PLANNER_TIME_ZONE,
 } from "@/flows/default-construction/planner/model";
+import type { WeatherCoordinates } from "@/lib/site-location";
 
-export type WeatherCoordinates = { latitude: number; longitude: number };
+export {
+	isWeatherLocation,
+	siteWeatherMapLocation,
+	type WeatherCoordinates,
+} from "@/lib/site-location";
 export const WEATHER_LOCATION_ANCHOR = "weather-location";
 
 export type SiteDayWeatherHour = {
@@ -12,48 +17,6 @@ export type SiteDayWeatherHour = {
 	windSpeedMs: number | null;
 	precipitationMm: number | null;
 };
-
-export function isWeatherLocation(
-	value?: WeatherCoordinates | null,
-): value is WeatherCoordinates {
-	return (
-		!!value &&
-		Number.isFinite(value.latitude) &&
-		Number.isFinite(value.longitude) &&
-		Math.abs(value.latitude) <= 90 &&
-		Math.abs(value.longitude) <= 180
-	);
-}
-
-export function siteWeatherMapLocation(link: string | null) {
-	if (!link) return null;
-	try {
-		const url = new URL(link);
-		const mapsHost = url.hostname === "maps.google.com";
-		const mapsPath = /^\/maps(?:\/|$)/.test(url.pathname);
-		const googleHost =
-			url.hostname === "www.google.com" || url.hostname === "google.com";
-		if (
-			(!mapsHost && !(googleHost && mapsPath)) ||
-			!["http:", "https:"].includes(url.protocol)
-		)
-			return null;
-		const explicit =
-			url.searchParams.get("query") ??
-			url.searchParams.get("center") ??
-			url.searchParams.get("q") ??
-			url.searchParams.get("ll") ??
-			"";
-		const match =
-			/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(explicit) ??
-			/\/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?=[,/]|$)/.exec(url.pathname);
-		if (!match) return null;
-		const point = { latitude: Number(match[1]), longitude: Number(match[2]) };
-		return isWeatherLocation(point) ? point : null;
-	} catch {
-		return null;
-	}
-}
 
 export function projectWeatherAddress(name: string) {
 	return (

@@ -8,7 +8,11 @@ import { listVisualPlanningContacts } from "@/flows/default-construction/visual/
 import { getFlowModuleUi } from "@/lib/flows/registry";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import { siteDiaryPhotoPurposeWhere } from "@/lib/photos/media-purpose";
-import { siteWeatherMapLocation } from "@/lib/site-diary/site-day-weather";
+import {
+	parseSiteArea,
+	siteAreaCenter,
+	siteWeatherMapLocation,
+} from "@/lib/site-location";
 import { prisma } from "@/lib/utils/db";
 import {
 	fetchBisAvailableCases,
@@ -19,40 +23,6 @@ import {
 	isBisHostedAuthorizationEnabled,
 } from "@/server/actions/BIS/service";
 import { getOrganizationLanguageByUserId } from "@/server/actions/shared-actions";
-
-function parsePolygon(raw: unknown) {
-	let value = raw;
-	if (typeof value === "string") {
-		try {
-			value = JSON.parse(value);
-		} catch {
-			return [];
-		}
-	}
-	if (Array.isArray(value))
-		return value.flatMap((point: unknown) => {
-			if (!point || typeof point !== "object") return [];
-			const { lat, lng } = point as { lat?: unknown; lng?: unknown };
-			return typeof lat === "number" && typeof lng === "number"
-				? [{ lat, lng }]
-				: [];
-		});
-	if (!value || typeof value !== "object") return [];
-	const { geometry } = value as {
-		geometry?: { type?: unknown; coordinates?: unknown };
-	};
-	if (geometry?.type !== "Polygon" || !Array.isArray(geometry.coordinates))
-		return [];
-	const [ring] = geometry.coordinates;
-	if (!Array.isArray(ring) || ring.length < 4) return [];
-	return ring.slice(0, -1).flatMap((coordinate: unknown) => {
-		if (!Array.isArray(coordinate)) return [];
-		const [lng, lat] = coordinate;
-		return typeof lat === "number" && typeof lng === "number"
-			? [{ lat, lng }]
-			: [];
-	});
-}
 
 async function loadBisSettings(siteId: string, userId: string) {
 	const [config, token] = await Promise.all([
@@ -143,6 +113,7 @@ export async function readProjectSettings(
 			visualPreload ? listVisualPlanningContacts(userId, siteId) : [],
 		]);
 	if (!site) notFound();
+	const parsedPolygon = parseSiteArea(site.geofencePolygon) ?? [];
 	return {
 		siteId,
 		organizationLanguage,
@@ -156,9 +127,10 @@ export async function readProjectSettings(
 		bis,
 		bisDeferred: deferBis && !flowUi.hideBisSettings,
 		photoCount,
-		parsedPolygon: parsePolygon(site.geofencePolygon),
+		parsedPolygon,
 		weatherCoordinates: workspace.sbStommeRole
-			? siteWeatherMapLocation(site.geofenceMapLink)
+			? (siteWeatherMapLocation(site.geofenceMapLink) ??
+				siteAreaCenter(parsedPolygon))
 			: undefined,
 		site: {
 			name: site.name ?? "",

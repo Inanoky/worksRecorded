@@ -3,7 +3,7 @@
 // worksRecorded\app\dashboard\sites\[siteId]\settings\updatesiteform.tsx
 
 import { useRouter } from "next/navigation";
-import { useContext, useTransition } from "react";
+import { useCallback, useContext, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { SubmitButton } from "@/components/dashboard/SubmitButtons";
@@ -22,13 +22,8 @@ import {
   getToastMessages,
   normalizeOrganizationLanguage,
 } from "@/lib/dashboard-i18n";
-import type { WeatherCoordinates } from "@/lib/site-diary/site-day-weather";
+import type { SiteAreaPoint, WeatherCoordinates } from "@/lib/site-location";
 import { updateSiteAction } from "@/server/actions/shared-actions";
-
-type Point = {
-  lat: number;
-  lng: number;
-};
 
 type UpdateSiteFormProps = {
   siteId: string;
@@ -38,7 +33,7 @@ type UpdateSiteFormProps = {
     subdirectory: string;
     geofenceMapLink: string;
   };
-  parsedPolygon: Point[];
+  parsedPolygon: SiteAreaPoint[];
   weatherCoordinates?: WeatherCoordinates | null;
   organizationLanguage?: string | null;
   hideSiteArea?: boolean;
@@ -58,6 +53,18 @@ export function UpdateSiteForm({
   const [isPending, startTransition] = useTransition();
   const refresh = useContext(SettingsRefreshContext);
   const router = useRouter();
+  const [areaLocation, setAreaLocation] = useState<{
+    siteId: string;
+    coordinates: WeatherCoordinates;
+  } | null>(null);
+  const selectedCoordinates =
+    areaLocation?.siteId === siteId
+      ? areaLocation.coordinates
+      : weatherCoordinates;
+  const handleAreaLocationChange = useCallback(
+    (coordinates: WeatherCoordinates) => setAreaLocation({ siteId, coordinates }),
+    [siteId],
+  );
 
   async function formAction(formData: FormData) {
     startTransition(async () => {
@@ -68,6 +75,7 @@ export function UpdateSiteForm({
           return;
         }
         toast.success(toastMessages.changesSaved);
+        setAreaLocation(null);
         if (refresh) refresh();
         else if (weatherCoordinates !== undefined) router.refresh();
       } catch (error) {
@@ -146,8 +154,8 @@ export function UpdateSiteForm({
 
           {weatherCoordinates !== undefined && (
             <ProjectWeatherCoordinatesFields
-              key={`${siteId}:${weatherCoordinates?.latitude ?? ""},${weatherCoordinates?.longitude ?? ""}`}
-              coordinates={weatherCoordinates}
+              key={`${siteId}:${selectedCoordinates?.latitude ?? ""},${selectedCoordinates?.longitude ?? ""}`}
+              coordinates={selectedCoordinates ?? null}
               disabled={isPending}
               latvian={language === "lv"}
             />
@@ -161,6 +169,12 @@ export function UpdateSiteForm({
               <GeoMap
                 initialPolygon={parsedPolygon}
                 initialMapLink={site.geofenceMapLink}
+                latvian={language === "lv"}
+                onAreaLocationChange={
+                  weatherCoordinates !== undefined
+                    ? handleAreaLocationChange
+                    : undefined
+                }
               />
               <p className="text-xs text-muted-foreground mt-1">
                 {t.siteAreaHint}

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useEffect } from "react";
 import { WorkspaceView } from "@/components/projects/WorkspaceActivity";
 import {
   getSbStommeTeam,
@@ -7,6 +8,10 @@ import {
 } from "@/server/actions/sbstomme-access";
 import { projectPermissions } from "./permissions";
 import { SbStommeAccess } from "./SbStommeAccess";
+import {
+  SbStommeProjectCacheProvider,
+  useSbStommeProjectCache,
+} from "./SbStommeProjectCache";
 
 jest.mock("@/server/actions/sbstomme-access", () => ({
   getSbStommeTeam: jest.fn(),
@@ -82,7 +87,18 @@ it("loads the roster when the retained settings view is opened and refreshes it 
 });
 
 it("approves a worker, reloads the roster and allows revocation", async () => {
-  render(<SbStommeAccess siteId="pilot" />);
+  const invalidated = jest.fn();
+  function ObserveInspections() {
+    const { inspections } = useSbStommeProjectCache();
+    useEffect(() => inspections.subscribe(invalidated), [inspections]);
+    return null;
+  }
+  render(
+    <SbStommeProjectCacheProvider>
+      <ObserveInspections />
+      <SbStommeAccess siteId="pilot" />
+    </SbStommeProjectCacheProvider>,
+  );
   const button = await screen.findByRole("button", { name: "Apstiprināt" });
   jest.mocked(getSbStommeTeam).mockResolvedValueOnce({
     ...team,
@@ -103,6 +119,7 @@ it("approves a worker, reloads the roster and allows revocation", async () => {
     role: null,
   });
   await screen.findByRole("button", { name: "Apstiprināt" });
+  expect(invalidated.mock.calls).toEqual([["pilot"], ["pilot"]]);
 });
 
 it("protects the current manager and clears the roster on loss of access", async () => {
