@@ -4,9 +4,8 @@ import { getKindeServerSession } from "@kinde-oss/kinde-auth-nextjs/server";
 import {
 	getLimeniComparisonScope,
 	loadLimeniProjectComparison,
-	readLimeniComparisonEtag,
+	readLimeniComparisonRevision,
 } from "@/flows/default-construction/backend/limeni-project-comparison";
-import { loadDashboardSites } from "@/lib/dashboard/dashboard-request-data";
 import { GET } from "./route";
 
 jest.mock("@kinde-oss/kinde-auth-nextjs/server", () => ({
@@ -17,12 +16,10 @@ jest.mock(
 	() => ({
 		getLimeniComparisonScope: jest.fn(),
 		loadLimeniProjectComparison: jest.fn(),
-		readLimeniComparisonEtag: jest.fn(),
+		readLimeniComparisonRevision: jest.fn(),
 	}),
 );
-jest.mock("@/lib/dashboard/dashboard-request-data", () => ({
-	loadDashboardSites: jest.fn(),
-}));
+const revisions = new Map([["site", "version"]]);
 
 beforeEach(() => {
 	jest.resetAllMocks();
@@ -30,8 +27,9 @@ beforeEach(() => {
 		getUser: async () => ({ id: "user" }),
 	} as ReturnType<typeof getKindeServerSession>);
 	jest.mocked(getLimeniComparisonScope).mockResolvedValue("user:limeni");
-	jest.mocked(readLimeniComparisonEtag).mockResolvedValue('"revision"');
-	jest.mocked(loadDashboardSites).mockResolvedValue([]);
+	jest
+		.mocked(readLimeniComparisonRevision)
+		.mockResolvedValue({ etag: '"revision"', revisions });
 	jest.mocked(loadLimeniProjectComparison).mockResolvedValue({ projects: [] });
 });
 
@@ -44,14 +42,14 @@ it("checks access before serving a conditional response", async () => {
 	jest.mocked(getLimeniComparisonScope).mockResolvedValue(null);
 	const response = await GET(request('"revision"'));
 	expect(response.status).toBe(403);
-	expect(readLimeniComparisonEtag).not.toHaveBeenCalled();
+	expect(readLimeniComparisonRevision).not.toHaveBeenCalled();
 	expect(loadLimeniProjectComparison).not.toHaveBeenCalled();
 });
 
 it("skips comparison calculations when the data has not changed", async () => {
 	const unchanged = await GET(request('"revision"'));
 	expect(unchanged.status).toBe(304);
-	expect(loadDashboardSites).not.toHaveBeenCalled();
+	expect(loadLimeniProjectComparison).not.toHaveBeenCalled();
 	const updated = await GET(request('"old"'));
 	expect(await updated.json()).toEqual({
 		scope: "user:limeni",
@@ -60,4 +58,5 @@ it("skips comparison calculations when the data has not changed", async () => {
 	expect(updated.headers.get("Cache-Control")).toBe("private, no-store");
 	expect(updated.headers.get("ETag")).toBe('"revision"');
 	expect(loadLimeniProjectComparison).toHaveBeenCalledTimes(1);
+	expect(loadLimeniProjectComparison).toHaveBeenCalledWith(revisions);
 });

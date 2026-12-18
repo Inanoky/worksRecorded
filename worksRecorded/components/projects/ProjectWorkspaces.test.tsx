@@ -346,10 +346,10 @@ it("loads the financial route on its first visit and then restores its filters w
 	expect(mockRefresh).not.toHaveBeenCalled();
 });
 
-it("reopens the Līmeni comparison via the dashboard link without another route load", () => {
+it("preloads the Līmeni comparison and opens it on the first click without a route load", () => {
 	const comparison = "/dashboard/project-comparison";
 	const viewId = "comparison";
-	const view = (visited: boolean) => (
+	const view = (
 		<ProjectProvider userId="user">
 			<ProjectWorkspaceProvider
 				userId="user"
@@ -365,22 +365,19 @@ it("reopens the Līmeni comparison via the dashboard link without another route 
 					<RegisterWorkspaceRoot href="/dashboard">
 						<p>Project list</p>
 					</RegisterWorkspaceRoot>
-					{visited && (
-						<RegisterWorkspaceRoot href={comparison}>
-							<StatefulScreen id={viewId} />
-						</RegisterWorkspaceRoot>
-					)}
+					<RegisterWorkspaceRoot href={comparison}>
+						<StatefulScreen id={viewId} />
+					</RegisterWorkspaceRoot>
 				</ProjectWorkspaceViewport>
 			</ProjectWorkspaceProvider>
 		</ProjectProvider>
 	);
 	changeUrl("/dashboard");
-	const app = render(view(false));
+	render(view);
+	expect(screen.getByLabelText("edit-comparison")).not.toBeVisible();
 	const link = screen.getByRole("link", { name: "Comparison" });
 	fireEvent.click(link);
-	expect(mockRouteLoad).toHaveBeenCalledWith(comparison);
-	act(() => changeUrl(comparison));
-	app.rerender(view(true));
+	expect(mockRouteLoad).not.toHaveBeenCalled();
 	const field = screen.getByLabelText("edit-comparison");
 	fireEvent.change(field, { target: { value: "Estrich" } });
 	fireEvent.click(screen.getByRole("link", { name: "Projects" }));
@@ -388,7 +385,7 @@ it("reopens the Līmeni comparison via the dashboard link without another route 
 	fireEvent.click(link);
 	expect(field).toBeVisible();
 	expect(field).toHaveValue("Estrich");
-	expect(mockRouteLoad).toHaveBeenCalledTimes(1);
+	expect(mockRouteLoad).not.toHaveBeenCalled();
 });
 
 it("switches back without mounting or loading again and preserves edits, pagination and the project scope", () => {

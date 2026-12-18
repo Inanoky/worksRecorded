@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
+import { unstable_cache } from "next/cache";
 import {
 	loadDashboardAccount,
 	loadDashboardFlowModuleKey,
@@ -42,41 +43,40 @@ export async function getLimeniComparisonScope(userId: string) {
 	return `${userId}:${account.organizationId}`;
 }
 
-export async function readLimeniComparisonEtag(scope: string) {
-	const [result] = await prisma.$queryRaw<Array<{ revision: string }>>`
+// Include the calculation version in the server cache and in conditional responses.
+const calculationVersion =
+	process.env.VERCEL_GIT_COMMIT_SHA ?? "limeni-comparison-v2";
+
+export async function readLimeniComparisonRevision(scope: string) {
+	const rows = await prisma.$queryRaw<Array<{ id: string; revision: string }>>`
 		WITH sites AS MATERIALIZED (
 			SELECT id, xmin, ctid FROM public."Site"
 			WHERE "organizationId" = ${LIMENI_ORGANIZATION_ID}
 		), revisions AS (
-			SELECT 's' || id || ':' || xmin::text || ':' || ctid::text AS value FROM sites
+			SELECT id, 's' || id || ':' || xmin::text || ':' || ctid::text AS value FROM sites
 			UNION ALL
-			SELECT 'r' || t.id || ':' || t.xmin::text || ':' || t.ctid::text
+			SELECT s.id, 'r' || t.id || ':' || t.xmin::text || ':' || t.ctid::text
 			FROM public.sitediaryrecords t JOIN sites s ON s.id = t."siteId"
 			WHERE t."archivedAt" IS NULL
 			UNION ALL
-			SELECT 'a' || t.id || ':' || t.xmin::text || ':' || t.ctid::text
+			SELECT s.id, 'a' || t.id || ':' || t.xmin::text || ':' || t.ctid::text
 			FROM public.analytics t JOIN sites s ON s.id = t."siteId"
 			UNION ALL
-			SELECT 'm' || t.id || ':' || t.xmin::text || ':' || t.ctid::text
+			SELECT s.id, 'm' || t.id || ':' || t.xmin::text || ':' || t.ctid::text
 			FROM public."BISmaterialRecords" t JOIN sites s ON s.id = t."siteId"
 			UNION ALL
-			SELECT 'd' || t.id || ':' || t.xmin::text || ':' || t.ctid::text
+			SELECT s.id, 'd' || t.id || ':' || t.xmin::text || ':' || t.ctid::text
 			FROM public."Documents" t JOIN sites s ON s.id = t."siteId"
 			WHERE t."documentType" IN ('limeni-visual-v1', 'limeni-visual-preview-v1')
 		)
-		SELECT md5(coalesce(string_agg(value, ',' ORDER BY value), '')) AS revision
-		FROM revisions
+		SELECT id, md5(string_agg(value, ',' ORDER BY value)) AS revision
+		FROM revisions GROUP BY id ORDER BY id
 	`;
-	const revision = createHash("sha256")
-		.update(
-			JSON.stringify([
-				scope,
-				process.env.VERCEL_GIT_COMMIT_SHA,
-				result.revision,
-			]),
-		)
+	const revisions = new Map(rows.map(({ id, revision }) => [id, revision]));
+	const hash = createHash("sha256")
+		.update(JSON.stringify([scope, calculationVersion, ...revisions]))
 		.digest("hex");
-	return `"${revision}"`;
+	return { etag: `"${hash}"`, revisions };
 }
 
 async function loadJournalProjects(
@@ -186,15 +186,23 @@ async function loadEstimateProjects(
 	return results;
 }
 
-export async function loadLimeniProjectComparison(
-	sites: readonly ComparisonSite[],
-): Promise<LimeniProjectComparisonData> {
+async function calculateProjects(ids: string[]) {
+	const sites = await prisma.site.findMany({
+		where: { organizationId: LIMENI_ORGANIZATION_ID, id: { in: ids } },
+		select: {
+			id: true,
+			name: true,
+			organizationId: true,
+			siteDiaryRecordsMap: true,
+			bisCaseId: true,
+		},
+	});
 	const projects = sites.filter(
 		(site) =>
 			site.organizationId === LIMENI_ORGANIZATION_ID &&
 			!(site.bisCaseId && isFimaDiary(site.siteDiaryRecordsMap)),
 	);
-	if (!projects.length) return { projects: [] };
+	if (!projects.length) return [];
 	const analytics = await prisma.analytics.findMany({
 		where: { siteId: { in: projects.map(({ id }) => id) } },
 		select: { siteId: true, currentWeekProgress: true },
@@ -215,5 +223,62 @@ export async function loadLimeniProjectComparison(
 		),
 		loadJournalProjects(projects.filter(({ id }) => !roots.has(id))),
 	]);
-	return { projects: [...estimate, ...journal] };
+	return [...estimate, ...journal];
+}
+
+type Project = LimeniProjectComparisonData["projects"][number];
+
+// Cache lookups finish independently. Coalesce misses so the first visit still
+// reads journal projects together and limits concurrent Forma 2 calculations.
+function createBatchLoader() {
+	let queue: string[] = [];
+	let batch: Promise<Map<string, Project>> | undefined;
+	let previous: Promise<void> = Promise.resolve();
+	return async (id: string) => {
+		queue.push(id);
+		if (!batch) {
+			batch = new Promise<void>((resolve) => setTimeout(resolve, 10)).then(
+				async () => {
+					const ids = queue;
+					queue = [];
+					batch = undefined;
+					const projects = previous.then(() => calculateProjects(ids));
+					previous = projects.then(
+						() => {},
+						() => {},
+					);
+					return new Map(
+						(await projects).map((project) => [project.id, project]),
+					);
+				},
+			);
+		}
+		return (await batch).get(id) ?? null;
+	};
+}
+
+export async function loadLimeniProjectComparison(
+	revisions: ReadonlyMap<string, string>,
+): Promise<LimeniProjectComparisonData> {
+	const load = createBatchLoader();
+	// Only the server's Līmeni revision query supplies IDs. The data is identical
+	// across authorized members, while the HTTP response and ETag are user-scoped.
+	const results = await Promise.all(
+		Array.from(revisions, ([id, revision]) =>
+			unstable_cache(
+				() => load(id),
+				[
+					"limeni-project-comparison",
+					LIMENI_ORGANIZATION_ID,
+					calculationVersion,
+					id,
+					revision,
+				],
+				{ revalidate: false },
+			)(),
+		),
+	);
+	return {
+		projects: results.filter((project): project is Project => project !== null),
+	};
 }

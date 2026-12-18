@@ -2,10 +2,8 @@ import { getKindeServerSession } from "@kinde-oss/kinde-auth-nextjs/server";
 import {
 	getLimeniComparisonScope,
 	loadLimeniProjectComparison,
-	readLimeniComparisonEtag,
+	readLimeniComparisonRevision,
 } from "@/flows/default-construction/backend/limeni-project-comparison";
-import { LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
-import { loadDashboardSites } from "@/lib/dashboard/dashboard-request-data";
 
 const privateHeaders = { "Cache-Control": "private, no-store" };
 
@@ -16,18 +14,13 @@ export async function GET(request: Request) {
 	const scope = await getLimeniComparisonScope(user.id);
 	if (!scope)
 		return new Response(null, { status: 403, headers: privateHeaders });
-	const etag = await readLimeniComparisonEtag(scope);
+	const { etag, revisions } = await readLimeniComparisonRevision(scope);
 	const headers = { ...privateHeaders, ETag: etag };
 	if (request.headers.get("If-None-Match") === etag)
 		return new Response(null, { status: 304, headers });
 
-	const sites = await loadDashboardSites(
-		LIMENI_ORGANIZATION_ID,
-		false,
-		user.id,
-	);
 	return Response.json(
-		{ scope, data: await loadLimeniProjectComparison(sites) },
+		{ scope, data: await loadLimeniProjectComparison(revisions) },
 		{ headers },
 	);
 }

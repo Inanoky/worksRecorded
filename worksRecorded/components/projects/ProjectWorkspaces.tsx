@@ -445,7 +445,7 @@ const RetainedRoute = memo(function RetainedRoute({
 			data-project-route={route.href}
 		>
 			<WorkspaceActivityContext.Provider value={value}>
-				{(active || visited) && route.content}
+				{(active || visited || route.preload) && route.content}
 			</WorkspaceActivityContext.Provider>
 		</div>
 	);

@@ -19,7 +19,11 @@ export type WorkspaceDescriptor = {
 	constructionWorkspace?: boolean;
 	sbStommeRole?: ManagerRole;
 };
-export type WorkspaceRoute = { href: string; content: ReactNode };
+export type WorkspaceRoute = {
+	href: string;
+	content: ReactNode;
+	preload?: boolean;
+};
 export type ProjectWorkspace = {
 	descriptor: WorkspaceDescriptor;
 	routes: ReadonlyMap<string, WorkspaceRoute>;
@@ -87,7 +91,7 @@ export function createWorkspaceStore(
 				roots.get(href)?.content === content
 			)
 				return;
-			roots.set(href, { href, content });
+			roots.set(href, { href, content, preload: limeniComparison });
 			snapshot = [...snapshot];
 			notify();
 		},
