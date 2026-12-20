@@ -16,7 +16,11 @@ import { DEIVIDS_ORGANIZATION_ID } from "@/lib/client-flows/constants";
 import { sendMetaGraphMessage } from "@/lib/utils/whatsapp-helpers/meta/sender";
 import { runWithMetaReplyContext } from "@/lib/utils/whatsapp-helpers/shared/sender";
 import { handleSbStommeWhatsapp, tryOpenManagerInspection } from "./backend";
-import { inspectionToday, inspectionWeek } from "./inspection-fields";
+import {
+  inspectionProblemOptions,
+  inspectionToday,
+  inspectionWeek,
+} from "./inspection-fields";
 import inspectionFlow from "./inspection-flow.json";
 import { deviationText } from "./deviation-copy";
 import deviationFlow from "./deviation-report.json";
@@ -2209,13 +2213,38 @@ it.each(["worker", "user"] as const)("accepts an inspection from a designated wo
     inspection_date: inspectionToday(),
   });
   const fields = { project_token: form.data.project_token, supplier: "Testa piegādātājs", inspection_date: inspectionToday(), problems: ["damage"], description: "Bojāta mala" };
-  const withoutPhoto = await send({ action: "data_exchange", screen: form.screen, data: fields });
-  expect(withoutPhoto).toMatchObject({ screen: "INSPECTION_FORM", data: { show_error: true } });
+  for (const { id } of inspectionProblemOptions().filter(
+    ({ id }) => id !== "none",
+  )) {
+    const withoutPhoto = await send({
+      action: "data_exchange",
+      screen: form.screen,
+      data: { ...fields, problems: [id], photos: [] },
+    });
+    expect(withoutPhoto).toMatchObject({
+      screen: "INSPECTION_FORM",
+      data: {
+        show_error: true,
+        message: "Pievieno vismaz vienu defekta foto.",
+        field_errors: { photos: "Pievieno vismaz vienu defekta foto." },
+        init_values: {
+          supplier: fields.supplier,
+          inspection_date: fields.inspection_date,
+          problems: [id],
+          description: fields.description,
+        },
+      },
+    });
+  }
   expect(mockTx.sbStommeInspection.create).not.toHaveBeenCalled();
-  expect((await send({ action: "data_exchange", screen: form.screen, data: { ...fields, problems: ["none"] } })).screen).toBe("INSPECTION_REVIEW");
+  expect(mockUploadPhotos).not.toHaveBeenCalled();
+  expect((await send({ action: "data_exchange", screen: form.screen, data: { ...fields, problems: ["none"], photos: [] } })).screen).toBe("INSPECTION_REVIEW");
   const data = { ...fields, photos: [{ cdn_url: "https://mmg.whatsapp.net/test-photo", encryption_metadata: { encryption_key: "key", hmac_key: "hmac", iv: "iv", encrypted_hash: "encrypted", plaintext_hash: "plaintext" } }] };
   const review = await send({ action: "data_exchange", screen: form.screen, data });
   const confirm = { action: "data_exchange", screen: review.screen, data: { ...data, confirmation: review.data.confirmation } };
+  expect((await send({ ...confirm, data: { ...confirm.data, photos: [] } })).screen).toBe("INSPECTION_UNAVAILABLE");
+  expect(mockTx.sbStommeInspection.create).not.toHaveBeenCalled();
+  expect(mockUploadPhotos).not.toHaveBeenCalled();
   if (kind === "worker") mockTx.sbStommeProjectMember.findFirst.mockResolvedValueOnce(null);
   else mockAccess.mockResolvedValueOnce(null);
   expect((await send(confirm)).screen).toBe("INSPECTION_UNAVAILABLE");

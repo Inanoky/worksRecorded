@@ -1,8 +1,16 @@
 "use client";
 
-import { lazy, Suspense, useState } from "react";
+import { Check, Ellipsis, Loader2, Pencil } from "lucide-react";
+import { lazy, type ReactNode, Suspense, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { approveSbStommeDiaryEntry } from "@/server/actions/sbstomme-diary";
 import type { SbStommeLegacyReview } from "./diary-record";
 
@@ -16,6 +24,7 @@ const labels = {
     approved: "Apstiprināts",
     approve: "Apstiprināt",
     edit: "Labot",
+    actions: "Ieraksta darbības",
     loadEditor: "Ielādē ierakstu…",
     failed:
       "Ierakstu neizdevās apstiprināt. Atjaunojiet ierakstus un mēģiniet vēlreiz.",
@@ -25,6 +34,7 @@ const labels = {
     approved: "Approved",
     approve: "Approve",
     edit: "Edit",
+    actions: "Record actions",
     loadEditor: "Loading record…",
     failed: "Could not approve the record. Refresh the records and try again.",
   },
@@ -35,6 +45,7 @@ export function SbStommeLegacyReviewActions({
   entryId,
   review,
   language,
+  menuItems,
   onApproved,
   onSaved,
 }: {
@@ -42,11 +53,13 @@ export function SbStommeLegacyReviewActions({
   entryId: string;
   review: SbStommeLegacyReview;
   language: "lv" | "en";
+  menuItems?: ReactNode;
   onApproved: (previousRevision: string, revision: string) => void;
   onSaved: () => void;
 }) {
   const [approving, setApproving] = useState(false);
   const [editing, setEditing] = useState(false);
+  const editRequested = useRef(false);
   const t = labels[language];
   const pending = review.status === "pending";
 
@@ -66,7 +79,7 @@ export function SbStommeLegacyReviewActions({
   }
 
   return (
-    <div className="space-y-1">
+    <div className="flex flex-wrap items-center justify-between gap-1">
       <span
         aria-live="polite"
         className={
@@ -78,28 +91,45 @@ export function SbStommeLegacyReviewActions({
         {t[review.status]}
       </span>
       {review.revision !== null ? (
-        <div className="flex flex-wrap gap-1 xl:justify-center">
-          {pending ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
             <Button
               type="button"
-              size="sm"
-              variant="outline"
+              size="icon"
+              variant="ghost"
+              className="size-8"
+              aria-label={t.actions}
               disabled={approving}
-              onClick={() => void approve()}
             >
-              {t.approve}
+              {approving ? (
+                <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden="true" />
+              ) : (
+                <Ellipsis className="size-4" aria-hidden="true" />
+              )}
             </Button>
-          ) : null}
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={approving}
-            onClick={() => setEditing(true)}
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="end"
+            onCloseAutoFocus={() => {
+              if (!editRequested.current) return;
+              editRequested.current = false;
+              setEditing(true);
+            }}
           >
-            {t.edit}
-          </Button>
-        </div>
+            {pending ? (
+              <DropdownMenuItem disabled={approving} onSelect={() => void approve()}>
+                <Check aria-hidden="true" />
+                {t.approve}
+              </DropdownMenuItem>
+            ) : null}
+            <DropdownMenuItem disabled={approving} onSelect={() => { editRequested.current = true; }}>
+              <Pencil aria-hidden="true" />
+              {t.edit}
+            </DropdownMenuItem>
+            {menuItems ? <DropdownMenuSeparator /> : null}
+            {menuItems}
+          </DropdownMenuContent>
+        </DropdownMenu>
       ) : null}
       {editing ? (
         <Suspense

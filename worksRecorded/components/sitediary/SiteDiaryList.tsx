@@ -300,6 +300,7 @@ const compactDiaryFieldWidths: Record<string, number> = {
 };
 const compactDiaryNumericFields = new Set(["Amounts", "WorkersInvolved", "TimeInvolved"]);
 const SB_STOMME_DIARY_ACTION_WIDTH = 200;
+const SB_STOMME_DIARY_QUANTITY_WIDTH = 104;
 const sbStommePlanFields = ["laborNormHoursPerUnit", "hourlyCost"] as const;
 
 function isSbStommePlanField(field: string): field is keyof SbStommeWorkPlan {
@@ -1314,6 +1315,13 @@ export default function SiteDiaryCalendar({
         }
       : {};
 
+  function isSbStommeDiaryQuantityField(key: string, map: ConfigMap) {
+    return (
+      sbStommeReview &&
+      (key === "Amounts" || isDefaultConstructionActualQuantityField(map, key))
+    );
+  }
+
   function getCellWidthByKey(
     key: string,
     map: Record<string, any>,
@@ -1321,6 +1329,12 @@ export default function SiteDiaryCalendar({
   ): number {
     if (key === "diaryNumber") return 104;
     if (key === "Photos" && map?.otherSettings?.inlineDiaryPhotos) return 144;
+    if (isSbStommeDiaryQuantityField(key, map)) {
+      const configuredWidth = Number(map?.[key]?.customSettings?.displayinSiteListWidth);
+      return Number.isFinite(configuredWidth)
+        ? Math.max(SB_STOMME_DIARY_QUANTITY_WIDTH, configuredWidth)
+        : SB_STOMME_DIARY_QUANTITY_WIDTH;
+    }
     return map?.[key]?.customSettings?.displayinSiteListWidth ?? fallback;
   }
 
@@ -1894,7 +1908,82 @@ export default function SiteDiaryCalendar({
     ],
   );
 
-  function renderSbStommeReview(row: DiaryRow) {
+  function showOrdinaryDiaryActions(row: DiaryRow) {
+    return !row.externalBisRecordUrl &&
+      (!row.sbStommeReview || (!sbStommeReview && Boolean(row.sbStommeReview.revision)));
+  }
+
+  function renderDiaryRowMenuItems(
+    row: DiaryRow,
+    date: Date,
+    layout: "desktop" | "mobile",
+  ) {
+    const fullMenu = layout === "desktop" || bisUiEnabled;
+    return (
+      <>
+        {fullMenu && !isZtcSite && defaultMap?.otherSettings?.inlineDiaryPhotos ? (
+          <DiaryPhotoUploadMenuItem
+            siteId={siteId}
+            recordId={row.id}
+            language={language}
+            onUploaded={(photos) =>
+              setRows((current) =>
+                current.map((item) =>
+                  item.id === row.id
+                    ? {
+                        ...item,
+                        Photos: [...new Set([...(item.Photos ?? []), ...photos])],
+                      }
+                    : item,
+                ),
+              )
+            }
+          />
+        ) : null}
+        {fullMenu && !row.sbStommeReview ? (
+          <DropdownMenuItem onClick={() => openRecordDialog(row, date)}>
+            {t.edit}
+          </DropdownMenuItem>
+        ) : null}
+        <DropdownMenuItem onClick={() => openCopyDialog(row)} disabled={!row.id}>
+          {t.copyToDate}
+        </DropdownMenuItem>
+        {fullMenu && !isZtcSite ? (
+          <DropdownMenuItem
+            onClick={() => selectRecordForProjectCopy(row)}
+            disabled={!row.id}
+          >
+            {t.copyToProject}
+          </DropdownMenuItem>
+        ) : null}
+        {fullMenu ? (
+          <DropdownMenuItem
+            onClick={() => handleDeleteRecord(row)}
+            disabled={!row.id}
+          >
+            Delete
+          </DropdownMenuItem>
+        ) : null}
+        {bisUiEnabled ? (
+          <DropdownMenuItem
+            onClick={() => handleOpenRecordInBis(row)}
+            disabled={!row.BISId}
+          >
+            <ExternalLink
+              className={layout === "mobile" ? "mr-2 h-3 w-3" : "mr-2 h-3.5 w-3.5"}
+            />
+            {t.openInBis}
+          </DropdownMenuItem>
+        ) : null}
+      </>
+    );
+  }
+
+  function renderSbStommeReview(
+    row: DiaryRow,
+    date: Date,
+    layout: "desktop" | "mobile",
+  ) {
     const { id, sbStommeReview: review } = row;
     if (!sbStommeReview || !siteId || !id || !review) return null;
     return (
@@ -1904,6 +1993,11 @@ export default function SiteDiaryCalendar({
           entryId={id}
           review={review}
           language={language}
+          menuItems={
+            !row.externalBisRecordUrl && review.revision
+              ? renderDiaryRowMenuItems(row, date, layout)
+              : undefined
+          }
           onApproved={(previousRevision, revision) => {
             const approval = { previousRevision, revision };
             sbStommeApprovalsDuringLoad.current.set(id, approval);
@@ -5063,12 +5157,26 @@ export default function SiteDiaryCalendar({
                       }
                       const showWorkColumn = dayTableHeads.includes("Works");
                       const commentsMinWidth = showWorkColumn ? 147 : 232;
+                      const sbStommeQuantityWidths = sbStommeReview
+                        ? Object.fromEntries(
+                            dayTableHeads
+                              .filter((head) => isSbStommeDiaryQuantityField(head, defaultMap))
+                              .map((head) => [
+                                head,
+                                Math.max(
+                                  showDayPlan && head === "Amounts" ? 125 : 0,
+                                  getCellWidthByKey(head, defaultMap),
+                                ),
+                              ]),
+                          )
+                        : undefined;
                       const compactWidths = compactDiaryTable ? {
                         ...Object.fromEntries(dayTableHeads.filter(head => head !== "Comments").map(head => [
                           head,
-                          isDefaultConstructionActualQuantityField(defaultMap, head)
-                            ? 80
-                            : (compactDiaryFieldWidths[head] ?? getCellWidthByKey(head, defaultMap, 128)),
+                          sbStommeQuantityWidths?.[head] ??
+                            (isDefaultConstructionActualQuantityField(defaultMap, head)
+                              ? 80
+                              : (compactDiaryFieldWidths[head] ?? getCellWidthByKey(head, defaultMap, 128))),
                         ])),
                         select: 32,
                         action: sbStommeReview ? SB_STOMME_DIARY_ACTION_WIDTH : 52,
@@ -5685,7 +5793,7 @@ export default function SiteDiaryCalendar({
                                       ))}
                                     </dl>
                                   ) : null}
-                                  {r.sbStommeReview ? <div className="mt-2">{renderSbStommeReview(r)}</div> : null}
+                                  {r.sbStommeReview ? <div className="mt-2">{renderSbStommeReview(r, group.date, "mobile")}</div> : null}
                                   {bisUiEnabled && !(prodevBisReview && (r.prodevBisWorkLink || r.prodevMaterialDeliveryDraft)) ? (
                                     <div className="mt-2 flex flex-wrap gap-2">
                                       {!compactDiaryTable && (r.externalBisRecordUrl ? renderExternalBisRecord(r.externalBisRecordUrl) : (() => {
@@ -5788,7 +5896,7 @@ export default function SiteDiaryCalendar({
                                         )}
                                       </Badge> : null}
 
-                                      {!r.externalBisRecordUrl && (!r.sbStommeReview || r.sbStommeReview.revision) ? <DropdownMenu>
+                                      {showOrdinaryDiaryActions(r) ? <DropdownMenu>
                                         <DropdownMenuTrigger asChild>
                                           <Button
                                             size="sm"
@@ -5799,49 +5907,11 @@ export default function SiteDiaryCalendar({
                                           </Button>
                                         </DropdownMenuTrigger>
                                         <DropdownMenuContent align="end">
-{!isZtcSite && defaultMap?.otherSettings?.inlineDiaryPhotos ? <DiaryPhotoUploadMenuItem siteId={siteId} recordId={(r).id} language={language} onUploaded={(photos) => setRows(current => current.map(item => item.id === (r).id ? { ...item, Photos: [...new Set([...(item.Photos ?? []), ...photos])] } : item))} /> : null}
-                                          {!r.sbStommeReview ? (
-                                            <DropdownMenuItem onClick={() => openRecordDialog(r, group.date)}>
-                                              {t.edit}
-                                            </DropdownMenuItem>
-                                          ) : null}
-                                          <DropdownMenuItem
-                                            onClick={() => openCopyDialog(r)}
-                                            disabled={!r.id}
-                                          >
-                                            {t.copyToDate}
-                                          </DropdownMenuItem>
-                                          {!isZtcSite ? (
-                                            <DropdownMenuItem
-                                              onClick={() =>
-                                                selectRecordForProjectCopy(r)
-                                              }
-                                              disabled={!r.id}
-                                            >
-                                              {t.copyToProject}
-                                            </DropdownMenuItem>
-                                          ) : null}
-                                          <DropdownMenuItem
-                                            onClick={() =>
-                                              handleDeleteRecord(r)
-                                            }
-                                            disabled={!r.id}
-                                          >
-                                            Delete
-                                          </DropdownMenuItem>
-                                          <DropdownMenuItem
-                                            onClick={() =>
-                                              handleOpenRecordInBis(r)
-                                            }
-                                            disabled={!r.BISId}
-                                          >
-                                            <ExternalLink className="mr-2 h-3 w-3" />
-                                            {t.openInBis}
-                                          </DropdownMenuItem>
+                                          {renderDiaryRowMenuItems(r, group.date, "mobile")}
                                         </DropdownMenuContent>
                                       </DropdownMenu> : null}
                                     </div>
-                                  ) : !r.externalBisRecordUrl && (!r.sbStommeReview || r.sbStommeReview.revision) ? (
+                                  ) : showOrdinaryDiaryActions(r) ? (
                                     <div className="mt-2">
                                       <Button
                                         size="sm"
@@ -6558,6 +6628,7 @@ export default function SiteDiaryCalendar({
                                         showPlan={showDayPlan}
                                         showManHours={!stackDiaryMetrics}
                                         columnWidths={compactWidths}
+                                        fixedColumnWidths={sbStommeQuantityWidths}
                                         columnWeights={fitDiaryTable && !compactDiaryTable ? {
                                           ...Object.fromEntries(dayTableHeads.map((field) => [field, getCellWidthByKey(field, defaultMap)])),
                                           FimaReviewStatus: 220, FimaConfidence: 100, FimaMaterials: 500, FimaExamples: 260, select: 52, createdAt: 80, "man-hours": 75, cost: 80, bis: 140, status: 140, action: 80, source: sourceSidebar ? 132 : 60,
@@ -6621,6 +6692,9 @@ export default function SiteDiaryCalendar({
                                               head,
                                               defaultMap,
                                             );
+                                          const displayName = showDayPlan && head === "Amounts"
+                                            ? "Daudzums (fakts)"
+                                            : getDisplayNameByKey(head);
 
                                           return (
                                             <React.Fragment key={head}>
@@ -6628,13 +6702,15 @@ export default function SiteDiaryCalendar({
                                               <TableHead
                                                 className={cn(`text-${align}`, showDayPlan && "whitespace-normal break-words")}
                                                 style={{
-                                                  width: showDayPlan && head === "Amounts" ? 125 : getCellWidthByKey(
-                                                    head,
-                                                    defaultMap,
-                                                  ),
+                                                  width: sbStommeQuantityWidths?.[head] ??
+                                                    (showDayPlan && head === "Amounts" ? 125 : getCellWidthByKey(head, defaultMap)),
                                                 }}
                                               >
-                                                {showDayPlan && head === "Amounts" ? "Daudzums (fakts)" : getDisplayNameByKey(head)}
+                                                {isSbStommeDiaryQuantityField(head, defaultMap) ? (
+                                                  <span className="[overflow-wrap:normal] [word-break:normal]">
+                                                    {displayName}
+                                                  </span>
+                                                ) : displayName}
                                               </TableHead>
                                               {isZtcSite &&
                                               head === "TimeInvolved" ? (
@@ -7060,10 +7136,10 @@ export default function SiteDiaryCalendar({
                                             className="align-top px-3 py-3 text-center"
                                             style={{ width: sbStommeReview ? SB_STOMME_DIARY_ACTION_WIDTH : 100 }}
                                           >
-                                            {renderSbStommeReview(group.rows[i] ?? row)}
+                                            {renderSbStommeReview(group.rows[i] ?? row, group.date, "desktop")}
                                             {!dayTableHeads.includes("Photos") ? renderSbStommeDiaryPhotos(group.rows[i] ?? row, "mt-1 justify-center") : null}
                                             {fimaDiary ? <div className="mb-1"><FimaOpenRecordButton disabled={!row.id} onOpen={(trigger) => openFimaRecord(group.rows[i] ?? row, trigger)} /></div> : null}
-                                            {!row.externalBisRecordUrl && (!group.rows[i]?.sbStommeReview || group.rows[i]?.sbStommeReview?.revision) ? <DropdownMenu>
+                                            {showOrdinaryDiaryActions(group.rows[i] ?? row) ? <DropdownMenu>
                                               <DropdownMenuTrigger asChild>
                                                 <Button
                                                   size="icon"
@@ -7075,59 +7151,7 @@ export default function SiteDiaryCalendar({
                                                 </Button>
                                               </DropdownMenuTrigger>
                                               <DropdownMenuContent align="end">
-{!isZtcSite && defaultMap?.otherSettings?.inlineDiaryPhotos ? <DiaryPhotoUploadMenuItem siteId={siteId} recordId={(group.rows[i] ?? row).id} language={language} onUploaded={(photos) => setRows(current => current.map(item => item.id === (group.rows[i] ?? row).id ? { ...item, Photos: [...new Set([...(item.Photos ?? []), ...photos])] } : item))} /> : null}
-                                                {!group.rows[i]?.sbStommeReview ? (
-                                                  <DropdownMenuItem onClick={() => openRecordDialog(group.rows[i] ?? row, group.date)}>
-                                                    {t.edit}
-                                                  </DropdownMenuItem>
-                                                ) : null}
-                                                <DropdownMenuItem
-                                                  onClick={() =>
-                                                    openCopyDialog(
-                                                      group.rows[i] ?? row,
-                                                    )
-                                                  }
-                                                  disabled={!row.id}
-                                                >
-                                                  {t.copyToDate}
-                                                </DropdownMenuItem>
-                                                {!isZtcSite ? (
-                                                  <DropdownMenuItem
-                                                    onClick={() =>
-                                                      selectRecordForProjectCopy(
-                                                        group.rows[i] ?? row,
-                                                      )
-                                                    }
-                                                    disabled={!row.id}
-                                                  >
-                                                    {t.copyToProject}
-                                                  </DropdownMenuItem>
-                                                ) : null}
-                                                <DropdownMenuItem
-                                                  onClick={() =>
-                                                    handleDeleteRecord(
-                                                      group.rows[i] ?? row,
-                                                    )
-                                                  }
-                                                  disabled={!row.id}
-                                                >
-                                                  Delete
-                                                </DropdownMenuItem>
-                                                {bisUiEnabled ? (
-                                                  <DropdownMenuItem
-                                                    onClick={() =>
-                                                      handleOpenRecordInBis(
-                                                        group.rows[i] ?? row,
-                                                      )
-                                                    }
-                                                    disabled={
-                                                      !group.rows[i]?.BISId
-                                                    }
-                                                  >
-                                                    <ExternalLink className="mr-2 h-3.5 w-3.5" />
-                                                    {t.openInBis}
-                                                  </DropdownMenuItem>
-                                                ) : null}
+                                                {renderDiaryRowMenuItems(group.rows[i] ?? row, group.date, "desktop")}
                                               </DropdownMenuContent>
                                             </DropdownMenu> : null}
                                           </TableCell>

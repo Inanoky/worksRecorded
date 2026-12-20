@@ -21,9 +21,14 @@ const messages = {
 	notes: ["Apraksts", "Description", "Описание"],
 	photos: ["Pievienot foto", "Add photos", "Добавить фото"],
 	photoHelp: [
-		"Ja konstatēts defekts, pievieno vismaz vienu foto.",
-		"Attach at least one photo if you find a defect.",
-		"Если есть дефекты, добавьте хотя бы одно фото.",
+		"Konstatējot jebkuru defektu, obligāti pievieno vismaz vienu foto.",
+		"At least one photo is required if any defect is found.",
+		"При любом дефекте необходимо приложить хотя бы одно фото.",
+	],
+	photoRequired: [
+		"Pievieno vismaz vienu defekta foto.",
+		"Attach at least one photo of the defect.",
+		"Приложите хотя бы одно фото дефекта.",
 	],
 	review: ["Pārbaudīt ievadi", "Review inspection", "Проверить данные"],
 	save: ["Iesniegt kontroli", "Submit inspection", "Отправить проверку"],

@@ -125,7 +125,7 @@
 				},
 				"photo_help": {
 					"type": "string",
-					"__example__": "Ja konstatēts defekts, pievieno vismaz vienu foto."
+					"__example__": "Konstatējot jebkuru defektu, obligāti pievieno vismaz vienu foto."
 				},
 				"review_label": {
 					"type": "string",
@@ -149,7 +149,8 @@
 						"supplier": { "type": "string" },
 						"inspection_date": { "type": "string" },
 						"problems": { "type": "string" },
-						"description": { "type": "string" }
+						"description": { "type": "string" },
+						"photos": { "type": "string" }
 					},
 					"__example__": {}
 				},

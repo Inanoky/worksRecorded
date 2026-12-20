@@ -162,7 +162,60 @@ it("gives SB Stomme diary actions room and shows the submitter in both layouts",
   expect(screen.getAllByText(report.createdBy)).toHaveLength(2);
 });
 
-it("approves and edits a WhatsApp report directly in the standard MyOrg diary", async () => {
+it.each([
+  { inlineDiaryPhotos: false, fitDiaryTableToWidth: false, usesColgroup: true },
+  { inlineDiaryPhotos: true, fitDiaryTableToWidth: true, usesColgroup: true },
+  { inlineDiaryPhotos: true, fitDiaryTableToWidth: false, usesColgroup: false },
+])("keeps the SB Stomme quantity header intact with diary layout %o", async ({ inlineDiaryPhotos, fitDiaryTableToWidth, usesColgroup }) => {
+  mockGetConfig.mockResolvedValue({
+    ...constructionConfig,
+    Amounts: {
+      ...constructionConfig.Amounts,
+      DisplayName: "Daudzums",
+      customSettings: {
+        ...constructionConfig.Amounts.customSettings,
+        displayinSiteListWidth: 70,
+      },
+    },
+    otherSettings: {
+      ...constructionConfig.otherSettings,
+      inlineDiaryPhotos,
+      fitDiaryTableToWidth,
+    },
+  });
+  mockPage.mockResolvedValue({
+    rows: [{
+      id: "quantity-row",
+      Date: "2026-12-17T00:00:00Z",
+      Works: "Betonēšana",
+      Amounts: "12.5",
+      Units: "m2",
+    }],
+    totalCount: 1,
+    totalPages: 1,
+    page: 1,
+  });
+  render(
+    <SiteDiaryList
+      siteId="myorg-quantity-layout"
+      showRecordIds
+      sbStommeReview
+      bisEnabled={false}
+      organizationLanguage="lv"
+    />,
+  );
+  const header = await screen.findByRole<HTMLTableCellElement>("columnheader", { name: "Daudzums" });
+  expect(header).toHaveStyle({ width: "104px" });
+  expect(within(header).getByText("Daudzums")).toHaveClass("[overflow-wrap:normal]", "[word-break:normal]");
+  const columns = header.closest("table")?.querySelectorAll("colgroup > col");
+  if (usesColgroup) {
+    expect(columns?.[header.cellIndex]).toHaveStyle({ width: "104px" });
+  } else {
+    expect(columns).toHaveLength(0);
+  }
+});
+
+it.each(["desktop", "mobile"] as const)("approves and edits a WhatsApp report from the same three-dot menu in the %s MyOrg diary", async (layout) => {
   const report = {
     id: "whatsapp-report",
     Date: "2026-12-17T00:00:00Z",
@@ -239,6 +292,20 @@ it("approves and edits a WhatsApp report directly in the standard MyOrg diary", 
   expect(desktop.getByText(/21,50\s*€/)).toBeVisible();
   expect(await desktop.findByText("Gaida apstiprinājumu")).toBeVisible();
   expect(screen.getAllByText("Gaida apstiprinājumu")).toHaveLength(2);
+  expect(screen.queryAllByRole("button", { name: "Apstiprināt" })).toHaveLength(0);
+  expect(screen.queryAllByRole("button", { name: "Labot" })).toHaveLength(0);
+  expect(screen.queryAllByRole("button", { name: "Kopēt uz datumu" })).toHaveLength(0);
+  expect(table.querySelectorAll('[data-slot="dropdown-menu-trigger"]')).toHaveLength(1);
+  const menuTriggers = screen.getAllByRole("button", { name: "Ieraksta darbības" });
+  expect(menuTriggers).toHaveLength(2);
+  const trigger = layout === "desktop"
+    ? desktop.getByRole("button", { name: "Ieraksta darbības" })
+    : menuTriggers.find((button) => !table.contains(button));
+  if (!trigger) throw new Error("Missing diary record actions");
+  async function openMenu(button: HTMLElement) {
+    fireEvent.keyDown(button, { key: "Enter" });
+    return within(await screen.findByRole("menu"));
+  }
   expect(mockPage).toHaveBeenLastCalledWith(
     "myorg-project",
     expect.objectContaining({ sbStommeReview: true, page: 1 }),
@@ -247,7 +314,10 @@ it("approves and edits a WhatsApp report directly in the standard MyOrg diary", 
   mockPage.mockReturnValueOnce(pendingRefresh.promise);
   fireEvent.click(screen.getByRole("button", { name: "Atjaunot ierakstus" }));
   const callsDuringRefresh = mockPage.mock.calls.length;
-  fireEvent.click(desktop.getByRole("button", { name: "Apstiprināt" }));
+  const pendingMenu = await openMenu(trigger);
+  expect(pendingMenu.getByRole("menuitem", { name: "Labot" })).toBeVisible();
+  expect(pendingMenu.getByRole("menuitem", { name: "Kopēt uz datumu" })).toBeVisible();
+  fireEvent.click(pendingMenu.getByRole("menuitem", { name: "Apstiprināt" }));
   expect(await desktop.findByText("Apstiprināts")).toBeVisible();
   expect(approveSbStommeDiaryEntry).toHaveBeenCalledTimes(1);
   expect(approveSbStommeDiaryEntry).toHaveBeenCalledWith(
@@ -259,7 +329,9 @@ it("approves and edits a WhatsApp report directly in the standard MyOrg diary", 
   expect(desktop.getByText("Apstiprināts")).toBeVisible();
   expect(mockPage).toHaveBeenCalledTimes(callsDuringRefresh);
 
-  fireEvent.click(desktop.getByRole("button", { name: "Labot" }));
+  const approvedMenu = await openMenu(trigger);
+  expect(approvedMenu.queryByRole("menuitem", { name: "Apstiprināt" })).not.toBeInTheDocument();
+  fireEvent.click(approvedMenu.getByRole("menuitem", { name: "Labot" }));
   const dialog = within(
     await screen.findByRole("dialog", { name: "Labot darba ierakstu" }),
   );
@@ -319,6 +391,7 @@ it("shows review status without edit or approve actions in a read-only project",
   expect(
     screen.queryByRole("button", { name: "Labot" }),
   ).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Ieraksta darbības" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Pievienot papildu darbu" })).not.toBeInTheDocument();
 });
 
@@ -424,7 +497,14 @@ it("keeps the SB Stomme photo action out of the regular construction diary", asy
       organizationLanguage="lv"
     />,
   );
-  expect(await screen.findByRole("table")).toBeInTheDocument();
+  const table = await screen.findByRole("table");
   expect(screen.queryByRole("button", { name: "1 foto" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Pievienot papildu darbu" })).not.toBeInTheDocument();
+  const trigger = table.querySelector('[data-slot="dropdown-menu-trigger"]');
+  if (!trigger) throw new Error("Missing standard diary record actions");
+  fireEvent.keyDown(trigger, { key: "Enter" });
+  const menu = within(await screen.findByRole("menu"));
+  expect(menu.getByRole("menuitem", { name: "Rediģēt" })).toBeVisible();
+  expect(menu.getByRole("menuitem", { name: "Kopēt uz datumu" })).toBeVisible();
+  expect(menu.queryByRole("menuitem", { name: "Apstiprināt" })).not.toBeInTheDocument();
 });

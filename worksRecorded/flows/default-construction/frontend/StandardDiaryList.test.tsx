@@ -55,6 +55,9 @@ it("filters and clears a cached standard construction diary without fetching a p
   expect(table.getByRole("columnheader", { name: "Darbība" })).toHaveStyle({
     width: "100px",
   });
+  expect(table.getByRole("columnheader", { name: "Amounts" })).toHaveStyle({
+    width: "70px",
+  });
   expect(table.queryByText("Worker")).not.toBeInTheDocument();
   fireEvent.change(screen.getByPlaceholderText("Meklēt pēc atslēgvārda…"), {
     target: { value: "Area A" },

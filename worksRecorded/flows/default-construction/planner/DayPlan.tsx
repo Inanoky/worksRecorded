@@ -81,6 +81,7 @@ export function PlanTableColumns({
 	showPlan = true,
 	columnWeights,
 	columnWidths,
+	fixedColumnWidths,
 	beforeActionFields = [],
 	trailingFields = [],
 	hideBisStatus = false,
@@ -91,6 +92,7 @@ export function PlanTableColumns({
 	showPlan?: boolean;
 	columnWeights?: Record<string, number>;
 	columnWidths?: Record<string, number>;
+	fixedColumnWidths?: Record<string, number>;
 	beforeActionFields?: string[];
 	trailingFields?: string[];
 	hideBisStatus?: boolean;
@@ -144,7 +146,8 @@ export function PlanTableColumns({
 					style={{
 						width: columnWidths
 							? columnWidths[column.key]
-							: `${(column.weight / total) * 100}%`,
+							: (fixedColumnWidths?.[column.key] ??
+								`${(column.weight / total) * 100}%`),
 					}}
 				/>
 			))}

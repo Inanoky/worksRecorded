@@ -331,6 +331,9 @@ async function exchange(payload: FlowPayload): Promise<FlowResult> {
 			...(invalidFields.has("description")
 				? { description: inspectionText(scope.language, "invalidDescription") }
 				: {}),
+			...(needsPhoto
+				? { photos: inspectionText(scope.language, "photoRequired") }
+				: {}),
 		};
 		return payload.screen === "INSPECTION_FORM"
 			? editScreen(
@@ -338,7 +341,10 @@ async function exchange(payload: FlowPayload): Promise<FlowResult> {
 					token,
 					site.name,
 					payload.data,
-					inspectionText(scope.language, needsPhoto ? "photoHelp" : "invalid"),
+					inspectionText(
+						scope.language,
+						needsPhoto ? "photoRequired" : "invalid",
+					),
 					fieldErrors,
 				)
 			: unavailable(scope.language);
