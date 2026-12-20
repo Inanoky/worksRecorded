@@ -64,12 +64,15 @@ function editScreen(
 	project: string,
 	input?: unknown,
 	error?: string,
+	fieldErrors: Record<string, string> = {},
 ) {
 	const t = (key: Parameters<typeof inspectionText>[1]) =>
 		inspectionText(language, key);
 	const values = savedFields.parse(input ?? {});
+	const today = inspectionToday();
+	const date = input === undefined ? today : values.inspection_date;
 	const initValues = {
-		inspection_date: values.inspection_date || inspectionToday(),
+		...(date && !fieldErrors.inspection_date ? { inspection_date: date } : {}),
 		...(values.supplier.trim() ? { supplier: values.supplier } : {}),
 		...(values.description.trim() ? { description: values.description } : {}),
 		...(values.problems.length ? { problems: values.problems } : {}),
@@ -80,19 +83,20 @@ function editScreen(
 			title: t("title"),
 			project,
 			project_token: token,
-			supplier_label: t("supplier"),
+			supplier_label: `${t("supplier")} *`,
 			supplier_hint: t("supplierHint"),
-			date_label: t("date"),
-			problem_label: t("problems"),
+			date_label: `${t("date")} *`,
+			problem_label: `${t("problems")} *`,
 			problem_options: inspectionProblemOptions(language),
 			notes_label: t("notes"),
 			photo_label: t("photos"),
 			photo_help: t("photoHelp"),
 			review_label: t("review"),
 			init_values: initValues,
-			max_date: inspectionToday(),
+			field_errors: fieldErrors,
+			max_date: today,
 			show_error: Boolean(error),
-			message: error ?? t("invalid"),
+			message: error ?? "",
 		},
 	};
 }
@@ -311,6 +315,23 @@ async function exchange(payload: FlowPayload): Promise<FlowResult> {
 			fields.data.problems.length &&
 			media.success &&
 			!media.data.length;
+		const invalidFields = new Set(
+			fields.success ? [] : fields.error.issues.map(({ path }) => path[0]),
+		);
+		const fieldErrors = {
+			...(invalidFields.has("supplier")
+				? { supplier: inspectionText(scope.language, "invalidSupplier") }
+				: {}),
+			...(invalidFields.has("inspection_date")
+				? { inspection_date: inspectionText(scope.language, "invalidDate") }
+				: {}),
+			...(invalidFields.has("problems")
+				? { problems: inspectionText(scope.language, "invalidProblems") }
+				: {}),
+			...(invalidFields.has("description")
+				? { description: inspectionText(scope.language, "invalidDescription") }
+				: {}),
+		};
 		return payload.screen === "INSPECTION_FORM"
 			? editScreen(
 					scope.language,
@@ -318,6 +339,7 @@ async function exchange(payload: FlowPayload): Promise<FlowResult> {
 					site.name,
 					payload.data,
 					inspectionText(scope.language, needsPhoto ? "photoHelp" : "invalid"),
+					fieldErrors,
 				)
 			: unavailable(scope.language);
 	}

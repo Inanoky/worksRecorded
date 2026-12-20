@@ -1,5 +1,5 @@
-import { ProjectOpeningOverlay } from "@/components/providers/ProjectOpeningOverlay";
+import { SbStommeReportsRouteLoading } from "@/flows/sbstomme-construction/SbStommeReports";
 
 export default function ReportsLoading() {
-	return <ProjectOpeningOverlay label="Ielādē atskaites…" primary />;
+	return <SbStommeReportsRouteLoading />;
 }

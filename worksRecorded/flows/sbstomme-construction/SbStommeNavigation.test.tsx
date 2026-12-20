@@ -19,6 +19,8 @@ import {
 import { useWorkspaceNavigation } from "@/components/projects/WorkspaceNavigation";
 import type { WorkspaceDescriptor } from "@/components/projects/workspace-store";
 import { ProjectProvider } from "@/components/providers/ProjectProvider";
+import { readReportPeople } from "@/flows/sbstomme-construction/internal-report-data";
+import type { ReportPerson } from "@/flows/sbstomme-construction/internal-report-query";
 import { getProjectNavigationRuntimeForSite } from "@/lib/production-flow/runtime-server";
 import {
   getSbStommeDeviationPage,
@@ -69,10 +71,14 @@ jest.mock("@/components/joyride/TourRunner", () => ({
   default: () => null,
 }));
 jest.mock("@/components/projects/workspace-access", () => ({
+  getWorkspaceAccess: async (siteId: string) => projectDescriptor(siteId),
   getWorkspaceRouteContext: async (siteId: string) => ({
     descriptor: projectDescriptor(siteId),
     organizationLanguage: "lv",
   }),
+}));
+jest.mock("@/flows/sbstomme-construction/internal-report-data", () => ({
+  readReportPeople: jest.fn(),
 }));
 jest.mock("@/components/sitediary/SiteDiaryList", () => ({
   __esModule: true,
@@ -369,8 +375,10 @@ it("opens and retains the standard diary as the main view and keeps the SB Stomm
   }
 });
 
-it("switches to the register shells immediately and restores loaded reports without another route request", async () => {
+it("switches to the report and register shells immediately and restores loaded data without another route request", async () => {
   const requests: string[] = [];
+  const people = Promise.withResolvers<ReportPerson[]>();
+  jest.mocked(readReportPeople).mockReturnValueOnce(people.promise);
   const deviations =
     Promise.withResolvers<
       Awaited<ReturnType<typeof getSbStommeDeviationPage>>
@@ -386,6 +394,8 @@ it("switches to the register shells immediately and restores loaded reports with
     ["a", await ProjectDashboard({ params: Promise.resolve({ siteId: "a" }) })],
   ]);
   const initialPath = window.location.pathname;
+  const initialTitle = document.title;
+  document.title = "WorksRecorded";
   window.history.replaceState(null, "", "/dashboard");
   try {
     render(
@@ -411,6 +421,22 @@ it("switches to the register shells immediately and restores loaded reports with
         window.dispatchEvent(new Event(routeEvent));
       });
     };
+
+    clickLink("Atskaites");
+    expect(window.location.pathname).toBe("/dashboard/sites/a/reports");
+    expect(screen.getByRole("heading", { name: "Atskaites" })).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Klienta PDF" })).toBeVisible();
+    expect(screen.getByLabelText("Pārskata mēnesis")).toBeVisible();
+    expect(
+      screen.getByRole("status", { name: "Ielādē darbiniekus…" }),
+    ).toBeVisible();
+    expect(document.title).toBe("WorksRecorded");
+    await act(async () =>
+      people.resolve([{ key: "worker:a", name: "Anna Testa", kind: "worker" }]),
+    );
+    expect(
+      await screen.findByRole("checkbox", { name: "Anna Testa" }),
+    ).toBeChecked();
 
     clickLink("Novirzes");
     expect(screen.getByRole("heading", { name: "Novirzes" })).toBeVisible();
@@ -506,9 +532,14 @@ it("switches to the register shells immediately and restores loaded reports with
       "a",
       expect.objectContaining({ status: "approved", page: 1 }),
     );
+    clickLink("Atskaites");
+    expect(screen.getByRole("checkbox", { name: "Anna Testa" })).toBeChecked();
+    expect(readReportPeople).toHaveBeenCalledTimes(1);
+    expect(document.title).toBe("WorksRecorded");
     expect(mockRouter.push).not.toHaveBeenCalled();
     expect(requests).toEqual(["route /dashboard/sites/a/dashboard"]);
   } finally {
+    document.title = initialTitle;
     window.history.replaceState(null, "", initialPath);
   }
 });

@@ -25,6 +25,7 @@ import { RetainedLimeniProjectSettings } from "@/flows/default-construction/fron
 import { VisualProjectView } from "@/flows/default-construction/visual/VisualProjectView";
 import { SbStommeLoading } from "@/flows/sbstomme-construction/SbStommeLoading";
 import { SbStommeRegisterLoading } from "@/flows/sbstomme-construction/SbStommeRegisterLayout";
+import { SbStommeReportsLoading } from "@/flows/sbstomme-construction/SbStommeReports";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import { WorkspaceActivityContext } from "./WorkspaceActivity";
 import { WorkspaceNavigationContext as Context } from "./WorkspaceNavigation";
@@ -61,6 +62,11 @@ const SbStommeDeviations = lazy(() =>
 const SbStommeInspections = lazy(() =>
 	import("@/flows/sbstomme-construction/SbStommeInspections").then(
 		({ SbStommeInspections }) => ({ default: SbStommeInspections }),
+	),
+);
+const SbStommeReportsWorkspace = lazy(() =>
+	import("@/flows/sbstomme-construction/SbStommeReportsWorkspace").then(
+		({ SbStommeReportsWorkspace }) => ({ default: SbStommeReportsWorkspace }),
 	),
 );
 
@@ -308,11 +314,13 @@ function Workspace({
 		};
 		const reviewHref = `/dashboard/sites/${siteId}/siteDiary`;
 		const forma2Href = `/dashboard/sites/${siteId}/analytics`;
+		const reportsHref = `/dashboard/sites/${siteId}/reports`;
 		const deviationsHref = `/dashboard/sites/${siteId}/deviations`;
 		const inspectionsHref = `/dashboard/sites/${siteId}/inspections`;
 		const localPaths = [
 			reviewHref,
 			forma2Href,
+			reportsHref,
 			deviationsHref,
 			inspectionsHref,
 		];
@@ -357,6 +365,13 @@ function Workspace({
 								}
 							>
 								<Register {...props} />
+							</Suspense>
+						)}
+						{active && pathname === reportsHref && (
+							<Suspense
+								fallback={<SbStommeReportsLoading projectName={name} />}
+							>
+								<SbStommeReportsWorkspace {...props} />
 							</Suspense>
 						)}
 						{active && (isForma2 || isReview) ? (

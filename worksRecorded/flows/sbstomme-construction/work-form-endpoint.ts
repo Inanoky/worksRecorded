@@ -215,6 +215,7 @@ function renderProjectChoice(
           30,
         ),
       })),
+      init_values: projects.length === 1 ? { project_id: projects[0].id } : {},
       ...formFeedback(error),
     },
   };

@@ -14,6 +14,7 @@ import { DIARY_RECORD_UPDATED } from "@/flows/default-construction/lib/diary-rec
 import type { getSbStommeDeviationPage } from "@/server/actions/sbstomme-deviations";
 import type { getSbStommeDiary } from "@/server/actions/sbstomme-diary";
 import type { getSbStommeInspectionPage } from "@/server/actions/sbstomme-inspections";
+import type { ReportPerson } from "./internal-report-query";
 import type { ManagerRole } from "./permissions";
 
 const freshFor = 30_000;
@@ -132,6 +133,7 @@ function createProjectCaches() {
   return {
     diary: createProjectCache<Awaited<ReturnType<typeof getSbStommeDiary>>>(),
     forma2: createProjectCache<SbStommeForma2Payload>(),
+    reportPeople: createProjectCache<ReportPerson[]>(),
     deviations: createProjectCache<
       Awaited<ReturnType<typeof getSbStommeDeviationPage>>
     >(projectLimit * 5),
@@ -157,6 +159,8 @@ export function SbStommeProjectCacheProvider({
       if (!siteId) return;
       cache.diary.invalidate(siteId);
       cache.forma2.invalidate(siteId);
+      if (event.type === DIARY_RECORD_UPDATED)
+        cache.reportPeople.invalidate(siteId);
     };
     window.addEventListener(FORMA2_CHANGED, changed);
     window.addEventListener(DIARY_RECORD_UPDATED, changed);

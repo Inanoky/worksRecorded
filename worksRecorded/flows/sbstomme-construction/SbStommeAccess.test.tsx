@@ -88,14 +88,19 @@ it("loads the roster when the retained settings view is opened and refreshes it 
 
 it("approves a worker, reloads the roster and allows revocation", async () => {
   const invalidated = jest.fn();
-  function ObserveInspections() {
-    const { inspections } = useSbStommeProjectCache();
+  const reportPeopleInvalidated = jest.fn();
+  function ObserveProjectCaches() {
+    const { inspections, reportPeople } = useSbStommeProjectCache();
     useEffect(() => inspections.subscribe(invalidated), [inspections]);
+    useEffect(
+      () => reportPeople.subscribe(reportPeopleInvalidated),
+      [reportPeople],
+    );
     return null;
   }
   render(
     <SbStommeProjectCacheProvider>
-      <ObserveInspections />
+      <ObserveProjectCaches />
       <SbStommeAccess siteId="pilot" />
     </SbStommeProjectCacheProvider>,
   );
@@ -120,6 +125,7 @@ it("approves a worker, reloads the roster and allows revocation", async () => {
   });
   await screen.findByRole("button", { name: "Apstiprināt" });
   expect(invalidated.mock.calls).toEqual([["pilot"], ["pilot"]]);
+  expect(reportPeopleInvalidated.mock.calls).toEqual([["pilot"], ["pilot"]]);
 });
 
 it("protects the current manager and clears the roster on loss of access", async () => {

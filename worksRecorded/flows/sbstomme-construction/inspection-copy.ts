@@ -44,6 +44,26 @@ const messages = {
 		"Check the supplier, date and result. If there are no defects, select only that option.",
 		"Проверьте поставщика, дату и результат. Если дефектов нет, выберите только этот вариант.",
 	],
+	invalidSupplier: [
+		"Norādi piegādātāju vai darbu izpildītāju.",
+		"Enter the supplier or contractor.",
+		"Укажите поставщика или подрядчика.",
+	],
+	invalidDate: [
+		"Norādi derīgu pārbaudes datumu, kas nav nākotnē.",
+		"Select a valid inspection date that is not in the future.",
+		"Укажите допустимую дату проверки, не позднее сегодняшней.",
+	],
+	invalidProblems: [
+		"Izvēlies rezultātu. Bez defektiem izvēlies tikai šo atbildi.",
+		"Select a result. If there are no defects, select only that option.",
+		"Выберите результат. Если дефектов нет, выберите только этот вариант.",
+	],
+	invalidDescription: [
+		"Apraksts nedrīkst pārsniegt 1000 rakstzīmes.",
+		"The description must be at most 1000 characters.",
+		"Описание должно содержать не более 1000 символов.",
+	],
 	saveFailed: [
 		"Kontroli neizdevās saglabāt. Mēģini vēlreiz.",
 		"Could not save the inspection. Try again.",

@@ -17,6 +17,7 @@ import { sendMetaGraphMessage } from "@/lib/utils/whatsapp-helpers/meta/sender";
 import { runWithMetaReplyContext } from "@/lib/utils/whatsapp-helpers/shared/sender";
 import { handleSbStommeWhatsapp, tryOpenManagerInspection } from "./backend";
 import { inspectionToday, inspectionWeek } from "./inspection-fields";
+import inspectionFlow from "./inspection-flow.json";
 import { deviationText } from "./deviation-copy";
 import deviationFlow from "./deviation-report.json";
 import { handleWorkFormEnvelope } from "./work-form-endpoint";
@@ -260,11 +261,14 @@ async function openWorkScreen(token: string) {
   const chooser = await exchange({ action: "INIT" }, token);
   expect(chooser.screen).toBe("PROJECT_SELECT");
   expect(chooser.data.projects).toHaveLength(1);
+  expect(chooser.data.init_values).toEqual({
+    project_id: chooser.data.projects[0].id,
+  });
   return exchange(
     {
       action: "data_exchange",
       screen: chooser.screen,
-      data: { project_id: chooser.data.projects[0].id },
+      data: chooser.data.init_values,
     },
     token,
   );
@@ -445,7 +449,10 @@ it.each([scope.siteId, null])(
     expect(incoming).not.toContain(opened.screen);
     expect(opened).toMatchObject({
       screen: "PROJECT_SELECT",
-      data: { projects: [{ id: scope.siteId, title: "Testa projekts" }] },
+      data: {
+        projects: [{ id: scope.siteId, title: "Testa projekts" }],
+        init_values: { project_id: scope.siteId },
+      },
     });
     expect(mockTx.analytics.findUnique).not.toHaveBeenCalled();
   },
@@ -471,7 +478,10 @@ it("keeps an edit invitation on its own project at the entry screen", async () =
   const opened = await exchange({ action: "INIT" }, token);
   expect(opened).toMatchObject({
     screen: "PROJECT_SELECT",
-    data: { projects: [{ id: project.id, title: project.name }] },
+    data: {
+      projects: [{ id: project.id, title: project.name }],
+      init_values: { project_id: project.id },
+    },
   });
   const wrongProject = await exchange(
     {
@@ -483,7 +493,11 @@ it("keeps an edit invitation on its own project at the entry screen", async () =
   );
   expect(wrongProject).toMatchObject({
     screen: "PROJECT_SELECT",
-    data: { show_error: true, projects: [{ id: project.id }] },
+    data: {
+      show_error: true,
+      projects: [{ id: project.id }],
+      init_values: { project_id: project.id },
+    },
   });
   expect(mockTx.sitediaryrecords.findFirst).toHaveBeenCalledTimes(1);
   expect(mockTx.analytics.findUnique).not.toHaveBeenCalled();
@@ -591,6 +605,7 @@ it("keeps MyOrg work and locations project-specific when one worker reports on t
       screen: "PROJECT_SELECT",
       data: { projects: approved.map(({ id, name }) => ({ id, title: name })) },
     });
+    expect(chooser.data.init_values).toEqual({});
     expect(chooser.data).not.toHaveProperty("works");
     return token;
   }
@@ -605,6 +620,7 @@ it("keeps MyOrg work and locations project-specific when one worker reports on t
     rootA,
   );
   expect(forbidden.screen).toBe("PROJECT_SELECT");
+  expect(forbidden.data.init_values).toEqual({});
   expect(mockTx.analytics.findUnique).not.toHaveBeenCalled();
 
   const formA = await exchange(
@@ -770,6 +786,68 @@ const submittedMenu = {
   ...mainMenu,
   body: { text: "Paldies, darbs ir iesniegts." },
 };
+
+it.each([false, true])(
+  "keeps the assigned inspection action after saving and editing reports (deviation enabled: %s)",
+  async (deviationEnabled) => {
+    process.env.SBSTOMME_WHATSAPP_INSPECTION_FLOW_ID = "67891";
+    if (deviationEnabled)
+      process.env.SBSTOMME_WHATSAPP_DEVIATION_FLOW_ID = "67890";
+    mockTx.sbStommeProjectMember.findMany.mockResolvedValue([
+      { siteId: scope.siteId },
+    ]);
+    captureDiary();
+    const menuMessage = { type: "text", text: { body: "Izvēlne" } };
+    const menu = await sendWorkerMessage(menuMessage);
+    expect(menu?.type).toBe(deviationEnabled ? "list" : "button");
+    expect(JSON.stringify(menu?.action)).toContain("sbstomme:inspection");
+
+    const invitation = await sendWorkerMessage(
+      tap("button_reply", "sbstomme:new"),
+    );
+    const token = invitation?.action.parameters?.flow_token;
+    if (!token) throw new Error("Missing initial form token");
+    const report = await startReport(token);
+    const preview = await report.submit();
+    const receipt = await report.confirm(preview.data.confirmation);
+    expect(receipt.screen).toBe("REPORT_SAVED");
+    expect(
+      await sendWorkerMessage(complete(token, receipt.data.diary_number)),
+    ).toEqual({
+      ...menu,
+      body: { text: "Paldies, darbs ir iesniegts." },
+    });
+
+    const edit = await sendWorkerMessage(
+      tap("button_reply", `sbstomme:edit:${receipt.data.diary_number}`),
+    );
+    const editToken = edit?.action.parameters?.flow_token;
+    if (!editToken) throw new Error("Missing edit form token");
+    const editing = await startReport(editToken);
+    const changed = { quantity: "4" };
+    const editPreview = await editing.submit(changed);
+    const edited = await editing.confirm(
+      editPreview.data.confirmation,
+      changed,
+    );
+    expect(edited.screen).toBe("REPORT_SAVED");
+    const completion = complete(editToken, receipt.data.diary_number);
+    expect(await sendWorkerMessage(completion)).toEqual({
+      ...menu,
+      body: { text: "Labojums saglabāts" },
+    });
+
+    mockTx.sbStommeProjectMember.findMany.mockResolvedValue([]);
+    const menuWithoutInspection = await sendWorkerMessage(menuMessage);
+    expect(JSON.stringify(menuWithoutInspection?.action)).not.toContain(
+      "sbstomme:inspection",
+    );
+    expect(await sendWorkerMessage(completion)).toEqual({
+      ...menuWithoutInspection,
+      body: { text: "Labojums saglabāts" },
+    });
+  },
+);
 
 it.each(["pending", "approved while open", "approved during save"] as const)(
   "accepts a WhatsApp report and handles editing the same entry (%s)",
@@ -1743,6 +1821,7 @@ it("wires the project dropdown and selected project token through the WhatsApp s
   expect(chooser.id).toBe("PROJECT_SELECT");
   expect(chooser.refresh_on_back).toBe(true);
   expect(flow.routing_model.PROJECT_SELECT).toContain("WORK_REPORT");
+  expect(projectForm).toMatchObject({ "init-values": "${data.init_values}" });
   expect(projectForm.children).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
@@ -2085,6 +2164,50 @@ it.each(["worker", "user"] as const)("accepts an inspection from a designated wo
   }
   const project = await send({ action: "INIT" });
   const form = await send({ action: "data_exchange", screen: project.screen, data: { project_id: scope.siteId } });
+  expect(form.data).toMatchObject({
+    show_error: false,
+    message: "",
+    supplier_label: "Piegādātājs *",
+    date_label: "Pārbaudes datums *",
+    problem_label: "Pārbaudes rezultāts *",
+  });
+  expect(form.data.field_errors).toEqual({});
+  expect(form.data.init_values).toEqual({ inspection_date: inspectionToday() });
+  const missing = await send({
+    action: "data_exchange",
+    screen: form.screen,
+    data: { project_token: form.data.project_token },
+  });
+  expect(missing).toMatchObject({
+    screen: "INSPECTION_FORM",
+    data: {
+      show_error: true,
+      field_errors: {
+        supplier: "Norādi piegādātāju vai darbu izpildītāju.",
+        inspection_date: "Norādi derīgu pārbaudes datumu, kas nav nākotnē.",
+        problems: "Izvēlies rezultātu. Bez defektiem izvēlies tikai šo atbildi.",
+      },
+    },
+  });
+  expect(missing.data.init_values).toEqual({});
+  expect(mockTx.sbStommeInspection.create).not.toHaveBeenCalled();
+  const incomplete = await send({
+    action: "data_exchange",
+    screen: form.screen,
+    data: {
+      project_token: form.data.project_token,
+      supplier: "Testa piegādātājs",
+      inspection_date: inspectionToday(),
+      problems: [],
+    },
+  });
+  expect(incomplete.data.field_errors).toEqual({
+    problems: "Izvēlies rezultātu. Bez defektiem izvēlies tikai šo atbildi.",
+  });
+  expect(incomplete.data.init_values).toEqual({
+    supplier: "Testa piegādātājs",
+    inspection_date: inspectionToday(),
+  });
   const fields = { project_token: form.data.project_token, supplier: "Testa piegādātājs", inspection_date: inspectionToday(), problems: ["damage"], description: "Bojāta mala" };
   const withoutPhoto = await send({ action: "data_exchange", screen: form.screen, data: fields });
   expect(withoutPhoto).toMatchObject({ screen: "INSPECTION_FORM", data: { show_error: true } });
@@ -2103,6 +2226,19 @@ it.each(["worker", "user"] as const)("accepts an inspection from a designated wo
   mockTx.sbStommeInspection.findFirst.mockResolvedValue({ number: 4 });
   expect(await send(confirm)).toEqual(saved);
   expect(mockTx.sbStommeInspection.create).toHaveBeenCalledTimes(1);
+});
+
+it("defers mandatory inspection field errors to the localized endpoint response", () => {
+  const screen = inspectionFlow.screens.find(({ id }) => id === "INSPECTION_FORM");
+  const form = screen?.layout.children.find(({ type }) => type === "Form");
+  expect(form).toMatchObject({
+    "error-messages": "${data.field_errors}",
+    children: expect.arrayContaining([
+      expect.objectContaining({ name: "supplier", required: false }),
+      expect.objectContaining({ name: "inspection_date", required: false }),
+      expect.objectContaining({ name: "problems", required: false }),
+    ]),
+  });
 });
 
 it("selects a Monday-to-Sunday inspection export week across a year boundary", () => {

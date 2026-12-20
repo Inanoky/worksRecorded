@@ -17,7 +17,10 @@ type Props = {
 	siteId: string;
 	projectName: string;
 	initialMonth: string;
-	people: ReportPerson[];
+	people?: ReportPerson[];
+	peopleFailed?: boolean;
+	onRetryPeople?: () => void;
+	loadingShell?: boolean;
 };
 
 const periodChoices = [
@@ -31,6 +34,9 @@ export function SbStommeInternalReports({
 	projectName,
 	initialMonth,
 	people,
+	peopleFailed = false,
+	onRetryPeople,
+	loadingShell = false,
 }: Props) {
 	const fieldId = useId();
 	const initialRange = reportDateRange({ type: "month", month: initialMonth });
@@ -42,9 +48,7 @@ export function SbStommeInternalReports({
 	const [sheets, setSheets] = useState<InternalReportSheet[]>(() =>
 		internalReportSheets.map((sheet) => sheet.id),
 	);
-	const [selectedPeople, setSelectedPeople] = useState(() =>
-		people.map((person) => person.key),
-	);
+	const [peopleSelection, setPeopleSelection] = useState<string[] | null>(null);
 	const [working, setWorking] = useState(false);
 	const [error, setError] = useState("");
 	const [downloaded, setDownloaded] = useState(false);
@@ -55,9 +59,14 @@ export function SbStommeInternalReports({
 			: periodType === "range"
 				? { type: "range", from, through }
 				: { type: "all" };
-	const allPeople = selectedPeople.length === people.length;
+	const personKeys = people?.map((person) => person.key) ?? [];
+	const selectedPeople =
+		peopleSelection === null
+			? personKeys
+			: personKeys.filter((key) => peopleSelection.includes(key));
+	const allPeople = selectedPeople.length === personKeys.length;
 	const missingPeople =
-		people.length > 0 &&
+		personKeys.length > 0 &&
 		selectedPeople.length === 0 &&
 		sheets.some((sheet) => sheet !== "project");
 	const selection = internalReportRequestSchema.safeParse({
@@ -68,7 +77,14 @@ export function SbStommeInternalReports({
 
 	async function exportWorkbook(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
-		if (!selection.success || missingPeople || working) return;
+		if (
+			!people ||
+			loadingShell ||
+			!selection.success ||
+			missingPeople ||
+			working
+		)
+			return;
 		setWorking(true);
 		setError("");
 		setDownloaded(false);
@@ -115,12 +131,18 @@ export function SbStommeInternalReports({
 	return (
 		<main
 			className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8"
-			data-performance-ready="sbstomme-reports"
+			data-performance-ready={people ? "sbstomme-reports" : undefined}
 		>
-			<form className="space-y-5" onSubmit={exportWorkbook} aria-busy={working}>
+			<form
+				className="space-y-5"
+				onSubmit={exportWorkbook}
+				aria-busy={working || (!people && !peopleFailed)}
+			>
 				<header className="flex flex-wrap items-end justify-between gap-4 border-b pb-5">
 					<div>
-						<p className="text-sm text-muted-foreground">{projectName}</p>
+						{projectName && (
+							<p className="text-sm text-muted-foreground">{projectName}</p>
+						)}
 						<h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">
 							Atskaites
 						</h1>
@@ -134,7 +156,13 @@ export function SbStommeInternalReports({
 						</span>
 						<Button
 							type="submit"
-							disabled={working || !selection.success || missingPeople}
+							disabled={
+								loadingShell ||
+								!people ||
+								working ||
+								!selection.success ||
+								missingPeople
+							}
 						>
 							{working ? (
 								<Loader2
@@ -151,7 +179,10 @@ export function SbStommeInternalReports({
 
 				<div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
 					<div className="space-y-5">
-						<fieldset className="space-y-4 rounded-lg border bg-card p-4 sm:p-5">
+						<fieldset
+							disabled={loadingShell}
+							className="space-y-4 rounded-lg border bg-card p-4 sm:p-5"
+						>
 							<legend className="px-1 text-sm font-semibold">Periods</legend>
 							<div className="flex flex-wrap gap-x-4 gap-y-2">
 								{periodChoices.map((choice) => (
@@ -225,9 +256,57 @@ export function SbStommeInternalReports({
 							)}
 						</fieldset>
 
-						<fieldset className="space-y-3 rounded-lg border bg-card p-4 sm:p-5">
+						<fieldset
+							disabled={loadingShell}
+							className="space-y-3 rounded-lg border bg-card p-4 sm:p-5"
+						>
 							<legend className="px-1 text-sm font-semibold">Darbinieki</legend>
-							{people.length > 0 ? (
+							{!people ? (
+								peopleFailed ? (
+									<div className="space-y-2">
+										<p role="alert" className="text-sm text-destructive">
+											Neizdevās ielādēt darbiniekus.
+										</p>
+										<Button
+											type="button"
+											size="sm"
+											variant="outline"
+											onClick={onRetryPeople}
+										>
+											Mēģināt vēlreiz
+										</Button>
+									</div>
+								) : (
+									<>
+										<output
+											className="sr-only"
+											aria-label="Ielādē darbiniekus…"
+										>
+											Ielādē darbiniekus…
+										</output>
+										<div
+											aria-hidden="true"
+											className="space-y-2 motion-safe:animate-pulse"
+										>
+											<div className="flex items-center gap-2 pb-2">
+												<span className="size-4 rounded bg-muted" />
+												<span className="h-4 w-32 rounded bg-muted" />
+											</div>
+											<div className="space-y-1 border-t pt-2">
+												{["first", "second", "third"].map((row) => (
+													<div
+														key={row}
+														className="flex items-center gap-2 p-2"
+													>
+														<span className="size-4 rounded bg-muted" />
+														<span className="h-4 w-2/3 rounded bg-muted" />
+													</div>
+												))}
+											</div>
+										</div>
+									</>
+								)
+							) : people.length > 0 ? (
 								<>
 									<label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
 										<input
@@ -235,11 +314,7 @@ export function SbStommeInternalReports({
 											className="size-4 accent-primary"
 											checked={allPeople}
 											onChange={(event) =>
-												setSelectedPeople(
-													event.target.checked
-														? people.map((person) => person.key)
-														: [],
-												)
+												setPeopleSelection(event.target.checked ? null : [])
 											}
 										/>{" "}
 										Visi darbinieki
@@ -257,13 +332,16 @@ export function SbStommeInternalReports({
 													type="checkbox"
 													className="size-4 shrink-0 accent-primary"
 													checked={selectedPeople.includes(person.key)}
-													onChange={(event) =>
-														setSelectedPeople((current) =>
-															event.target.checked
-																? [...current, person.key]
-																: current.filter((key) => key !== person.key),
-														)
-													}
+													onChange={(event) => {
+														const next = event.target.checked
+															? [...selectedPeople, person.key]
+															: selectedPeople.filter(
+																	(key) => key !== person.key,
+																);
+														setPeopleSelection(
+															next.length === personKeys.length ? null : next,
+														);
+													}}
 												/>
 												<span className="min-w-0 flex-1 truncate">
 													{person.name}
@@ -293,7 +371,10 @@ export function SbStommeInternalReports({
 						</fieldset>
 					</div>
 
-					<fieldset className="space-y-3 rounded-lg border bg-card p-4 sm:p-5">
+					<fieldset
+						disabled={loadingShell}
+						className="space-y-3 rounded-lg border bg-card p-4 sm:p-5"
+					>
 						<legend className="px-1 text-sm font-semibold">Excel lapas</legend>
 						{internalReportSheets.map((sheet) => (
 							<label

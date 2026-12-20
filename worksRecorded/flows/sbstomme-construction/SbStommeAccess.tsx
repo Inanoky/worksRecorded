@@ -94,7 +94,7 @@ function AccessRoster({
   const language = normalizeOrganizationLanguage(organizationLanguage);
   const t = messages[language];
   const visible = useWorkspaceVisible();
-  const { inspections } = useSbStommeProjectCache();
+  const { inspections, reportPeople } = useSbStommeProjectCache();
   const Title = inSettings ? "h2" : "h1";
   const GroupTitle = inSettings ? "h3" : "h2";
   const [team, setTeam] = useState<Team>();
@@ -127,6 +127,7 @@ function AccessRoster({
     try {
       await save();
       inspections.invalidate(siteId);
+      reportPeople.invalidate(siteId);
       await refresh();
     } catch {
       setError(t.saveError);

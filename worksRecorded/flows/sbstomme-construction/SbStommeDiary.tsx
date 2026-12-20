@@ -297,6 +297,7 @@ function DiaryPage({
             if (editing === null) setView("entries");
             setEditing(undefined);
             cache.forma2.invalidate(siteId);
+            cache.reportPeople.invalidate(siteId);
             reload();
           }}
         />

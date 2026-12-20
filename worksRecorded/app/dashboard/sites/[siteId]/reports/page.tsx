@@ -1,14 +1,8 @@
-import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getWorkspaceAccess } from "@/components/projects/workspace-access";
-import { rigaDate } from "@/flows/default-construction/lib/diary-intake";
-import { clientWeek } from "@/flows/sbstomme-construction/client-weekly-report";
-import { readReportPeople } from "@/flows/sbstomme-construction/internal-report-data";
-import { SbStommeReports } from "@/flows/sbstomme-construction/SbStommeReports";
+import { SbStommeReportsWorkspaceFallback } from "@/flows/sbstomme-construction/SbStommeReports";
+import { SbStommeReportsWorkspace } from "@/flows/sbstomme-construction/SbStommeReportsWorkspace";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
-import { prisma } from "@/lib/utils/db";
-
-export const metadata: Metadata = { title: "Atskaites | WorksRecorded" };
 
 export default async function ProjectReportsPage({
 	params,
@@ -22,19 +16,14 @@ export default async function ProjectReportsPage({
 		!workspace.organizationId
 	)
 		notFound();
-	const people = await readReportPeople(
-		prisma,
+	const props = {
 		siteId,
-		workspace.organizationId,
-	);
+		projectName: workspace.name,
+		role: workspace.sbStommeRole,
+	};
 	return (
-		<SbStommeReports
-			key={siteId}
-			siteId={siteId}
-			projectName={workspace.name}
-			people={people}
-			initialMonth={rigaDate(new Date()).slice(0, 7)}
-			initialWeek={clientWeek().start}
-		/>
+		<SbStommeReportsWorkspaceFallback projectName={workspace.name}>
+			<SbStommeReportsWorkspace {...props} />
+		</SbStommeReportsWorkspaceFallback>
 	);
 }

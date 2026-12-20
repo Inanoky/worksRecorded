@@ -74,6 +74,38 @@ it("lets managers choose date range, workers and report sheets and downloads one
 	expect(HTMLAnchorElement.prototype.click).toHaveBeenCalledTimes(1);
 });
 
+it("shows the default report controls while participants load and selects the returned people by default", () => {
+	const props = {
+		siteId: "project-1",
+		projectName: "Barkaby",
+		initialMonth: "2026-12",
+	};
+	const { rerender } = render(
+		<SbStommeInternalReports {...props} people={undefined} />,
+	);
+	expect(screen.getByRole("heading", { name: "Atskaites" })).toBeVisible();
+	expect(screen.getByLabelText("Pārskata mēnesis")).toHaveValue("2026-12");
+	expect(screen.getByRole("checkbox", { name: "Mēneša tabele" })).toBeChecked();
+	expect(
+		screen.getByRole("status", { name: "Ielādē darbiniekus…" }),
+	).toBeVisible();
+	expect(
+		screen.getByRole("button", { name: "Eksportēt Excel" }),
+	).toBeDisabled();
+	fireEvent.click(screen.getByRole("radio", { name: "Datumu periods" }));
+	fireEvent.change(screen.getByLabelText("No"), {
+		target: { value: "2026-12-10" },
+	});
+	rerender(<SbStommeInternalReports {...props} people={people} />);
+	expect(screen.getByRole("checkbox", { name: "Anna Testa" })).toBeChecked();
+	expect(screen.getByRole("checkbox", { name: "Jānis Testa" })).toBeChecked();
+	expect(screen.getByLabelText("No")).toHaveValue("2026-12-10");
+	expect(screen.getByRole("button", { name: "Eksportēt Excel" })).toBeEnabled();
+	expect(
+		screen.queryByRole("status", { name: "Ielādē darbiniekus…" }),
+	).not.toBeInTheDocument();
+});
+
 it("blocks reversed dates and displays an export error with a retryable button", async () => {
 	mockFetch.mockResolvedValue({
 		ok: false,

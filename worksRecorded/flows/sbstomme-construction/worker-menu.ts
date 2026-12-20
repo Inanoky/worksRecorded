@@ -499,6 +499,7 @@ export async function handleWorkerMenuAction(
           replyLanguage,
           session.edit ? "editedTitle" : "workSubmitted",
         ),
+        scope.canInspect,
       );
     }
   }

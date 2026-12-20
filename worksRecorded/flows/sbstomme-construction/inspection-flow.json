@@ -101,7 +101,7 @@
 				},
 				"supplier_label": {
 					"type": "string",
-					"__example__": "Piegādātājs"
+					"__example__": "Piegādātājs *"
 				},
 				"supplier_hint": {
 					"type": "string",
@@ -109,11 +109,11 @@
 				},
 				"date_label": {
 					"type": "string",
-					"__example__": "Pārbaudes datums"
+					"__example__": "Pārbaudes datums *"
 				},
 				"problem_label": {
 					"type": "string",
-					"__example__": "Pārbaudes rezultāts"
+					"__example__": "Pārbaudes rezultāts *"
 				},
 				"notes_label": {
 					"type": "string",
@@ -142,6 +142,16 @@
 				"show_error": {
 					"type": "boolean",
 					"__example__": false
+				},
+				"field_errors": {
+					"type": "object",
+					"properties": {
+						"supplier": { "type": "string" },
+						"inspection_date": { "type": "string" },
+						"problems": { "type": "string" },
+						"description": { "type": "string" }
+					},
+					"__example__": {}
 				},
 				"problem_options": {
 					"type": "array",
@@ -207,6 +217,7 @@
 						"type": "Form",
 						"name": "inspection",
 						"init-values": "${data.init_values}",
+						"error-messages": "${data.field_errors}",
 						"children": [
 							{
 								"type": "TextInput",
@@ -214,14 +225,14 @@
 								"label": "${data.supplier_label}",
 								"helper-text": "${data.supplier_hint}",
 								"input-type": "text",
-								"required": true,
+								"required": false,
 								"max-chars": 100
 							},
 							{
 								"type": "DatePicker",
 								"name": "inspection_date",
 								"label": "${data.date_label}",
-								"required": true,
+								"required": false,
 								"max-date": "${data.max_date}"
 							},
 							{
@@ -229,7 +240,7 @@
 								"name": "problems",
 								"label": "${data.problem_label}",
 								"data-source": "${data.problem_options}",
-								"required": true
+								"required": false
 							},
 							{
 								"type": "TextArea",

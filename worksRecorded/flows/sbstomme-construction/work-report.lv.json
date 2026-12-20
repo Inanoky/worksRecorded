@@ -40,6 +40,13 @@
             { "id": "project-b", "title": "MyOrg B" }
           ]
         },
+        "init_values": {
+          "type": "object",
+          "properties": {
+            "project_id": { "type": "string" }
+          },
+          "__example__": { "project_id": "project-a" }
+        },
         "error_message": {
           "type": "string",
           "__example__": "Piekļuve šim projektam nav apstiprināta."
@@ -60,6 +67,7 @@
           {
             "type": "Form",
             "name": "project_choice",
+            "init-values": "${data.init_values}",
             "children": [
               {
                 "type": "Dropdown",

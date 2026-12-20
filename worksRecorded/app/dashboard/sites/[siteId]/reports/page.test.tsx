@@ -1,10 +1,20 @@
-import { render, screen } from "@testing-library/react";
+import {
+	act,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from "@testing-library/react";
 import { getWorkspaceAccess } from "@/components/projects/workspace-access";
 import { readReportPeople } from "@/flows/sbstomme-construction/internal-report-data";
+import type { ReportPerson } from "@/flows/sbstomme-construction/internal-report-query";
+import { SbStommeProjectCacheProvider } from "@/flows/sbstomme-construction/SbStommeProjectCache";
 import { prisma } from "@/lib/utils/db";
-import ProjectReportsPage from "./page";
+import ReportsLoading from "./loading";
+import ProjectReportsPage, * as reportsPage from "./page";
 
 jest.mock("next/navigation", () => ({
+	usePathname: () => "/dashboard/sites/project/reports",
 	notFound: () => {
 		throw new Error("not found");
 	},
@@ -25,15 +35,25 @@ const descriptor = {
 	flowModuleKey: "sbstomme-construction" as const,
 };
 const params = Promise.resolve({ siteId: "project" });
+const manager = {
+	...descriptor,
+	sbStommeRole: "project_manager" as const,
+	fimaActs: false,
+	fimaForma2: false,
+	visualPreload: false,
+	constructionWorkspace: false,
+};
+const people = [
+	{ key: "worker:one", name: "Anna Testa", kind: "worker" as const },
+];
 
 beforeEach(() => {
 	jest.resetAllMocks();
-	jest
-		.mocked(readReportPeople)
-		.mockResolvedValue([
-			{ key: "worker:one", name: "Anna Testa", kind: "worker" },
-		]);
+	jest.mocked(getWorkspaceAccess).mockResolvedValue(manager);
+	jest.mocked(readReportPeople).mockResolvedValue(people);
 });
+
+afterEach(() => jest.restoreAllMocks());
 
 it.each(["foreman", "project_manager"] as const)(
 	"shows the report builder to an authorized %s and loads only this project's participants",
@@ -50,10 +70,154 @@ it.each(["foreman", "project_manager"] as const)(
 		expect(
 			screen.getByRole("heading", { name: "Atskaites" }),
 		).toBeInTheDocument();
-		expect(screen.getByRole("checkbox", { name: "Anna Testa" })).toBeChecked();
+		expect(
+			await screen.findByRole("checkbox", { name: "Anna Testa" }),
+		).toBeChecked();
 		expect(readReportPeople).toHaveBeenCalledWith(prisma, "project", "org");
 	},
 );
+
+it("keeps the inherited dashboard tab title and shows the report shell during route loading", () => {
+	expect(reportsPage).not.toHaveProperty("metadata");
+	expect(reportsPage).not.toHaveProperty("generateMetadata");
+	render(<ReportsLoading />);
+	expect(screen.getByRole("heading", { name: "Atskaites" })).toBeVisible();
+	expect(screen.getByRole("tab", { name: "Iekšējās Excel" })).toBeVisible();
+	expect(screen.getByLabelText("Pārskata mēnesis")).toBeVisible();
+	expect(
+		screen.getByRole("status", { name: "Ielādē darbiniekus…" }),
+	).toBeVisible();
+});
+
+it("renders the authorized report form before loading the project participants", async () => {
+	const pending = Promise.withResolvers<ReportPerson[]>();
+	jest.mocked(readReportPeople).mockReturnValueOnce(pending.promise);
+	const page = ProjectReportsPage({ params });
+	await act(async () => {});
+	expect(readReportPeople).not.toHaveBeenCalled();
+	render(await page);
+	expect(screen.getByRole("heading", { name: "Atskaites" })).toBeVisible();
+	expect(screen.getByRole("tab", { name: "Klienta PDF" })).toBeVisible();
+	expect(screen.getByLabelText("Pārskata mēnesis")).toBeVisible();
+	expect(
+		screen.getByRole("status", { name: "Ielādē darbiniekus…" }),
+	).toBeVisible();
+	expect(
+		screen.getByRole("button", { name: "Eksportēt Excel" }),
+	).toBeDisabled();
+	await act(async () => pending.resolve(people));
+	expect(
+		await screen.findByRole("checkbox", { name: "Anna Testa" }),
+	).toBeChecked();
+	expect(screen.getByRole("button", { name: "Eksportēt Excel" })).toBeEnabled();
+});
+
+it("uses cached participants on reopen and refreshes stale data in the background", async () => {
+	const at = Date.now();
+	jest.spyOn(Date, "now").mockReturnValue(at);
+	const page = await ProjectReportsPage({ params });
+	const { rerender } = render(
+		<SbStommeProjectCacheProvider>{page}</SbStommeProjectCacheProvider>,
+	);
+	expect(
+		await screen.findByRole("checkbox", { name: "Anna Testa" }),
+	).toBeChecked();
+	rerender(<SbStommeProjectCacheProvider>{null}</SbStommeProjectCacheProvider>);
+	rerender(<SbStommeProjectCacheProvider>{page}</SbStommeProjectCacheProvider>);
+	expect(screen.getByRole("checkbox", { name: "Anna Testa" })).toBeChecked();
+	await act(async () => {});
+	expect(readReportPeople).toHaveBeenCalledTimes(1);
+	rerender(<SbStommeProjectCacheProvider>{null}</SbStommeProjectCacheProvider>);
+	jest.mocked(Date.now).mockReturnValue(at + 31_000);
+	const refreshed = Promise.withResolvers<ReportPerson[]>();
+	jest.mocked(readReportPeople).mockReturnValueOnce(refreshed.promise);
+	rerender(<SbStommeProjectCacheProvider>{page}</SbStommeProjectCacheProvider>);
+	expect(screen.getByRole("checkbox", { name: "Anna Testa" })).toBeChecked();
+	await waitFor(() => expect(readReportPeople).toHaveBeenCalledTimes(2));
+	await act(async () =>
+		refreshed.resolve([
+			...people,
+			{ key: "worker:two", name: "Jānis Testa", kind: "worker" },
+		]),
+	);
+	expect(
+		await screen.findByRole("checkbox", { name: "Jānis Testa" }),
+	).toBeChecked();
+});
+
+it("keeps cached participants scoped to their project when switching workspaces", async () => {
+	jest.mocked(getWorkspaceAccess).mockImplementation(async (siteId) => ({
+		...manager,
+		siteId,
+		name: siteId,
+	}));
+	jest
+		.mocked(readReportPeople)
+		.mockImplementation(async (_db, siteId) =>
+			siteId === "project"
+				? people
+				: [{ key: "worker:two", name: "Jānis Testa", kind: "worker" }],
+		);
+	const first = await ProjectReportsPage({ params });
+	const second = await ProjectReportsPage({
+		params: Promise.resolve({ siteId: "another" }),
+	});
+	const { rerender } = render(
+		<SbStommeProjectCacheProvider>{first}</SbStommeProjectCacheProvider>,
+	);
+	expect(
+		await screen.findByRole("checkbox", { name: "Anna Testa" }),
+	).toBeChecked();
+	rerender(
+		<SbStommeProjectCacheProvider>{second}</SbStommeProjectCacheProvider>,
+	);
+	expect(
+		screen.queryByRole("checkbox", { name: "Anna Testa" }),
+	).not.toBeInTheDocument();
+	expect(
+		await screen.findByRole("checkbox", { name: "Jānis Testa" }),
+	).toBeChecked();
+	rerender(
+		<SbStommeProjectCacheProvider>{first}</SbStommeProjectCacheProvider>,
+	);
+	expect(screen.getByRole("checkbox", { name: "Anna Testa" })).toBeChecked();
+	expect(
+		screen.queryByRole("checkbox", { name: "Jānis Testa" }),
+	).not.toBeInTheDocument();
+	expect(readReportPeople).toHaveBeenCalledTimes(2);
+	expect(readReportPeople).toHaveBeenLastCalledWith(prisma, "another", "org");
+});
+
+it("rechecks the project authorization before asynchronously loading participants", async () => {
+	const page = await ProjectReportsPage({ params });
+	jest
+		.mocked(getWorkspaceAccess)
+		.mockResolvedValue({ ...manager, flowModuleKey: "default-construction" });
+	render(page);
+	expect(await screen.findByRole("alert")).toHaveTextContent(
+		"Neizdevās ielādēt darbiniekus.",
+	);
+	expect(readReportPeople).not.toHaveBeenCalled();
+	expect(
+		screen.getByRole("button", { name: "Eksportēt Excel" }),
+	).toBeDisabled();
+});
+
+it("handles an unavailable participant list with a retry while keeping the form visible", async () => {
+	jest.mocked(readReportPeople).mockRejectedValueOnce(new Error("unavailable"));
+	render(await ProjectReportsPage({ params }));
+	expect(await screen.findByRole("alert")).toHaveTextContent(
+		"Neizdevās ielādēt darbiniekus.",
+	);
+	expect(screen.getByLabelText("Pārskata mēnesis")).toBeVisible();
+	expect(
+		screen.getByRole("button", { name: "Eksportēt Excel" }),
+	).toBeDisabled();
+	fireEvent.click(screen.getByRole("button", { name: "Mēģināt vēlreiz" }));
+	expect(
+		await screen.findByRole("checkbox", { name: "Anna Testa" }),
+	).toBeChecked();
+});
 
 it("keeps this route unavailable for other construction flows", async () => {
 	jest.mocked(getWorkspaceAccess).mockResolvedValue({
