@@ -70,9 +70,12 @@ export function sumEntryMinutes(
   return total;
 }
 
-function approvedWorkQuantity(entry: DiaryEntry, task: DiaryTask) {
-  const quantity =
-    entry.quantityShare ?? (entry.sharedQuantity ? null : entry.quantity);
+export function attributedWorkQuantity(entry: DiaryEntry) {
+  return entry.quantityShare ?? (entry.sharedQuantity ? null : entry.quantity);
+}
+
+export function approvedWorkQuantity(entry: DiaryEntry, task: DiaryTask) {
+  const quantity = attributedWorkQuantity(entry);
   return entry.status === "approved" &&
     quantity !== null &&
     quantity > 0 &&

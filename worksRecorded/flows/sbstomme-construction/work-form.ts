@@ -20,7 +20,18 @@ import {
   workQuantityUsage,
 } from "./work-quantity-budget";
 
-const maxOptions = 200;
+export const SB_STOMME_WORK_FORM_MAX_OPTIONS = 200;
+
+export function quantityFromPlanPercentage(
+  plannedQuantity: number,
+  percentage: number,
+) {
+  return new Prisma.Decimal(plannedQuantity)
+    .times(percentage)
+    .dividedBy(100)
+    .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+    .toNumber();
+}
 const quickDurations = [
   15, 30, 45, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330, 360, 390, 420,
   450, 480, 510, 540, 570, 600,
@@ -37,6 +48,7 @@ const workLabels = {
   quantityKind: "quantityKind",
   percent: "percentLabel",
   percentHint: "percentHint",
+  comments: "commentsLabel",
   photos: "photosLabel",
   review: "previewButton",
 } as const;
@@ -192,6 +204,9 @@ export function buildWorkFormCatalog(args: {
         budget,
       );
       const unitDescription = shortenOptionText(unit, 40);
+      const additionalDescription = position.additionalWork
+        ? `, ${workerText(language, "additionalWork")}`
+        : "";
       const remainingDescription =
         remaining === null
           ? ""
@@ -199,7 +214,7 @@ export function buildWorkFormCatalog(args: {
       const nameDescription =
         option.title === label
           ? ""
-          : `, ${shortenOptionText(name, 298 - Array.from(unitDescription + remainingDescription).length)}`;
+          : `, ${shortenOptionText(name, 298 - Array.from(unitDescription + additionalDescription + remainingDescription).length)}`;
       return {
         documentId: document.id,
         positionId: position.id,
@@ -212,7 +227,7 @@ export function buildWorkFormCatalog(args: {
         quantityInput,
         option: {
           ...option,
-          description: `${unitDescription}${nameDescription}${remainingDescription}`,
+          description: `${unitDescription}${additionalDescription}${nameDescription}${remainingDescription}`,
         },
       };
     });
@@ -223,8 +238,8 @@ export function buildWorkFormCatalog(args: {
   if (
     !work.length ||
     !locations.length ||
-    work.length > maxOptions ||
-    locations.length > maxOptions
+    work.length > SB_STOMME_WORK_FORM_MAX_OPTIONS ||
+    locations.length > SB_STOMME_WORK_FORM_MAX_OPTIONS
   ) {
     return null;
   }
@@ -275,6 +290,7 @@ const quantityInput = z
       .transform((value) => Number(value.replace(",", "."))),
   ])
   .pipe(z.number().positive().max(999999999.999));
+const commentsInput = z.string().trim().max(4000);
 const reportSchema = z.object({
   work_date: workDate,
   duration_choice: z.string().nullish(),
@@ -286,6 +302,7 @@ const reportSchema = z.object({
   count_quantity: z.unknown(),
   percent_quantity: z.unknown(),
   quantity_kind: z.enum(["units", "percent"]),
+  comments: commentsInput.nullish(),
   photos: z
     .array(z.object({ media_id: z.string().min(1).max(128) }).passthrough())
     .max(10)
@@ -295,6 +312,7 @@ const reportSchema = z.object({
 export function workFormData(catalog: WorkFormCatalog, input?: unknown) {
   const { language } = catalog;
   const values = asRecord(input);
+  const comments = commentsInput.safeParse(values.comments).data;
   const work = catalog.work.find(({ option }) => option.id === values.work);
   const location = catalog.locations.find(
     ({ option }) => option.id === values.location,
@@ -362,6 +380,7 @@ export function workFormData(catalog: WorkFormCatalog, input?: unknown) {
       quantity_kind: quantityKind,
       hours,
       minutes,
+      ...(comments ? { comments } : {}),
       ...(work ? { work: work.option.id } : {}),
       ...(location ? { location: location.option.id } : {}),
       ...(duration ? { duration_choice: duration } : {}),
@@ -454,11 +473,7 @@ export function checkWorkForm(
     } else {
       if (plannedQuantity === null || plannedQuantity <= 0)
         return { error: workerText(language, "percentMissingPlan") };
-      quantity = new Prisma.Decimal(plannedQuantity)
-        .times(amount.data)
-        .dividedBy(100)
-        .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
-        .toNumber();
+      quantity = quantityFromPlanPercentage(plannedQuantity, amount.data);
       if (quantity === 0)
         return {
           error: workerText(language, "percentRoundsToZero", {
@@ -520,6 +535,7 @@ export function checkWorkForm(
       quantityKind: report.quantity_kind,
       ...(percent ? { percentage: amount.data } : {}),
       unit,
+      ...(report.comments === undefined ? {} : { comments: report.comments || null }),
       photos: report.photos ?? [],
     },
     preview: {

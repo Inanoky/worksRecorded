@@ -5,6 +5,7 @@ import {
 	ClipboardList,
 	Clock8,
 	FileCheck2,
+	FileSpreadsheet,
 	HardHat,
 	Layers,
 	ListChecks,
@@ -203,6 +204,7 @@ export function getProjectNavLinks(
 		showFimaActs?: boolean;
 		showSbStommeOwner?: boolean;
 		showSbStommeDeviations?: boolean;
+		showSbStommeReports?: boolean;
 	},
 ): ProjectNavLink[] {
 	const organizationLanguage = normalizeOrganizationLanguage(language);
@@ -280,6 +282,19 @@ export function getProjectNavLinks(
 						href: "/dashboard/owner",
 						path: "owner",
 						icon: ChartNoAxesCombined,
+						priority: "primary" as const,
+					},
+				]
+			: []),
+		...(options?.showSbStommeReports
+			? [
+					{
+						name: "Atskaites",
+						description:
+							"Darba laika, izpildes un efektivitātes Excel atskaites.",
+						href: "/dashboard/reports",
+						path: "reports",
+						icon: FileSpreadsheet,
 						priority: "primary" as const,
 					},
 				]

@@ -316,6 +316,7 @@ type TestDiaryEntry = {
   Date: Date;
   Works: string;
   Amounts: number;
+  Comments?: string | null;
   Photos: string[];
   sbStommeApprovedAt: Date | null;
   sbStommeApprovedByUserId: string | null;
@@ -1594,6 +1595,83 @@ it("saves the confirmed hours, work, quantity and photo together once for the lo
   expect(mockUploadPhotos).toHaveBeenCalledTimes(1);
 });
 
+it.each([
+  { plan: null, quantity: "3.5", kind: "units", saved: 3.5 },
+  { plan: 10, quantity: "50", kind: "percent", saved: 5 },
+])(
+  "loads and saves a manually created additional work ($kind)",
+  async ({ plan, quantity, kind, saved }) => {
+    mockTx.analytics.findUnique.mockResolvedValue({
+      currentWeekProgress: {
+        [DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY]: {
+          document: {
+            id: "doc",
+            positions: [
+              {
+                id: "p1",
+                code: "B11",
+                name: "Montāža",
+                kind: "work",
+                unit: "m²",
+                plannedQuantity: 40,
+              },
+              {
+                id: "extra",
+                code: "PD-1",
+                categoryName: "Papildu darbi",
+                name: "Paneļu izzāģēšana",
+                kind: "work",
+                unit: "m²",
+                plannedQuantity: plan,
+                additionalWork: true,
+                manualAssignmentOnly: true,
+              },
+            ],
+          },
+        },
+      },
+    });
+    const { result, submit, confirm } = await startReport();
+    const work = result.data.works.find(({ title }: { title: string }) =>
+      title.startsWith("PD-1"),
+    );
+    expect(work).toMatchObject({
+      description: expect.stringContaining("Papildu darbs"),
+    });
+    const values = {
+      work: work.id,
+      quantity_kind: kind,
+      quantity,
+      ...(kind === "percent" ? { percent_quantity: quantity } : {}),
+    };
+    const preview = await submit(values);
+    expect(preview.screen).toBe("REPORT_PREVIEW");
+    expect(await confirm(preview.data.confirmation, values)).toMatchObject({
+      screen: "REPORT_SAVED",
+    });
+    expect(mockTx.sitediaryrecords.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          siteId: scope.siteId,
+          organizationId: scope.organizationId,
+          workerId: scope.workerId,
+          Works: "Paneļu izzāģēšana",
+          Units: "m²",
+          Amounts: saved,
+          sbStommeApprovedAt: null,
+          evalMetadata: {
+            sbStommeWorkForm: expect.objectContaining({
+              documentId: "doc",
+              positionId: "extra",
+              quantityKind: kind,
+            }),
+          },
+        }),
+      }),
+    );
+  },
+);
+
 it("requires a fresh preview if the confirmed values differ", async () => {
   const { submit, confirm } = await startReport();
   const preview = await submit();
@@ -2031,4 +2109,67 @@ it("selects a Monday-to-Sunday inspection export week across a year boundary", (
   const { start, end } = inspectionWeek("2026-01-04");
   expect(start.toISOString().slice(0, 10)).toBe("2025-12-29");
   expect(end.toISOString().slice(0, 10)).toBe("2026-01-05");
+});
+
+it("places the comments field after the quantity fields and submits it at preview and confirmation", () => {
+  const form = workScreen?.layout.children.find(({ type }) => type === "Form");
+  const children = form && "children" in form ? form.children : undefined;
+  if (!children) throw new Error("Missing work report form");
+  const names = children.map((component) =>
+    "name" in component ? component.name : component.type,
+  );
+  expect(names.indexOf("comments")).toBe(names.indexOf("quantity") + 1);
+  expect(children).toContainEqual({
+    type: "TextArea",
+    name: "comments",
+    label: "${data.copy.comments}",
+    required: false,
+    "max-length": 4000,
+  });
+  expect(children.at(-1)).toMatchObject({
+    "on-click-action": { payload: { comments: "${form.comments}" } },
+  });
+  const preview = flow.screens.find(({ id }) => id === "REPORT_PREVIEW");
+  expect(preview?.layout.children.at(-1)).toMatchObject({
+    "on-click-action": { payload: { comments: "${screen.WORK_REPORT.form.comments}" } },
+  });
+});
+
+it("preserves comments through preview, save, older clients and editing", async () => {
+  const entries = captureDiary();
+  const first = await startReport();
+  expect(first.result.data.copy.comments).toBe("Komentāri");
+  expect(first.result.data.init_values).not.toHaveProperty("comments");
+  const comments = "Jāpārbauda stiprinājumi.\nNepieciešams atkārtots mērījums.";
+  const values = { comments: ` ${comments} ` };
+  const invalid = await first.submit({ quantity: "0", ...values });
+  expect(invalid).toMatchObject({ screen: "WORK_REPORT", data: { init_values: { comments } } });
+  const preview = await first.submit(values);
+  expect(preview).toMatchObject({ screen: "REPORT_PREVIEW", data: { comments: `Komentāri: ${comments}`, show_comments: true } });
+  const tampered = await first.confirm(preview.data.confirmation, { comments: "Mainīts" });
+  expect(tampered.screen).toBe("REPORT_UNAVAILABLE");
+  await first.confirm(preview.data.confirmation, values);
+  expect(entries[0].Comments).toBe(comments);
+
+  const editMessage = () => sendWorkerMessage(tap("button_reply", "sbstomme:edit:8123"));
+  const oldClientToken = (await editMessage())?.action.parameters?.flow_token;
+  if (!oldClientToken) throw new Error("Missing edit token");
+  const oldClient = await startReport(oldClientToken);
+  expect(oldClient.result.data.init_values.comments).toBe(comments);
+  const oldReview = await oldClient.submit();
+  expect(oldReview.data.show_comments).toBe(true);
+  await oldClient.confirm(oldReview.data.confirmation);
+  expect(entries[0].Comments).toBe(comments);
+
+  const editToken = (await editMessage())?.action.parameters?.flow_token;
+  if (!editToken) throw new Error("Missing edit token");
+  const edit = await startReport(editToken);
+  const cleared = await edit.submit({ comments: "" });
+  expect(cleared.data.show_comments).toBe(false);
+  await edit.confirm(cleared.data.confirmation, { comments: "" });
+  expect(entries).toHaveLength(1);
+  expect(entries[0].Comments).toBeNull();
+  expect(mockTx.sitediaryrecords.update).toHaveBeenLastCalledWith(expect.objectContaining({
+    data: expect.objectContaining({ Comments: null }),
+  }));
 });

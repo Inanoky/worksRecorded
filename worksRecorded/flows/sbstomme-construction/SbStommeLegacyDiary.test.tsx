@@ -1,5 +1,7 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import constructionConfig from "@/components/sitediary/configs/defaultConfig.json";
+import { saveSbStommeForma2AdditionalWork } from "@/flows/default-construction/backend/forma2-analytics-actions";
+import { FORMA2_CHANGED } from "@/flows/default-construction/frontend/forma2-client-refresh";
 import {
   approveSbStommeDiaryEntry,
   getSbStommeDiaryEditor,
@@ -14,6 +16,14 @@ import {
   SiteDiaryList,
 } from "@/test/fixtures/site-diary-list";
 
+const mockRefreshRoute = jest.fn();
+jest.mock("next/navigation", () => ({
+  ...jest.requireActual("next/navigation"),
+  useRouter: () => ({ refresh: mockRefreshRoute }),
+}));
+jest.mock("@/flows/default-construction/backend/forma2-analytics-actions", () => ({
+  saveSbStommeForma2AdditionalWork: jest.fn(),
+}));
 jest.mock("@/flows/ztc-production/backend/actions", () => ({}));
 jest.mock("@/server/actions/sbstomme-diary", () => ({
   approveSbStommeDiaryEntry: jest.fn(),
@@ -26,6 +36,97 @@ beforeEach(() => {
   mockGetConfig.mockResolvedValue(constructionConfig);
   mockMedia.mockResolvedValue([]);
 });
+
+it.each(["foreman", "project_manager"] as const)(
+  "adds a new additional work directly from the standard diary as %s",
+  async (role) => {
+    const report = {
+      id: "record",
+      Date: "2026-12-17T00:00:00Z",
+      Works: "Betonēšana",
+    };
+    mockPage.mockResolvedValue({
+      rows: [report],
+      totalCount: 1,
+      totalPages: 1,
+      page: 1,
+    });
+    jest
+      .mocked(saveSbStommeForma2AdditionalWork)
+      .mockResolvedValue({} as never);
+    render(
+      <SiteDiaryList
+        siteId="myorg-project"
+        showRecordIds
+        sbStommeReview
+        sbStommeRole={role}
+        bisEnabled={false}
+        organizationLanguage="lv"
+      />,
+    );
+    await screen.findByRole("table");
+    const configLoads = mockGetConfig.mock.calls.length;
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent(FORMA2_CHANGED, {
+          detail: { siteId: "myorg-project" },
+        }),
+      );
+      window.dispatchEvent(
+        new CustomEvent(FORMA2_CHANGED, {
+          detail: { siteId: "other-project", workCatalogChanged: true },
+        }),
+      );
+    });
+    expect(mockGetConfig).toHaveBeenCalledTimes(configLoads);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Pievienot papildu darbu" }),
+    );
+    const dialog = within(
+      screen.getByRole("dialog", { name: "Pievienot papildu darbu" }),
+    );
+    fireEvent.change(dialog.getByLabelText("Darba nosaukums"), {
+      target: { value: "Papildu paneļu izzāģēšana" },
+    });
+    fireEvent.change(dialog.getByLabelText("Mērvienība"), {
+      target: { value: "m²" },
+    });
+    if (role === "project_manager") {
+      fireEvent.change(dialog.getByLabelText("Līguma daudzums"), {
+        target: { value: "10" },
+      });
+      fireEvent.change(dialog.getByLabelText("Līguma darbi"), {
+        target: { value: "250" },
+      });
+    } else {
+      expect(
+        dialog.queryByLabelText("Līguma daudzums"),
+      ).not.toBeInTheDocument();
+      expect(dialog.queryByLabelText("Līguma darbi")).not.toBeInTheDocument();
+    }
+    fireEvent.click(dialog.getByRole("button", { name: "Saglabāt" }));
+    await waitFor(() =>
+      expect(saveSbStommeForma2AdditionalWork).toHaveBeenCalledWith({
+        siteId: "myorg-project",
+        requestId: expect.any(String),
+        name: "Papildu paneļu izzāģēšana",
+        unit: "m²",
+        plannedQuantity: role === "project_manager" ? 10 : null,
+        plannedWorkCost: role === "project_manager" ? 250 : 0,
+        plannedMaterialCost: 0,
+        plannedMechanismCost: 0,
+        plannedTotalCost: role === "project_manager" ? 250 : 0,
+      }),
+    );
+    await waitFor(() =>
+      expect(mockGetConfig.mock.calls.length).toBeGreaterThan(configLoads),
+    );
+    expect(mockRefreshRoute).not.toHaveBeenCalled();
+    expect(
+      within(screen.getByRole("table")).getByText(report.Works),
+    ).toBeVisible();
+  },
+);
 
 it("gives SB Stomme diary actions room and shows the submitter in both layouts", async () => {
   const report = {
@@ -218,6 +319,7 @@ it("shows review status without edit or approve actions in a read-only project",
   expect(
     screen.queryByRole("button", { name: "Labot" }),
   ).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Pievienot papildu darbu" })).not.toBeInTheDocument();
 });
 
 it.each([false, true])(
@@ -324,4 +426,5 @@ it("keeps the SB Stomme photo action out of the regular construction diary", asy
   );
   expect(await screen.findByRole("table")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "1 foto" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Pievienot papildu darbu" })).not.toBeInTheDocument();
 });

@@ -80,15 +80,17 @@ jest.mock("@/components/sitediary/SiteDiaryList", () => ({
     siteId,
     showRecordIds,
     sbStommeReview,
+    sbStommeRole,
   }: {
     siteId: string;
     showRecordIds: boolean;
     sbStommeReview?: boolean;
+    sbStommeRole?: WorkspaceDescriptor["sbStommeRole"];
   }) {
     const [filtered, setFiltered] = useState(false);
     return (
       <>
-        <h1>Standarta žurnāls {siteId}</h1>
+        <h1 data-manager-role={sbStommeRole}>Standarta žurnāls {siteId}</h1>
         <button
           type="button"
           aria-pressed={filtered}
@@ -161,6 +163,9 @@ jest.mock("@/flows/default-construction/visual/VisualProjectView", () => ({
 }));
 jest.mock("./SbStommeAccess", () => ({ SbStommeAccess: () => null }));
 jest.mock("./SbStommeDiaryEditor", () => ({ SbStommeDiaryEditor: () => null }));
+jest.mock("@/flows/default-construction/frontend/DefaultConstructionForma2ContractEditor", () => ({
+  DefaultConstructionForma2ContractEditor: () => null,
+}));
 jest.mock(
   "@/flows/default-construction/frontend/DefaultConstructionForma2View",
   () => ({
@@ -182,7 +187,7 @@ function projectDescriptor(siteId: string): WorkspaceDescriptor {
     organizationId: "myorg",
     name: `MyOrg ${siteId.toUpperCase()}`,
     flowModuleKey: "sbstomme-construction",
-    sbStommeRole: siteId === "read-only" ? undefined : "project_manager",
+    sbStommeRole: siteId === "read-only" ? undefined : siteId === "b" ? "foreman" : "project_manager",
   };
 }
 const steps = [
@@ -199,7 +204,7 @@ it("enables WhatsApp reviews when opening the legacy diary link directly", async
 
   expect(
     screen.getByRole("heading", { name: "Standarta žurnāls a" }),
-  ).toBeVisible();
+  ).toHaveAttribute("data-manager-role", "project_manager");
   expect(screen.getByText("WhatsApp apstiprinājumi")).toBeVisible();
   expect(screen.getByRole("link", { name: "Komanda" })).toHaveAttribute(
     "href",
@@ -214,6 +219,7 @@ it("keeps the team link hidden for read-only access to the project diary", async
   expect(
     screen.queryByRole("link", { name: "Komanda" }),
   ).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Standarta žurnāls read-only" })).not.toHaveAttribute("data-manager-role");
 });
 
 function Navigator({
@@ -308,7 +314,7 @@ it("opens and retains the standard diary as the main view and keeps the SB Stomm
     );
     expect(
       await screen.findByRole("heading", { name: "Standarta žurnāls a" }),
-    ).toBeVisible();
+    ).toHaveAttribute("data-manager-role", "project_manager");
     expect(screen.getByText("Ieraksta numurs")).toBeVisible();
     expect(screen.getByText("WhatsApp apstiprinājumi")).toBeVisible();
     expect(
@@ -343,7 +349,7 @@ it("opens and retains the standard diary as the main view and keeps the SB Stomm
     fireEvent.click(screen.getByRole("button", { name: "Atvērt B" }));
     expect(
       await screen.findByRole("heading", { name: "Standarta žurnāls b" }),
-    ).toBeVisible();
+    ).toHaveAttribute("data-manager-role", "foreman");
     fireEvent.click(screen.getByRole("button", { name: "Forma 2 B" }));
     expect(
       await screen.findByRole("heading", { name: "Forma 2 b" }),

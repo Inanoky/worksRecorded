@@ -72,7 +72,9 @@ export function buildDefaultConstructionForma2LegacyWorkEntries(
 ) {
 	const candidates = positions
 		.filter(
-			(position) => position.kind === "work" && !position.manualAssignmentOnly,
+			(position) =>
+				position.kind === "work" &&
+				(!position.manualAssignmentOnly || position.additionalWork === true),
 		)
 		.map((position) => ({
 			positionId: position.id,
@@ -95,7 +97,9 @@ function workCandidates(positions: Forma2Position[]) {
 	const usedNames = new Set<string>();
 	return positions
 		.filter(
-			(position) => position.kind === "work" && !position.manualAssignmentOnly,
+			(position) =>
+				position.kind === "work" &&
+				(!position.manualAssignmentOnly || position.additionalWork === true),
 		)
 		.map((position, index) => {
 			const base =

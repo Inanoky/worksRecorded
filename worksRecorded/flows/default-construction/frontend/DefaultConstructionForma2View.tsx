@@ -358,6 +358,7 @@ function Forma2ResultsView({
 	actCoverage,
 	onOpenActs,
 	getClientQuantityDetails,
+	showAdditionalWorks = false,
 }: {
 	siteId: string;
 	rows: Forma2ResultRow[];
@@ -371,6 +372,7 @@ function Forma2ResultsView({
 	getClientQuantityDetails?: (
 		row: Forma2ResultRow,
 	) => ReturnType<typeof getForma2QuantityDetails>;
+	showAdditionalWorks?: boolean;
 }) {
 	const detailId = useId();
 	const latvian = locale.startsWith("lv");
@@ -394,7 +396,7 @@ function Forma2ResultsView({
 			else next.add(id);
 			return next;
 		});
-	if (!rows.length) {
+	if (!rows.length && !showAdditionalWorks) {
 		return (
 			<div className="border-y px-6 py-12 text-center text-sm text-muted-foreground">
 				{t.noDocument}
@@ -402,6 +404,21 @@ function Forma2ResultsView({
 		);
 	}
 	const totals = calculateForma2MoneyTotals(rows);
+	const additionalWorksHeader = showAdditionalWorks ? (
+		<TableRow className="bg-muted/60">
+			<TableCell colSpan={13} className="whitespace-normal pl-4 font-semibold">
+				<div className="flex flex-wrap items-center gap-3">
+					<span>{t.additionalWorks}</span>
+					{!readOnly && !demo && (
+						<DefaultConstructionForma2ContractEditor
+							siteId={siteId}
+							organizationLanguage={organizationLanguage}
+						/>
+					)}
+				</div>
+			</TableCell>
+		</TableRow>
+	) : null;
 
 	return (
 		<DefaultConstructionForma2TableScroll
@@ -500,6 +517,7 @@ function Forma2ResultsView({
 					<Forma2TotalsRow totals={totals} t={t} locale={locale} />
 					{rows.map((row, index) => {
 						const previous = rows[index - 1];
+						const isAdditional = showAdditionalWorks && row.additionalWork;
 						const showCategory =
 							!previous || previous.categoryCode !== row.categoryCode;
 						const canExpand = Boolean(actCoverage && row.kind === "work");
@@ -511,7 +529,12 @@ function Forma2ResultsView({
 								: formatForma2PositionLabel(row);
 						return (
 							<Fragment key={row.id}>
-								{showCategory && (row.categoryCode || row.categoryName) ? (
+								{isAdditional && !previous?.additionalWork
+									? additionalWorksHeader
+									: null}
+								{showCategory &&
+								!isAdditional &&
+								(row.categoryCode || row.categoryName) ? (
 									<TableRow className="bg-muted/60">
 										<TableCell
 											colSpan={13}
@@ -726,6 +749,19 @@ function Forma2ResultsView({
 							</Fragment>
 						);
 					})}
+					{showAdditionalWorks && !rows.some((row) => row.additionalWork) && (
+						<>
+							{additionalWorksHeader}
+							<TableRow>
+								<TableCell
+									colSpan={13}
+									className="py-4 pl-4 text-muted-foreground"
+								>
+									{t.noAdditionalWorks}
+								</TableCell>
+							</TableRow>
+						</>
+					)}
 					<Forma2TotalsRow totals={totals} t={t} locale={locale} />
 				</TableBody>
 			</table>
@@ -741,6 +777,7 @@ export function DefaultConstructionForma2View({
 	onActAssignmentsSaved,
 	readOnly = false,
 	canDeleteImport = true,
+	showAdditionalWorks = false,
 }: {
 	siteId: string;
 	data: Forma2Results;
@@ -748,6 +785,7 @@ export function DefaultConstructionForma2View({
 	clientQuantities?: ClientQuantities;
 	readOnly?: boolean;
 	canDeleteImport?: boolean;
+	showAdditionalWorks?: boolean;
 	onActAssignmentsSaved?: React.ComponentProps<
 		typeof DefaultConstructionForma2ActAssignments
 	>["onSaved"];
@@ -766,7 +804,42 @@ export function DefaultConstructionForma2View({
 				: data.resultRows,
 		[data.clientCosts, data.isDemo, data.resultRows, clientQuantities],
 	);
-	const totals = calculateForma2MoneyTotals(rows);
+	const additionalRows = showAdditionalWorks
+		? rows.filter((row) => row.additionalWork)
+		: [];
+	const importedRows = showAdditionalWorks
+		? rows.filter((row) => !row.additionalWork)
+		: rows;
+	const tableRows = showAdditionalWorks
+		? [...importedRows, ...additionalRows]
+		: rows;
+	const importedDocument =
+		showAdditionalWorks && data.document
+			? importedRows.length
+				? { ...data.document, positionCount: importedRows.length }
+				: null
+			: data.document;
+	const totals = calculateForma2MoneyTotals(tableRows);
+	const resultViewProps = {
+		siteId,
+		t,
+		locale,
+		organizationLanguage,
+		demo: Boolean(data.isDemo),
+		readOnly,
+		showAdditionalWorks,
+		actCoverage: data.actCoverage,
+		onOpenActs: setActPosition,
+		getClientQuantityDetails: clientQuantities
+			? (row: Forma2ResultRow) =>
+					getForma2QuantityDetails(
+						row,
+						clientQuantities.mappingRows,
+						clientQuantities.diary,
+						data.quantitySource === "drawing",
+					)
+			: undefined,
+	};
 
 	return (
 		<Forma2ClientCostsContext.Provider value={data.clientCosts ?? null}>
@@ -788,8 +861,9 @@ export function DefaultConstructionForma2View({
 					<DefaultConstructionForma2Import
 						siteId={siteId}
 						organizationLanguage={organizationLanguage}
-						document={data.isDemo ? null : data.document}
+						document={data.isDemo ? null : importedDocument}
 						canDeleteImport={canDeleteImport}
+						preserveAdditionalWorks={additionalRows.length > 0}
 					/>
 				)}
 
@@ -825,36 +899,15 @@ export function DefaultConstructionForma2View({
 							{!data.isDemo ? (
 								<DefaultConstructionForma2Export
 									siteName={data.siteName}
-									document={data.document}
-									rows={rows}
+									document={importedDocument}
+									rows={tableRows}
 									organizationLanguage={organizationLanguage}
 								/>
 							) : null}
 						</div>
 					</CardHeader>
 					<CardContent className="px-0">
-						<Forma2ResultsView
-							siteId={siteId}
-							rows={rows}
-							t={t}
-							locale={locale}
-							organizationLanguage={organizationLanguage}
-							demo={Boolean(data.isDemo)}
-							readOnly={readOnly}
-							actCoverage={data.actCoverage}
-							onOpenActs={setActPosition}
-							getClientQuantityDetails={
-								clientQuantities
-									? (row) =>
-											getForma2QuantityDetails(
-												row,
-												clientQuantities.mappingRows,
-												clientQuantities.diary,
-												data.quantitySource === "drawing",
-											)
-									: undefined
-							}
-						/>
+						<Forma2ResultsView {...resultViewProps} rows={tableRows} />
 					</CardContent>
 				</Card>
 				{data.actCoverage && !readOnly && actPosition !== null ? (

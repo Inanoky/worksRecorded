@@ -252,6 +252,9 @@ function review(
   errorText?: string,
 ) {
   const language = workerLanguage(session.language);
+  const comments = checked.submission.comments === undefined
+    ? entry?.Comments
+    : checked.submission.comments;
   const changes = entry
     ? summarizeDiaryChanges(
         language,
@@ -266,6 +269,8 @@ function review(
     screen: workFormScreens.preview,
     data: {
       ...checked.preview,
+      comments: comments ? `${workerText(language, "commentsLabel")}: ${comments}` : workerText(language, "commentsLabel"),
+      show_comments: Boolean(comments),
       project_token: session.projectToken ?? "",
       confirmation,
       title: workerText(language, entry ? "editPreviewTitle" : "previewTitle"),
@@ -329,6 +334,7 @@ function submittedFields(
     Amounts: submission.quantity,
     Units: submission.unit,
     TimeInvolved: submission.minutes / 60,
+    ...(submission.comments === undefined ? {} : { Comments: submission.comments }),
   };
 }
 

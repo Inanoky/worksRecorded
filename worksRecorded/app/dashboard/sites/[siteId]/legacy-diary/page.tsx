@@ -49,6 +49,7 @@ export default async function LegacyDiaryPage({
         bisEnabled={false}
         showRecordIds
         sbStommeReview={sbStommeReview}
+        sbStommeRole={sbStommeReview ? descriptor.sbStommeRole : undefined}
         organizationLanguage={organizationLanguage}
         batchEditing={batchEditing}
       />

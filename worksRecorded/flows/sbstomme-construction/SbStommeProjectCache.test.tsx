@@ -11,6 +11,9 @@ jest.mock("@/server/actions/sbstomme-diary", () => ({
 }));
 jest.mock("./SbStommeAccess", () => ({ SbStommeAccess: () => null }));
 jest.mock("./SbStommeDiaryEditor", () => ({ SbStommeDiaryEditor: () => null }));
+jest.mock("@/flows/default-construction/frontend/DefaultConstructionForma2ContractEditor", () => ({
+  DefaultConstructionForma2ContractEditor: () => null,
+}));
 jest.mock(
   "@/flows/default-construction/frontend/DefaultConstructionForma2View",
   () => ({

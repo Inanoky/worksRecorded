@@ -33,6 +33,7 @@ export type Forma2Position = {
 	plannedMechanismCost: number;
 	plannedTotalCost: number;
 	manualAssignmentOnly?: boolean;
+	additionalWork?: boolean;
 };
 
 export type Forma2Document = {

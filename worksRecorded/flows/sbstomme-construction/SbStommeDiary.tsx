@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, Plus, RefreshCw } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { lazy, type ReactNode, Suspense, useCallback, useMemo, useState } from "react";
 import { FimaProjectNavigationLink } from "@/components/fima/FimaProjectNavigationLink";
 import { Button } from "@/components/ui/button";
 import {
@@ -56,6 +56,11 @@ const views = [
 const allDates: DiaryPeriod = { from: "", through: "" };
 const fieldClass =
   "h-9 min-w-0 rounded-md border bg-background px-2.5 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700";
+const AdditionalWorkEditor = lazy(() =>
+  import("@/flows/default-construction/frontend/DefaultConstructionForma2ContractEditor").then(
+    ({ DefaultConstructionForma2ContractEditor }) => ({ default: DefaultConstructionForma2ContractEditor }),
+  ),
+);
 
 export function SbStommeDiary(props: Props) {
   return (
@@ -256,6 +261,17 @@ function DiaryPage({
           snapshot={snapshot}
           view={visibleView}
           onCreate={canManageTeam ? () => openEditor(null) : undefined}
+          addWorkControl={
+            canManageTeam && role ? (
+              <Suspense fallback={null}>
+                <AdditionalWorkEditor
+                  siteId={siteId}
+                  diaryRole={role}
+                  organizationLanguage="lv"
+                />
+              </Suspense>
+            ) : undefined
+          }
           onRefresh={previewSnapshot ? undefined : reload}
           refreshing={refreshing}
           actions={
@@ -294,6 +310,7 @@ function DiaryContent({
   view,
   actions,
   onCreate,
+  addWorkControl,
   onRefresh,
   refreshing,
 }: {
@@ -301,6 +318,7 @@ function DiaryContent({
   view: "tasks" | "entries";
   actions?: DiaryEntryActions;
   onCreate?: () => void;
+  addWorkControl?: ReactNode;
   onRefresh?: () => void;
   refreshing: boolean;
 }) {
@@ -349,6 +367,7 @@ function DiaryContent({
           Atjaunot ierakstus
         </Button>
       )}
+      {addWorkControl}
       {onCreate && (
         <Button type="button" size="sm" onClick={onCreate}>
           <Plus aria-hidden="true" />

@@ -163,6 +163,7 @@ model Site {
   sbStommeProjectMembers SbStommeProjectMember[]
   sbStommeDeviations SbStommeDeviation[]
   sbStommeInspections SbStommeInspection[]
+  sbStommeWeeklyClientReports SbStommeWeeklyClientReport[]
   sbStommeDeviationAddress String?
   sbStommeDeviationCurrency String?
   tgemAccessAuditEvents TgemAccessAuditEvent[]
@@ -1268,6 +1269,25 @@ model SbStommeInspection {
   site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
 
   @@index([organizationId, siteId, inspectionDate, number], map: "sb_inspections_project_date_idx")
+}
+
+model SbStommeWeeklyClientReport {
+  id              String   @id @default(uuid()) @db.Uuid
+  siteId          String
+  organizationId  String
+  weekStart       DateTime @db.Date
+  english         Json
+  swedish         Json?
+  photoKeys       String[] @default([])
+  revision        Int      @default(1)
+  updatedByUserId String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@unique([siteId, weekStart])
+  @@index([organizationId, siteId, weekStart], map: "sb_client_weekly_scope_idx")
 }
 
 model WhatsAppIdentity {

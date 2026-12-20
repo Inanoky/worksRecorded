@@ -55,6 +55,7 @@ function Forma2Page({ siteId, role, projectName }: Props) {
           siteId={siteId}
           {...data}
           canDeleteImport={data.canDeleteImport === true}
+          showAdditionalWorks
         />
       </div>
     </Forma2RefreshContext.Provider>

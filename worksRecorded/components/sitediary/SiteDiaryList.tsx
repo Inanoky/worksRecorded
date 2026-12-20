@@ -39,7 +39,9 @@ import { useDiaryImagePreload } from "@/flows/default-construction/frontend/useD
 import { getDiaryPagePhotoUrls } from "@/flows/default-construction/lib/diary-image-pages";
 import { formatLimeniDiaryHours } from "@/flows/default-construction/lib/diary-hours-display";
 import { useDiaryRevalidation } from "@/flows/default-construction/frontend/useDiaryRevalidation";
+import { FORMA2_CHANGED, type Forma2ChangeDetail } from "@/flows/default-construction/frontend/forma2-client-refresh";
 import type { SbStommeLegacyReview } from "@/flows/sbstomme-construction/diary-record";
+import type { ManagerRole } from "@/flows/sbstomme-construction/permissions";
 import { useSbStommeProjectCache } from "@/flows/sbstomme-construction/SbStommeProjectCache";
 import { SbStommeReportPhotos } from "@/flows/sbstomme-construction/SbStommeReportPhotos";
 import { sbStommeWorkPlanLabels, type SbStommeWorkPlan } from "@/flows/sbstomme-construction/work-plan";
@@ -243,6 +245,11 @@ const SiteDiaryWeatherChart = React.lazy(
 const SbStommeLegacyReviewActions = React.lazy(() =>
   import("@/flows/sbstomme-construction/SbStommeLegacyReviewActions").then(
     ({ SbStommeLegacyReviewActions }) => ({ default: SbStommeLegacyReviewActions }),
+  ),
+);
+const SbStommeAdditionalWorkEditor = React.lazy(() =>
+  import("@/flows/default-construction/frontend/DefaultConstructionForma2ContractEditor").then(
+    ({ DefaultConstructionForma2ContractEditor }) => ({ default: DefaultConstructionForma2ContractEditor }),
   ),
 );
 
@@ -789,6 +796,7 @@ export default function SiteDiaryCalendar({
   batchEditing = false,
   showRecordIds = false,
   sbStommeReview = false,
+  sbStommeRole,
   initialFimaDiary,
   initialLimeniProject,
   onRefreshCachedProject,
@@ -813,6 +821,7 @@ export default function SiteDiaryCalendar({
   batchEditing?: boolean;
   showRecordIds?: boolean;
   sbStommeReview?: boolean;
+  sbStommeRole?: ManagerRole;
   initialFimaDiary?: FimaProjectDiary | null;
   initialLimeniProject?: LimeniProjectSnapshot;
   onRefreshCachedProject?: () => Promise<void>;
@@ -880,6 +889,17 @@ export default function SiteDiaryCalendar({
     "records" | "media"
   >("records");
   const [optionsRevision, setOptionsRevision] = React.useState(0);
+  React.useEffect(() => {
+    if (!sbStommeReview || !siteId) return;
+    const refreshOptions = (event: Event) => {
+      const detail = (event as CustomEvent<Forma2ChangeDetail>).detail;
+      if (detail?.siteId === siteId && detail.workCatalogChanged) {
+        setOptionsRevision((revision) => revision + 1);
+      }
+    };
+    window.addEventListener(FORMA2_CHANGED, refreshOptions);
+    return () => window.removeEventListener(FORMA2_CHANGED, refreshOptions);
+  }, [sbStommeReview, siteId]);
 
   // Photos dialog
   const [photosDialogOpen, setPhotosDialogOpen] = React.useState(false);
@@ -4029,6 +4049,15 @@ export default function SiteDiaryCalendar({
                       sbStommePlanning={sbStommeReview}
                       onSaved={() => { setOptionsRevision((revision) => revision + 1); void onFimaSync?.(); }}
                     />
+                    {sbStommeReview && sbStommeRole && (
+                      <React.Suspense fallback={null}>
+                        <SbStommeAdditionalWorkEditor
+                          siteId={siteId}
+                          diaryRole={sbStommeRole}
+                          organizationLanguage={organizationLanguage}
+                        />
+                      </React.Suspense>
+                    )}
                   </>
                 ) : null}
                 {isZtcSite ? (

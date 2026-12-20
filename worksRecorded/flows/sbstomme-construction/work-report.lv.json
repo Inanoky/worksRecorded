@@ -129,6 +129,7 @@
             "quantityKind": { "type": "string" },
             "percent": { "type": "string" },
             "percentHint": { "type": "string" },
+            "comments": { "type": "string" },
             "photos": { "type": "string" },
             "review": { "type": "string" }
           },
@@ -144,6 +145,7 @@
             "quantityKind": "Apjoma veids",
             "percent": "Apjoms (%)",
             "percentHint": "No Forma 2 plāna. Ievadiet veselu skaitli no 1 līdz 100.",
+            "comments": "Komentāri",
             "photos": "Darba fotoattēli",
             "review": "Pārbaudīt ievadi"
           }
@@ -299,7 +301,8 @@
             "quantity_kind": { "type": "string" },
             "quantity": { "type": "string" },
             "count_quantity": { "type": "number" },
-            "percent_quantity": { "type": "number" }
+            "percent_quantity": { "type": "number" },
+            "comments": { "type": "string" }
           },
           "__example__": {
             "work_date": "2026-12-15",
@@ -311,7 +314,8 @@
             "quantity_kind": "units",
             "quantity": "25",
             "count_quantity": 12,
-            "percent_quantity": 25
+            "percent_quantity": 25,
+            "comments": ""
           }
         },
         "quantity_label": {
@@ -360,7 +364,8 @@
               "quantity_kind": "${data.init_values.quantity_kind}",
               "quantity": "${data.init_values.quantity}",
               "count_quantity": "${data.init_values.count_quantity}",
-              "percent_quantity": "${data.init_values.percent_quantity}"
+              "percent_quantity": "${data.init_values.percent_quantity}",
+              "comments": "${data.init_values.comments}"
             },
             "children": [
               {
@@ -453,6 +458,13 @@
                 "required": "`(${form.quantity_kind} == 'units') && (${data.whole_units} == false)`"
               },
               {
+                "type": "TextArea",
+                "name": "comments",
+                "label": "${data.copy.comments}",
+                "required": false,
+                "max-length": 4000
+              },
+              {
                 "type": "TextBody",
                 "text": "${data.saved_photos}",
                 "visible": "${data.show_saved_photos}"
@@ -483,6 +495,7 @@
                     "count_quantity": "${form.count_quantity}",
                     "percent_quantity": "${form.percent_quantity}",
                     "quantity_kind": "${form.quantity_kind}",
+                    "comments": "${form.comments}",
                     "photos": "${form.photos}"
                   }
                 }
@@ -502,6 +515,7 @@
         "count_quantity",
         "percent_quantity",
         "quantity_kind",
+        "comments",
         "photos"
       ]
     },
@@ -549,6 +563,14 @@
           "type": "string",
           "__example__": "1. stāvs"
         },
+        "comments": {
+          "type": "string",
+          "__example__": "Komentāri: Nepieciešama atkārtota pārbaude."
+        },
+        "show_comments": {
+          "type": "boolean",
+          "__example__": true
+        },
         "photos": {
           "type": "string",
           "__example__": "Atlasītie fotoattēli (2)"
@@ -587,6 +609,11 @@
           },
           {
             "type": "TextBody",
+            "text": "${data.comments}",
+            "visible": "${data.show_comments}"
+          },
+          {
+            "type": "TextBody",
             "text": "${data.photos}"
           },
           {
@@ -621,6 +648,7 @@
                 "count_quantity": "${screen.WORK_REPORT.form.count_quantity}",
                 "percent_quantity": "${screen.WORK_REPORT.form.percent_quantity}",
                 "quantity_kind": "${screen.WORK_REPORT.form.quantity_kind}",
+                "comments": "${screen.WORK_REPORT.form.comments}",
                 "photos": "${screen.WORK_REPORT.form.photos}"
               }
             }

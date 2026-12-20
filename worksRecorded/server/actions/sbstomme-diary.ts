@@ -9,6 +9,10 @@ import {
   normalizeDefaultConstructionForma2State,
 } from "@/flows/default-construction/lib/forma2-analytics";
 import { normalizeForma2QuantityUnit } from "@/flows/default-construction/lib/forma2-quantities";
+import {
+  getDefaultConstructionForma2WorkSyncManifest,
+  normalizeForma2WorkOptionKey,
+} from "@/flows/default-construction/lib/forma2-work-options-manifest";
 import { getDefaultConstructionProductivitySettings } from "@/flows/default-construction/lib/site-diary-productivity-settings";
 import { plannerToday } from "@/flows/default-construction/planner/model";
 import { approvedActor } from "@/flows/sbstomme-construction/access";
@@ -26,7 +30,10 @@ import {
   isSubmittedDiaryWork,
 } from "@/flows/sbstomme-construction/diary-record";
 import { canChangeEntry } from "@/flows/sbstomme-construction/permissions";
-import { getProjectWorkLocations } from "@/flows/sbstomme-construction/work-form";
+import {
+  getProjectWorkLocations,
+  quantityFromPlanPercentage,
+} from "@/flows/sbstomme-construction/work-form";
 import {
   fitsWorkQuantityBudget,
   readWorkQuantityReports,
@@ -55,7 +62,9 @@ async function loadDiarySnapshot({
   trace,
 }: DiaryReadContext) {
   return {
-    snapshot: await trace.measure("snapshot", () => readSbStommeDiary(tx, site)),
+    snapshot: await trace.measure("snapshot", () =>
+      readSbStommeDiary(tx, site),
+    ),
     canManageTeam,
   };
 }
@@ -183,6 +192,7 @@ type WorkChoice = {
   label: string;
   unit: string;
   kind: "forma2" | "default";
+  additionalWork?: boolean;
   cap: number | null;
   position: DiaryPosition | null;
 };
@@ -224,6 +234,7 @@ async function diaryEditorOptions(
       label: [position.code, position.name].filter(Boolean).join(" · "),
       unit: position.unit ?? "",
       kind: "forma2",
+      ...(position.additionalWork ? { additionalWork: true } : {}),
       cap: Number.isFinite(position.plannedQuantity)
         ? position.plannedQuantity
         : null,
@@ -234,12 +245,25 @@ async function diaryEditorOptions(
       ({ work, unit }) => [work, unit],
     ),
   );
+  const extraChoices = forma2.filter((work) => work.additionalWork);
+  const extraIds = new Set(
+    extraChoices.map((work) => work.position?.positionId),
+  );
+  const manifest = getDefaultConstructionForma2WorkSyncManifest(config);
+  const extraWorkKeys = new Set([
+    ...extraChoices.map(({ name }) => normalizeForma2WorkOptionKey(name)),
+    ...(manifest?.documentId === document?.id ? (manifest?.entries ?? []) : [])
+      .filter(({ positionId }) => extraIds.has(positionId))
+      .map(({ work }) => normalizeForma2WorkOptionKey(work)),
+  ]);
   const defaults: WorkChoice[] = Object.values(
     config.Works?.DropDownOptions ?? {},
   )
     .filter(
       (work): work is string =>
-        typeof work === "string" && Boolean(work.trim()),
+        typeof work === "string" &&
+        Boolean(work.trim()) &&
+        !extraWorkKeys.has(normalizeForma2WorkOptionKey(work)),
     )
     .map((name) => ({
       id: `default:${name}`,
@@ -387,11 +411,30 @@ export async function saveSbStommeDiaryEntry(
                 work.position?.documentId === knownPosition.documentId &&
                 work.position.positionId === knownPosition.positionId,
             );
-      const unit =
+      let unit =
         contract && input.unit !== "%"
           ? contract.unit
           : input.unit || choice?.unit || null;
-      if (!validAmount(input.amount, unit ?? ""))
+      let amount = input.amount;
+      const additionalPercentage =
+        contract?.additionalWork && input.unit === "%" && contract.unit !== "%";
+      if (additionalPercentage && contract) {
+        if (
+          contract.cap === null ||
+          contract.cap <= 0 ||
+          amount === null ||
+          !Number.isInteger(amount) ||
+          amount <= 0 ||
+          amount > 100
+        )
+          return failed(
+            "Procentiem vajadzīgs plānotais papildu darba apjoms un vesels skaitlis no 1 līdz 100.",
+          );
+        amount = quantityFromPlanPercentage(contract.cap, amount);
+        unit = contract.unit;
+        if (amount <= 0) return failed("Aprēķinātais apjoms ir pārāk mazs.");
+      }
+      if (!additionalPercentage && !validAmount(amount, unit ?? ""))
         return failed(
           "Pārbaudiet ievadīto apjomu un izvēlētās pozīcijas plānu.",
         );
@@ -400,8 +443,8 @@ export async function saveSbStommeDiaryEntry(
         contract?.position &&
         contract.cap !== null &&
         unit &&
-        input.amount !== null &&
-        input.amount > 0 &&
+        amount !== null &&
+        amount > 0 &&
         normalizeForma2QuantityUnit(unit) ===
           normalizeForma2QuantityUnit(contract.unit)
       ) {
@@ -425,7 +468,7 @@ export async function saveSbStommeDiaryEntry(
               position: contract.position,
               date: input.date,
               location: input.location,
-              quantity: input.amount,
+              quantity: amount,
               unit,
               shared: Boolean(record?.workerId && previous.form),
             },
@@ -460,7 +503,7 @@ export async function saveSbStommeDiaryEntry(
         Works: choice?.name ?? record?.Works ?? null,
         Location: location,
         TimeInvolved: input.minutes ? input.minutes / 60 : null,
-        Amounts: input.amount,
+        Amounts: amount,
         Units: unit,
         Comments: input.comments || null,
       };

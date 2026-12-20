@@ -1,7 +1,7 @@
 "use client";
 
-import { Loader2, Pencil } from "lucide-react";
-import { useId, useState } from "react";
+import { Loader2, Pencil, Plus } from "lucide-react";
+import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,12 +16,18 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { updateDefaultConstructionForma2ContractPosition } from "@/flows/default-construction/backend/forma2-analytics-actions";
+import {
+	saveSbStommeForma2AdditionalWork,
+	updateDefaultConstructionForma2ContractPosition,
+} from "@/flows/default-construction/backend/forma2-analytics-actions";
 import type { Forma2ResultRow } from "@/flows/default-construction/lib/forma2-analytics";
 import { getForma2AnalyticsCopy } from "@/flows/default-construction/lib/forma2-analytics-copy";
+import type { ManagerRole } from "@/flows/sbstomme-construction/permissions";
 import { useForma2Refresh } from "./forma2-client-refresh";
 
 type ContractFields = {
+	name: string;
+	unit: string;
 	plannedQuantity: string;
 	plannedWorkCost: string;
 	plannedMaterialCost: string;
@@ -33,21 +39,16 @@ function numberValue(value: number | null) {
 	return value == null ? "" : String(value);
 }
 
-function fieldsFromRow(row: Forma2ResultRow): ContractFields {
+function fieldsFromRow(row?: Forma2ResultRow): ContractFields {
+	const costs = row?.directPlannedCosts ?? row;
 	return {
-		plannedQuantity: numberValue(row.plannedQuantity),
-		plannedWorkCost: numberValue(
-			(row.directPlannedCosts ?? row).plannedWorkCost,
-		),
-		plannedMaterialCost: numberValue(
-			(row.directPlannedCosts ?? row).plannedMaterialCost,
-		),
-		plannedMechanismCost: numberValue(
-			(row.directPlannedCosts ?? row).plannedMechanismCost,
-		),
-		plannedTotalCost: numberValue(
-			(row.directPlannedCosts ?? row).plannedTotalCost,
-		),
+		name: row?.name ?? "",
+		unit: row?.unit ?? "",
+		plannedQuantity: numberValue(row?.plannedQuantity ?? null),
+		plannedWorkCost: numberValue(costs?.plannedWorkCost ?? 0),
+		plannedMaterialCost: numberValue(costs?.plannedMaterialCost ?? 0),
+		plannedMechanismCost: numberValue(costs?.plannedMechanismCost ?? 0),
+		plannedTotalCost: numberValue(costs?.plannedTotalCost ?? 0),
 	};
 }
 
@@ -67,14 +68,29 @@ export function DefaultConstructionForma2ContractEditor({
 	siteId,
 	row,
 	organizationLanguage,
+	diaryRole,
 }: {
 	siteId: string;
-	row: Forma2ResultRow;
+	row?: Forma2ResultRow;
 	organizationLanguage?: string | null;
+	diaryRole?: ManagerRole;
 }) {
 	const t = getForma2AnalyticsCopy(organizationLanguage);
-	const refreshForma2 = useForma2Refresh(siteId);
+	const additional = !row || row.additionalWork === true;
+	const refreshForma2 = useForma2Refresh(siteId, {
+		refreshRoute: !diaryRole,
+		workCatalogChanged: additional,
+	});
+	const canSetPlan = diaryRole !== "foreman";
 	const id = useId();
+	const requestId = useRef<string | null>(null);
+	const buttonLabel = row
+		? additional
+			? t.editAdditionalWork
+			: t.editContract
+		: diaryRole
+			? t.additionalWorkTitle
+			: t.addAdditionalWork;
 	const [open, setOpen] = useState(false);
 	const [saving, setSaving] = useState(false);
 	const [fields, setFields] = useState<ContractFields>(() =>
@@ -93,6 +109,7 @@ export function DefaultConstructionForma2ContractEditor({
 
 	const save = async (event: React.FormEvent<HTMLFormElement>) => {
 		event.preventDefault();
+		if (saving) return;
 		const quantity = fields.plannedQuantity.trim()
 			? parseNumber(fields.plannedQuantity)
 			: null;
@@ -112,18 +129,35 @@ export function DefaultConstructionForma2ContractEditor({
 		}
 		setSaving(true);
 		try {
-			await updateDefaultConstructionForma2ContractPosition({
+			const contract = {
 				siteId,
-				positionId: row.id,
 				plannedQuantity: quantity,
 				plannedWorkCost: work,
 				plannedMaterialCost: materials,
 				plannedMechanismCost: mechanisms,
 				plannedTotalCost: total,
-			});
+			};
+			if (additional) {
+				if (!row) requestId.current ??= crypto.randomUUID();
+				await saveSbStommeForma2AdditionalWork({
+					...contract,
+					...(row
+						? { positionId: row.id }
+						: {
+								requestId: requestId.current ?? undefined,
+							}),
+					name: fields.name,
+					unit: fields.unit,
+				});
+			} else if (row) {
+				await updateDefaultConstructionForma2ContractPosition({
+					...contract,
+					positionId: row.id,
+				});
+			}
 			setOpen(false);
 			refreshForma2();
-			toast.success(t.contractUpdated);
+			toast.success(additional ? t.additionalWorkSaved : t.contractUpdated);
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : t.saveError);
 		} finally {
@@ -146,75 +180,141 @@ export function DefaultConstructionForma2ContractEditor({
 			open={open}
 			onOpenChange={(nextOpen) => {
 				if (saving) return;
-				if (nextOpen) setFields(fieldsFromRow(row));
+				if (nextOpen) {
+					setFields(fieldsFromRow(row));
+					if (!row) requestId.current = crypto.randomUUID();
+				}
 				setOpen(nextOpen);
 			}}
 		>
 			<DialogTrigger asChild>
 				<Button
 					type="button"
-					variant="ghost"
-					size="icon"
-					className="size-7 shrink-0"
-					title={t.editContract}
-					aria-label={t.editContract}
+					variant={row ? "ghost" : "outline"}
+					size={row ? "icon" : "sm"}
+					className={row ? "size-7 shrink-0" : undefined}
+					title={buttonLabel}
+					aria-label={buttonLabel}
 				>
-					<Pencil className="size-3.5" />
+					{row ? (
+						<Pencil className="size-3.5" />
+					) : (
+						<>
+							<Plus className="size-4" /> {buttonLabel}
+						</>
+					)}
 				</Button>
 			</DialogTrigger>
-			<DialogContent className="sm:max-w-xl">
+			<DialogContent
+				className={
+					additional
+						? "max-h-[90dvh] overflow-y-auto sm:max-w-xl"
+						: "sm:max-w-xl"
+				}
+			>
 				<form onSubmit={save} className="contents">
 					<DialogHeader>
-						<DialogTitle>{t.editContractTitle}</DialogTitle>
+						<DialogTitle>
+							{additional
+								? row
+									? t.editAdditionalWork
+									: t.additionalWorkTitle
+								: t.editContractTitle}
+						</DialogTitle>
 						<DialogDescription>
-							{row.code ? `${row.code} ` : ""}
-							{row.name}. {t.editContractDescription}
+							{additional
+								? canSetPlan
+									? t.additionalWorkDescription
+									: t.additionalWorkBasicDescription
+								: `${row?.code ? `${row.code} ` : ""}${row?.name}. ${t.editContractDescription}`}
 						</DialogDescription>
 					</DialogHeader>
 					<div className="grid gap-4 sm:grid-cols-2">
-						{inputFields.map((field) => {
-							const inputId = `${id}-${field.key}`;
-							return (
-								<div key={field.key} className="space-y-2">
-									<Label htmlFor={inputId}>{field.label}</Label>
+						{additional && (
+							<>
+								<div className="space-y-2 sm:col-span-2">
+									<Label htmlFor={`${id}-name`}>{t.additionalWorkName}</Label>
 									<Input
-										id={inputId}
+										id={`${id}-name`}
+										required
+										maxLength={180}
+										value={fields.name}
+										disabled={saving}
+										onChange={(event) =>
+											setFields((current) => ({
+												...current,
+												name: event.target.value,
+											}))
+										}
+									/>
+								</div>
+								<div className="space-y-2 sm:col-span-2">
+									<Label htmlFor={`${id}-unit`}>{t.additionalWorkUnit}</Label>
+									<Input
+										id={`${id}-unit`}
+										required
+										maxLength={40}
+										value={fields.unit}
+										disabled={saving}
+										onChange={(event) =>
+											setFields((current) => ({
+												...current,
+												unit: event.target.value,
+											}))
+										}
+									/>
+								</div>
+							</>
+						)}
+						{canSetPlan && (
+							<>
+								{inputFields.map((field) => {
+									const inputId = `${id}-${field.key}`;
+									return (
+										<div key={field.key} className="space-y-2">
+											<Label htmlFor={inputId}>{field.label}</Label>
+											<Input
+												id={inputId}
+												type="number"
+												min={field.key === "plannedQuantity" ? "0" : undefined}
+												step="any"
+												value={fields[field.key]}
+												onChange={(event) => {
+													const value = event.target.value;
+													if (field.key === "plannedQuantity") {
+														setFields((current) => ({
+															...current,
+															plannedQuantity: value,
+														}));
+													} else {
+														updateComponent(field.key, value);
+													}
+												}}
+												disabled={saving}
+											/>
+										</div>
+									);
+								})}
+								<div className="space-y-2 sm:col-span-2">
+									<Label htmlFor={`${id}-plannedTotalCost`}>
+										{t.plannedTotal}
+									</Label>
+									<Input
+										id={`${id}-plannedTotalCost`}
 										type="number"
-										min={field.key === "plannedQuantity" ? "0" : undefined}
 										step="any"
-										value={fields[field.key]}
-										onChange={(event) => {
-											const value = event.target.value;
-											if (field.key === "plannedQuantity") {
-												setFields((current) => ({
-													...current,
-													plannedQuantity: value,
-												}));
-											} else {
-												updateComponent(field.key, value);
-											}
-										}}
+										value={fields.plannedTotalCost}
+										onChange={(event) =>
+											setFields((current) => ({
+												...current,
+												plannedTotalCost: event.target.value,
+											}))
+										}
 										disabled={saving}
 									/>
 								</div>
-							);
-						})}
-						<div className="space-y-2 sm:col-span-2">
-							<Label htmlFor={`${id}-plannedTotalCost`}>{t.plannedTotal}</Label>
-							<Input
-								id={`${id}-plannedTotalCost`}
-								type="number"
-								step="any"
-								value={fields.plannedTotalCost}
-								onChange={(event) =>
-									setFields((current) => ({
-										...current,
-										plannedTotalCost: event.target.value,
-									}))
-								}
-								disabled={saving}
-							/>
-						</div>
+							</>
+						)}
 					</div>
 					<DialogFooter>
 						<DialogClose asChild>

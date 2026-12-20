@@ -225,19 +225,25 @@ export function SbStommeDiaryEditor({
                   {(
                     [
                       ["forma2", "Forma 2"],
+                      ["additional", "Papildu darbi"],
                       ["default", "Noklusējuma darbi"],
                     ] as const
-                  ).map(([kind, label]) => (
-                    <optgroup key={kind} label={label}>
-                      {editor.works
-                        .filter((work) => work.kind === kind)
-                        .map((work) => (
+                  ).map(([kind, label]) => {
+                    const works = editor.works.filter(
+                      (work) =>
+                        (work.additionalWork ? "additional" : work.kind) ===
+                        kind,
+                    );
+                    return works.length ? (
+                      <optgroup key={kind} label={label}>
+                        {works.map((work) => (
                           <option key={work.id} value={work.id}>
                             {work.label}
                           </option>
                         ))}
-                    </optgroup>
-                  ))}
+                      </optgroup>
+                    ) : null;
+                  })}
                 </select>
               </label>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -301,7 +307,9 @@ export function SbStommeDiaryEditor({
                       onChange={(event) => change("unit", event.target.value)}
                     >
                       <option value={chosen.unit}>{chosen.unit}</option>
-                      <option value="%">%</option>
+                      {(!chosen.additionalWork || (chosen.cap ?? 0) > 0) && (
+                        <option value="%">%</option>
+                      )}
                     </select>
                   ) : (
                     <Input

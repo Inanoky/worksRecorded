@@ -402,6 +402,72 @@ describe("SB Stomme darbu vadītāja žurnāls", () => {
     },
   );
 
+  it("offers a manually added Forma 2 work to the foreman with its own quantity limit", async () => {
+    mockTx.analytics.findUnique.mockResolvedValue({
+      currentWeekProgress: {
+        defaultConstructionForma2: {
+          document: {
+            id: "doc",
+            positions: [
+              {
+                id: "extra",
+                code: "PD-1",
+                name: "Papildu montāža",
+                categoryName: "Papildu darbi",
+                kind: "work",
+                unit: "gab",
+                plannedQuantity: 4,
+                additionalWork: true,
+                manualAssignmentOnly: true,
+              },
+            ],
+          },
+        },
+      },
+    });
+    mockTx.sitediaryrecords.findFirst.mockResolvedValue(null);
+    const form = await getSbStommeDiaryEditor("pilot");
+    expect(form.works).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "forma2:extra",
+          name: "Papildu montāža",
+          additionalWork: true,
+          cap: 4,
+        }),
+      ]),
+    );
+    await expect(
+      saveSbStommeDiaryEntry("pilot", {
+        ...entryInput,
+        workId: "forma2:extra",
+        amount: "5",
+      }),
+    ).resolves.toMatchObject({ ok: false });
+    expect(mockTx.sitediaryrecords.create).not.toHaveBeenCalled();
+    await expect(
+      saveSbStommeDiaryEntry("pilot", {
+        ...entryInput,
+        workId: "forma2:extra",
+        amount: "100",
+        unit: "%",
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(mockTx.sitediaryrecords.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          Works: "Papildu montāža",
+          Amounts: 4,
+          evalMetadata: expect.objectContaining({
+            sbStommeManagement: expect.objectContaining({
+              position: { documentId: "doc", positionId: "extra" },
+            }),
+          }),
+        }),
+      }),
+    );
+  });
+
   it("rejects over-plan quantities and all writes without the pilot manager grant", async () => {
     mockTx.sitediaryrecords.findFirst.mockResolvedValue(null);
     await expect(

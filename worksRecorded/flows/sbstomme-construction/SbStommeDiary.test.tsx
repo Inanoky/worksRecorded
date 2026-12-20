@@ -6,6 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { saveSbStommeForma2AdditionalWork } from "@/flows/default-construction/backend/forma2-analytics-actions";
 import {
   approveSbStommeDiaryEntry,
   getSbStommeDiary,
@@ -16,7 +17,14 @@ import {
 } from "@/server/actions/sbstomme-diary";
 import type { DiarySnapshot } from "./diary-analysis";
 import { SbStommeDiary } from "./SbStommeDiary";
+import { SbStommeProjectCacheProvider } from "./SbStommeProjectCache";
 
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: jest.fn() }),
+}));
+jest.mock("@/flows/default-construction/backend/forma2-analytics-actions", () => ({
+  saveSbStommeForma2AdditionalWork: jest.fn(),
+}));
 jest.mock("@/server/actions/sbstomme-diary", () => ({
   approveSbStommeDiaryEntry: jest.fn(),
   getSbStommeDiary: jest.fn(),
@@ -194,6 +202,46 @@ it("uses the chosen period for both displayed rows and the summary", async () =>
   expect(screen.queryByText("2 h 30 min")).toBeNull();
 });
 
+it("creates an additional position from the SB Stomme diary and refreshes the cached tasks", async () => {
+  const task = {
+    id: "extra",
+    code: "PD-1",
+    name: "Papildu darbs",
+    unit: "gab",
+    plannedQuantity: null,
+    hoursPerUnit: null,
+  };
+  jest.mocked(saveSbStommeForma2AdditionalWork).mockImplementation(async () => {
+    jest.mocked(getSbStommeDiary).mockResolvedValue({
+      snapshot: { ...snapshot, tasks: [...snapshot.tasks, task] },
+      canManageTeam: true,
+    });
+    return {} as never;
+  });
+  render(
+    <SbStommeProjectCacheProvider>
+      <SbStommeDiary siteId="pilot" role="foreman" />
+    </SbStommeProjectCacheProvider>,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Pievienot papildu darbu" }),
+  );
+  const dialog = within(
+    screen.getByRole("dialog", { name: "Pievienot papildu darbu" }),
+  );
+  fireEvent.change(dialog.getByLabelText("Darba nosaukums"), {
+    target: { value: task.name },
+  });
+  fireEvent.change(dialog.getByLabelText("Mērvienība"), {
+    target: { value: task.unit },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Saglabāt" }));
+  expect(
+    await screen.findByRole("button", { name: /Papildu darbs/ }),
+  ).toBeVisible();
+  expect(getSbStommeDiary).toHaveBeenCalledTimes(2);
+});
+
 it("refreshes entries from the table header and keeps the selected filter", async () => {
   render(<SbStommeDiary siteId="pilot" initialView="entries" />);
   await screen.findByText("Jānis Testa");
@@ -299,6 +347,7 @@ it("renders the preview snapshot with journal views and leaves the live actions 
   expect(screen.getByRole("button", { name: /Veidņu montāža/ })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Komanda" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Jauns ieraksts" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Pievienot papildu darbu" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Atjaunot ierakstus" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Ieraksti" }));
   expect(screen.getByText("Cits darbs")).toBeInTheDocument();

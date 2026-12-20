@@ -136,6 +136,7 @@ export function workFormEditValues(
     quantity_kind: percent ? "percent" : "units",
     quantity: percent ? undefined : amount,
     percent_quantity: savedPercentage?.value ?? (percent ? amount : undefined),
+    comments: entry.Comments ?? undefined,
   };
 }
 

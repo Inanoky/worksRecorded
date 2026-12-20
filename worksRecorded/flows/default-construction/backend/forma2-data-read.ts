@@ -413,6 +413,16 @@ export async function loadDefaultConstructionForma2Data(
 				>[0]);
 	const productivity = getDefaultConstructionProductivitySettings(config);
 	const { positionByWorkKey } = getCurrentForma2WorkSelections(config, state);
+	const additionalPositionIds = new Set(
+		(state.document?.positions ?? [])
+			.filter((position) => position.additionalWork)
+			.map(({ id }) => id),
+	);
+	const additionalWorkKeyByPosition = new Map(
+		[...positionByWorkKey]
+			.filter(([, positionId]) => additionalPositionIds.has(positionId))
+			.map(([workKey, positionId]) => [positionId, workKey]),
+	);
 	const settingsByWork = new Map(
 		productivity.works.map((setting) => [
 			setting.work.trim().toLocaleLowerCase("lv"),
@@ -435,7 +445,19 @@ export async function loadDefaultConstructionForma2Data(
 				capture?.management?.position === undefined
 					? capture?.form
 					: capture.management.position;
-			const setting = settingsByWork.get(work.toLocaleLowerCase("lv"));
+			const selectedPositionId =
+				position === undefined
+					? (positionByWorkKey.get(normalizeForma2WorkOptionKey(work)) ?? null)
+					: position?.documentId === state.document?.id
+						? (position?.positionId ?? null)
+						: null;
+			const additionalWorkKey = selectedPositionId
+				? additionalWorkKeyByPosition.get(selectedPositionId)
+				: undefined;
+			const setting =
+				(additionalWorkKey
+					? settingsByWork.get(additionalWorkKey)
+					: undefined) ?? settingsByWork.get(work.toLocaleLowerCase("lv"));
 			const recordedHours = readDefaultConstructionRecordedHours(config, row);
 			const hours =
 				recordedHours === undefined
@@ -464,13 +486,7 @@ export async function loadDefaultConstructionForma2Data(
 			return {
 				id: row.id,
 				type: "work",
-				selectedPositionId:
-					position === undefined
-						? (positionByWorkKey.get(normalizeForma2WorkOptionKey(work)) ??
-							null)
-						: position?.documentId === state.document?.id
-							? (position?.positionId ?? null)
-							: null,
+				selectedPositionId,
 				label: work,
 				secondaryLabel: text(row.Location),
 				date: isoDate(row.Date),

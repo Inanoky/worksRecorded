@@ -393,6 +393,9 @@ async function sendReportDetails(
     workerText(language, mayEdit ? "awaitingApproval" : "entryApproved"),
     ...(scope.projects.length > 1 ? [project.name] : []),
     workTitle(language, entry.Works, 650),
+    ...(entry.Comments?.trim()
+      ? [`${workerText(language, "commentsLabel")}: ${shorten(entry.Comments, 250)}`]
+      : []),
     ...(editedAt
       ? [
           `${workerText(language, "edited")} · ${dateLabel(language, new Date(editedAt))}`,

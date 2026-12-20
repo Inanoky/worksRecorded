@@ -2,6 +2,7 @@
 
 import type { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import defaultConfig from "@/components/sitediary/configs/defaultConfig.json";
 import { getDiaryFeedbackContext } from "@/flows/default-construction/backend/diary-feedback";
 import { loadFimaActRecords } from "@/flows/default-construction/backend/fima-acts";
@@ -27,7 +28,10 @@ import {
 	calculateForma2Split,
 	type Forma2Split,
 } from "@/flows/default-construction/lib/forma2-splits";
-import { normalizeForma2WorkOptionKey } from "@/flows/default-construction/lib/forma2-work-options-manifest";
+import {
+	getDefaultConstructionForma2WorkSyncManifest,
+	normalizeForma2WorkOptionKey,
+} from "@/flows/default-construction/lib/forma2-work-options-manifest";
 import {
 	removeDefaultConstructionForma2WorkOptions,
 	syncDefaultConstructionForma2WorkOptions,
@@ -39,6 +43,12 @@ import {
 	readDefaultConstructionRecordedCost,
 	readDefaultConstructionRecordedHours,
 } from "@/flows/default-construction/lib/site-diary-productivity-settings";
+import { approvedActor } from "@/flows/sbstomme-construction/access";
+import { SB_STOMME_WORK_FORM_MAX_OPTIONS } from "@/flows/sbstomme-construction/work-form";
+import {
+	readSbStommeWorkPlans,
+	SB_STOMME_WORK_PLANS_KEY,
+} from "@/flows/sbstomme-construction/work-plan";
 import { isFimaDiary } from "@/lib/fima/diary-collaboration";
 import { resolveFlowModuleKeyForRuntime } from "@/lib/flows/resolve-flow-module-server";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
@@ -81,6 +91,19 @@ import {
 
 const MAX_POSITIONS = 5000;
 const MAX_ALLOCATIONS_PER_SAVE = 1000;
+
+const additionalWorkInput = z.object({
+	siteId: z.string().min(1).max(180),
+	positionId: z.string().min(1).max(180).optional(),
+	requestId: z.string().uuid().optional(),
+	name: z.string().trim().min(1).max(180),
+	unit: z.string().trim().min(1).max(40),
+	plannedQuantity: z.number().finite().min(0).nullable(),
+	plannedWorkCost: z.number().finite(),
+	plannedMaterialCost: z.number().finite(),
+	plannedMechanismCost: z.number().finite(),
+	plannedTotalCost: z.number().finite(),
+});
 
 function normalizeKind(value: unknown): Forma2PositionKind {
 	return value === "material" || value === "mechanism" ? value : "work";
@@ -150,6 +173,7 @@ async function getDefaultConstructionSite(siteId: string) {
 async function writeStoredState(
 	siteId: string,
 	state: DefaultConstructionForma2State,
+	expectedDocument?: DefaultConstructionForma2State["document"],
 ) {
 	const existing = await prisma.analytics.findUnique({
 		where: { siteId },
@@ -160,6 +184,14 @@ async function writeStoredState(
 	const currentState = normalizeDefaultConstructionForma2State(
 		root[DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY],
 	);
+	if (
+		expectedDocument !== undefined &&
+		JSON.stringify(currentState.document) !== JSON.stringify(expectedDocument)
+	) {
+		throw new Error(
+			"Forma 2 dati ir mainīti. Atjaunojiet lapu un mēģiniet vēlreiz.",
+		);
+	}
 	const protectedSplits =
 		currentState.document?.id === state.document?.id
 			? currentState.allocations.filter((allocation) => allocation.split)
@@ -200,6 +232,230 @@ async function writeStoredState(
 		create: { siteId, currentWeekProgress: jsonRoot },
 		update: { currentWeekProgress: jsonRoot },
 	});
+}
+
+async function writeForma2Catalog(
+	tx: Prisma.TransactionClient,
+	siteId: string,
+	root: Record<string, unknown>,
+	state: DefaultConstructionForma2State,
+	config: Record<string, unknown>,
+) {
+	root[DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY] = state;
+	await tx.analytics.upsert({
+		where: { siteId },
+		create: {
+			siteId,
+			currentWeekProgress: root as Prisma.InputJsonObject,
+		},
+		update: { currentWeekProgress: root as Prisma.InputJsonObject },
+	});
+	await tx.site.update({
+		where: { id: siteId },
+		data: { siteDiaryRecordsMap: config as Prisma.InputJsonObject },
+	});
+}
+
+function retainedForma2Allocations(
+	allocations: Forma2Allocation[],
+	positionIds: ReadonlySet<string>,
+) {
+	return allocations.filter(
+		(allocation) =>
+			positionIds.has(allocation.positionId) ||
+			allocation.split?.parts.some((part) => positionIds.has(part.positionId)),
+	);
+}
+
+function enforceSbStommeWorkLimit(positions: Forma2Position[]) {
+	const selectable = positions.filter(
+		(position) =>
+			position.kind === "work" &&
+			position.id &&
+			position.name &&
+			typeof position.unit === "string" &&
+			position.unit.trim(),
+	).length;
+	if (selectable > SB_STOMME_WORK_FORM_MAX_OPTIONS)
+		throw new Error(
+			`WhatsApp darba izvēlnē var būt līdz ${SB_STOMME_WORK_FORM_MAX_OPTIONS} darbiem.`,
+		);
+}
+
+export async function saveSbStommeForma2AdditionalWork(
+	args: z.input<typeof additionalWorkInput>,
+) {
+	const input = additionalWorkInput.parse(args);
+	if (!input.positionId && !input.requestId)
+		throw new Error("Atveriet papildu darba formu vēlreiz.");
+	const { id: userId } = await requireUser();
+	const position = await prisma.$transaction(
+		async (tx) => {
+			const access = await approvedActor(tx, input.siteId, {
+				kind: "user",
+				id: userId,
+			});
+			if (!access || access.actor.role === "worker")
+				throw new Error("Nav piekļuves papildu darbiem.");
+			if (
+				access.actor.role === "foreman" &&
+				(input.positionId ||
+					input.plannedQuantity !== null ||
+					[
+						input.plannedWorkCost,
+						input.plannedMaterialCost,
+						input.plannedMechanismCost,
+						input.plannedTotalCost,
+					].some((cost) => cost !== 0))
+			) {
+				throw new Error(
+					"Papildu darbu plānu un esošās pozīcijas var labot projekta vadītājs.",
+				);
+			}
+
+			const [analyticsRow, site] = await Promise.all([
+				tx.analytics.findUnique({
+					where: { siteId: input.siteId },
+					select: { currentWeekProgress: true },
+				}),
+				tx.site.findFirst({
+					where: { id: input.siteId, organizationId: access.organizationId },
+					select: { siteDiaryRecordsMap: true },
+				}),
+			]);
+			if (!site) throw new Error("Nav piekļuves projektam.");
+			const root = analyticsRoot(analyticsRow?.currentWeekProgress);
+			const existing = normalizeDefaultConstructionForma2State(
+				root[DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY],
+			);
+			const config = analyticsRoot(site.siteDiaryRecordsMap ?? defaultConfig);
+			const positions = existing.document?.positions ?? [];
+			const positionId = input.positionId ?? `extra:${input.requestId}`;
+			const previous = positions.find(({ id }) => id === positionId);
+			if ((input.positionId || previous) && !previous?.additionalWork)
+				throw new Error("Papildu darbs nav atrasts.");
+			if (!input.positionId && previous) return previous;
+			const previousManifest =
+				getDefaultConstructionForma2WorkSyncManifest(config);
+			const previousEntry =
+				previousManifest?.documentId === existing.document?.id
+					? previousManifest?.entries.find(
+							(entry) => entry.positionId === positionId,
+						)
+					: undefined;
+			const previousKey = normalizeForma2WorkOptionKey(previousEntry?.work);
+			const oldPlan = readSbStommeWorkPlans(config)[previousKey];
+			if (!previous && positions.length >= MAX_POSITIONS)
+				throw new Error(`Forma 2 var būt līdz ${MAX_POSITIONS} pozīcijām.`);
+
+			if (
+				previous &&
+				normalizeForma2QuantityUnit(previous.unit) !==
+					normalizeForma2QuantityUnit(input.unit)
+			) {
+				const used =
+					existing.allocations.some(
+						(allocation) =>
+							allocation.positionId === positionId ||
+							allocation.split?.parts.some(
+								(part) => part.positionId === positionId,
+							),
+					) ||
+					(await tx.sitediaryrecords.count({
+						where: {
+							siteId: input.siteId,
+							OR: [
+								...(previousEntry ? [{ Works: previousEntry.work }] : []),
+								{
+									evalMetadata: {
+										path: ["sbStommeWorkForm", "positionId"],
+										equals: positionId,
+									},
+								},
+								{
+									evalMetadata: {
+										path: ["sbStommeManagement", "position", "positionId"],
+										equals: positionId,
+									},
+								},
+							],
+						},
+					})) > 0;
+				if (used)
+					throw new Error(
+						"Šim darbam jau ir piesaistīti ieraksti. Mērvienību vairs nevar mainīt.",
+					);
+			}
+
+			const number =
+				Math.max(
+					0,
+					...positions.map(({ code }) =>
+						Number(/^PD-(\d+)$/.exec(code)?.[1] ?? 0),
+					),
+				) + 1;
+			const work: Forma2Position = {
+				id: positionId,
+				code: previous?.code ?? `PD-${number}`,
+				categoryCode: "PD",
+				categoryName: "Papildu darbi",
+				name: input.name,
+				kind: "work",
+				parentId: null,
+				sourceRow: 0,
+				unit: input.unit,
+				plannedQuantity: input.plannedQuantity,
+				laborNormHoursPerUnit: previous?.laborNormHoursPerUnit ?? null,
+				hourlyRate: previous?.hourlyRate ?? null,
+				plannedWorkCost: input.plannedWorkCost,
+				plannedMaterialCost: input.plannedMaterialCost,
+				plannedMechanismCost: input.plannedMechanismCost,
+				plannedTotalCost: input.plannedTotalCost,
+				manualAssignmentOnly: true,
+				additionalWork: true,
+			};
+			const document = {
+				...(existing.document ?? {
+					id: crypto.randomUUID(),
+					fileName: "",
+					sheetName: "",
+					importedAt: "",
+				}),
+				positions: previous
+					? positions.map((item) => (item.id === positionId ? work : item))
+					: [...positions, work],
+			};
+			if (!previous) enforceSbStommeWorkLimit(document.positions);
+			const sync = syncDefaultConstructionForma2WorkOptions({
+				config,
+				documentId: document.id,
+				positions: document.positions,
+			});
+			const nextEntry = sync.manifest.entries.find(
+				(entry) => entry.positionId === positionId,
+			);
+			const nextKey = normalizeForma2WorkOptionKey(nextEntry?.work);
+			if (oldPlan && nextKey && nextKey !== previousKey) {
+				sync.config.otherSettings[SB_STOMME_WORK_PLANS_KEY] = {
+					...readSbStommeWorkPlans(config),
+					[nextKey]: oldPlan,
+				};
+			}
+			await writeForma2Catalog(
+				tx,
+				input.siteId,
+				root,
+				{ ...existing, document },
+				sync.config,
+			);
+			return work;
+		},
+		{ isolationLevel: "Serializable" },
+	);
+	revalidatePath(`/dashboard/sites/${input.siteId}/analytics`);
+	revalidatePath(`/dashboard/sites/${input.siteId}/dashboard`);
+	revalidatePath(`/dashboard/sites/${input.siteId}/siteDiary`);
+	return { position };
 }
 
 function createRuleAllocations(args: {
@@ -714,9 +970,12 @@ export async function saveDefaultConstructionForma2Import(args: {
 	sheetName: string;
 	positions: Forma2Position[];
 }) {
-	await requireDefaultConstructionSite(args.siteId, "write");
+	const { sbStomme } = await requireDefaultConstructionSite(
+		args.siteId,
+		"write",
+	);
 	const positions = normalizePositions(args.positions);
-	const documentId = crypto.randomUUID();
+	const newDocumentId = crypto.randomUUID();
 	const syncResult = await prisma.$transaction(
 		async (tx) => {
 			const [analyticsRow, site] = await Promise.all([
@@ -734,7 +993,26 @@ export async function saveDefaultConstructionForma2Import(args: {
 			const existing = normalizeDefaultConstructionForma2State(
 				root[DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY],
 			);
-			const positionIds = new Set(positions.map((position) => position.id));
+			const additionalWorks = sbStomme
+				? (existing.document?.positions ?? []).filter(
+						({ additionalWork }) => additionalWork === true,
+					)
+				: [];
+			const mergedPositions = [...positions, ...additionalWorks];
+			if (additionalWorks.length) enforceSbStommeWorkLimit(mergedPositions);
+			const positionIds = new Set(
+				mergedPositions.map((position) => position.id),
+			);
+			if (positionIds.size !== mergedPositions.length)
+				throw new Error("Importā atrasts papildu darba identifikators.");
+			if (mergedPositions.length > MAX_POSITIONS)
+				throw new Error(
+					`Forma 2 cannot contain more than ${MAX_POSITIONS} positions`,
+				);
+			const documentId =
+				additionalWorks.length > 0
+					? existing.document?.id || newDocumentId
+					: newDocumentId;
 			const state: DefaultConstructionForma2State = {
 				version: 1,
 				document: {
@@ -742,11 +1020,14 @@ export async function saveDefaultConstructionForma2Import(args: {
 					fileName: text(args.fileName, 240) || "Forma 2.xlsx",
 					sheetName: text(args.sheetName, 120),
 					importedAt: new Date().toISOString(),
-					positions,
+					positions: mergedPositions,
 				},
-				allocations: existing.allocations.filter((allocation) =>
-					positionIds.has(allocation.positionId),
-				),
+				allocations:
+					sbStomme && additionalWorks.length
+						? retainedForma2Allocations(existing.allocations, positionIds)
+						: existing.allocations.filter((allocation) =>
+								positionIds.has(allocation.positionId),
+							),
 				materialRules: existing.materialRules.filter((rule) =>
 					positionIds.has(rule.positionId),
 				),
@@ -758,24 +1039,15 @@ export async function saveDefaultConstructionForma2Import(args: {
 			const sync = syncDefaultConstructionForma2WorkOptions({
 				config,
 				documentId,
-				positions,
+				positions: mergedPositions,
 			});
-			root[DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY] = state;
-			await tx.analytics.upsert({
-				where: { siteId: args.siteId },
-				create: {
-					siteId: args.siteId,
-					currentWeekProgress: root as Prisma.InputJsonObject,
-				},
-				update: { currentWeekProgress: root as Prisma.InputJsonObject },
-			});
-			await tx.site.update({
-				where: { id: args.siteId },
-				data: { siteDiaryRecordsMap: sync.config as Prisma.InputJsonObject },
-			});
+			await writeForma2Catalog(tx, args.siteId, root, state, sync.config);
 			return sync;
 		},
-		{ timeout: 15_000 },
+		{
+			timeout: 15_000,
+			...(sbStomme ? { isolationLevel: "Serializable" as const } : {}),
+		},
 	);
 	revalidatePath(`/dashboard/sites/${args.siteId}/analytics`);
 	revalidatePath(`/dashboard/sites/${args.siteId}/BIS`);
@@ -783,7 +1055,9 @@ export async function saveDefaultConstructionForma2Import(args: {
 	revalidatePath(`/dashboard/sites/${args.siteId}/siteDiary`);
 	return {
 		importedPositions: positions.length,
-		importedWorks: syncResult.importedWorks,
+		importedWorks: sbStomme
+			? positions.filter((position) => position.kind === "work").length
+			: syncResult.importedWorks,
 		addedWorks: syncResult.addedWorks,
 		removedWorks: syncResult.removedWorks,
 		linkedManualWorks: syncResult.linkedManualWorks,
@@ -1047,10 +1321,14 @@ export async function saveDefaultConstructionForma2Allocations(args: {
 	replacements.forEach((allocation) => {
 		if (allocation) nextAllocations.push(allocation);
 	});
-	await writeStoredState(args.siteId, {
-		...state,
-		allocations: nextAllocations,
-	});
+	await writeStoredState(
+		args.siteId,
+		{
+			...state,
+			allocations: nextAllocations,
+		},
+		state.document,
+	);
 	revalidatePath(`/dashboard/sites/${args.siteId}/analytics`);
 	revalidatePath(`/dashboard/sites/${args.siteId}/BIS`);
 	revalidatePath(`/dashboard/sites/${args.siteId}/siteDiary`);
@@ -1143,10 +1421,14 @@ export async function runDefaultConstructionForma2AutoAssignment(
 	});
 	const newAllocations = [...ruleAllocations, ...allocations];
 	if (newAllocations.length) {
-		await writeStoredState(siteId, {
-			...data.state,
-			allocations: [...data.state.allocations, ...newAllocations],
-		});
+		await writeStoredState(
+			siteId,
+			{
+				...data.state,
+				allocations: [...data.state.allocations, ...newAllocations],
+			},
+			data.state.document,
+		);
 	}
 	revalidatePath(`/dashboard/sites/${siteId}/analytics`);
 	revalidatePath(`/dashboard/sites/${siteId}/BIS`);
@@ -1595,16 +1877,20 @@ export async function updateDefaultConstructionForma2ContractPosition(args: {
 		plannedMechanismCost: contractValues[2] as number,
 		plannedTotalCost: contractValues[3] as number,
 	};
-	await writeStoredState(args.siteId, {
-		...state,
-		document: { ...state.document, positions },
-	});
+	await writeStoredState(
+		args.siteId,
+		{
+			...state,
+			document: { ...state.document, positions },
+		},
+		state.document,
+	);
 	revalidatePath(`/dashboard/sites/${args.siteId}/analytics`);
 	return { position: positions[positionIndex] };
 }
 
 export async function clearDefaultConstructionForma2Import(siteId: string) {
-	await requireDefaultConstructionSite(siteId, "delete");
+	const { sbStomme } = await requireDefaultConstructionSite(siteId, "delete");
 	const result = await prisma.$transaction(
 		async (tx) => {
 			const [analyticsRow, site] = await Promise.all([
@@ -1619,30 +1905,50 @@ export async function clearDefaultConstructionForma2Import(siteId: string) {
 			]);
 			if (!site) throw new Error("Site not found");
 			const root = analyticsRoot(analyticsRow?.currentWeekProgress);
-			root[DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY] =
-				emptyDefaultConstructionForma2State();
+			const existing = normalizeDefaultConstructionForma2State(
+				root[DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY],
+			);
+			const additionalWorks = sbStomme
+				? (existing.document?.positions ?? []).filter(
+						({ additionalWork }) => additionalWork === true,
+					)
+				: [];
+			let state = emptyDefaultConstructionForma2State();
+			if (existing.document && additionalWorks.length) {
+				const ids = new Set(additionalWorks.map(({ id }) => id));
+				state = {
+					...existing,
+					document: {
+						...existing.document,
+						fileName: "",
+						sheetName: "",
+						importedAt: "",
+						positions: additionalWorks,
+					},
+					allocations: retainedForma2Allocations(existing.allocations, ids),
+					materialRules: existing.materialRules.filter((rule) =>
+						ids.has(rule.positionId),
+					),
+				};
+			}
 			const config =
 				site.siteDiaryRecordsMap && typeof site.siteDiaryRecordsMap === "object"
 					? structuredClone(site.siteDiaryRecordsMap as Record<string, any>)
 					: structuredClone(defaultConfig as Record<string, any>);
-			const removed = removeDefaultConstructionForma2WorkOptions(config);
-			await tx.analytics.upsert({
-				where: { siteId },
-				create: {
-					siteId,
-					currentWeekProgress: root as Prisma.InputJsonObject,
-				},
-				update: { currentWeekProgress: root as Prisma.InputJsonObject },
-			});
-			await tx.site.update({
-				where: { id: siteId },
-				data: {
-					siteDiaryRecordsMap: removed.config as Prisma.InputJsonObject,
-				},
-			});
+			const removed = state.document
+				? syncDefaultConstructionForma2WorkOptions({
+						config,
+						documentId: state.document.id,
+						positions: state.document.positions,
+					})
+				: removeDefaultConstructionForma2WorkOptions(config);
+			await writeForma2Catalog(tx, siteId, root, state, removed.config);
 			return removed;
 		},
-		{ timeout: 15_000 },
+		{
+			timeout: 15_000,
+			...(sbStomme ? { isolationLevel: "Serializable" as const } : {}),
+		},
 	);
 	revalidatePath(`/dashboard/sites/${siteId}/analytics`);
 	revalidatePath(`/dashboard/sites/${siteId}/BIS`);

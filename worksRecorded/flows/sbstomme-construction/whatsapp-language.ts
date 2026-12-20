@@ -20,6 +20,7 @@ export function workerLocale(language: WorkerLanguage) {
 const translations = {
   menu: ["Izvēlne", "Menu", "Меню"],
   submitWork: ["Iesniegt darbu", "Submit work", "Сдать работу"],
+  additionalWork: ["Papildu darbs", "Additional work", "Дополнительная работа"],
   myReports: ["Mani ieraksti", "My reports", "Мои отчёты"],
   chooseAction: [
     "Ko vēlies darīt?",
@@ -214,6 +215,7 @@ const translations = {
     "Лимит объёма достигнут. Для общей работы укажите тот же объём.",
   ],
   photosLabel: ["Darba fotoattēli", "Work photos", "Фото работы"],
+  commentsLabel: ["Komentāri", "Comments", "Комментарии"],
   savedPhotos: [
     "Jau pievienotie fotoattēli ({count})",
     "Previously added photos ({count})",

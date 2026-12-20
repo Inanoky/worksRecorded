@@ -98,7 +98,7 @@ export function useDashboardNavigation({
 	const showAnalytics =
 		activeFlowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION ||
 		activeFlowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION;
-	const showSbStommeDeviations =
+	const isSbStommeProject =
 		activeFlowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION;
 	const showSbStommeOwner =
 		isProjectRoute &&
@@ -140,7 +140,8 @@ export function useDashboardNavigation({
 				showVisual,
 				showFimaActs,
 				showSbStommeOwner,
-				showSbStommeDeviations,
+				showSbStommeDeviations: isSbStommeProject,
+				showSbStommeReports: isSbStommeProject,
 			}),
 		[
 			organizationLanguage,
@@ -148,7 +149,7 @@ export function useDashboardNavigation({
 			showVisual,
 			showFimaActs,
 			showSbStommeOwner,
-			showSbStommeDeviations,
+			isSbStommeProject,
 		],
 	);
 

@@ -171,14 +171,16 @@ export function DefaultConstructionForma2Import({
 	organizationLanguage,
 	document,
 	canDeleteImport = true,
+	preserveAdditionalWorks = false,
 }: {
 	siteId: string;
 	organizationLanguage?: string | null;
 	document: DocumentMetadata;
 	canDeleteImport?: boolean;
+	preserveAdditionalWorks?: boolean;
 }) {
 	const t = getForma2AnalyticsCopy(organizationLanguage);
-	const refreshForma2 = useForma2Refresh(siteId);
+	const refreshForma2 = useForma2Refresh(siteId, { workCatalogChanged: true });
 	const sheetSelectId = useId();
 	const fileInputRef = useRef<HTMLInputElement>(null);
 	const [parsedSheets, setParsedSheets] = useState<ParsedForma2Sheet[]>([]);
@@ -351,7 +353,12 @@ export function DefaultConstructionForma2Import({
 	};
 
 	const clearImport = async () => {
-		if (!window.confirm(t.clearConfirm)) return;
+		if (
+			!window.confirm(
+				preserveAdditionalWorks ? t.clearImportedOnlyConfirm : t.clearConfirm,
+			)
+		)
+			return;
 		setSaving(true);
 		try {
 			await clearDefaultConstructionForma2Import(siteId);
