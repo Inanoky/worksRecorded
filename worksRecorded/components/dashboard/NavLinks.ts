@@ -1,7 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import {
 	ChartNoAxesCombined,
-	ClipboardCheck,
 	Clock8,
 	FileCheck2,
 	FileSpreadsheet,
@@ -202,7 +201,6 @@ export function getProjectNavLinks(
 		showVisual?: boolean;
 		showFimaActs?: boolean;
 		showSbStommeOwner?: boolean;
-		showSbStommeInspections?: boolean;
 		showSbStommeReports?: boolean;
 	},
 ): ProjectNavLink[] {
@@ -294,18 +292,6 @@ export function getProjectNavLinks(
 						href: "/dashboard/reports",
 						path: "reports",
 						icon: FileSpreadsheet,
-						priority: "primary" as const,
-					},
-				]
-			: []),
-		...(options?.showSbStommeInspections
-			? [
-					{
-						name: "Pieņemšanas kontrole",
-						description: "Piegāžu un paveikto darbu pieņemšanas pārbaudes.",
-						href: "/dashboard/inspections",
-						path: "inspections",
-						icon: ClipboardCheck,
 						priority: "primary" as const,
 					},
 				]

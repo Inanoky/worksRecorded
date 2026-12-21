@@ -11,6 +11,7 @@ import {
   setSbStommeMember,
   setSbStommeWorkerLanguage,
 } from "@/server/actions/sbstomme-access";
+import { setSbStommeInspectionWorkers } from "@/server/actions/sbstomme-inspections";
 import { roleNames } from "./permissions";
 import { useSbStommeProjectCache } from "./SbStommeProjectCache";
 import { workerLanguage, workerLanguageLabels } from "./whatsapp-language";
@@ -37,6 +38,11 @@ const messages = {
     whatsappLanguage: "WhatsApp valoda",
     revoke: "Atsaukt piekļuvi",
     approve: "Apstiprināt",
+    inspection: "Pieņemšanas kontrole",
+    inspector: "darbinieks",
+    noInspector: "Nav norīkots",
+    assignInspectors: "Saglabāt norīkojumu",
+    inspectionHint: "Pieņemšanas kontrolei var norīkot līdz diviem apstiprinātiem darbiniekiem ar tālruņa numuru.",
     managers: "Vadītāji · tīmeklis",
     managersHint:
       "Darbu vadītājs apstiprina darbiniekus. Projekta vadītājs arī piešķir vadītāju lomas.",
@@ -62,6 +68,11 @@ const messages = {
     whatsappLanguage: "WhatsApp language",
     revoke: "Revoke access",
     approve: "Approve",
+    inspection: "Acceptance checks",
+    inspector: "worker",
+    noInspector: "Not assigned",
+    assignInspectors: "Save assignments",
+    inspectionHint: "Assign up to two approved workers with a phone number to acceptance checks.",
     managers: "Managers · Web",
     managersHint:
       "Site managers approve workers. Project managers can also assign management roles.",
@@ -98,6 +109,8 @@ function AccessRoster({
   const Title = inSettings ? "h2" : "h1";
   const GroupTitle = inSettings ? "h3" : "h2";
   const [team, setTeam] = useState<Team>();
+  const eligibleInspectors = team?.workers.filter(worker => worker.approvedAt && worker.phone) ?? [];
+  const assignedInspectors = eligibleInspectors.filter(worker => worker.canSubmitInspection);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const loadSequence = useRef(0);
@@ -254,6 +267,30 @@ function AccessRoster({
                 </li>
               ))}
             </ul>
+            <details className="mt-4 rounded-lg border bg-card px-4 py-3">
+              <summary className="cursor-pointer font-medium">
+                {t.inspection} ({assignedInspectors.length}/2)
+              </summary>
+              <p className="mt-2 text-muted-foreground">{t.inspectionHint}</p>
+              {eligibleInspectors.length > 0 && (
+                <form
+                  key={assignedInspectors.map(({ id }) => id).join(":")}
+                  action={async (input) => change(() => setSbStommeInspectionWorkers(siteId, input))}
+                  className="mt-3 flex flex-wrap items-end gap-3"
+                >
+                  {[0, 1].map((index) => (
+                    <label key={index} className="grid gap-1">
+                      {index + 1}. {t.inspector}
+                      <select name="inspector" defaultValue={assignedInspectors[index]?.id ?? ""} disabled={busy} className="h-9 min-w-40 rounded-md border bg-background px-2">
+                        <option value="">{t.noInspector}</option>
+                        {eligibleInspectors.map(worker => <option key={worker.id} value={worker.id}>{worker.name}</option>)}
+                      </select>
+                    </label>
+                  ))}
+                  <Button type="submit" size="sm" disabled={busy}>{t.assignInspectors}</Button>
+                </form>
+              )}
+            </details>
           </div>
           {team.actor.role === "project_manager" && (
             <div>

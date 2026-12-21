@@ -7,13 +7,25 @@ import {
   listApprovedSbStommeWorkerProjects,
   type Principal,
 } from "./access";
+import { deviationNumber, deviationText } from "./deviation-copy";
+import { getDeviationFormConfig } from "./deviation-form-config";
 import {
   canSubmitInspection,
   listInspectionProjects,
 } from "./inspection-access";
-import { getInspectionFormConfig } from "./inspection-session";
+import { inspectionText } from "./inspection-copy";
+import { inspectionNumber } from "./inspection-fields";
+import {
+  getInspectionFormConfig,
+  getSelectedInspectionSession,
+  verifyInspectionSession,
+} from "./inspection-session";
 import { roleNames } from "./permissions";
-import { workerText } from "./whatsapp-language";
+import { workerLanguage, workerText } from "./whatsapp-language";
+import {
+  getSelectedWorkFormSession,
+  verifyWorkFormToken,
+} from "./work-form-token";
 import {
   handleWorkerMenuAction,
   sendInspectionForm,
@@ -21,6 +33,109 @@ import {
   sendWorkerMenu,
 } from "./worker-menu";
 import type { WorkerMenuAction } from "./worker-menu-actions";
+
+type ReportCompletionAction = Extract<
+  WorkerMenuAction,
+  { kind: "reportComplete" }
+>;
+
+function completedReportSession(
+  action: ReportCompletionAction,
+  principal: Principal,
+  organizationId: string,
+) {
+  if (action.report === "deviation") {
+    if (principal.kind !== "worker") return null;
+    const config = getDeviationFormConfig();
+    const root = config && verifyWorkFormToken(action.flowToken, config);
+    if (!config || !root || root.siteId !== null) return null;
+    const session = getSelectedWorkFormSession(
+      root,
+      action.projectToken,
+      config,
+    );
+    if (
+      !session ||
+      session.workerId !== principal.id ||
+      session.organizationId !== organizationId
+    ) {
+      return null;
+    }
+    return session;
+  }
+  const config = getInspectionFormConfig();
+  const root = config && verifyInspectionSession(action.flowToken, config);
+  if (!root || !config) return null;
+  const session = getSelectedInspectionSession(
+    root,
+    action.projectToken,
+    config,
+  );
+  if (
+    !session ||
+    session.principal.kind !== principal.kind ||
+    session.principal.id !== principal.id ||
+    session.organizationId !== organizationId
+  ) {
+    return null;
+  }
+  return session;
+}
+
+export async function handleSbStommeReportCompletion(args: {
+  principal: Principal;
+  organizationId: string | null;
+  recipient: string | null;
+  action: ReportCompletionAction;
+}) {
+  const { principal, organizationId, recipient, action } = args;
+  if (!recipient || !organizationId) return false;
+  const session = completedReportSession(action, principal, organizationId);
+  if (!session) return false;
+  const access = await approvedActor(
+    prisma,
+    session.siteId,
+    principal,
+    organizationId,
+  );
+  if (!access) return false;
+  const where = {
+    id: session.nonce,
+    number: action.reportNumber,
+    siteId: session.siteId,
+    organizationId,
+  };
+  const report =
+    action.report === "deviation"
+      ? await prisma.sbStommeDeviation.findFirst({
+          where: { ...where, workerId: principal.id },
+          select: { number: true },
+        })
+      : await prisma.sbStommeInspection.findFirst({
+          where: {
+            ...where,
+            submittedByKind: principal.kind,
+            submittedById: principal.id,
+          },
+          select: { number: true },
+        });
+  if (report?.number !== action.reportNumber) return false;
+  const language = access.language ?? workerLanguage(session.language);
+  const text =
+    action.report === "deviation"
+      ? `${deviationText(language, "submitted")} ${deviationNumber(report.number)}`
+      : `${inspectionText(language, "submitted")} ${inspectionNumber(report.number)}`;
+  if (principal.kind === "user") {
+    await sendManagerInspectionMenu(recipient, text);
+  } else {
+    const canInspect = Boolean(
+      getInspectionFormConfig() &&
+      (await listInspectionProjects(prisma, organizationId, principal.id)).length,
+    );
+    await sendWorkerMenu(recipient, language, text, canInspect);
+  }
+  return true;
+}
 
 export async function handleSbStommeWhatsapp(args: {
   principal: Principal;
@@ -31,6 +146,15 @@ export async function handleSbStommeWhatsapp(args: {
 }) {
   const { principal, organizationId, siteId, recipient, workerAction } = args;
   if (!recipient) return;
+  if (workerAction?.kind === "reportComplete") {
+    await handleSbStommeReportCompletion({
+      principal,
+      organizationId,
+      recipient,
+      action: workerAction,
+    });
+    return;
+  }
   const projects =
     principal.kind === "worker"
       ? await listApprovedSbStommeWorkerProjects(

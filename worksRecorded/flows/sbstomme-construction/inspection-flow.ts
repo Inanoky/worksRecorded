@@ -22,6 +22,7 @@ import {
 } from "./inspection-fields";
 import {
 	getInspectionFormConfig,
+	getSelectedInspectionSession,
 	type InspectionSession,
 	readInspectionSession,
 	signInspectionSession,
@@ -47,12 +48,12 @@ const savedFields = z.object({
 	description: z.string().max(1000).catch(""),
 });
 
-function unavailable(language: WorkerLanguage) {
+function unavailable(language: WorkerLanguage, message?: string) {
 	return {
 		screen: "INSPECTION_UNAVAILABLE",
 		data: {
 			title: inspectionText(language, "title"),
-			message: inspectionText(language, "unavailable"),
+			message: message ?? inspectionText(language, "unavailable"),
 			close_label: inspectionText(language, "close"),
 		},
 	};
@@ -91,12 +92,15 @@ function editScreen(
 			notes_label: t("notes"),
 			photo_label: t("photos"),
 			photo_help: t("photoHelp"),
+			photo_error: fieldErrors.photos ?? t("photoHelp"),
+			show_photo_error: Boolean(fieldErrors.photos),
 			review_label: t("review"),
 			init_values: initValues,
 			field_errors: fieldErrors,
 			max_date: today,
 			show_error: Boolean(error),
 			message: error ?? "",
+			...(error ? { error_message: error } : {}),
 		},
 	};
 }
@@ -125,11 +129,13 @@ async function projectsForSession(root: InspectionSession) {
 	return site ? [{ ...site, language: root.language }] : [];
 }
 
-function receipt(language: WorkerLanguage, number: number) {
+function receipt(language: WorkerLanguage, number: number, projectToken: string) {
 	return {
 		screen: "INSPECTION_SAVED",
 		data: {
 			title: inspectionText(language, "saved"),
+			project_token: projectToken,
+			report_number: String(number),
 			message: `${inspectionNumber(number)} · ${inspectionText(language, "pending")}`,
 			close_label: inspectionText(language, "close"),
 		},
@@ -278,19 +284,14 @@ async function exchange(payload: FlowPayload): Promise<FlowResult> {
 	}
 
 	const token = payload.data?.project_token;
-	const selected = readInspectionSession(token, config);
+	const selected = getSelectedInspectionSession(root, token, config);
 	if (
 		typeof token !== "string" ||
-		!selected?.siteId ||
-		selected.nonce !== root.nonce ||
-		selected.organizationId !== root.organizationId ||
-		selected.principal.id !== root.principal.id ||
-		selected.principal.kind !== root.principal.kind ||
-		(root.siteId && selected.siteId !== root.siteId) ||
+		!selected ||
 		payload.action !== "data_exchange"
 	)
 		return unavailable(language);
-	const scope = { ...selected, siteId: selected.siteId };
+	const scope = selected;
 	const access = await canSubmitInspection(
 		prisma,
 		scope.siteId,
@@ -305,16 +306,23 @@ async function exchange(payload: FlowPayload): Promise<FlowResult> {
 	if (!site) return unavailable(scope.language);
 	const fields = inspectionFields.safeParse(payload.data);
 	const media = photoFields.safeParse(payload.data?.photos);
+	const selectedProblems = payload.data?.problems;
+	const hasDefect =
+		Array.isArray(selectedProblems) &&
+		inspectionProblemOptions().some(
+			({ id }) => id !== "none" && selectedProblems.includes(id),
+		);
+	const needsPhoto = hasDefect && media.success && !media.data.length;
 	if (
 		!fields.success ||
 		!media.success ||
-		(fields.data.problems.length && !media.data.length)
+		needsPhoto
 	) {
-		const needsPhoto =
-			fields.success &&
-			fields.data.problems.length &&
-			media.success &&
-			!media.data.length;
+		const photoError = !media.success
+			? inspectionText(scope.language, "invalidPhotos")
+			: needsPhoto
+				? inspectionText(scope.language, "photoRequired")
+				: undefined;
 		const invalidFields = new Set(
 			fields.success ? [] : fields.error.issues.map(({ path }) => path[0]),
 		);
@@ -331,9 +339,7 @@ async function exchange(payload: FlowPayload): Promise<FlowResult> {
 			...(invalidFields.has("description")
 				? { description: inspectionText(scope.language, "invalidDescription") }
 				: {}),
-			...(needsPhoto
-				? { photos: inspectionText(scope.language, "photoRequired") }
-				: {}),
+			...(photoError ? { photos: photoError } : {}),
 		};
 		return payload.screen === "INSPECTION_FORM"
 			? editScreen(
@@ -341,13 +347,10 @@ async function exchange(payload: FlowPayload): Promise<FlowResult> {
 					token,
 					site.name,
 					payload.data,
-					inspectionText(
-						scope.language,
-						needsPhoto ? "photoRequired" : "invalid",
-					),
+					photoError ?? inspectionText(scope.language, "invalid"),
 					fieldErrors,
 				)
-			: unavailable(scope.language);
+			: unavailable(scope.language, photoError);
 	}
 	const signedBody = JSON.stringify([token, fields.data, media.data]);
 	const review = (confirmation: string, error?: string) => {
@@ -386,7 +389,7 @@ async function exchange(payload: FlowPayload): Promise<FlowResult> {
 		const number = await persist(scope, fields.data, media.data);
 		return number === null
 			? unavailable(scope.language)
-			: receipt(scope.language, number);
+			: receipt(scope.language, number, token);
 	} catch (error) {
 		console.error("SB Stomme inspection save failed", {
 			type: error instanceof Error ? error.name : "Unknown",

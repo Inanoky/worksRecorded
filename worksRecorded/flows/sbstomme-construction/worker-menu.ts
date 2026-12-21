@@ -427,7 +427,7 @@ async function sendReportDetails(
 export async function handleWorkerMenuAction(
   recipient: string,
   scope: MenuScope,
-  action: WorkerMenuAction,
+  action: Exclude<WorkerMenuAction, { kind: "reportComplete" }>,
 ) {
   const { language } = scope;
   switch (action.kind) {

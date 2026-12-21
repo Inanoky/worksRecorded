@@ -269,6 +269,23 @@
           "type": "string",
           "__example__": "2026-12-15"
         },
+        "time_options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string" }
+            }
+          },
+          "__example__": [
+            { "id": "10:00", "title": "10:00" },
+            { "id": "10:15", "title": "10:15" },
+            { "id": "10:30", "title": "10:30" },
+            { "id": "11:00", "title": "11:00" },
+            { "id": "14:30", "title": "14:30" }
+          ]
+        },
         "field_errors": {
           "type": "object",
           "properties": {
@@ -379,21 +396,17 @@
                 "required": true
               },
               {
-                "type": "TextInput",
+                "type": "Dropdown",
                 "name": "start_time",
                 "label": "${data.copy.startTime}",
-                "input-type": "text",
-                "helper-text": "${data.copy.timeHint}",
-                "max-chars": 5,
+                "data-source": "${data.time_options}",
                 "required": false
               },
               {
-                "type": "TextInput",
+                "type": "Dropdown",
                 "name": "end_time",
                 "label": "${data.copy.endTime}",
-                "input-type": "text",
-                "helper-text": "${data.copy.timeHint}",
-                "max-chars": 5,
+                "data-source": "${data.time_options}",
                 "required": false
               },
               {

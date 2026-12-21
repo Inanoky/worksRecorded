@@ -1,4 +1,6 @@
 import { deviationDiaryLabel } from "./deviation-copy";
+import { SB_STOMME_DEVIATION_TOKEN_PREFIX } from "./deviation-form-config";
+import { INSPECTION_TOKEN_PREFIX } from "./inspection-session";
 import {
   isWorkFormCommand,
   SB_STOMME_WORK_FORM_TOKEN_PREFIX,
@@ -23,6 +25,13 @@ export type WorkerMenuAction =
       flowToken: string;
       diaryNumber: number;
       projectToken?: string;
+    }
+  | {
+      kind: "reportComplete";
+      report: "deviation" | "inspection";
+      flowToken: string;
+      projectToken: string;
+      reportNumber: number;
     };
 
 export function workerRecordReplyId(kind: RecordAction, diaryNumber: number) {
@@ -41,6 +50,8 @@ function readFormCompletion(response: unknown): WorkerMenuAction | null {
     const data = JSON.parse(response);
     const diaryNumber = parseDiaryNumber(data?.diary_number);
     const flowToken = data?.flow_token;
+    const reportNumber = parseDiaryNumber(data?.report_number);
+    const projectToken = data?.project_token;
     if (
       diaryNumber &&
       typeof flowToken === "string" &&
@@ -54,6 +65,29 @@ function readFormCompletion(response: unknown): WorkerMenuAction | null {
           ? { projectToken: data.project_token }
           : {}),
       };
+    if (
+      reportNumber &&
+      typeof flowToken === "string" &&
+      typeof projectToken === "string"
+    ) {
+      const report =
+        flowToken.startsWith(SB_STOMME_DEVIATION_TOKEN_PREFIX) &&
+        projectToken.startsWith(SB_STOMME_DEVIATION_TOKEN_PREFIX)
+          ? "deviation"
+          : flowToken.startsWith(INSPECTION_TOKEN_PREFIX) &&
+              projectToken.startsWith(INSPECTION_TOKEN_PREFIX)
+            ? "inspection"
+            : null;
+      if (report) {
+        return {
+          kind: "reportComplete",
+          report,
+          flowToken,
+          projectToken,
+          reportNumber,
+        };
+      }
+    }
   } catch {
     return null;
   }

@@ -792,10 +792,7 @@ it.each([
 		expect(primary.queryByRole("link", { name: "Kopsavilkums" })).toBeNull();
 		expect(project.queryByRole("link", { name: "Novirzes" })).toBeNull();
 		expect(project.queryByRole("link", { name: "Neatbilstības" })).toBeNull();
-		const inspections = project.queryByRole("link", { name: "Pieņemšanas kontrole" });
-		if (flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION) {
-			expect(inspections).toHaveAttribute("href", `/dashboard/sites/${siteId}/inspections`);
-		} else expect(inspections).toBeNull();
+		expect(project.queryByRole("link", { name: "Pieņemšanas kontrole" })).toBeNull();
 		const summary = project.queryByRole("link", { name: "Kopsavilkums" });
 		if (visible) {
 			expect(summary).toHaveAttribute(

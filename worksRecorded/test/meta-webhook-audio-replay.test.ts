@@ -75,6 +75,8 @@ function installRouteMocks(args?: {
       ] : []),
     },
     sitediaryrecords: { findFirst: jest.fn() },
+    sbStommeDeviation: { findFirst: jest.fn() },
+    sbStommeInspection: { findFirst: jest.fn() },
     whatsAppBusinessNumber: {
       findFirst: jest.fn().mockResolvedValue(args?.dedicatedNumber ? {
         id: "limeni-number",
@@ -263,6 +265,7 @@ describe("Meta webhook audio replay", () => {
       WEBHOOK_VERIFY_TOKEN: "test-verify",
       OPENAI_API_KEY: "test-openai",
       SBSTOMME_WHATSAPP_DEVIATION_FLOW_ID: "",
+      SBSTOMME_WHATSAPP_INSPECTION_FLOW_ID: "",
     };
   });
 
@@ -450,6 +453,99 @@ describe("Meta webhook audio replay", () => {
     }
     expect(mocks.handleSiteManagerRoute).not.toHaveBeenCalled();
     expect(mocks.handleWorkerRoute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["deviation", "worker", "saved", true],
+    ["inspection", "worker", "saved", true],
+    ["inspection", "foreman", "saved", true],
+    ["inspection", "foreman", "unmatched", false],
+    ["deviation", "worker", "unsaved", false],
+    ["inspection", "worker", "unsigned", false],
+    ["deviation", "worker", "cancelled", false],
+    ["inspection", "worker", "other-owner", false],
+  ] as const)("routes %s completion for %s (%s) with a single verified follow-up", async (report, pilot, state, expected) => {
+    const secret = "test-meta-app-secret";
+    process.env.META_APP_SECRET = secret;
+    process.env.SBSTOMME_WHATSAPP_DEVIATION_FLOW_ID = "test-deviation";
+    process.env.SBSTOMME_WHATSAPP_INSPECTION_FLOW_ID = "test-inspection";
+    process.env.PRIVATE_KEY = "unused-test-key";
+    const mocks = installRouteMocks({ pilot });
+    const { POST } = await import("@/app/api/webhook/meta/webhook/route");
+    const principalId = state === "other-owner" ? "another-worker" : pilot === "foreman" ? "user-1" : "worker";
+    const organizationId = DEIVIDS_ORGANIZATION_ID;
+    const siteId = "site-1";
+    let flowToken: string;
+    let projectToken: string;
+    let nonce: string;
+    if (report === "deviation") {
+      const { getDeviationFormConfig } = await import("@/flows/sbstomme-construction/deviation-form-config");
+      const { issueWorkFormToken, verifyWorkFormToken, selectWorkFormProject } = await import("@/flows/sbstomme-construction/work-form-token");
+      const config = getDeviationFormConfig();
+      if (!config) throw new Error("Missing test deviation config");
+      flowToken = issueWorkFormToken({ organizationId, workerId: principalId, siteId: null, language: "lv" }, config);
+      const root = verifyWorkFormToken(flowToken, config);
+      if (!root || root.siteId !== null) throw new Error("Missing root session");
+      nonce = root.nonce;
+      projectToken = selectWorkFormProject(root, { id: siteId }, config).projectToken;
+    } else {
+      const { getInspectionFormConfig, issueInspectionSession, verifyInspectionSession, signInspectionSession } = await import("@/flows/sbstomme-construction/inspection-session");
+      const config = getInspectionFormConfig();
+      if (!config) throw new Error("Missing test inspection config");
+      flowToken = issueInspectionSession({ organizationId, principal: { kind: pilot === "foreman" ? "user" : "worker", id: principalId }, siteId: pilot === "foreman" ? siteId : null, language: "lv" }, config);
+      const root = verifyInspectionSession(flowToken, config);
+      if (!root) throw new Error("Missing root session");
+      nonce = root.nonce;
+      projectToken = signInspectionSession({ ...root, siteId }, config);
+    }
+    const table = report === "deviation" ? mocks.prisma.sbStommeDeviation : mocks.prisma.sbStommeInspection;
+    table.findFirst.mockResolvedValue(state === "unsaved" ? null : { number: 7 });
+    const fixture = JSON.parse(JSON.stringify(siteManagerAudioFixture));
+    fixture.entry[0].changes[0].value.messages = [{
+      id: "wamid.sbstomme.report-completion",
+      from: "37120000001",
+      type: "interactive",
+      interactive: {
+        type: "nfm_reply",
+        nfm_reply: {
+          name: "flow",
+          response_json: JSON.stringify(state === "cancelled" ? { flow_token: flowToken } : {
+            flow_token: flowToken,
+            project_token: projectToken,
+            report_number: state === "unmatched" ? "8" : "7",
+          }),
+        },
+      },
+    }];
+    const raw = Buffer.from(JSON.stringify(fixture));
+    const signature = createHmac("sha256", state === "unsigned" ? "incorrect-secret" : secret).update(raw).digest("hex");
+    const request = {
+      headers: new Headers({ "x-hub-signature-256": `sha256=${signature}` }),
+      arrayBuffer: async () => raw,
+    } as unknown as Request;
+    expect((await POST(request)).status).toBe(200);
+    expect((await POST(request)).status).toBe(200);
+    expect(mocks.sendMetaGraphMessage).toHaveBeenCalledTimes(expected ? 1 : 0);
+    expect(mocks.handleSiteManagerRoute).not.toHaveBeenCalled();
+    expect(mocks.handleWorkerRoute).not.toHaveBeenCalled();
+    if (expected) {
+      expect(table.findFirst).toHaveBeenCalledTimes(1);
+      expect(table.findFirst).toHaveBeenCalledWith({
+        where: {
+          id: nonce, number: 7, organizationId, siteId,
+          ...(report === "deviation"
+            ? { workerId: principalId }
+            : { submittedById: principalId, submittedByKind: pilot === "foreman" ? "user" : "worker" }),
+        },
+        select: { number: true },
+      });
+      expect(mocks.sendMetaGraphMessage.mock.calls[0][0].body.interactive).toMatchObject({
+        type: pilot === "foreman" ? "button" : "list",
+        body: { text: report === "deviation"
+          ? "Paldies, neatbilstības ziņojums ir iesniegts. N-0007"
+          : "Paldies, pieņemšanas kontrole ir iesniegta. PK-0007" },
+      });
+    }
   });
 
   it("routes TGEM reply buttons with their draft revision without a sender lock", async () => {

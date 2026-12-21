@@ -114,6 +114,14 @@ export function SbStommeDeviationDiaryActions({
 							</div>
 						)}
 					</dl>
+					{report.forma2NonconformityDescription && (
+						<section className="space-y-1 text-sm">
+							<h2 className="font-semibold">Forma 2 neatbilstība</h2>
+							<p className="whitespace-pre-wrap break-words">
+								{report.forma2NonconformityDescription}
+							</p>
+						</section>
+					)}
 					<section className="space-y-1 text-sm">
 						<h2 className="font-semibold">Problēmas apraksts</h2>
 						<p className="whitespace-pre-wrap break-words">

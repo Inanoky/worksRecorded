@@ -19,6 +19,8 @@ const ztcRecordsCountMock = jest.fn();
 const siteDiaryCountMock = jest.fn();
 const deviationCountMock = jest.fn();
 const deviationFindManyMock = jest.fn();
+const inspectionCountMock = jest.fn();
+const inspectionFindManyMock = jest.fn();
 const photosFindUniqueMock = jest.fn();
 const photosUpdateMock = jest.fn();
 const photosUpdateManyMock = jest.fn();
@@ -62,6 +64,7 @@ jest.mock("@/lib/utils/db", () => ({
     },
     sbStommeProjectMember: { findFirst: projectMemberFindFirstMock },
     sbStommeDeviation: { count: deviationCountMock, findMany: deviationFindManyMock },
+    sbStommeInspection: { count: inspectionCountMock, findMany: inspectionFindManyMock },
     photos: {
       findMany: photosFindManyMock,
       findUnique: photosFindUniqueMock,
@@ -197,6 +200,19 @@ describe("SB Stomme reviews in the standard diary page", () => {
     sbStommeApprovedByUserId: null,
     evalMetadata: { sbStommeWorkForm: { documentId: "forma2", positionId: "p1" } },
   };
+  const inspection = {
+    id: "inspection-12",
+    number: 12,
+    inspectionDate: date,
+    createdAt: new Date("2026-12-19T10:00:00Z"),
+    updatedAt: new Date("2026-12-19T10:00:00Z"),
+    supplier: "Piegādātājs A",
+    submittedBy: "Anna Testa",
+    problems: ["damage"],
+    description: "Bojāta paneļa mala",
+    approvedAt: null,
+    photos: ["https://utfs.io/f/inspection-photo"],
+  };
   const originalStructuredClone = globalThis.structuredClone;
 
   beforeAll(() => {
@@ -221,6 +237,8 @@ describe("SB Stomme reviews in the standard diary page", () => {
     siteDiaryCountMock.mockResolvedValue(24);
     deviationCountMock.mockResolvedValue(0);
     deviationFindManyMock.mockResolvedValue([]);
+    inspectionCountMock.mockResolvedValue(0);
+    inspectionFindManyMock.mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -230,6 +248,8 @@ describe("SB Stomme reviews in the standard diary page", () => {
     projectMemberFindFirstMock.mockReset();
     siteDiaryFindManyMock.mockReset();
     deviationFindManyMock.mockReset();
+    inspectionCountMock.mockReset();
+    inspectionFindManyMock.mockReset();
     analyticsFindUniqueMock.mockReset();
   });
 
@@ -395,6 +415,95 @@ describe("SB Stomme reviews in the standard diary page", () => {
     expect(siteDiaryFindManyMock).not.toHaveBeenCalled();
     expect(deviationFindManyMock).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ siteId, organizationId, resolvedAt: null, createdAt: { gte: new Date("2026-12-17T23:00:00Z"), lt: new Date("2026-12-18T23:00:00Z") } }),
+    }));
+  });
+
+  it("interleaves acceptance inspections with works and deviations by inspection date across pages", async () => {
+    jest.mocked(requireUser).mockResolvedValue({ id: "foreman-1" } as never);
+    siteFindFirstMock.mockResolvedValue({ id: siteId, organizationId });
+    flowAssignmentFindUniqueMock.mockResolvedValue(assignment);
+    projectMemberFindFirstMock.mockResolvedValue({ role: "foreman", approvedAt: date, approvedByUserId: "manager-1" });
+    const works = [
+      { ...report, id: "work-new", Date: new Date("2026-12-20T00:00:00Z"), createdAt: new Date("2026-12-20T09:00:00Z") },
+      { ...report, id: "work-same-day", Date: date, createdAt: new Date("2026-12-17T06:00:00Z") },
+    ];
+    const deviations = [
+      { id: "dev-1", number: 9, createdAt: new Date("2026-12-18T10:00:00Z"), description: "Plaisa", proposedFix: "Labot", reportedBy: "Jānis Testa", projectAddress: null, estimatedCost: null, currency: "SEK", resolvedAt: null, photos: [] },
+    ];
+    const inspections = [
+      inspection,
+      { ...inspection, id: "inspection-11", number: 11, inspectionDate: new Date("2026-12-16T00:00:00Z") },
+    ];
+    siteDiaryCountMock.mockResolvedValue(works.length);
+    deviationCountMock.mockResolvedValue(deviations.length);
+    inspectionCountMock.mockResolvedValue(inspections.length);
+    siteDiaryFindManyMock.mockImplementation(async ({ skip = 0, take }) => works.slice(skip, skip + take));
+    deviationFindManyMock.mockImplementation(async ({ skip = 0, take }) => deviations.slice(skip, skip + take));
+    inspectionFindManyMock.mockImplementation(async ({ skip = 0, take }) => inspections.slice(skip, skip + take));
+    const read = (page: number) => getSiteDiaryRecordsPage(siteId, { ...options, page, pageSize: 2 });
+    const first = await read(1);
+    const second = await read(2);
+    const third = await read(3);
+    expect(first).toMatchObject({ totalCount: 5, totalPages: 3 });
+    expect([...first.rows, ...second.rows, ...third.rows].map(({ id }) => id)).toEqual([
+      "work-new", "deviation:dev-1", "inspection:inspection-12", "work-same-day", "inspection:inspection-11",
+    ]);
+    expect(second.rows[0]).toMatchObject({
+      Date: date, Works: "Pieņemšanas kontrole", createdBy: inspection.submittedBy, Amounts: "", TimeInvolved: "",
+      Comments: expect.stringContaining(inspection.supplier),
+      sbStommeInspection: { number: 12, supplier: inspection.supplier, problems: ["damage"], canReview: true, approvedAt: null },
+    });
+    expect(second.rows[0]).not.toHaveProperty("sbStommeReview");
+    expect(inspectionFindManyMock).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ siteId, organizationId }),
+    }));
+  });
+
+  it("filters acceptance inspections by the date, status and PK report number without querying other record types", async () => {
+    inspectionCountMock.mockResolvedValue(1);
+    inspectionFindManyMock.mockResolvedValue([inspection]);
+    const page = await getSiteDiaryRecordsPage(siteId, {
+      ...options, page: 1, workFilter: "Pieņemšanas kontrole", sbStommeInspectionStatus: "pending",
+      dateFrom: "2026-12-17", dateTo: "2026-12-17", keyword: "PK-0012",
+    });
+    expect(page.rows[0]).toMatchObject({ id: "inspection:inspection-12", Date: date });
+    expect(page.totalCount).toBe(1);
+    expect(inspectionFindManyMock).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        siteId, organizationId, approvedAt: null,
+        inspectionDate: { gte: date, lt: new Date("2026-12-18T00:00:00Z") },
+        OR: expect.arrayContaining([{ number: 12 }]),
+      }),
+    }));
+    expect(siteDiaryCountMock).not.toHaveBeenCalled();
+    expect(siteDiaryFindManyMock).not.toHaveBeenCalled();
+    expect(deviationCountMock).not.toHaveBeenCalled();
+  });
+
+  it("includes the matching acceptance inspections in the filtered diary export", async () => {
+    inspectionFindManyMock.mockResolvedValue([{ ...inspection, approvedAt: date }]);
+    const rows = await getSitediaryRecordsBySiteIdForExcel(siteId, {
+      ...options, workFilter: "Pieņemšanas kontrole", sbStommeInspectionStatus: "approved",
+    });
+    expect(rows).toMatchObject([{ id: "inspection:inspection-12", Works: "Pieņemšanas kontrole", sbStommeInspection: { number: 12, supplier: inspection.supplier, approvedAt: date } }]);
+    expect(inspectionFindManyMock).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ siteId, organizationId, approvedAt: { not: null } }),
+    }));
+    expect(siteDiaryFindManyMock).not.toHaveBeenCalled();
+    expect(deviationFindManyMock).not.toHaveBeenCalled();
+  });
+
+  it("counts the inspection date as a diary day when photos are present on that date", async () => {
+    photosFindManyMock.mockResolvedValue([{ Date: date, Comment: "Pārbaudes attēls", Location: null }]);
+    siteDiaryFindManyMock.mockResolvedValue([]);
+    inspectionFindManyMock.mockResolvedValue([inspection]);
+    const days = await getSiteDiaryMediaOnlyDays(siteId, options);
+    expect(days).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: "2026-12-17", hasDiaryRecords: true }),
+    ]));
+    expect(inspectionFindManyMock).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ siteId, organizationId }),
+      select: { inspectionDate: true },
     }));
   });
 

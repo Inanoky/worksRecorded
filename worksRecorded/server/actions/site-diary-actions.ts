@@ -21,14 +21,21 @@ import {
 import { requireSbStommeDiaryAccess } from "@/flows/sbstomme-construction/diary-access";
 import { deviationDiaryLabel, parseDeviationNumber } from "@/flows/sbstomme-construction/deviation-copy";
 import {
-  compareDiaryPageItems,
   deviationDiaryDate,
   deviationDiaryDateRange,
   deviationDiarySelect,
   mapDeviationDiaryRow,
-  readCombinedDiaryPage,
   type SbStommeDiaryDeviation,
 } from "@/flows/sbstomme-construction/deviation-diary-read";
+import {
+  compareDiaryPageItems,
+  diaryDateOnlyRange,
+  type DiaryPageSource,
+  readCombinedDiaryPage,
+} from "@/flows/sbstomme-construction/diary-register-read";
+import { inspectionDiaryLabel } from "@/flows/sbstomme-construction/inspection-copy";
+import { inspectionProblemOptions, parseInspectionNumber } from "@/flows/sbstomme-construction/inspection-fields";
+import { inspectionDiarySelect, mapInspectionDiaryRow, type SbStommeDiaryInspection } from "@/flows/sbstomme-construction/inspection-diary-read";
 import { appendDiaryEdit, readDiaryEditHistory } from "@/flows/sbstomme-construction/diary-edit-history";
 import { readSbStommeDiaryPositionCodeLookup } from "@/flows/sbstomme-construction/diary-position-codes";
 import {
@@ -2485,6 +2492,7 @@ type SiteDiaryRecordsPageOptions = SiteDiaryFlowHint & FimaDiaryFilters & {
   keyword?: string;
   sbStommeReview?: boolean;
   sbStommeDeviationStatus?: "open" | "resolved";
+  sbStommeInspectionStatus?: "pending" | "approved";
 };
 
 type SiteDiaryPageRow = ConstructionDiaryListRow & {
@@ -2492,6 +2500,7 @@ type SiteDiaryPageRow = ConstructionDiaryListRow & {
   sbStommePlan?: SbStommeWorkPlan;
   sbStommePositionCode?: string;
   sbStommeDeviation?: SbStommeDiaryDeviation;
+  sbStommeInspection?: SbStommeDiaryInspection;
 };
 
 const SITE_DIARY_LIST_DEFAULT_PAGE_SIZE = 50;
@@ -2727,12 +2736,63 @@ function buildDeviationDiaryWhere(
     const number = parseDeviationNumber(keyword);
     where.OR = [
       { description: contains },
+      { forma2NonconformityDescription: contains },
       { proposedFix: contains },
       { reportedBy: contains },
       { projectAddress: contains },
       ...(number !== null ? [{ number }] : []),
       ...("atvērta".includes(normalizedKeyword) ? [{ resolvedAt: null }] : []),
       ...("atrisināta".includes(normalizedKeyword) ? [{ resolvedAt: { not: null } }] : []),
+    ];
+  }
+  return where;
+}
+
+function includesDiaryWorkRecords(options: SiteDiaryRecordsPageOptions) {
+  const works = diaryFilterCondition(options.workFilter, options.workFilters);
+  const selected = typeof works === "string" ? [works] : works?.in;
+  return !selected || selected.some(work =>
+    work !== deviationDiaryLabel && work !== inspectionDiaryLabel,
+  );
+}
+
+function buildInspectionDiaryWhere(
+  siteId: string,
+  organizationId: string,
+  options: SiteDiaryRecordsPageOptions,
+): Prisma.SbStommeInspectionWhereInput | null {
+  const works = diaryFilterCondition(options.workFilter, options.workFilters);
+  const includesInspection = !works || (typeof works === "string"
+    ? works === inspectionDiaryLabel
+    : works.in.includes(inspectionDiaryLabel));
+  if (!includesInspection || diaryFilterCondition(options.floorFilter, options.floorFilters))
+    return null;
+  const range = diaryDateOnlyRange(options.dateFrom, options.dateTo);
+  const status = options.sbStommeInspectionStatus;
+  const keyword = compactFilterValue(options.keyword);
+  const normalizedKeyword = keyword?.toLocaleLowerCase("lv");
+  const where: Prisma.SbStommeInspectionWhereInput = {
+    siteId,
+    organizationId,
+    ...(Object.keys(range).length ? { inspectionDate: range } : {}),
+    ...(status === "pending" ? { approvedAt: null } : {}),
+    ...(status === "approved" ? { approvedAt: { not: null } } : {}),
+  };
+  if (keyword && normalizedKeyword && !inspectionDiaryLabel.toLocaleLowerCase("lv").includes(normalizedKeyword)) {
+    const contains = { contains: keyword, mode: "insensitive" as const };
+    const number = parseInspectionNumber(keyword);
+    const matchingProblems = inspectionProblemOptions()
+      .filter(({ title }) => title.toLocaleLowerCase("lv").includes(normalizedKeyword));
+    const problemIds = matchingProblems.filter(({ id }) => id !== "none").map(({ id }) => id);
+    where.OR = [
+      { description: contains },
+      { supplier: contains },
+      { submittedBy: contains },
+      ...(number !== null ? [{ number }] : []),
+      ...(problemIds.length ? [{ problems: { hasSome: problemIds } }] : []),
+      ...(matchingProblems.some(({ id }) => id === "none") ? [{ problems: { isEmpty: true } }] : []),
+      ...("gaida apstiprinājumu".includes(normalizedKeyword) ? [{ approvedAt: null }] : []),
+      ...("apstiprināta".includes(normalizedKeyword) ? [{ approvedAt: { not: null } }] : []),
     ];
   }
   return where;
@@ -2876,10 +2936,7 @@ export async function getSiteDiaryRecordsPage(
     const sbStommePlanFor = sbStommeAccess
       ? createSbStommeDiaryPlanLookup(sbStommeAccess.site.siteDiaryRecordsMap)
       : undefined;
-    const onlyDeviations = sbStommeAccess &&
-      compactFilterValue(options.workFilter) === deviationDiaryLabel;
     const readWorkRows = async (offset: number, take: number): Promise<SiteDiaryPageRow[]> => {
-      if (onlyDeviations) return [];
       const [records, positionCodeFor] = await Promise.all([
         prisma.sitediaryrecords.findMany({
           where: scopedWhere,
@@ -2916,12 +2973,49 @@ export async function getSiteDiaryRecordsPage(
         };
       });
     };
-    const readWorkCount = () => onlyDeviations
-      ? Promise.resolve(0)
-      : prisma.sitediaryrecords.count({ where: scopedWhere });
+    const readWorkCount = () => prisma.sitediaryrecords.count({ where: scopedWhere });
     const deviationWhere = sbStommeAccess
       ? buildDeviationDiaryWhere(siteId, sbStommeAccess.site.organizationId, options)
       : null;
+    const inspectionWhere = sbStommeAccess
+      ? buildInspectionDiaryWhere(siteId, sbStommeAccess.site.organizationId, options)
+      : null;
+    const sources: DiaryPageSource<SiteDiaryPageRow>[] = [];
+    if (sbStommeAccess) {
+      if (includesDiaryWorkRecords(options)) {
+        sources.push({ count: readWorkCount, read: readWorkRows });
+      }
+      if (deviationWhere) {
+        sources.push({
+          count: () => prisma.sbStommeDeviation.count({ where: deviationWhere }),
+          read: async (offset, take) => {
+            const records = await prisma.sbStommeDeviation.findMany({
+              where: deviationWhere,
+              orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+              skip: offset,
+              take,
+              select: deviationDiarySelect,
+            });
+            return records.map(record => mapDeviationDiaryRow(record, sbStommeAccess.canManageTeam));
+          },
+        });
+      }
+      if (inspectionWhere) {
+        sources.push({
+          count: () => prisma.sbStommeInspection.count({ where: inspectionWhere }),
+          read: async (offset, take) => {
+            const records = await prisma.sbStommeInspection.findMany({
+              where: inspectionWhere,
+              orderBy: [{ inspectionDate: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+              skip: offset,
+              take,
+              select: inspectionDiarySelect,
+            });
+            return records.map(record => mapInspectionDiaryRow(record, sbStommeAccess.canManageTeam));
+          },
+        });
+      }
+    }
 
     const [pageRows, totalCount] = await trace.measure("recordsPageQuery", () =>
       useZtcRecords
@@ -2935,25 +3029,8 @@ export async function getSiteDiaryRecordsPage(
             }).then((records) => records.map(mapZtcDiaryListRecord)),
             prisma.ztcRecords.count({ where }),
           ])
-        : deviationWhere && sbStommeAccess
-          ? readCombinedDiaryPage<SiteDiaryPageRow>(
-              { count: readWorkCount, read: readWorkRows },
-              {
-                count: () => prisma.sbStommeDeviation.count({ where: deviationWhere }),
-                read: async (offset, take) => {
-                  const records = await prisma.sbStommeDeviation.findMany({
-                    where: deviationWhere,
-                    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-                    skip: offset,
-                    take,
-                    select: deviationDiarySelect,
-                  });
-                  return records.map(record => mapDeviationDiaryRow(record, sbStommeAccess.canManageTeam));
-                },
-              },
-              skip,
-              pageSize,
-            )
+        : sbStommeAccess
+          ? readCombinedDiaryPage(sources, skip, pageSize)
           : Promise.all([readWorkRows(skip, pageSize), readWorkCount()]),
     );
     let rows: SiteDiaryPageRow[] = pageRows;
@@ -3034,7 +3111,10 @@ export async function getSiteDiaryMediaOnlyDays(
     const deviationWhere = sbStommeAccess
       ? buildDeviationDiaryWhere(siteId, sbStommeAccess.site.organizationId, options)
       : null;
-    const [photos, records, defaultRates, deviations] = await trace.measure(
+    const inspectionWhere = sbStommeAccess
+      ? buildInspectionDiaryWhere(siteId, sbStommeAccess.site.organizationId, options)
+      : null;
+    const [photos, records, defaultRates, deviations, inspections] = await trace.measure(
       "mediaOnlyDaysQuery",
       () =>
         Promise.all([
@@ -3076,6 +3156,7 @@ export async function getSiteDiaryMediaOnlyDays(
             ? loadZtcFilterRates(siteId)
             : Promise.resolve([]),
           deviationWhere ? prisma.sbStommeDeviation.findMany({ where: deviationWhere, select: { createdAt: true } }) : [],
+          inspectionWhere ? prisma.sbStommeInspection.findMany({ where: inspectionWhere, select: { inspectionDate: true } }) : [],
         ]),
     );
     const filteredRecords =
@@ -3094,6 +3175,9 @@ export async function getSiteDiaryMediaOnlyDays(
     });
     for (const { createdAt } of deviations) {
       recordDays.add(deviationDiaryDate(createdAt).toISOString().slice(0, 10));
+    }
+    for (const { inspectionDate } of inspections) {
+      recordDays.add(inspectionDate.toISOString().slice(0, 10));
     }
 
     const summariesByDay = new Map<
@@ -3289,20 +3373,27 @@ export async function getSitediaryRecordsBySiteIdForExcel(
     const sbStommeAccess = !useZtcRecords && options.sbStommeReview
       ? await requireSbStommeDiaryAccess(prisma, siteId, (await requireUser()).id, trace)
       : null;
-    const onlyDeviations = sbStommeAccess && compactFilterValue(options.workFilter) === deviationDiaryLabel;
+    const onlyRegisters = sbStommeAccess && !includesDiaryWorkRecords(options);
     const deviationWhere = sbStommeAccess
       ? buildDeviationDiaryWhere(siteId, sbStommeAccess.site.organizationId, options)
       : null;
-    const [records, deviations] = await trace.measure("recordsQuery", () => Promise.all([
+    const inspectionWhere = sbStommeAccess
+      ? buildInspectionDiaryWhere(siteId, sbStommeAccess.site.organizationId, options)
+      : null;
+    const [records, deviations, inspections] = await trace.measure("recordsQuery", () => Promise.all([
       useZtcRecords
         ? prisma.ztcRecords.findMany(query)
-        : onlyDeviations ? [] : prisma.sitediaryrecords.findMany({
+        : onlyRegisters ? [] : prisma.sitediaryrecords.findMany({
           ...query,
           where: sbStommeAccess ? { ...where, ...diaryRecordVisibility(sbStommeAccess.site.organizationId) } : where,
         }),
       deviationWhere ? prisma.sbStommeDeviation.findMany({
         where: deviationWhere,
         select: deviationDiarySelect,
+      }) : [],
+      inspectionWhere ? prisma.sbStommeInspection.findMany({
+        where: inspectionWhere,
+        select: inspectionDiarySelect,
       }) : [],
     ]));
     const defaultRates =
@@ -3377,8 +3468,11 @@ export async function getSitediaryRecordsBySiteIdForExcel(
       };
     });
 
-    const exportRows = deviations.length && sbStommeAccess
-      ? [...rows, ...deviations.map(record => mapDeviationDiaryRow(record, sbStommeAccess.canManageTeam))]
+    const exportRows = (deviations.length || inspections.length) && sbStommeAccess
+      ? [...rows,
+          ...deviations.map(record => mapDeviationDiaryRow(record, sbStommeAccess.canManageTeam)),
+          ...inspections.map(record => mapInspectionDiaryRow(record, sbStommeAccess.canManageTeam)),
+        ]
           .sort((a, b) => compareDiaryPageItems(b, a))
       : rows;
     trace.end({

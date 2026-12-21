@@ -41,6 +41,9 @@ jest.mock("@/server/actions/sbstomme-access", () => ({
 	setSbStommeMember: jest.fn(),
 	setSbStommeWorkerLanguage: jest.fn(),
 }));
+jest.mock("@/server/actions/sbstomme-inspections", () => ({
+	setSbStommeInspectionWorkers: jest.fn(),
+}));
 jest.mock("@/server/actions/sbstomme-deviations", () => ({
 	updateSbStommeDeviationSettings: jest.fn(),
 }));
@@ -171,6 +174,7 @@ it.each([
 					phone: "+37120000001",
 					approvedAt: null,
 					whatsappLanguage: "lv" as const,
+					canSubmitInspection: false,
 				},
 			],
 			users: [],

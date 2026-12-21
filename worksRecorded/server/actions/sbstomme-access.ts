@@ -89,6 +89,7 @@ export async function getSbStommeTeam(siteId: string) {
               approvedAt: true,
               approvedByUserId: true,
               whatsappLanguage: true,
+              canSubmitInspection: true,
             },
           },
         },
@@ -129,6 +130,9 @@ export async function getSbStommeTeam(siteId: string) {
               ? membership.approvedAt
               : null,
             whatsappLanguage: workerLanguage(membership?.whatsappLanguage),
+            canSubmitInspection: Boolean(
+              membership?.approvedAt && membership.approvedByUserId && membership.canSubmitInspection,
+            ),
           };
         }),
         users: users.map((user) => ({

@@ -127,6 +127,14 @@
 					"type": "string",
 					"__example__": "Konstatējot jebkuru defektu, obligāti pievieno vismaz vienu foto."
 				},
+				"photo_error": {
+					"type": "string",
+					"__example__": "Pievieno vismaz vienu defekta foto."
+				},
+				"show_photo_error": {
+					"type": "boolean",
+					"__example__": false
+				},
 				"review_label": {
 					"type": "string",
 					"__example__": "Pārbaudīt ievadi"
@@ -260,6 +268,11 @@
 								"max-uploaded-photos": 6
 							},
 							{
+								"type": "TextBody",
+								"text": "${data.photo_error}",
+								"visible": "${data.show_photo_error}"
+							},
+							{
 								"type": "Footer",
 								"label": "${data.review_label}",
 								"on-click-action": {
@@ -357,6 +370,14 @@
 			"terminal": true,
 			"success": true,
 			"data": {
+				"project_token": {
+					"type": "string",
+					"__example__": "project-token"
+				},
+				"report_number": {
+					"type": "string",
+					"__example__": "1"
+				},
 				"title": {
 					"type": "string",
 					"__example__": "Kontrole iesniegta"
@@ -382,7 +403,10 @@
 						"label": "${data.close_label}",
 						"on-click-action": {
 							"name": "complete",
-							"payload": {}
+							"payload": {
+								"project_token": "${data.project_token}",
+								"report_number": "${data.report_number}"
+							}
 						}
 					}
 				]

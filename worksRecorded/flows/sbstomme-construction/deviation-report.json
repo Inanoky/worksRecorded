@@ -97,21 +97,52 @@
 					"type": "string",
 					"__example__": "project-token"
 				},
+				"nonconformity_label": {
+					"type": "string",
+					"__example__": "Forma 2 neatbilstība"
+				},
+				"show_nonconformities": {
+					"type": "boolean",
+					"__example__": true
+				},
+				"nonconformity_options": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"id": { "type": "string" },
+							"title": { "type": "string" },
+							"description": { "type": "string" }
+						}
+					},
+					"__example__": [
+						{
+							"id": "nonconformity-example",
+							"title": "Bojāta paneļa mala",
+							"description": "Bojāta paneļa mala"
+						},
+						{
+							"id": "other",
+							"title": "Cita neatbilstība",
+							"description": "Cita neatbilstība"
+						}
+					]
+				},
 				"description_label": {
 					"type": "string",
-					"__example__": "Kas notika?"
+					"__example__": "Kas notika? *"
 				},
 				"fix_label": {
 					"type": "string",
-					"__example__": "Kā to novērst?"
+					"__example__": "Kā to novērst? *"
 				},
 				"cost_label": {
 					"type": "string",
-					"__example__": "Aptuvenās izmaksas"
+					"__example__": "Aptuvenās izmaksas *"
 				},
 				"amount_label": {
 					"type": "string",
-					"__example__": "Summa (SEK)"
+					"__example__": "Summa (SEK) *"
 				},
 				"photo_label": {
 					"type": "string",
@@ -124,6 +155,18 @@
 				"init_values": {
 					"type": "object",
 					"properties": {
+						"nonconformity_id": { "type": "string" },
+						"description": { "type": "string" },
+						"proposed_fix": { "type": "string" },
+						"cost_kind": { "type": "string" },
+						"amount": { "type": "string" }
+					},
+					"__example__": {}
+				},
+				"field_errors": {
+					"type": "object",
+					"properties": {
+						"nonconformity_id": { "type": "string" },
 						"description": { "type": "string" },
 						"proposed_fix": { "type": "string" },
 						"cost_kind": { "type": "string" },
@@ -180,19 +223,28 @@
 						"type": "Form",
 						"name": "deviation",
 						"init-values": "${data.init_values}",
+						"error-messages": "${data.field_errors}",
 						"children": [
+							{
+								"type": "Dropdown",
+								"name": "nonconformity_id",
+								"label": "${data.nonconformity_label}",
+								"data-source": "${data.nonconformity_options}",
+								"visible": "${data.show_nonconformities}",
+								"required": false
+							},
 							{
 								"type": "TextArea",
 								"name": "description",
 								"label": "${data.description_label}",
-								"required": true,
+								"required": false,
 								"max-length": 1000
 							},
 							{
 								"type": "TextArea",
 								"name": "proposed_fix",
 								"label": "${data.fix_label}",
-								"required": true,
+								"required": false,
 								"max-length": 1000
 							},
 							{
@@ -200,7 +252,7 @@
 								"name": "cost_kind",
 								"label": "${data.cost_label}",
 								"data-source": "${data.cost_options}",
-								"required": true
+								"required": false
 							},
 							{
 								"type": "TextInput",
@@ -208,7 +260,7 @@
 								"label": "${data.amount_label}",
 								"input-type": "text",
 								"visible": "`${form.cost_kind} == 'amount'`",
-								"required": "`${form.cost_kind} == 'amount'`",
+								"required": false,
 								"max-chars": 13
 							},
 							{
@@ -226,6 +278,7 @@
 								"on-click-action": {
 									"name": "data_exchange",
 									"payload": {
+										"nonconformity_id": "${form.nonconformity_id}",
 										"description": "${form.description}",
 										"proposed_fix": "${form.proposed_fix}",
 										"cost_kind": "${form.cost_kind}",
@@ -339,6 +392,7 @@
 						"on-click-action": {
 							"name": "data_exchange",
 							"payload": {
+								"nonconformity_id": "${screen.DEVIATION_FORM.form.nonconformity_id}",
 								"description": "${screen.DEVIATION_FORM.form.description}",
 								"proposed_fix": "${screen.DEVIATION_FORM.form.proposed_fix}",
 								"cost_kind": "${screen.DEVIATION_FORM.form.cost_kind}",
@@ -358,6 +412,14 @@
 			"terminal": true,
 			"success": true,
 			"data": {
+				"project_token": {
+					"type": "string",
+					"__example__": "project-token"
+				},
+				"report_number": {
+					"type": "string",
+					"__example__": "4"
+				},
 				"title": {
 					"type": "string",
 					"__example__": "Ziņojums iesniegts"
@@ -383,7 +445,10 @@
 						"label": "${data.close_label}",
 						"on-click-action": {
 							"name": "complete",
-							"payload": {}
+							"payload": {
+								"project_token": "${data.project_token}",
+								"report_number": "${data.report_number}"
+							}
 						}
 					}
 				]

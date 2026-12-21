@@ -24,6 +24,7 @@ import {
 import inspectionFlow from "./inspection-flow.json";
 import { deviationText } from "./deviation-copy";
 import deviationFlow from "./deviation-report.json";
+import { SB_STOMME_FORMA2_NONCONFORMITIES_KEY } from "./forma2-nonconformities";
 import { handleWorkFormEnvelope } from "./work-form-endpoint";
 import { issueWorkFormToken } from "./work-form-token";
 import flow from "./work-report.lv.json";
@@ -63,6 +64,9 @@ jest.mock("@/lib/utils/db", () => ({
     get sbStommeInspection() { return mockTx.sbStommeInspection; },
     get sbStommeDeviation() {
       return mockTx.sbStommeDeviation;
+    },
+    get analytics() {
+      return mockTx.analytics;
     },
     get sitediaryrecords() {
       return mockTx.sitediaryrecords;
@@ -444,6 +448,42 @@ function complete(
     },
   };
 }
+
+function completeReport(flowToken: string, reportNumber: string, projectToken: string) {
+  return {
+    type: "interactive",
+    interactive: {
+      type: "nfm_reply",
+      nfm_reply: {
+        response_json: JSON.stringify({
+          flow_token: flowToken,
+          report_number: reportNumber,
+          project_token: projectToken,
+        }),
+      },
+    },
+  };
+}
+
+it.each([
+  ["DEVIATION", deviationFlow],
+  ["INSPECTION", inspectionFlow],
+] as const)("only sends the report receipt payload from the saved screen (%s)", (prefix, definition) => {
+  const saved = definition.screens.find(({ id }) => id === `${prefix}_SAVED`);
+  const unavailable = definition.screens.find(({ id }) => id === `${prefix}_UNAVAILABLE`);
+  expect(saved?.layout.children.at(-1)).toMatchObject({
+    "on-click-action": {
+      name: "complete",
+      payload: {
+        project_token: "${data.project_token}",
+        report_number: "${data.report_number}",
+      },
+    },
+  });
+  expect(unavailable?.layout.children.at(-1)).toMatchObject({
+    "on-click-action": { name: "complete", payload: {} },
+  });
+});
 
 it.each([scope.siteId, null])(
   "opens the routing model's entry screen when one project is available (token site %s)",
@@ -1981,9 +2021,10 @@ it("answers the signed health check without a session and rejects unsigned reque
 it("keeps localized deviation input labels short and binds only supplied initial values", () => {
   for (const language of ["lv", "en", "ru"] as const) {
     const labels = [
-      deviationText(language, "description"),
-      deviationText(language, "fix"),
-      `${deviationText(language, "amountField")} (SEK)`,
+      `${deviationText(language, "description")} *`,
+      `${deviationText(language, "fix")} *`,
+      `${deviationText(language, "amountField")} (SEK) *`,
+      deviationText(language, "nonconformity"),
     ];
     for (const label of labels) expect(label.length).toBeLessThanOrEqual(20);
   }
@@ -1993,6 +2034,15 @@ it("keeps localized deviation input labels short and binds only supplied initial
     expect(form).toMatchObject({ "init-values": "${data.init_values}" });
     expect(screen?.data.init_values?.__example__).toEqual({});
   }
+  const form = deviationFlow.screens.find(({ id }) => id === "DEVIATION_FORM")?.layout.children.find(({ type }) => type === "Form");
+  expect(form).toMatchObject({
+    "error-messages": "${data.field_errors}",
+    children: expect.arrayContaining([
+      expect.objectContaining({ name: "description", required: false }),
+      expect.objectContaining({ name: "proposed_fix", required: false }),
+      expect.objectContaining({ name: "nonconformity_id", "data-source": "${data.nonconformity_options}" }),
+    ]),
+  });
 });
 
 it("opens the deviation form from the third button and saves the confirmed report once", async () => {
@@ -2013,6 +2063,23 @@ it("opens the deviation form from the third button and saves the confirmed repor
   };
   mockUploadPhotos.mockResolvedValue([storedPhoto]);
   mockTx.sbStommeDeviation.create.mockResolvedValue({ number: 7 });
+  const nonconformity = {
+    id: "00000000-0000-4000-8000-000000000001",
+    description: "Bojāta paneļa mala",
+    quantity: null,
+    unit: "gab",
+    pricing: { kind: "fixed", amount: null },
+    revision: 1,
+    createdAt: "2026-12-17T10:00:00.000Z",
+    updatedAt: "2026-12-17T10:00:00.000Z",
+    createdBy: "manager",
+    updatedBy: "manager",
+  };
+  const nonconformities = {
+    currentWeekProgress: {
+      [SB_STOMME_FORMA2_NONCONFORMITIES_KEY]: [nonconformity],
+    },
+  };
 
   const menu = await sendWorkerMessage({
     type: "text",
@@ -2060,6 +2127,13 @@ it("opens the deviation form from the third button and saves the confirmed repor
     { id: "second-site", name: "Otrs projekts", language: "lv" },
   ]);
   expect((await send({ action: "INIT" })).data.init_values).toEqual({});
+  const emptyForm = await send({
+    action: "data_exchange",
+    screen: project.screen,
+    data: { project_id: scope.siteId },
+  });
+  expect(emptyForm.data.show_nonconformities).toBe(false);
+  mockTx.analytics.findUnique.mockResolvedValue(nonconformities);
   const form = await send({
     action: "data_exchange",
     screen: project.screen,
@@ -2070,11 +2144,20 @@ it("opens the deviation form from the third button and saves the confirmed repor
     title: "Neatbilstības",
     init_values: {},
     show_error: false,
-    fix_label: "Kā to novērst?",
-    amount_label: "Summa (SEK)",
+    field_errors: {},
+    fix_label: "Kā to novērst? *",
+    amount_label: "Summa (SEK) *",
+    show_nonconformities: true,
+    nonconformity_options: expect.arrayContaining([
+      expect.objectContaining({ id: nonconformity.id, title: nonconformity.description }),
+    ]),
+  });
+  expect(mockTx.analytics.findUnique).toHaveBeenLastCalledWith({
+    where: { siteId: scope.siteId }, select: { currentWeekProgress: true },
   });
   const data = {
     project_token: form.data.project_token,
+    nonconformity_id: nonconformity.id,
     description: "Plaisa sienā",
     proposed_fix: "Pārbaudīt paneli",
     cost_kind: "amount",
@@ -2101,17 +2184,28 @@ it("opens the deviation form from the third button and saves the confirmed repor
     screen: "DEVIATION_FORM",
     data: {
       show_error: true,
-      init_values: { description: "Plaisa sienā", cost_kind: "amount" },
+      error_message: expect.any(String),
+      field_errors: expect.objectContaining({ proposed_fix: expect.any(String), amount: expect.any(String) }),
+      init_values: { description: "Plaisa sienā", cost_kind: "amount", nonconformity_id: nonconformity.id },
     },
   });
   expect(invalid.data.init_values).not.toHaveProperty("proposed_fix");
   expect(invalid.data.init_values).not.toHaveProperty("amount");
+  const foreign = await send({
+    action: "data_exchange",
+    screen: form.screen,
+    data: { ...data, nonconformity_id: "00000000-0000-4000-8000-000000000002" },
+  });
+  expect(foreign.data.field_errors).toMatchObject({ nonconformity_id: expect.any(String) });
+  expect(foreign.data.init_values).not.toHaveProperty("nonconformity_id");
+  expect((await send({ action: "data_exchange", screen: form.screen, data: { ...data, nonconformity_id: "other" } })).screen).toBe("DEVIATION_REVIEW");
   const review = await send({
     action: "data_exchange",
     screen: form.screen,
     data,
   });
   expect(review.screen).toBe("DEVIATION_REVIEW");
+  expect(review.data.summary).toContain(nonconformity.description);
   expect(mockTx.sbStommeDeviation.create).not.toHaveBeenCalled();
   const confirmed = {
     action: "data_exchange",
@@ -2123,11 +2217,17 @@ it("opens the deviation form from the third button and saves the confirmed repor
     data: { ...confirmed.data, amount: "1500" },
   });
   expect(tampered.screen).toBe("DEVIATION_UNAVAILABLE");
+  const tamperedSelection = await send({ ...confirmed, data: { ...confirmed.data, nonconformity_id: "other" } });
+  expect(tamperedSelection.screen).toBe("DEVIATION_UNAVAILABLE");
   mockAccess.mockResolvedValueOnce(null);
   expect((await send(confirmed)).screen).toBe("DEVIATION_UNAVAILABLE");
   expect(mockTx.sbStommeDeviation.create).not.toHaveBeenCalled();
   const receipt = await send(confirmed);
   expect(receipt.data.message).toBe("N-0007 · Atvērts");
+  expect(receipt.data).toMatchObject({
+    report_number: "7",
+    project_token: form.data.project_token,
+  });
   expect(mockTx.sbStommeDeviation.create).toHaveBeenCalledWith(
     expect.objectContaining({
       data: expect.objectContaining({
@@ -2135,6 +2235,8 @@ it("opens the deviation form from the third button and saves the confirmed repor
         organizationId: scope.organizationId,
         workerId: scope.workerId,
         description: "Plaisa sienā",
+        forma2NonconformityId: nonconformity.id,
+        forma2NonconformityDescription: nonconformity.description,
         estimatedCost: "12.50",
         currency: "SEK",
         reportedBy: "Testa Darbinieks",
@@ -2146,6 +2248,26 @@ it("opens the deviation form from the third button and saves the confirmed repor
   expect(await send(confirmed)).toEqual(receipt);
   expect(mockTx.sbStommeDeviation.create).toHaveBeenCalledTimes(1);
   expect(mockUploadPhotos).toHaveBeenCalledTimes(1);
+  if (!token) throw new Error("Missing deviation token");
+  const completion = completeReport(token, receipt.data.report_number, receipt.data.project_token);
+  const menuAfterCompletion = await sendWorkerMessage(completion);
+  expect(menuAfterCompletion).toMatchObject({
+    type: "button",
+    body: { text: "Paldies, neatbilstības ziņojums ir iesniegts. N-0007" },
+    action: {
+      buttons: [
+        { reply: { id: "sbstomme:new" } },
+        { reply: { id: "sbstomme:list" } },
+        { reply: { id: "sbstomme:deviation" } },
+      ],
+    },
+  });
+  expect(mockTx.sbStommeDeviation.findFirst).toHaveBeenLastCalledWith({
+    where: expect.objectContaining({
+      number: 7, workerId: scope.workerId, siteId: scope.siteId, organizationId: scope.organizationId,
+    }),
+    select: { number: true },
+  });
 });
 
 
@@ -2242,6 +2364,9 @@ it.each(["worker", "user"] as const)("accepts an inspection from a designated wo
       data: {
         show_error: true,
         message: "Pievieno vismaz vienu defekta foto.",
+        error_message: "Pievieno vismaz vienu defekta foto.",
+        photo_error: "Pievieno vismaz vienu defekta foto.",
+        show_photo_error: true,
         field_errors: { photos: "Pievieno vismaz vienu defekta foto." },
         init_values: {
           supplier: fields.supplier,
@@ -2254,6 +2379,15 @@ it.each(["worker", "user"] as const)("accepts an inspection from a designated wo
   }
   expect(mockTx.sbStommeInspection.create).not.toHaveBeenCalled();
   expect(mockUploadPhotos).not.toHaveBeenCalled();
+  const missingSupplierAndPhoto = await send({
+    action: "data_exchange",
+    screen: form.screen,
+    data: { ...fields, supplier: "", photos: [] },
+  });
+  expect(missingSupplierAndPhoto.data.field_errors).toMatchObject({
+    supplier: expect.any(String),
+    photos: "Pievieno vismaz vienu defekta foto.",
+  });
   expect((await send({ action: "data_exchange", screen: form.screen, data: { ...fields, problems: ["none"], photos: [] } })).screen).toBe("INSPECTION_REVIEW");
   const data = { ...fields, photos: [{ cdn_url: "https://mmg.whatsapp.net/test-photo", encryption_metadata: { encryption_key: "key", hmac_key: "hmac", iv: "iv", encrypted_hash: "encrypted", plaintext_hash: "plaintext" } }] };
   const review = await send({ action: "data_exchange", screen: form.screen, data });
@@ -2266,11 +2400,69 @@ it.each(["worker", "user"] as const)("accepts an inspection from a designated wo
   expect((await send(confirm)).screen).toBe("INSPECTION_UNAVAILABLE");
   expect(mockTx.sbStommeInspection.create).not.toHaveBeenCalled();
   const saved = await send(confirm);
-  expect(saved).toMatchObject({ screen: "INSPECTION_SAVED", data: { message: "PK-0004 · Gaida apstiprinājumu" } });
+  expect(saved).toMatchObject({
+    screen: "INSPECTION_SAVED",
+    data: {
+      message: "PK-0004 · Gaida apstiprinājumu",
+      report_number: "4",
+      project_token: form.data.project_token,
+    },
+  });
   expect(mockTx.sbStommeInspection.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ submittedByKind: kind, siteId: scope.siteId, organizationId: scope.organizationId, problems: ["damage"], photos: [storedPhoto.url] }) }));
   mockTx.sbStommeInspection.findFirst.mockResolvedValue({ number: 4 });
   expect(await send(confirm)).toEqual(saved);
   expect(mockTx.sbStommeInspection.create).toHaveBeenCalledTimes(1);
+  if (!token) throw new Error("Missing inspection token");
+  const completion = completeReport(token, saved.data.report_number, saved.data.project_token);
+  if (kind === "worker") {
+    const reply = await sendWorkerMessage(completion);
+    expect(reply).toMatchObject({
+      type: "list",
+      body: { text: "Paldies, pieņemšanas kontrole ir iesniegta. PK-0004" },
+      action: {
+        sections: [{
+          rows: expect.arrayContaining([
+            expect.objectContaining({ id: "sbstomme:inspection" }),
+            expect.objectContaining({ id: "sbstomme:deviation" }),
+          ]),
+        }],
+      },
+    });
+    mockTx.sbStommeProjectMember.findMany.mockResolvedValue([]);
+    expect(await sendWorkerMessage(completion)).toMatchObject({
+      type: "button",
+      action: { buttons: [
+        { reply: { id: "sbstomme:new" } },
+        { reply: { id: "sbstomme:list" } },
+        { reply: { id: "sbstomme:deviation" } },
+      ] },
+    });
+  } else {
+    const sender = jest.mocked(sendMetaGraphMessage);
+    const before = sender.mock.calls.length;
+    await runWithMetaReplyContext({ businessPhoneNumberId: "test-phone" }, () =>
+      handleSbStommeWhatsapp({
+        principal: { kind: "user", id: "manager" },
+        organizationId: scope.organizationId,
+        siteId: scope.siteId,
+        recipient: "37120000001",
+        workerAction: readWorkerMenuAction(completion),
+      }),
+    );
+    expect(sender.mock.calls).toHaveLength(before + 1);
+    expect(sender.mock.lastCall?.[0].body.interactive).toMatchObject({
+      type: "button",
+      body: { text: "Paldies, pieņemšanas kontrole ir iesniegta. PK-0004" },
+      action: { buttons: [{ reply: { id: "sbstomme:inspection" } }] },
+    });
+  }
+  expect(mockTx.sbStommeInspection.findFirst).toHaveBeenLastCalledWith({
+    where: expect.objectContaining({
+      number: 4, siteId: scope.siteId, organizationId: scope.organizationId,
+      submittedByKind: kind, submittedById: kind === "worker" ? scope.workerId : "manager",
+    }),
+    select: { number: true },
+  });
 });
 
 it("defers mandatory inspection field errors to the localized endpoint response", () => {
@@ -2282,6 +2474,7 @@ it("defers mandatory inspection field errors to the localized endpoint response"
       expect.objectContaining({ name: "supplier", required: false }),
       expect.objectContaining({ name: "inspection_date", required: false }),
       expect.objectContaining({ name: "problems", required: false }),
+      expect.objectContaining({ type: "TextBody", text: "${data.photo_error}", visible: "${data.show_photo_error}" }),
     ]),
   });
 });
@@ -2355,7 +2548,7 @@ it("preserves comments through preview, save, older clients and editing", async 
   }));
 });
 
-it("uses two time inputs and forwards their values to the endpoint", async () => {
+it("uses two quarter-hour dropdowns and forwards their values to the endpoint", async () => {
   const form = workScreen?.layout.children.find(({ type }) => type === "Form");
   if (!form || !("children" in form) || !form.children)
     throw new Error("Missing work report form");
@@ -2367,8 +2560,8 @@ it("uses two time inputs and forwards their values to the endpoint", async () =>
     },
   });
   expect(form.children).toEqual(expect.arrayContaining([
-    expect.objectContaining({ type: "TextInput", name: "start_time", "max-chars": 5 }),
-    expect.objectContaining({ type: "TextInput", name: "end_time", "max-chars": 5 }),
+    expect.objectContaining({ type: "Dropdown", name: "start_time", "data-source": "${data.time_options}" }),
+    expect.objectContaining({ type: "Dropdown", name: "end_time", "data-source": "${data.time_options}" }),
   ]));
   expect(form.children.at(-1)).toMatchObject({
     "on-click-action": {
@@ -2385,6 +2578,13 @@ it("uses two time inputs and forwards their values to the endpoint", async () =>
     endTime: "Beigu laiks *",
   });
   expect(result.data.field_errors).toEqual({});
+  expect(result.data.time_options).toHaveLength(96);
+  expect(result.data.time_options.slice(40, 43)).toEqual([
+    { id: "10:00", title: "10:00" },
+    { id: "10:15", title: "10:15" },
+    { id: "10:30", title: "10:30" },
+  ]);
+  expect(result.data.time_options.at(-1)).toEqual({ id: "23:45", title: "23:45" });
   expect(result.data.init_values).not.toHaveProperty("start_time");
   expect(result.data.init_values).not.toHaveProperty("end_time");
 });
@@ -2404,17 +2604,22 @@ it.each([
   expect(result.screen).toBe("WORK_REPORT");
   expect(result.data.show_error).toBe(true);
   expect(Object.keys(result.data.field_errors)).toEqual(fields);
-  if (start_time) expect(result.data.init_values.start_time).toBe(start_time);
-  if (end_time) expect(result.data.init_values.end_time).toBe(end_time);
+  for (const [field, value] of Object.entries({ start_time, end_time })) {
+    if (/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(value)) {
+      expect(result.data.init_values[field]).toBe(value);
+    } else {
+      expect(result.data.init_values).not.toHaveProperty(field);
+    }
+  }
   expect(mockTx.sitediaryrecords.create).not.toHaveBeenCalled();
 });
 
 it("preserves the time range for a legacy edit with the same duration", async () => {
   const entries = captureDiary();
   const report = await startReport();
-  const range = { time_input: "range", start_time: "7:30", end_time: "11:00" };
+  const range = { time_input: "range", start_time: "7:31", end_time: "11:01" };
   const preview = await report.submit(range);
-  expect(preview.data.date_and_time).toBe("2026-12-14 · 07:30–11:00 · 3 h 30 min");
+  expect(preview.data.date_and_time).toBe("2026-12-14 · 07:31–11:01 · 3 h 30 min");
   await report.confirm(preview.data.confirmation, range);
 
   const openEdit = async () => {
@@ -2423,13 +2628,19 @@ it("preserves the time range for a legacy edit with the same duration", async ()
     return startReport(token);
   };
   const edit = await openEdit();
+  expect(edit.result.data.time_options).toHaveLength(98);
+  expect(edit.result.data.time_options).toEqual(expect.arrayContaining([
+    { id: "07:31", title: "07:31" },
+    { id: "11:01", title: "11:01" },
+  ]));
+  expect(edit.result.data.init_values).toMatchObject({ start_time: "07:31", end_time: "11:01" });
   const legacy = { duration_choice: "210" };
   const oldPreview = await edit.submit(legacy);
   expect(oldPreview.data.date_and_time).toBe(preview.data.date_and_time);
   await edit.confirm(oldPreview.data.confirmation, legacy);
   expect(entries[0]).toMatchObject({
     TimeInvolved: 3.5,
-    evalMetadata: { sbStommeWorkForm: { timeRange: { start: "07:30", end: "11:00" } } },
+    evalMetadata: { sbStommeWorkForm: { timeRange: { start: "07:31", end: "11:01" } } },
   });
   const changed = await openEdit();
   const shorter = { duration_choice: "120" };

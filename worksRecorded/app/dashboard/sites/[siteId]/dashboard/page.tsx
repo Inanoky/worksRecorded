@@ -20,6 +20,7 @@ import { buildDefaultConstructionDiaryConfig } from "@/flows/default-constructio
 import { hasInlineDiaryPhotos } from "@/flows/default-construction/lib/diary-photos";
 import { SbStommeDiary } from "@/flows/sbstomme-construction/frontend";
 import { SbStommeTeamLink } from "@/flows/sbstomme-construction/SbStommeTeamLink";
+import { inspectionQuery } from "@/flows/sbstomme-construction/register-query";
 import type { ManagerRole } from "@/flows/sbstomme-construction/permissions";
 import {
 	canOpenLocalDiaryPreview,
@@ -234,11 +235,15 @@ const RetainedSbStommeMainDiary = withRetainedProjectPage(
 		organizationLanguage,
 		sbStommeRole,
 		initialDeviationStatus,
+		initialInspectionStatus,
+		initialInspectionWeek,
 	}: DashboardPageProps & {
 		siteId: string;
 		organizationLanguage: string;
 		sbStommeRole?: ManagerRole;
 		initialDeviationStatus?: "all" | "open" | "resolved";
+		initialInspectionStatus?: "all" | "pending" | "approved";
+		initialInspectionWeek?: string;
 	}) => (
 		<>
 			<div className="flex flex-wrap items-center justify-end gap-4 px-2 pt-4 sm:px-4">
@@ -261,6 +266,8 @@ const RetainedSbStommeMainDiary = withRetainedProjectPage(
 				sbStommeReview
 				sbStommeRole={sbStommeRole}
 				initialDeviationStatus={initialDeviationStatus}
+				initialInspectionStatus={initialInspectionStatus}
+				initialInspectionWeek={initialInspectionWeek}
 				organizationLanguage={organizationLanguage}
 			/>
 		</>
@@ -301,14 +308,22 @@ export default async function ProjectDashboard(
 	const context = await getWorkspaceRouteContext(siteId);
 	const { descriptor, organizationLanguage } = context;
 	if (descriptor.flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION) {
-		const filter = (await props.searchParams)?.neatbilstibas;
+		const search = await props.searchParams;
+		const filter = search?.neatbilstibas;
 		const initialDeviationStatus = filter === "all" || filter === "open" || filter === "resolved" ? filter : undefined;
+		const inspectionFilter = search?.pienemsanas;
+		const initialInspectionStatus = inspectionFilter === "all" || inspectionFilter === "pending" || inspectionFilter === "approved" ? inspectionFilter : undefined;
+		const initialInspectionWeek = initialInspectionStatus && typeof search?.week === "string"
+			? inspectionQuery({ week: search.week }).week
+			: undefined;
 		return RetainedSbStommeMainDiary({
 			...props,
 			siteId,
 			organizationLanguage,
 			sbStommeRole: descriptor.sbStommeRole,
 			initialDeviationStatus,
+			initialInspectionStatus,
+			initialInspectionWeek,
 		});
 	}
 	const previewHost = await getLocalSbStommePreviewHost(descriptor);

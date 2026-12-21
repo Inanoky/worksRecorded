@@ -13,7 +13,11 @@ import { getSiteManagerPhotoSavingAcknowledgement } from "@/flows/default-constr
 import { handleWorkerRoute } from "@/flows/default-production/backend";
 import { handleDefaultProductionQualityRoute } from "@/flows/default-production/backend/whatsapp-quality";
 import { handleDefaultProductionWorkerRoute } from "@/flows/default-production/backend/whatsapp-worker";
-import { handleSbStommeWhatsapp, tryOpenManagerInspection } from "@/flows/sbstomme-construction/backend";
+import {
+	handleSbStommeReportCompletion,
+	handleSbStommeWhatsapp,
+	tryOpenManagerInspection,
+} from "@/flows/sbstomme-construction/backend";
 import { INSPECTION_TOKEN_PREFIX } from "@/flows/sbstomme-construction/inspection-session";
 import { SB_STOMME_DEVIATION_TOKEN_PREFIX } from "@/flows/sbstomme-construction/deviation-form-config";
 import {
@@ -1089,6 +1093,19 @@ async function runResolvedWhatsappRoutingForMeta(args: {
 
 		if (args.workerAction?.kind === "inspection" && resolved.user && await tryOpenManagerInspection(resolved.user, resolved.replyTarget)) {
 			routeOutcome = "sbstomme_inspection_manager";
+			return;
+		}
+		if (
+			args.workerAction?.kind === "reportComplete" &&
+			resolved.user &&
+			await handleSbStommeReportCompletion({
+				principal: { kind: "user", id: resolved.user.id },
+				organizationId: resolved.user.organizationId,
+				recipient: resolved.replyTarget,
+				action: args.workerAction,
+			})
+		) {
+			routeOutcome = "sbstomme_report_completion_manager";
 			return;
 		}
 

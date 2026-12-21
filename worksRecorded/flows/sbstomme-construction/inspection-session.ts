@@ -57,7 +57,7 @@ export function issueInspectionSession(
 	);
 }
 
-export function readInspectionSession(
+export function verifyInspectionSession(
 	token: unknown,
 	config: InspectionConfig,
 ) {
@@ -76,11 +76,38 @@ export function readInspectionSession(
 	)
 		return null;
 	try {
-		const parsed = session.parse(
+		return session.parse(
 			JSON.parse(Buffer.from(message, "base64url").toString("utf8")),
 		);
-		return parsed.expiresAt > Date.now() ? parsed : null;
 	} catch {
 		return null;
 	}
+}
+
+export function readInspectionSession(
+	token: unknown,
+	config: InspectionConfig,
+) {
+	const parsed = verifyInspectionSession(token, config);
+	return parsed && parsed.expiresAt > Date.now() ? parsed : null;
+}
+
+export function getSelectedInspectionSession(
+	root: InspectionSession,
+	token: unknown,
+	config: InspectionConfig,
+) {
+	const selected = verifyInspectionSession(token, config);
+	if (
+		!selected?.siteId ||
+		selected.nonce !== root.nonce ||
+		selected.expiresAt !== root.expiresAt ||
+		selected.organizationId !== root.organizationId ||
+		selected.principal.id !== root.principal.id ||
+		selected.principal.kind !== root.principal.kind ||
+		(root.siteId && selected.siteId !== root.siteId)
+	) {
+		return null;
+	}
+	return { ...selected, siteId: selected.siteId };
 }

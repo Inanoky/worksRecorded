@@ -1236,6 +1236,8 @@ model SbStommeDeviation {
   reportedBy     String
   description    String
   proposedFix    String
+  forma2NonconformityId String? @db.Uuid
+  forma2NonconformityDescription String?
   estimatedCost  Decimal? @db.Decimal(12, 2)
   currency       String
   photos         String[] @default([])

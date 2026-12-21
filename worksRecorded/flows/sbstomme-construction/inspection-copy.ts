@@ -1,7 +1,9 @@
 import type { WorkerLanguage } from "./whatsapp-language";
 
+export const inspectionDiaryLabel = "Pieņemšanas kontrole";
+
 const messages = {
-	title: ["Pieņemšanas kontrole", "Acceptance check", "Приёмочный контроль"],
+	title: [inspectionDiaryLabel, "Acceptance check", "Приёмочный контроль"],
 	start: ["Atvērt kontroli", "Open inspection", "Открыть проверку"],
 	invite: [
 		"Norādi piegādātāju vai darbu izpildītāju un pārbaudes rezultātu.",
@@ -30,9 +32,19 @@ const messages = {
 		"Attach at least one photo of the defect.",
 		"Приложите хотя бы одно фото дефекта.",
 	],
+	invalidPhotos: [
+		"Neizdevās nolasīt fotoattēlus. Pievieno tos vēlreiz.",
+		"Could not read the photos. Attach them again.",
+		"Не удалось прочитать фотографии. Добавьте их ещё раз.",
+	],
 	review: ["Pārbaudīt ievadi", "Review inspection", "Проверить данные"],
 	save: ["Iesniegt kontroli", "Submit inspection", "Отправить проверку"],
 	saved: ["Kontrole iesniegta", "Inspection submitted", "Проверка отправлена"],
+	submitted: [
+		"Paldies, pieņemšanas kontrole ir iesniegta.",
+		"Thank you, your acceptance check has been submitted.",
+		"Спасибо, приёмочный контроль отправлен.",
+	],
 	pending: [
 		"Gaida apstiprinājumu",
 		"Awaiting approval",

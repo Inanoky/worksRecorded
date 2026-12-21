@@ -83,17 +83,21 @@ jest.mock("@/components/sitediary/SiteDiaryList", () => ({
     sbStommeReview,
     sbStommeRole,
     initialDeviationStatus,
+    initialInspectionStatus,
+    initialInspectionWeek,
   }: {
     siteId: string;
     showRecordIds: boolean;
     sbStommeReview?: boolean;
     sbStommeRole?: WorkspaceDescriptor["sbStommeRole"];
     initialDeviationStatus?: string;
+    initialInspectionStatus?: string;
+    initialInspectionWeek?: string;
   }) {
     const [filtered, setFiltered] = useState(false);
     return (
       <>
-        <h1 data-manager-role={sbStommeRole} data-deviation-status={initialDeviationStatus}>Standarta žurnāls {siteId}</h1>
+        <h1 data-manager-role={sbStommeRole} data-deviation-status={initialDeviationStatus} data-inspection-status={initialInspectionStatus} data-inspection-week={initialInspectionWeek}>Standarta žurnāls {siteId}</h1>
         <button
           type="button"
           aria-pressed={filtered}
@@ -225,6 +229,16 @@ it("keeps the team link hidden for read-only access to the project diary", async
 it("opens the nonconformity filter in the retained diary from a legacy link", async () => {
   render(await ProjectDashboard({ params: Promise.resolve({ siteId: "a" }), searchParams: Promise.resolve({ neatbilstibas: "open" }) }));
   expect(screen.getByRole("heading", { name: "Standarta žurnāls a" })).toHaveAttribute("data-deviation-status", "open");
+});
+
+it("opens the acceptance status and week in the retained diary from a legacy link", async () => {
+  render(await ProjectDashboard({
+    params: Promise.resolve({ siteId: "a" }),
+    searchParams: Promise.resolve({ pienemsanas: "pending", week: "2026-12-17" }),
+  }));
+  const diary = screen.getByRole("heading", { name: "Standarta žurnāls a" });
+  expect(diary).toHaveAttribute("data-inspection-status", "pending");
+  expect(diary).toHaveAttribute("data-inspection-week", "2026-12-14");
 });
 
 function Navigator({
@@ -374,15 +388,10 @@ it("opens and retains the standard diary as the main view and keeps the SB Stomm
   }
 });
 
-it("switches to the report and inspection shells immediately and restores loaded data without another route request", async () => {
+it("switches to the report shell immediately and keeps acceptance checks in the main diary", async () => {
   const requests: string[] = [];
   const people = Promise.withResolvers<ReportPerson[]>();
   jest.mocked(readReportPeople).mockReturnValueOnce(people.promise);
-  const inspections =
-    Promise.withResolvers<
-      Awaited<ReturnType<typeof getSbStommeInspectionPage>>
-    >();
-  jest.mocked(getSbStommeInspectionPage).mockReturnValue(inspections.promise);
   const dashboards = new Map<string, ReactNode>([
     ["a", await ProjectDashboard({ params: Promise.resolve({ siteId: "a" }) })],
   ]);
@@ -410,6 +419,7 @@ it("switches to the report and inspection shells immediately and restores loaded
     await screen.findByRole("heading", { name: "Standarta žurnāls a" });
     expect(screen.queryByRole("link", { name: "Novirzes" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Neatbilstības" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Pieņemšanas kontrole" })).not.toBeInTheDocument();
     const clickLink = (name: string) => {
       act(() => {
         fireEvent.click(screen.getByRole("link", { name }));
@@ -433,63 +443,12 @@ it("switches to the report and inspection shells immediately and restores loaded
       await screen.findByRole("checkbox", { name: "Anna Testa" }),
     ).toBeChecked();
 
-    clickLink("Pieņemšanas kontrole");
-    expect(
-      screen.getByRole("heading", { name: "Pieņemšanas kontrole" }),
-    ).toBeVisible();
-    expect(screen.getByLabelText("Pārskata nedēļa")).toBeVisible();
-    expect(
-      screen.getByRole("status", { name: "Ielādē pieņemšanas kontroli…" }),
-    ).toBeVisible();
-    await act(async () =>
-      inspections.resolve({
-        projectName: "MyOrg A",
-        role: "project_manager",
-        count: 0,
-        page: 1,
-        lastPage: 1,
-        workers: [],
-        reports: [],
-      }),
-    );
-    expect(
-      await screen.findByText("Šajā nedēļā nav atbilstošu pārbaužu."),
-    ).toBeVisible();
-
+    fireEvent.click(screen.getByRole("button", { name: "Atvērt A" }));
+    expect(await screen.findByRole("heading", { name: "Standarta žurnāls a" })).toBeVisible();
     clickLink("Atskaites");
     expect(screen.getByRole("checkbox", { name: "Anna Testa" })).toBeChecked();
     expect(readReportPeople).toHaveBeenCalledTimes(1);
-    clickLink("Pieņemšanas kontrole");
-    expect(
-      screen.getByText("Šajā nedēļā nav atbilstošu pārbaužu."),
-    ).toBeVisible();
-    expect(getSbStommeInspectionPage).toHaveBeenCalledTimes(1);
-
-    jest.mocked(getSbStommeInspectionPage).mockResolvedValueOnce({
-      projectName: "MyOrg A",
-      role: "project_manager",
-      count: 0,
-      page: 1,
-      lastPage: 1,
-      workers: [],
-      reports: [],
-    });
-    clickLink("Apstiprinātas");
-    expect(screen.getByRole("link", { name: "Apstiprinātas" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    expect(
-      screen.getByRole("status", { name: "Ielādē pieņemšanas kontroli…" }),
-    ).toBeVisible();
-    await screen.findByText("Šajā nedēļā nav atbilstošu pārbaužu.");
-    expect(getSbStommeInspectionPage).toHaveBeenLastCalledWith(
-      "a",
-      expect.objectContaining({ status: "approved", page: 1 }),
-    );
-    clickLink("Atskaites");
-    expect(screen.getByRole("checkbox", { name: "Anna Testa" })).toBeChecked();
-    expect(readReportPeople).toHaveBeenCalledTimes(1);
+    expect(getSbStommeInspectionPage).not.toHaveBeenCalled();
     expect(document.title).toBe("WorksRecorded");
     expect(mockRouter.push).not.toHaveBeenCalled();
     expect(requests).toEqual(["route /dashboard/sites/a/dashboard"]);

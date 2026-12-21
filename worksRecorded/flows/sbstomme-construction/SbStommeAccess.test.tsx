@@ -6,6 +6,7 @@ import {
   setSbStommeMember,
   setSbStommeWorkerLanguage,
 } from "@/server/actions/sbstomme-access";
+import { setSbStommeInspectionWorkers } from "@/server/actions/sbstomme-inspections";
 import { projectPermissions } from "./permissions";
 import { SbStommeAccess } from "./SbStommeAccess";
 import {
@@ -17,6 +18,9 @@ jest.mock("@/server/actions/sbstomme-access", () => ({
   getSbStommeTeam: jest.fn(),
   setSbStommeMember: jest.fn(),
   setSbStommeWorkerLanguage: jest.fn(),
+}));
+jest.mock("@/server/actions/sbstomme-inspections", () => ({
+  setSbStommeInspectionWorkers: jest.fn(),
 }));
 
 const actor = {
@@ -34,6 +38,7 @@ const team = {
       phone: "+37120000001",
       approvedAt: null,
       whatsappLanguage: "lv" as const,
+      canSubmitInspection: false,
     },
   ],
   users: [
@@ -50,6 +55,23 @@ const team = {
 beforeEach(() => {
   jest.resetAllMocks();
   jest.mocked(getSbStommeTeam).mockResolvedValue(team);
+});
+
+it("assigns acceptance inspection workers in the project's team settings", async () => {
+  const worker = { ...team.workers[0], approvedAt: new Date() };
+  jest.mocked(getSbStommeTeam).mockResolvedValue({ ...team, workers: [worker] });
+  jest.mocked(setSbStommeInspectionWorkers).mockImplementationOnce(async () => {
+    jest.mocked(getSbStommeTeam).mockResolvedValue({ ...team, workers: [{ ...worker, canSubmitInspection: true }] });
+  });
+  render(<SbStommeAccess siteId="pilot" inSettings />);
+  fireEvent.click(await screen.findByText("Pieņemšanas kontrole (0/2)"));
+  fireEvent.change(screen.getByLabelText("1. darbinieks"), { target: { value: worker.id } });
+  fireEvent.click(screen.getByRole("button", { name: "Saglabāt norīkojumu" }));
+  await waitFor(() => expect(setSbStommeInspectionWorkers).toHaveBeenCalledTimes(1));
+  const [siteId, input] = jest.mocked(setSbStommeInspectionWorkers).mock.calls[0];
+  expect(siteId).toBe("pilot");
+  expect(input.getAll("inspector")).toEqual([worker.id, ""]);
+  expect(await screen.findByText("Pieņemšanas kontrole (1/2)")).toBeVisible();
 });
 
 it("loads the roster when the retained settings view is opened and refreshes it when revisited", async () => {

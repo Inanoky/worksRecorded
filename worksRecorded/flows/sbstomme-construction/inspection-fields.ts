@@ -92,3 +92,11 @@ export function inspectionWeek(value: unknown) {
 export function inspectionNumber(number: number) {
 	return `PK-${String(number).padStart(4, "0")}`;
 }
+
+export function parseInspectionNumber(value: string) {
+	const match = /^PK-(\d{1,10})$/i.exec(value.trim());
+	const number = Number(match?.[1]);
+	return Number.isInteger(number) && number > 0 && number <= 2_147_483_647
+		? number
+		: null;
+}

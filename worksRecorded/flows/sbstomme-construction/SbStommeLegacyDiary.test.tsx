@@ -4,6 +4,8 @@ import constructionConfig from "@/components/sitediary/configs/defaultConfig.jso
 import { saveSbStommeForma2AdditionalWork } from "@/flows/default-construction/backend/forma2-analytics-actions";
 import { FORMA2_CHANGED } from "@/flows/default-construction/frontend/forma2-client-refresh";
 import { resolveSbStommeDeviation } from "@/server/actions/sbstomme-deviations";
+import { reviewSbStommeInspection } from "@/server/actions/sbstomme-inspections";
+import { SbStommeInspectionDiaryActions } from "./SbStommeInspectionDiaryActions";
 import {
   approveSbStommeDiaryEntry,
   getSbStommeDiaryEditor,
@@ -30,6 +32,7 @@ jest.mock("@/flows/default-construction/backend/forma2-analytics-actions", () =>
 }));
 jest.mock("@/flows/ztc-production/backend/actions", () => ({}));
 jest.mock("@/server/actions/sbstomme-deviations", () => ({ resolveSbStommeDeviation: jest.fn() }));
+jest.mock("@/server/actions/sbstomme-inspections", () => ({ reviewSbStommeInspection: jest.fn() }));
 jest.mock("xlsx", () => ({
   utils: {
     json_to_sheet: jest.fn(),
@@ -135,6 +138,139 @@ it("exports the filtered nonconformity with its readable number and report field
   const [exportRows] = jest.mocked(utils.json_to_sheet).mock.calls[0];
   expect(exportRows).toMatchObject([{ ID: "N-0007", Works: "Neatbilstības", "Neatbilstības statuss": "Atvērta", "Iespējamais risinājums": "Salabot paneli", "Aptuvenās izmaksas": 125 }]);
   expect(exportRows[0]).not.toHaveProperty("sbStommeDeviation");
+});
+
+const inspectionReport = {
+  id: "inspection-12",
+  number: 12,
+  inspectionDate: new Date("2026-12-17T00:00:00Z"),
+  createdAt: new Date("2026-12-19T10:00:00Z"),
+  updatedAt: new Date("2026-12-19T10:00:00Z"),
+  supplier: "Piegādātājs A",
+  submittedBy: "Anna Testa",
+  problems: ["damage"],
+  description: "Bojāta paneļa mala",
+  approvedAt: null,
+  photos: ["https://utfs.io/f/first-inspection", "https://utfs.io/f/second-inspection"],
+  canReview: true,
+};
+
+const inspectionDiaryRow = {
+  id: "inspection:inspection-12",
+  Date: inspectionReport.inspectionDate,
+  createdAt: inspectionReport.createdAt,
+  Works: "Pieņemšanas kontrole",
+  Comments: "Piegādātājs A · Bojājumi\nBojāta paneļa mala",
+  createdBy: inspectionReport.submittedBy,
+  Photos: inspectionReport.photos,
+  sbStommeInspection: inspectionReport,
+};
+
+it.each(["desktop", "mobile"] as const)("shows acceptance inspections in the journal and approves a corrected report from the %s row", async (layout) => {
+  mockPage.mockResolvedValue({ rows: [inspectionDiaryRow, { id: "work-record", Date: inspectionReport.inspectionDate, Works: "Betonēšana" }], totalCount: 2, totalPages: 1, page: 1 });
+  const updated = { ...inspectionDiaryRow, Comments: "Piegādātājs B · Bojājumi\nBojāta paneļa mala", sbStommeInspection: { ...inspectionReport, supplier: "Piegādātājs B", approvedAt: new Date("2026-12-20T10:00:00Z"), updatedAt: new Date("2026-12-20T10:00:00Z") } };
+  jest.mocked(reviewSbStommeInspection).mockResolvedValue({ ok: true, row: updated } as never);
+  render(<SiteDiaryList siteId="myorg-project" showRecordIds sbStommeReview sbStommeRole="foreman" bisEnabled={false} organizationLanguage="lv" />);
+  const table = await screen.findByRole("table");
+  const row = within(table).getByRole("row", { name: /Pieņemšanas kontrole/ });
+  expect(within(row).getByText("PK-0012")).toBeVisible();
+  expect(within(row).getByText(/Piegādātājs A/)).toBeVisible();
+  expect(within(row).queryByRole("checkbox")).not.toBeInTheDocument();
+  expect(within(row).queryByRole("button", { name: "Ieraksta darbības" })).not.toBeInTheDocument();
+  const actions = await screen.findAllByRole("button", { name: "Skatīt pieņemšanas kontroli" });
+  const action = actions.find(button => table.contains(button) === (layout === "desktop"));
+  if (!action) throw new Error("Missing inspection action");
+  const before = mockPage.mock.calls.length;
+  fireEvent.click(action);
+  const dialog = within(screen.getByRole("dialog", { name: /Pieņemšanas kontrole PK-0012/ }));
+  expect(dialog.getByText("Bojājumi")).toBeVisible();
+  expect(dialog.getByRole("button", { name: "Foto 1" })).toBeVisible();
+  fireEvent.change(dialog.getByLabelText("Piegādātājs"), { target: { value: "Piegādātājs B" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Saglabāt un apstiprināt" }));
+  await waitFor(() => expect(reviewSbStommeInspection).toHaveBeenCalledTimes(1));
+  const [siteId, id, revision, input] = jest.mocked(reviewSbStommeInspection).mock.calls[0];
+  expect([siteId, id, revision]).toEqual(["myorg-project", inspectionReport.id, inspectionReport.updatedAt.toISOString()]);
+  expect(input.get("supplier")).toBe("Piegādātājs B");
+  expect(input.get("intent")).toBe("approve");
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(within(row).getByText("Apstiprināta")).toBeVisible();
+  expect(within(row).getByText(/Piegādātājs B/)).toBeVisible();
+  expect(mockPage).toHaveBeenCalledTimes(before);
+});
+
+it("filters pending acceptance inspections and lets read-only users view their photos", async () => {
+  const photos = Array.from({ length: 10 }, (_, index) => `https://utfs.io/f/inspection-${index + 1}`);
+  mockPage.mockResolvedValue({ rows: [{ ...inspectionDiaryRow, Photos: photos, sbStommeInspection: { ...inspectionReport, photos, canReview: false } }], totalCount: 1, totalPages: 1, page: 1 });
+  render(<SiteDiaryList siteId="myorg-project" showRecordIds sbStommeReview initialInspectionStatus="pending" bisEnabled={false} organizationLanguage="lv" />);
+  const table = await screen.findByRole("table");
+  expect(mockPage).toHaveBeenCalledWith("myorg-project", expect.objectContaining({ workFilter: "Pieņemšanas kontrole", sbStommeInspectionStatus: "pending" }));
+  expect(screen.getByRole("combobox", { name: "Pārbaudes statuss" })).toHaveTextContent("Gaida apstiprinājumu");
+  fireEvent.click(await within(table).findByRole("button", { name: "Skatīt pieņemšanas kontroli" }));
+  const dialog = within(screen.getByRole("dialog", { name: /Pieņemšanas kontrole PK-0012/ }));
+  expect(dialog.queryByRole("button", { name: "Saglabāt un apstiprināt" })).not.toBeInTheDocument();
+  fireEvent.click(dialog.getByRole("button", { name: "Foto 10" }));
+  const photoDialog = within(screen.getByRole("dialog", { name: "Pārbaudes foto" }));
+  expect(photoDialog.getByRole("img")).toHaveAttribute("src", photos[9]);
+  fireEvent.click(photoDialog.getByRole("button", { name: "Iepriekšējais foto" }));
+  expect(photoDialog.getByRole("img")).toHaveAttribute("src", photos[8]);
+  expect(reviewSbStommeInspection).not.toHaveBeenCalled();
+});
+
+it("keeps the approved weekly XLSX and exports the filtered acceptance inspection fields from the diary", async () => {
+  const row = { ...inspectionDiaryRow, sbStommeInspection: { ...inspectionReport, approvedAt: new Date("2026-12-19T10:00:00Z") } };
+  mockPage.mockResolvedValue({ rows: [row], totalCount: 1, totalPages: 1, page: 1 });
+  mockExcelRecords.mockResolvedValue([row]);
+  render(<SiteDiaryList siteId="myorg-project" showRecordIds sbStommeReview sbStommeRole="foreman" initialInspectionStatus="approved" initialInspectionWeek="2026-12-14" bisEnabled={false} organizationLanguage="lv" />);
+  await screen.findByRole("table");
+  expect(screen.getByRole("link", { name: "Apstiprinātās XLSX" })).toHaveAttribute("href", "/api/sites/myorg-project/inspections/export?week=2026-12-14");
+  expect(mockPage).toHaveBeenCalledWith("myorg-project", expect.objectContaining({ dateFrom: "2026-12-14", dateTo: "2026-12-20", sbStommeInspectionStatus: "approved" }));
+  fireEvent.click(screen.getByRole("button", { name: "Eksportēt uz Excel" }));
+  await waitFor(() => expect(writeFile).toHaveBeenCalledTimes(1));
+  expect(mockExcelRecords).toHaveBeenCalledWith("myorg-project", expect.objectContaining({ workFilter: "Pieņemšanas kontrole", sbStommeInspectionStatus: "approved" }));
+  const [exportRows] = jest.mocked(utils.json_to_sheet).mock.calls[0];
+  expect(exportRows).toMatchObject([{ ID: "PK-0012", Piegādātājs: inspectionReport.supplier, "Pārbaudes rezultāts": "Bojājumi", "Pārbaudes statuss": "Apstiprināta", "Foto saites": inspectionReport.photos.join("\n") }]);
+  expect(exportRows[0]).not.toHaveProperty("sbStommeInspection");
+});
+
+it("uploads an acceptance photo inside the journal dialog and refreshes the report without navigation", async () => {
+  mockPage.mockResolvedValue({ rows: [inspectionDiaryRow], totalCount: 1, totalPages: 1, page: 1 });
+  const updated = { ...inspectionDiaryRow, sbStommeInspection: { ...inspectionReport, photos: [...inspectionReport.photos, "https://utfs.io/f/third-inspection"], updatedAt: new Date("2026-12-20T10:00:00Z") } };
+  const originalFetch = global.fetch;
+  const fetchMock = jest.fn(async () => ({ ok: true, json: async () => JSON.parse(JSON.stringify({ ok: true, row: updated })) }));
+  global.fetch = fetchMock as never;
+  try {
+    render(<SiteDiaryList siteId="myorg-project" showRecordIds sbStommeReview sbStommeRole="foreman" bisEnabled={false} organizationLanguage="lv" />);
+    const table = await screen.findByRole("table");
+    fireEvent.click(await within(table).findByRole("button", { name: "Skatīt pieņemšanas kontroli" }));
+    const dialog = within(screen.getByRole("dialog", { name: /Pieņemšanas kontrole PK-0012/ }));
+    const file = new File(["photo"], "inspection.png", { type: "image/png" });
+    fireEvent.change(dialog.getByLabelText("Pievienot foto (līdz 3 MB)"), { target: { files: [file] } });
+    const before = mockPage.mock.calls.length;
+    fireEvent.submit(dialog.getByRole("button", { name: "Augšupielādēt" }).closest("form")!);
+    expect(await dialog.findByRole("button", { name: "Foto 3" })).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledWith("/api/sites/myorg-project/inspections/inspection-12/photos", expect.objectContaining({ method: "POST", headers: { Accept: "application/json" } }));
+    expect(mockPage).toHaveBeenCalledTimes(before);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+it("keeps the original acceptance review revision and draft when the journal receives a newer row", async () => {
+  const onReload = jest.fn();
+  const onUpdated = jest.fn();
+  jest.mocked(reviewSbStommeInspection).mockResolvedValue({ ok: false, notice: "conflict" });
+  const { rerender } = render(<SbStommeInspectionDiaryActions siteId="myorg-project" report={inspectionReport} onReload={onReload} onUpdated={onUpdated} />);
+  fireEvent.click(screen.getByRole("button", { name: "Skatīt pieņemšanas kontroli" }));
+  const dialog = within(screen.getByRole("dialog", { name: /Pieņemšanas kontrole PK-0012/ }));
+  fireEvent.change(dialog.getByLabelText("Piegādātājs"), { target: { value: "Mans labojums" } });
+  rerender(<SbStommeInspectionDiaryActions siteId="myorg-project" report={{ ...inspectionReport, supplier: "Cita vadītāja labojums", updatedAt: new Date("2026-12-20T13:00:00Z") }} onReload={onReload} onUpdated={onUpdated} />);
+  expect(dialog.getByLabelText("Piegādātājs")).toHaveValue("Mans labojums");
+  fireEvent.click(dialog.getByRole("button", { name: "Saglabāt un apstiprināt" }));
+  await waitFor(() => expect(reviewSbStommeInspection).toHaveBeenCalledWith(
+    "myorg-project", inspectionReport.id, inspectionReport.updatedAt.toISOString(), expect.any(FormData),
+  ));
+  expect(onReload).toHaveBeenCalledTimes(1);
+  expect(onUpdated).not.toHaveBeenCalled();
 });
 
 it.each(["foreman", "project_manager"] as const)(

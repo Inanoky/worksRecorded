@@ -1,5 +1,5 @@
-import { SbStommeRegisterRouteLoading } from "@/flows/sbstomme-construction/SbStommeRegisterLayout";
+import { SbStommeLoading } from "@/flows/sbstomme-construction/SbStommeLoading";
 
 export default function InspectionsLoading() {
-  return <SbStommeRegisterRouteLoading view="inspections" />;
+	return <SbStommeLoading view="diary" />;
 }

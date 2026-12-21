@@ -1,6 +1,10 @@
-import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { approvedActor } from "@/flows/sbstomme-construction/access";
+import {
+	inspectionDiarySelect,
+	mapInspectionDiaryRow,
+	type SbStommeInspectionDiaryRow,
+} from "@/flows/sbstomme-construction/inspection-diary-read";
 import { inspectionWeek } from "@/flows/sbstomme-construction/inspection-fields";
 import {
 	deleteWorkFormPhotos,
@@ -43,11 +47,19 @@ export async function POST(
 		.start.toISOString()
 		.slice(0, 10);
 	const path = `/dashboard/sites/${siteId}/inspections`;
-	const go = (notice: string) =>
-		Response.redirect(
-			new URL(`${path}?week=${week}&notice=${notice}#${inspectionId}`, url),
-			303,
-		);
+	const wantsJson = request.headers.get("accept")?.includes("application/json");
+	const go = (notice: string, row?: SbStommeInspectionDiaryRow) =>
+		wantsJson
+			? row
+				? Response.json({ ok: true, row })
+				: Response.json(
+						{ ok: false, notice },
+						{ status: notice === "conflict" ? 409 : 400 },
+					)
+			: Response.redirect(
+					new URL(`${path}?week=${week}&notice=${notice}#${inspectionId}`, url),
+					303,
+				);
 	const input = await request.formData();
 	const file = input.get("photo");
 	if (report.photos.length >= 6) return go("photo-limit");
@@ -70,15 +82,15 @@ export async function POST(
 					select: { photos: true },
 				});
 				if (!existing || existing.photos.length >= 6 || !photo) return false;
-				await db.sbStommeInspection.update({
+				return db.sbStommeInspection.update({
 					where,
 					data: {
 						photos: { push: photo.url },
 						approvedAt: null,
 						approvedBy: null,
 					},
+					select: inspectionDiarySelect,
 				});
-				return true;
 			},
 			{ isolationLevel: "Serializable" },
 		);
@@ -86,6 +98,7 @@ export async function POST(
 			await deleteWorkFormPhotos([photo]);
 			return go("conflict");
 		}
+		return go("photo-saved", mapInspectionDiaryRow(result, true));
 	} catch (error) {
 		if (photo) {
 			const saved = await prisma.sbStommeInspection
@@ -99,6 +112,4 @@ export async function POST(
 		});
 		return go("photo-invalid");
 	}
-	revalidatePath(path);
-	return go("photo-saved");
 }

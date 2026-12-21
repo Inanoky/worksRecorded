@@ -24,7 +24,6 @@ import { RetainedLimeniForma2 } from "@/flows/default-construction/frontend/Reta
 import { RetainedLimeniProjectSettings } from "@/flows/default-construction/frontend/RetainedLimeniProjectSettings";
 import { VisualProjectView } from "@/flows/default-construction/visual/VisualProjectView";
 import { SbStommeLoading } from "@/flows/sbstomme-construction/SbStommeLoading";
-import { SbStommeRegisterLoading } from "@/flows/sbstomme-construction/SbStommeRegisterLayout";
 import { SbStommeReportsLoading } from "@/flows/sbstomme-construction/SbStommeReports";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import { WorkspaceActivityContext } from "./WorkspaceActivity";
@@ -52,11 +51,6 @@ const SbStommeDiary = lazy(() =>
 const SbStommeForma2 = lazy(() =>
 	import("@/flows/sbstomme-construction/SbStommeForma2").then(
 		({ SbStommeForma2 }) => ({ default: SbStommeForma2 }),
-	),
-);
-const SbStommeInspections = lazy(() =>
-	import("@/flows/sbstomme-construction/SbStommeInspections").then(
-		({ SbStommeInspections }) => ({ default: SbStommeInspections }),
 	),
 );
 const SbStommeReportsWorkspace = lazy(() =>
@@ -310,17 +304,14 @@ function Workspace({
 		const reviewHref = `/dashboard/sites/${siteId}/siteDiary`;
 		const forma2Href = `/dashboard/sites/${siteId}/analytics`;
 		const reportsHref = `/dashboard/sites/${siteId}/reports`;
-		const inspectionsHref = `/dashboard/sites/${siteId}/inspections`;
 		const localPaths = [
 			reviewHref,
 			forma2Href,
 			reportsHref,
-			inspectionsHref,
 		];
 		const pathname = href.split("?", 1)[0];
 		const isForma2 = pathname === forma2Href;
 		const isReview = pathname === reviewHref;
-		const isInspections = pathname === inspectionsHref;
 		return (
 			<div
 				ref={root}
@@ -343,16 +334,6 @@ function Workspace({
 								/>
 							);
 						})}
-						{active && isInspections && (
-							<Suspense
-								key="inspections"
-								fallback={
-									<SbStommeRegisterLoading {...props} view="inspections" />
-								}
-							>
-								<SbStommeInspections {...props} />
-							</Suspense>
-						)}
 						{active && pathname === reportsHref && (
 							<Suspense
 								fallback={<SbStommeReportsLoading projectName={name} />}

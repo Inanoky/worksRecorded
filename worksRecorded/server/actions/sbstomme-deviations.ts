@@ -71,6 +71,8 @@ export async function getSbStommeDeviationPage(
 			number: true,
 			createdAt: true,
 			description: true,
+			forma2NonconformityId: true,
+			forma2NonconformityDescription: true,
 			reportedBy: true,
 			projectAddress: true,
 			estimatedCost: true,

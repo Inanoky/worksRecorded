@@ -61,7 +61,7 @@ it("waits for the main SB Stomme diary route to be registered and still opens th
 		store.hasRoute(
 			"/dashboard/sites/a/inspections?week=2026-12-14&status=pending",
 		),
-	).toBe(true);
+	).toBe(false);
 	expect(store.hasRoute("/dashboard/sites/b/inspections")).toBe(false);
 	expect(store.hasRoute("/dashboard/sites/b/reports")).toBe(false);
 	store.register(descriptor("b"));

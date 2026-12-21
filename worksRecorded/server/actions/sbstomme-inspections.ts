@@ -1,10 +1,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { z } from "zod";
 import { getWorkspaceAccess } from "@/components/projects/workspace-access";
 import { approvedActor } from "@/flows/sbstomme-construction/access";
+import {
+	inspectionDiarySelect,
+	mapInspectionDiaryRow,
+} from "@/flows/sbstomme-construction/inspection-diary-read";
 import {
 	inspectionFields,
 	inspectionWeek,
@@ -155,14 +159,13 @@ export async function setSbStommeInspectionWorkers(
 		},
 		{ isolationLevel: "Serializable" },
 	);
-	revalidatePath(`/dashboard/sites/${siteId}/inspections`);
+	revalidatePath(`/dashboard/sites/${siteId}/settings`);
 }
 
 export async function reviewSbStommeInspection(
 	siteId: string,
 	reportId: string,
 	revision: string,
-	week: string,
 	input: FormData,
 ) {
 	const user = await requireUser();
@@ -175,7 +178,7 @@ export async function reviewSbStommeInspection(
 		description: input.get("description"),
 	});
 	const approve = input.get("intent") === "approve";
-	const notice = await prisma.$transaction(
+	const result = await prisma.$transaction(
 		async (db) => {
 			const access = await approvedActor(db, siteId, {
 				kind: "user",
@@ -188,33 +191,23 @@ export async function reviewSbStommeInspection(
 				select: { photos: true },
 			});
 			if (!report) notFound();
-			if (!fields.success) return "invalid";
+			if (!fields.success) return { ok: false, notice: "invalid" } as const;
 			if (fields.data.problems.length && !report.photos.length)
-				return "photo-required";
-			const result = await db.sbStommeInspection.updateMany({
+				return { ok: false, notice: "photo-required" } as const;
+			const [saved] = await db.sbStommeInspection.updateManyAndReturn({
 				where: { ...where, updatedAt: new Date(previousRevision) },
 				data: {
 					...fields.data,
 					approvedAt: approve ? new Date() : null,
 					approvedBy: approve ? user.id : null,
 				},
+				select: inspectionDiarySelect,
 			});
-			return result.count ? (approve ? "approved" : "saved") : "conflict";
+			return saved
+				? ({ ok: true, row: mapInspectionDiaryRow(saved, true) } as const)
+				: ({ ok: false, notice: "conflict" } as const);
 		},
 		{ isolationLevel: "Serializable" },
 	);
-	const start = inspectionWeek(week).start.toISOString().slice(0, 10);
-	const path = `/dashboard/sites/${siteId}/inspections`;
-	revalidatePath(path);
-	if (notice === "approved" || notice === "saved") {
-		const nextWeek = inspectionWeek(
-			fields.success
-				? fields.data.inspectionDate.toISOString().slice(0, 10)
-				: start,
-		)
-			.start.toISOString()
-			.slice(0, 10);
-		redirect(`${path}?week=${nextWeek}&notice=${notice}#${id}`);
-	}
-	redirect(`${path}?week=${start}&notice=${notice}#${id}`);
+	return result;
 }

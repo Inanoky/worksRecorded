@@ -37,6 +37,10 @@ const quickDurations = [
   15, 30, 45, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330, 360, 390, 420,
   450, 480, 510, 540, 570, 600,
 ];
+const quarterHourTimes = Array.from({ length: 96 }, (_, index) => {
+  const minutes = index * 15;
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+});
 const workLabels = {
   date: "dateLabel",
   work: "workLabel",
@@ -320,8 +324,15 @@ export function workFormData(catalog: WorkFormCatalog, input?: unknown) {
   const { language } = catalog;
   const values = asRecord(input);
   const comments = commentsInput.safeParse(values.comments).data;
-  const startTime = z.string().max(5).safeParse(values.start_time).data;
-  const endTime = z.string().max(5).safeParse(values.end_time).data;
+  const startTime = parseWorkTime(values.start_time)?.value;
+  const endTime = parseWorkTime(values.end_time)?.value;
+  const times = [
+    ...new Set([
+      ...quarterHourTimes,
+      ...(startTime ? [startTime] : []),
+      ...(endTime ? [endTime] : []),
+    ]),
+  ].sort();
   const work = catalog.work.find(({ option }) => option.id === values.work);
   const location = catalog.locations.find(
     ({ option }) => option.id === values.location,
@@ -375,6 +386,7 @@ export function workFormData(catalog: WorkFormCatalog, input?: unknown) {
       },
     })),
     locations: catalog.locations.map(({ option }) => option),
+    time_options: times.map((time) => ({ id: time, title: time })),
     durations: [
       ...quickDurations.map((minutes) => ({
         id: String(minutes),
