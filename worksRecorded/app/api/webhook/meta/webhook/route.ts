@@ -19,6 +19,10 @@ import {
 	tryOpenManagerInspection,
 } from "@/flows/sbstomme-construction/backend";
 import { INSPECTION_TOKEN_PREFIX } from "@/flows/sbstomme-construction/inspection-session";
+import {
+	DARBINIEKS_TOKEN_PREFIX,
+	isDarbinieksReply,
+} from "@/flows/sbstomme-construction/darbinieks-session";
 import { SB_STOMME_DEVIATION_TOKEN_PREFIX } from "@/flows/sbstomme-construction/deviation-form-config";
 import {
 	readWorkerMenuAction,
@@ -1511,7 +1515,12 @@ export async function POST(req: Request): Promise<Response> {
 			messages.some(
 				(message: any) =>
 					typeof message?.interactive?.nfm_reply?.response_json === "string" &&
-					[SB_STOMME_WORK_FORM_TOKEN_PREFIX, SB_STOMME_DEVIATION_TOKEN_PREFIX, INSPECTION_TOKEN_PREFIX].some(
+					[
+						SB_STOMME_WORK_FORM_TOKEN_PREFIX,
+						SB_STOMME_DEVIATION_TOKEN_PREFIX,
+						INSPECTION_TOKEN_PREFIX,
+						DARBINIEKS_TOKEN_PREFIX,
+					].some(
 						(prefix) => message.interactive.nfm_reply.response_json.includes(prefix),
 					),
 			)
@@ -1626,6 +1635,11 @@ export async function POST(req: Request): Promise<Response> {
 			let processingError: unknown;
 			let retryUnretainedZtcMessage = false;
 			try {
+				if (
+					signedWorkerMenuRequest &&
+					message?.interactive?.type === "nfm_reply" &&
+					isDarbinieksReply(message.interactive.nfm_reply?.response_json)
+				) continue;
 				const workerAction = signedWorkerMenuRequest
 					? readWorkerMenuAction(message)
 					: null;

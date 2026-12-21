@@ -19,6 +19,14 @@ export function workerLocale(language: WorkerLanguage) {
 
 const translations = {
   menu: ["Izvēlne", "Menu", "Меню"],
+  workerMenu: ["Darbinieks", "Worker", "Работник"],
+  openMenu: ["Atvērt izvēlni", "Open menu", "Открыть меню"],
+  latestReports: ["Jaunākie ieraksti", "Latest reports", "Последние отчёты"],
+  reopenMenu: [
+    "Atveriet darbinieka izvēlni vēlreiz.",
+    "Please reopen the worker menu.",
+    "Откройте меню работника ещё раз.",
+  ],
   submitWork: ["Iesniegt darbu", "Submit work", "Сдать работу"],
   additionalWork: ["Papildu darbs", "Additional work", "Дополнительная работа"],
   myReports: ["Mani ieraksti", "My reports", "Мои отчёты"],

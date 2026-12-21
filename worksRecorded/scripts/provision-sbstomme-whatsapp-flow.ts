@@ -9,6 +9,7 @@ async function main() {
 			"phone-number-id": { type: "string" },
 			"endpoint-uri": { type: "string" },
 			"create-draft": { type: "boolean" },
+			darbinieks: { type: "boolean" },
 			deviation: { type: "boolean" },
 			inspection: { type: "boolean" },
 			"connect-draft": { type: "string" },
@@ -17,7 +18,7 @@ async function main() {
 	});
 	if (values.help) {
 		console.log(
-			"Usage: npx tsx scripts/provision-sbstomme-whatsapp-flow.ts --waba-id <WABA_ID> [--deviation | --inspection] [--phone-number-id <ID>] [--endpoint-uri <URL>] [--create-draft | --connect-draft <FLOW_ID>]",
+			"Usage: npx tsx scripts/provision-sbstomme-whatsapp-flow.ts --waba-id <WABA_ID> [--darbinieks | --deviation | --inspection] [--phone-number-id <ID>] [--endpoint-uri <URL>] [--create-draft | --connect-draft <FLOW_ID>]",
 		);
 		return;
 	}
@@ -27,7 +28,10 @@ async function main() {
 	const accessToken = process.env.META_ACCESS_TOKEN;
 	const draftId = values["connect-draft"];
 	const appSecret = process.env.META_APP_SECRET?.trim();
-	if (draftId !== undefined && (!draftId || !appSecret)) {
+	if (
+		draftId !== undefined &&
+		(!draftId || (!appSecret && !values.darbinieks))
+	) {
 		throw new Error(
 			"Set --connect-draft to the existing draft ID and configure META_APP_SECRET.",
 		);
@@ -39,6 +43,7 @@ async function main() {
 	}
 	const result = await provisionSbStommeWhatsAppFlow({
 		wabaId: wabaId.trim(),
+		darbinieks: values.darbinieks,
 		deviation: values.deviation,
 		inspection: values.inspection,
 		phoneNumberId: phoneNumberId.trim(),
@@ -46,7 +51,9 @@ async function main() {
 		graphVersion: process.env.META_GRAPH_API_VERSION?.trim() || undefined,
 		endpointUri: values["endpoint-uri"],
 		createDraft: values["create-draft"],
-		connectDraft: draftId && appSecret ? { id: draftId, appSecret } : undefined,
+		connectDraft: draftId
+			? { id: draftId, appSecret: appSecret ?? "" }
+			: undefined,
 	});
 	console.log(JSON.stringify(result, null, 2));
 	if (

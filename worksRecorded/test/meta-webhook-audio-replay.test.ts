@@ -274,6 +274,37 @@ describe("Meta webhook audio replay", () => {
     jest.restoreAllMocks();
   });
 
+  it("acknowledges Darbinieks completion without logging the token or sending a second menu", async () => {
+    const secret = "test-darbinieks";
+    process.env.META_APP_SECRET = secret;
+    const mocks = installRouteMocks({ pilot: "worker" });
+    const { POST } = await import("@/app/api/webhook/meta/webhook/route");
+    const log = jest.spyOn(console, "log").mockImplementation(() => {});
+    const fixture = JSON.parse(JSON.stringify(siteManagerAudioFixture));
+    const token = "sbstomme-darbinieks.private-session";
+    fixture.entry[0].changes[0].value.messages = [{
+      id: "wamid.sbstomme.darbinieks",
+      from: "37120000001",
+      type: "interactive",
+      interactive: {
+        type: "nfm_reply",
+        nfm_reply: { name: "flow", response_json: JSON.stringify({ flow_token: token }) },
+      },
+    }];
+    const raw = Buffer.from(JSON.stringify(fixture));
+    const signature = createHmac("sha256", secret).update(raw).digest("hex");
+    const request = {
+      headers: new Headers({ "x-hub-signature-256": `sha256=${signature}` }),
+      arrayBuffer: async () => raw,
+    } as unknown as Request;
+    expect((await POST(request)).status).toBe(200);
+    expect((await POST(request)).status).toBe(200);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(token);
+    expect(mocks.sendMetaGraphMessage).not.toHaveBeenCalled();
+    expect(mocks.handleWorkerRoute).not.toHaveBeenCalled();
+    expect(mocks.handleSiteManagerRoute).not.toHaveBeenCalled();
+  });
+
   it.each(["worker", "foreman", "pending"] as const)("isolates SB Stomme %s audio from diary agents and suppresses duplicate deliveries", async (pilot) => {
     const mocks = installRouteMocks({ pilot });
     const { POST } = await import("@/app/api/webhook/meta/webhook/route");

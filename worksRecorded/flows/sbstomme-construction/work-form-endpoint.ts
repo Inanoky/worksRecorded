@@ -631,14 +631,16 @@ async function storeConfirmedReport(args: {
   }
 }
 
-async function exchangeWorkForm(payload: FlowPayload) {
+export async function exchangeWorkForm(
+  payload: FlowPayload,
+  config = getWorkFormConfig(),
+) {
   if (payload.action === "ping") return { data: { status: "active" } };
   if (typeof payload.data?.error === "string") {
     return { data: { acknowledged: true } };
   }
 
   const flowToken = payload.flow_token;
-  const config = getWorkFormConfig();
   if (!config) return { status: 503, body: "" };
 
   const opensProjectPicker =

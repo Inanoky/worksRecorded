@@ -231,11 +231,13 @@ async function persist(
 	}
 }
 
-async function exchange(payload: FlowPayload): Promise<FlowResult> {
+export async function exchangeInspection(
+	payload: FlowPayload,
+	config = getInspectionFormConfig(),
+): Promise<FlowResult> {
 	if (payload.action === "ping") return { data: { status: "active" } };
 	if (typeof payload.data?.error === "string")
 		return { data: { acknowledged: true } };
-	const config = getInspectionFormConfig();
 	if (!config) return { status: 503, body: "" };
 	const root = readInspectionSession(payload.flow_token, config);
 	const language = root?.language ?? "lv";
@@ -402,7 +404,7 @@ export function handleInspectionEnvelope(
 	body: Buffer,
 	signature: string | null,
 ) {
-	return handleSbStommeFlowEnvelope(body, signature, exchange, () => ({
+	return handleSbStommeFlowEnvelope(body, signature, exchangeInspection, () => ({
 		status: 503,
 		body: "",
 	}));

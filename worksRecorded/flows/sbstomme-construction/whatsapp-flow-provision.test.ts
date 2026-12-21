@@ -7,6 +7,7 @@ import {
 import {
 	provisionSbStommeWhatsAppFlow,
 	SBSTOMME_WHATSAPP_FLOW_NAME,
+	senderKeyId,
 } from "./whatsapp-flow-provision";
 import workReport from "./work-report.lv.json";
 
@@ -100,6 +101,55 @@ it("creates the SB Stomme form as a draft and reads back its status", async () =
 	expect(detailRequest.method).toBe("GET");
 });
 
+it("creates Darbinieks separately and never connects or publishes it on creation", async () => {
+	const draft = {
+		id: "987654321",
+		name: "SB Stomme Darbinieks",
+		status: "DRAFT",
+	};
+	const options = { ...configuration, darbinieks: true, createDraft: true };
+	fetchMeta
+		.mockResolvedValueOnce(
+			response({ data: [{ id: configuration.phoneNumberId }] }),
+		)
+		.mockResolvedValueOnce(
+			response({
+				data: [
+					{ id: "42", name: SBSTOMME_WHATSAPP_FLOW_NAME, status: "DRAFT" },
+				],
+			}),
+		)
+		.mockResolvedValueOnce(response({ id: draft.id }))
+		.mockResolvedValueOnce(response(draft));
+	await expect(
+		provisionSbStommeWhatsAppFlow(options, fetchMeta),
+	).resolves.toMatchObject({ action: "created", flow: draft });
+	const body = JSON.parse(String(fetchMeta.mock.calls[2][1].body));
+	expect(body).toMatchObject({ name: draft.name, publish: false });
+	expect(body).not.toHaveProperty("endpoint_uri");
+	expect(JSON.parse(body.flow_json).screens[0].id).toBe("DARBINIEKS");
+	await expect(
+		provisionSbStommeWhatsAppFlow(
+			{
+				...options,
+				endpointUri:
+					"https://preview.example/api/webhook/meta/flow/sbstomme/darbinieks",
+			},
+			fetchMeta,
+		),
+	).rejects.toThrow("separately");
+	await expect(
+		provisionSbStommeWhatsAppFlow(
+			{
+				...options,
+				inspection: true,
+			},
+			fetchMeta,
+		),
+	).rejects.toThrow("Choose one");
+	expect(fetchMeta).toHaveBeenCalledTimes(4);
+});
+
 it("returns the exact existing flow from a later page without modifying it", async () => {
 	const flow = {
 		id: "456789012",
@@ -186,6 +236,45 @@ describe("connecting a draft endpoint", () => {
 			},
 		],
 	};
+
+	it.each(["matching", "mismatched"])(
+		"checks the deployed Darbinieks sender key before connecting (%s)",
+		async (state) => {
+			const target = { ...draft, name: "SB Stomme Darbinieks" };
+			const uri =
+				"https://www.worksrecorded.com/api/webhook/meta/flow/sbstomme/darbinieks";
+			metaDraft(target);
+			fetchMeta
+				.mockResolvedValueOnce(response(encryption))
+				.mockResolvedValueOnce(
+					response({
+						status: "active",
+						flowId: target.id,
+						senderKey: state === "matching" ? senderKeyId(publicKey) : "wrong",
+					}),
+				)
+				.mockResolvedValueOnce(response({ success: true }))
+				.mockResolvedValueOnce(response({ ...target, endpoint_uri: uri }));
+			const result = provisionSbStommeWhatsAppFlow(
+				{
+					...configuration,
+					darbinieks: true,
+					endpointUri: uri,
+					connectDraft: { id: target.id, appSecret: "" },
+				},
+				fetchMeta,
+			);
+			if (state === "matching")
+				await expect(result).resolves.toMatchObject({ action: "connected" });
+			else {
+				await expect(result).rejects.toThrow("sender key");
+				expect(
+					fetchMeta.mock.calls.every(([, req]) => req.method === "GET"),
+				).toBe(true);
+			}
+			expect(fetchMeta.mock.calls[4][1].headers).toBeUndefined();
+		},
+	);
 
 	it("connects only after the endpoint returns a valid signed and encrypted ping response", async () => {
 		metaDraft();

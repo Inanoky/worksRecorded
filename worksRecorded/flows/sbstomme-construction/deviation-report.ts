@@ -371,11 +371,13 @@ async function save(
 	}
 }
 
-async function exchange(payload: FlowPayload): Promise<FlowResult> {
+export async function exchangeDeviation(
+	payload: FlowPayload,
+	config = getDeviationFormConfig(),
+): Promise<FlowResult> {
 	if (payload.action === "ping") return { data: { status: "active" } };
 	if (typeof payload.data?.error === "string")
 		return { data: { acknowledged: true } };
-	const config = getDeviationFormConfig();
 	if (!config) return { status: 503, body: "" };
 	const root =
 		payload.flow_token && readWorkFormToken(payload.flow_token, config);
@@ -509,7 +511,7 @@ export function handleDeviationEnvelope(
 	body: Buffer,
 	signature: string | null,
 ) {
-	return handleSbStommeFlowEnvelope(body, signature, exchange, (payload) => {
+	return handleSbStommeFlowEnvelope(body, signature, exchangeDeviation, (payload) => {
 		if (payload.action === "INIT") return { status: 503, body: "" };
 		const config = getDeviationFormConfig();
 		const session =

@@ -3,6 +3,7 @@ import { prisma } from "@/lib/utils/db";
 import { sendMetaGraphMessage } from "@/lib/utils/whatsapp-helpers/meta/sender";
 import { getMetaReplyContext } from "@/lib/utils/whatsapp-helpers/shared/sender";
 import type { ApprovedWorkerProject, Principal } from "./access";
+import { darbinieksInvitation } from "./darbinieks-session";
 import { deviationText } from "./deviation-copy";
 import { getDeviationFormConfig } from "./deviation-form-config";
 import { inspectionText } from "./inspection-copy";
@@ -14,17 +15,11 @@ import { summarizeDiaryChanges } from "./diary-change-display";
 import { readDiaryEditHistory } from "./diary-edit-history";
 import { diaryEntryRevision, diaryWorkTimeRange } from "./diary-record";
 import { canChangeEntry } from "./permissions";
-import {
-  type WorkerLanguage,
-  workerLocale,
-  workerText,
-} from "./whatsapp-language";
+import { type WorkerLanguage, workerText } from "./whatsapp-language";
 import {
   approvedReportMessage,
   findWorkerReport,
-  type WorkerReportScope,
   workerReportEditedAt,
-  workerReportWhere,
 } from "./work-form-report";
 import {
   getSelectedWorkFormSession,
@@ -37,18 +32,16 @@ import {
   workerMenuReplies,
   workerRecordReplyId,
 } from "./worker-menu-actions";
-
-const pageSize = 8;
-type MenuScope = Omit<WorkerReportScope, "siteId"> & {
-  language: WorkerLanguage;
-  projects: ApprovedWorkerProject[];
-  canInspect?: boolean;
-};
-
-function reportScope({ organizationId, workerId, projects }: MenuScope) {
-  const ids = projects.map(({ id }) => id);
-  return { organizationId, workerId, siteId: ids.length === 1 ? ids[0] : ids };
-}
+import {
+  dateLabel,
+  listWorkerReports,
+  type MenuScope,
+  pageSize,
+  reportScope,
+  shorten,
+  status,
+  workTitle,
+} from "./worker-report-menu";
 
 function replies(language: WorkerLanguage) {
   return {
@@ -241,39 +234,6 @@ function sendDeviationForm(recipient: string, scope: MenuScope) {
   });
 }
 
-function shorten(text: string, limit: number) {
-  const characters = Array.from(text);
-  return characters.length <= limit
-    ? text
-    : `${characters.slice(0, limit - 1).join("")}…`;
-}
-
-function workTitle(
-  language: WorkerLanguage,
-  work: string | null,
-  limit: number,
-) {
-  return shorten(
-    work?.replace(/\s+/gu, " ").trim() || workerText(language, "noWork"),
-    limit,
-  );
-}
-
-function status(language: WorkerLanguage, approvedAt: Date | null) {
-  return workerText(language, approvedAt ? "approved" : "awaitingApproval");
-}
-
-function dateLabel(language: WorkerLanguage, date: Date | null) {
-  return date
-    ? new Intl.DateTimeFormat(workerLocale(language), {
-        timeZone: "Europe/Riga",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      }).format(date)
-    : workerText(language, "noDate");
-}
-
 async function sendReportList(
   recipient: string,
   scope: MenuScope,
@@ -281,22 +241,7 @@ async function sendReportList(
 ) {
   const { language } = scope;
   const buttons = replies(language);
-  const entries = await prisma.sitediaryrecords.findMany({
-    where: {
-      ...workerReportWhere(reportScope(scope)),
-      ...(before ? { diaryNumber: { lt: before } } : {}),
-    },
-    select: {
-      siteId: true,
-      diaryNumber: true,
-      Date: true,
-      Works: true,
-      sbStommeApprovedAt: true,
-      evalMetadata: true,
-    },
-    orderBy: { diaryNumber: "desc" },
-    take: pageSize + 1,
-  });
+  const entries = await listWorkerReports(scope, before);
   if (!entries.length) {
     return sendButtons(
       recipient,
@@ -431,7 +376,11 @@ export async function handleWorkerMenuAction(
 ) {
   const { language } = scope;
   switch (action.kind) {
-    case "menu":
+    case "menu": {
+      if (action.testDarbinieks) {
+        const invitation = darbinieksInvitation(scope);
+        if (invitation) return sendInteractive(recipient, invitation);
+      }
       return sendWorkerMenu(
         recipient,
         language,
@@ -440,6 +389,7 @@ export async function handleWorkerMenuAction(
           : undefined,
         scope.canInspect,
       );
+    }
     case "new":
       return sendWorkForm(recipient, scope);
     case "inspection":

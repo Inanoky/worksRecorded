@@ -1,5 +1,24 @@
 # SB Stomme WhatsApp plūsmu izstrāde
 
+## Darbinieks — atsevišķs testa melnraksts
+
+**SB Stomme Darbinieks** (`1597839968819044`) ir atsevišķa Meta forma ar 18 ekrāniem. Izveidošanas brīdī statuss bija `DRAFT`, validācijas kļūdu nebija, un datu galapunkts vēl nebija piesaistīts. [Formas apraksts](./darbinieks-flow.ts) apvieno trīs esošo formu ekrānus ar izvēlni, ierakstu sarakstu un detaļām. Esošo formu ID un JSON paliek nemainīti.
+
+1. Testa izvietojumā iestata `SBSTOMME_WHATSAPP_DARBINIEKS_FLOW_ID=1597839968819044` un `SBSTOMME_WHATSAPP_DARBINIEKS_TEST_WORKER_IDS` ar atļautajiem SB STOMME darbinieku ID, atdalītiem ar komatu. Tie ir datubāzes ID. Tālruņu numurus šeit neizmanto. Vajadzīga esošā Meta paraksta un šifrēšanas konfigurācija. Piekļuvi pārbauda gan atverot izvēlni, gan katrā datu pieprasījumā.
+2. Kad ir izvietots [jaunais galapunkts](../../app/api/webhook/meta/flow/sbstomme/darbinieks/route.ts), ar zemāk norādīto komandu pārbauda parakstītu, šifrētu `ping` un piesaista tikai šo melnrakstu. Norāda testa izvietojuma HTTPS adresi. Bez `--connect-draft` un `--endpoint-uri` komanda tikai nolasa metadatus.
+
+```sh
+npx tsx scripts/provision-sbstomme-whatsapp-flow.ts --waba-id <WABA_ID> \
+  --darbinieks --connect-draft 1597839968819044 \
+  --endpoint-uri https://<TESTA_DOMENS>/api/webhook/meta/flow/sbstomme/darbinieks
+```
+
+3. Apstiprināts testa darbinieks čatā nosūta **Darbinieks tests** un nospiež **Atvērt izvēlni**. Pārējie darbinieki saņem līdzšinējo izvēlni. Arī testētājiem **Sveiki**, **Izvēlne**, **Darbs** un vecās pogas turpina darboties kā iepriekš. Melnrakstu vienmēr nosūta ar `mode=draft`.
+4. Pārbauda **Mani ieraksti** ar tukšu sarakstu un vairāk nekā astoņiem ierakstiem, vecāku ierakstu atlasi, detaļas, atgriešanos ar WhatsApp bultiņu un neapstiprināta ieraksta labošanu. Apstiprinātam ierakstam nav pogas **Labot**. Pārbauda arī piekļuves atsaukšanu un projekta maiņu. **Neatbilstības** un **Pieņemšanas kontrole** izmanto esošo pieejamības konfigurāciju. Kontrolei vajadzīgs norīkojums.
+5. Saglabāšanu un foto pārbauda tikai saskaņotā testa projektā. **Saglabāšana raksta izvēlētā projekta datos arī melnraksta režīmā.** Pārvietošanās starp ekrāniem čatā ziņas nesūta. Noslēdzot formu, WhatsApp var parādīt vienu atbildi. Serveris atkārtotu izvēlni nesūta.
+
+Lai pārtrauktu testu, iztukšo `SBSTOMME_WHATSAPP_DARBINIEKS_TEST_WORKER_IDS`. Tas bloķē arī jau izsniegtās testa sesijas. Vispārēja pārslēgšana uz jauno formu nav ieslēgta.
+
 ## Esošā forma un tās statuss
 
 2026. gada 17. decembrī Meta Graph API konfigurētajā WhatsApp Business kontā atgrieza vienu SB Stomme formu **SB Stomme Construction Work Report LV** (`3818887108273843`). Tā ir `DRAFT` statusā ar nulli JSON validācijas kļūdu. Meta lietotne ir **Loxton**. Meta formas veselības statuss konfigurētajam sūtītājam bija `AVAILABLE`, un produkcijas galapunkts uz parakstītu, šifrētu `ping` atbildēja ar HTTP `200` un `active`.

@@ -2,11 +2,14 @@ import {
 	constants,
 	createCipheriv,
 	createDecipheriv,
+	createHash,
 	createHmac,
+	createPublicKey,
 	publicEncrypt,
 	randomBytes,
 } from "node:crypto";
 import { z } from "zod";
+import { buildDarbinieksFlow, darbinieksFlowName } from "./darbinieks-flow";
 import deviationReport from "./deviation-report.json";
 import inspectionFlow from "./inspection-flow.json";
 import workReport from "./work-report.lv.json";
@@ -36,6 +39,7 @@ const activePing = z.object({
 });
 
 type ProvisionOptions = {
+	darbinieks?: boolean;
 	deviation?: boolean;
 	inspection?: boolean;
 	wabaId: string;
@@ -145,7 +149,13 @@ function graphClient(
 	return { request, list };
 }
 
-async function checkEncryptedPing(
+export function senderKeyId(publicKey: string) {
+	return createHash("sha256")
+		.update(createPublicKey(publicKey).export({ type: "spki", format: "der" }))
+		.digest("hex");
+}
+
+export async function checkEncryptedPing(
 	endpointUri: string,
 	publicKey: string,
 	appSecret: string,
@@ -217,26 +227,44 @@ export async function provisionSbStommeWhatsAppFlow(
 ) {
 	const wabaId = graphId.parse(options.wabaId);
 	const phoneNumberId = graphId.parse(options.phoneNumberId);
-	if (options.deviation && options.inspection)
+	if (
+		[options.deviation, options.inspection, options.darbinieks].filter(Boolean)
+			.length > 1
+	)
 		throw new Error("Choose one SB Stomme form.");
-	const name = options.inspection
-		? "SB Stomme Acceptance Inspection"
-		: options.deviation
-			? "SB Stomme Deviation Report"
-			: SBSTOMME_WHATSAPP_FLOW_NAME;
-	const flowJson = options.inspection
-		? inspectionFlow
-		: options.deviation
-			? deviationReport
-			: workReport;
+	if (options.darbinieks && options.endpointUri && !options.connectDraft)
+		throw new Error(
+			"Connect the Darbinieks draft separately after verifying the endpoint.",
+		);
+	const name = options.darbinieks
+		? darbinieksFlowName
+		: options.inspection
+			? "SB Stomme Acceptance Inspection"
+			: options.deviation
+				? "SB Stomme Deviation Report"
+				: SBSTOMME_WHATSAPP_FLOW_NAME;
+	const flowJson = options.darbinieks
+		? buildDarbinieksFlow()
+		: options.inspection
+			? inspectionFlow
+			: options.deviation
+				? deviationReport
+				: workReport;
 	const endpointUri = checkedEndpoint(
 		options.endpointUri,
-		`/api/webhook/meta/flow/sbstomme${options.inspection ? "/inspection" : options.deviation ? "/deviation" : ""}`,
+		`/api/webhook/meta/flow/sbstomme${options.darbinieks ? "/darbinieks" : options.inspection ? "/inspection" : options.deviation ? "/deviation" : ""}`,
 	);
 	const draft = options.connectDraft;
+	const deployedPing =
+		options.darbinieks &&
+		endpointUri ===
+			"https://www.worksrecorded.com/api/webhook/meta/flow/sbstomme/darbinieks" &&
+		!draft?.appSecret.trim();
 	if (
 		draft &&
-		(options.createDraft || !endpointUri || !draft.appSecret.trim())
+		(options.createDraft ||
+			!endpointUri ||
+			(!draft.appSecret.trim() && !deployedPing))
 	) {
 		throw new Error(
 			"Connecting a draft requires its ID, an HTTPS endpoint and META_APP_SECRET. Omit --create-draft.",
@@ -302,12 +330,33 @@ export async function provisionSbStommeWhatsAppFlow(
 		);
 		if (!key)
 			throw new Error("The Meta sender needs a valid public encryption key.");
-		await checkEncryptedPing(
-			endpointUri,
-			key.business_public_key,
-			draft.appSecret.trim(),
-			fetchMeta,
-		);
+		if (deployedPing) {
+			const health = await fetchMeta(new URL(endpointUri), {
+				method: "GET",
+				cache: "no-store",
+				redirect: "error",
+				signal: AbortSignal.timeout(15000),
+			});
+			const ready = z.object({
+				status: z.literal("active"),
+				flowId: z.literal(draft.id),
+				senderKey: z.literal(senderKeyId(key.business_public_key)),
+			});
+			if (
+				health.status !== 200 ||
+				!ready.safeParse(await health.json()).success
+			)
+				throw new Error(
+					"The deployed Darbinieks ping did not confirm the requested draft and sender key.",
+				);
+		} else {
+			await checkEncryptedPing(
+				endpointUri,
+				key.business_public_key,
+				draft.appSecret.trim(),
+				fetchMeta,
+			);
+		}
 		if (flow.endpoint_uri === endpointUri)
 			return { action: "existing" as const, flow };
 		const metadata = new FormData();
