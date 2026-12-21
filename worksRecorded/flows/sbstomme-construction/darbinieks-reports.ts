@@ -31,6 +31,8 @@ import {
 	workTitle,
 } from "./worker-report-menu";
 
+const descriptionLimit = 20;
+
 function details(language: WorkerLanguage, summary: string) {
 	return {
 		screen: "REPORT_DETAILS",
@@ -68,6 +70,8 @@ export async function darbinieksReports(scope: MenuScope, before?: number) {
 		| ReturnType<typeof pageItem>
 	)[] = page.map((entry) => {
 		const project = projects.find(({ id }) => id === entry.siteId);
+		const work = workTitle(language, entry.Works, descriptionLimit);
+		const description = project?.name ? `${project.name} · ${work}` : work;
 		const metadata = [
 			dateLabel(language, entry.Date),
 			status(language, entry.sbStommeApprovedAt),
@@ -81,12 +85,8 @@ export async function darbinieksReports(scope: MenuScope, before?: number) {
 				title: workerText(language, "reportNumber", {
 					number: entry.diaryNumber,
 				}),
-				description: shorten(
-					[project?.name, workTitle(language, entry.Works, 64)]
-						.filter(Boolean)
-						.join(" · "),
-					72,
-				),
+				description:
+					description.length <= descriptionLimit ? description : work,
 				metadata: shorten(metadata, 44),
 			},
 			reportDetails(scope, entry, project),

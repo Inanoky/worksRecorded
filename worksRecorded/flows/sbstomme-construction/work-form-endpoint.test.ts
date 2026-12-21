@@ -2334,6 +2334,32 @@ describe("SB Stomme Darbinieks draft", () => {
     expect(sendMetaGraphMessage).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps report descriptions within 20 characters without shortening the details", async () => {
+    const name = "Jaunais Testa Projekts";
+    const work = "Betona kolonnu montāža";
+    mockProjects.mockResolvedValue([
+      { id: pilot.siteId, name, language: "lv" },
+      { id: "second", name: "R12", language: "lv" },
+    ]);
+    mockTx.sitediaryrecords.findMany.mockResolvedValue([
+      { ...pilot, id: "long", diaryNumber: 8315, Works: work, Date: new Date("2026-12-15") },
+      { ...pilot, id: "short", diaryNumber: 8314, Works: "Krāsošana", Date: new Date("2026-12-15") },
+      { ...pilot, siteId: "second", id: "exact", diaryNumber: 8313, Works: "Grīdas montāža", Date: new Date("2026-12-15") },
+    ]);
+    const { send } = await launch();
+    const menu = await send({ action: "INIT" });
+    const list = follow(menu.data.choices, "list");
+    const rows = list.data.records as Parameters<typeof follow>[0];
+    expect(rows).toMatchObject([
+      { "main-content": { description: "Betona kolonnu mont…" } },
+      { "main-content": { description: "Krāsošana" } },
+      { "main-content": { description: "R12 · Grīdas montāža" } },
+    ]);
+    const detail = follow(rows, "view:8315");
+    expect(detail.data.summary).toContain(name);
+    expect(detail.data.work).toContain(work);
+  });
+
   it("preloads eight details in one scoped query and contacts the server only for older pages", async () => {
     const records = Array.from({ length: 9 }, (_, i) => ({
       ...pilot, id: `row-${i}`, diaryNumber: 9 - i, Date: new Date("2026-12-14"),
@@ -2370,7 +2396,10 @@ describe("SB Stomme Darbinieks draft", () => {
       "on-click-action": { name: "data_exchange", payload: { choice: "before:2" } },
     });
     const older = await step(list.screen, { choice: "before:2" });
-    expect(older.data.records).toMatchObject([{ id: "view:1" }, { id: "list" }]);
+    expect(older.data.records).toMatchObject([
+      { id: "view:1", "main-content": { description: "Darbs 1" } },
+      { id: "list" },
+    ]);
     expect(follow(older.data.records, "view:1").data.notes).toContain("Piezīme 1");
     expect(mockTx.sitediaryrecords.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
       where: expect.objectContaining({ ...pilot, diaryNumber: { lt: 2 }, archivedAt: null }),
