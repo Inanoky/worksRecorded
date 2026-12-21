@@ -2055,6 +2055,25 @@ describe("SB Stomme Darbinieks draft", () => {
   const pilot = { ...scope, organizationId: SB_STOMME_ORGANIZATION_ID };
   const command = { type: "text", text: { body: "Sveiki" } };
   const pilotConfig = { ...config, flowId: "777", tokenPrefix: DARBINIEKS_TOKEN_PREFIX };
+  const definition = buildDarbinieksFlow();
+
+  function checkFields(screen: string, data: Record<string, unknown>) {
+    const schema = definition.screens.find(item => item.id === screen);
+    if (!schema) throw new Error(`Unknown target ${screen}`);
+    for (const [field, model] of Object.entries(schema.data)) {
+      expect(data).toHaveProperty(field);
+      expect(Array.isArray(data[field]) ? "array" : typeof data[field]).toBe(model.type);
+    }
+  }
+
+  function follow(items: { id: string; "on-click-action": unknown }[], id: string) {
+    const action = items.find(item => item.id === id)?.["on-click-action"] as {
+      name: string; next: {type: string; name: string}; payload: Record<string, unknown>;
+    };
+    expect(action).toMatchObject({ name: "navigate", next: { type: "screen" } });
+    checkFields(action.next.name, action.payload);
+    return { screen: action.next.name, data: action.payload };
+  }
 
   beforeEach(() => {
     process.env.SBSTOMME_WHATSAPP_DARBINIEKS_FLOW_ID = pilotConfig.flowId;
@@ -2083,7 +2102,8 @@ describe("SB Stomme Darbinieks draft", () => {
       send({ action: "data_exchange", screen, data }, status);
     const select = (choice: string, status = 200) => step("DARBINIEKS", { choice }, status);
     const open = async (choice: string) => {
-      const project = await select(choice);
+      const menu = await send({ action: "INIT" });
+      const project = follow(menu.data.choices, choice);
       return step(project.screen, {
         branch_token: project.data.branch_token, project_id: pilot.siteId,
       });
@@ -2099,6 +2119,7 @@ describe("SB Stomme Darbinieks draft", () => {
       status: "active",
       flowId: pilotConfig.flowId,
       mode: "draft",
+      preload: 8,
       senderKey: senderKeyId(publicKey.export({ type: "spki", format: "pem" }).toString()),
     });
     process.env.PRIVATE_KEY = "invalid";
@@ -2115,6 +2136,10 @@ describe("SB Stomme Darbinieks draft", () => {
     expect(json.routing_model.DARBINIEKS).toContain("MY_REPORTS");
     expect(json.routing_model.MY_REPORTS).toContain("REPORT_DETAILS");
     expect(json.routing_model.REPORT_DETAILS).toContain("PROJECT_SELECT");
+    expect(JSON.stringify(json)).not.toContain("error_message");
+    for (const screen of json.screens.slice(0, 2)) {
+      expect(screen.layout.children[0]).not.toHaveProperty("on-click-action");
+    }
     for (const screen of json.screens.slice(3)) {
       expect(screen).not.toMatchObject({ refresh_on_back: true });
       if ("terminal" in screen && screen.terminal) {
@@ -2174,12 +2199,17 @@ describe("SB Stomme Darbinieks draft", () => {
       expect(await send({ action: "ping" })).toEqual({ data: { status: "active" } });
       const menu = await send({ action: "INIT" });
       expect(menu.screen).toBe("DARBINIEKS");
+      checkFields(menu.screen, menu.data);
+      const empty = follow(menu.data.choices, "list");
+      expect(empty).toMatchObject({ screen: "REPORT_DETAILS", data: { title, choice: "new" } });
       expect(menu.data.items).toMatchObject([
         { id: "new" }, { id: "list", "main-content": { title } },
         { id: "deviation" }, { id: "inspection" },
       ]);
       mockTx.sbStommeProjectMember.findMany.mockResolvedValue([]);
-      expect((await send({ action: "INIT" })).data.items).toHaveLength(3);
+      const restricted = await send({ action: "INIT" });
+      expect(restricted.data.choices).toHaveLength(3);
+      expect(JSON.stringify(restricted.data.choices)).not.toContain("INSPECTION_PROJECT");
       await select("inspection", 427);
       expect(await select("list")).toMatchObject({ screen: "REPORT_DETAILS", data: { title, choice: "new" } });
       expect(sendMetaGraphMessage).toHaveBeenCalledTimes(1);
@@ -2191,13 +2221,21 @@ describe("SB Stomme Darbinieks draft", () => {
       { id: pilot.siteId, name: "Test", language: "lv" },
       { id: "second", name: "Second", language: "en" },
     ]);
-    const { select, step } = await launch();
-    const project = await select("new");
+    const { send, step } = await launch();
+    const menu = await send({ action: "INIT" });
+    const project = follow(menu.data.choices, "new");
     const branch_token = project.data.branch_token;
     expect(project.data.projects).toHaveLength(2);
+    expect(project.data).toMatchObject({ show_error: false, feedback_text: expect.stringMatching(/\S/) });
+    expect(project.data).not.toHaveProperty("error_message");
+    expect(follow(menu.data.choices, "deviation").data.projects).toEqual(project.data.projects);
+    expect(follow(menu.data.choices, "inspection").data.projects).toEqual([{id: pilot.siteId, title: "Test"}]);
     const denied = await step(project.screen, { branch_token, project_id: "unapproved" });
+    checkFields(denied.screen, denied.data);
+    expect(denied.data.feedback_text).toContain("apstiprinātajiem");
     expect(denied).toMatchObject({ screen: "PROJECT_SELECT", data: { branch_token, show_error: true } });
     const form = await step(project.screen, { branch_token, project_id: "second" });
+    checkFields(form.screen, form.data);
     expect(form.data.form_title).toBe("Work report");
     mockAccess.mockResolvedValue(null);
     const blocked = await step(form.screen, { branch_token, project_token: form.data.project_token });
@@ -2209,7 +2247,7 @@ describe("SB Stomme Darbinieks draft", () => {
     const entries = captureDiary();
     const attachment = { key: "draft-photo", url: "https://utfs.io/f/draft-photo" };
     mockUploadPhotos.mockResolvedValueOnce([attachment]);
-    const { token, open, select, step } = await launch();
+    const { token, open, send, step } = await launch();
     const form = await open("new");
     expect(form.screen).toBe("WORK_REPORT");
     const fields = {
@@ -2219,7 +2257,11 @@ describe("SB Stomme Darbinieks draft", () => {
       quantity: "3,5", quantity_kind: "units", comments: "Testa komentārs",
       photos: [{ media_id: "draft-photo" }],
     };
+    const invalid = await step(form.screen, { ...fields, quantity: "0" });
+    checkFields(invalid.screen, invalid.data);
+    expect(invalid.data).toMatchObject({ show_error: true, feedback_text: expect.stringMatching(/\S/) });
     const review = await step(form.screen, fields);
+    checkFields(review.screen, review.data);
     expect(review.screen).toBe("REPORT_PREVIEW");
     const confirm = { ...fields, confirmation: review.data.confirmation };
     expect((await step(review.screen, { ...confirm, quantity: "4" })).screen).toBe("REPORT_UNAVAILABLE");
@@ -2236,14 +2278,15 @@ describe("SB Stomme Darbinieks draft", () => {
       { ...entry, diaryNumber: 9002, siteId: "another" },
       { ...entry, diaryNumber: 9003, archivedAt: new Date() },
     );
-    const list = await select("list");
+    const menu = await send({ action: "INIT" });
+    const list = follow(menu.data.choices, "list");
     expect(list.screen).toBe("MY_REPORTS");
-    expect(list.data.items).toMatchObject([{ id: "view:8123" }]);
+    expect(list.data.records).toMatchObject([{ id: "view:8123" }]);
     for (const number of [9000, 9001, 9002, 9003]) {
       const missing = await step(list.screen, { choice: `view:${number}` });
       expect(missing.data).toMatchObject({ choice: "new", notes: "", work: "" });
     }
-    const view = await step(list.screen, { choice: list.data.items[0].id });
+    const view = follow(list.data.records as Parameters<typeof follow>[0], "view:8123");
     expect(view.screen).toBe("REPORT_DETAILS");
     expect(view.data).toMatchObject({ choice: "edit:8123", button: "Labot" });
     expect(view.data.summary).toContain("Testa projekts");
@@ -2253,6 +2296,7 @@ describe("SB Stomme Darbinieks draft", () => {
     const edit = () => step(view.screen, { choice: view.data.choice, revision: view.data.revision });
     const project = await edit();
     expect(project.screen).toBe("PROJECT_SELECT");
+    checkFields(project.screen, project.data);
     const editForm = await step(project.screen, {
       project_id: entry.siteId, branch_token: project.data.branch_token,
     });
@@ -2275,22 +2319,48 @@ describe("SB Stomme Darbinieks draft", () => {
     expect(sendMetaGraphMessage).toHaveBeenCalledTimes(1);
   });
 
-  it("pages older records and returns to the latest page without a chat reply", async () => {
+  it("preloads eight details in one scoped query and contacts the server only for older pages", async () => {
     const records = Array.from({ length: 9 }, (_, i) => ({
-      diaryNumber: 9 - i, siteId: pilot.siteId, Date: new Date(),
-      Works: "Darbs", sbStommeApprovedAt: null, evalMetadata: {},
+      ...pilot, id: `row-${i}`, diaryNumber: 9 - i, Date: new Date("2026-12-14"),
+      Works: `Darbs ${9-i}`, Comments: `Piezīme ${9-i}`, sbStommeApprovedAt: i === 0 ? new Date() : null,
+      evalMetadata: { internal: "server-only-value" }, Photos: ["https://example.test/hidden"],
     }));
     mockTx.sitediaryrecords.findMany.mockResolvedValue(records).mockResolvedValueOnce(records)
       .mockResolvedValueOnce(records.slice(8));
-    const { select, step } = await launch();
-    const list = await select("list");
-    expect(list.data.items.at(-1).id).toBe("before:2");
+    const { send, step } = await launch();
+    mockProjects.mockClear();
+    const menu = await send({ action: "INIT" });
+    const list = follow(menu.data.choices, "list");
+    const rows = list.data.records as Parameters<typeof follow>[0];
+    expect(rows).toHaveLength(9);
+    for (const entry of records.slice(0, 8)) {
+      const detail = follow(rows, `view:${entry.diaryNumber}`);
+      expect(detail.screen).toBe("REPORT_DETAILS");
+      expect(detail.data.work).toContain(entry.Works);
+      expect(detail.data.notes).toContain(entry.Comments);
+      expect(detail.data.choice).toBe(entry.sbStommeApprovedAt ? "new" : `edit:${entry.diaryNumber}`);
+    }
+    const snapshot = JSON.stringify(menu.data);
+    expect(snapshot).not.toContain("server-only-value");
+    expect(snapshot).not.toContain("https://example.test/hidden");
+    expect(snapshot).not.toContain("Piezīme 1");
+    expect(mockProjects).toHaveBeenCalledTimes(1);
+    expect(mockTx.sitediaryrecords.findMany).toHaveBeenCalledTimes(1);
+    expect(mockTx.sitediaryrecords.findFirst).not.toHaveBeenCalled();
+    expect(mockTx.sitediaryrecords.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ ...pilot, archivedAt: null }),
+      orderBy: { diaryNumber: "desc" }, take: 9,
+    }));
+    expect(rows.at(-1)).toMatchObject({
+      "on-click-action": { name: "data_exchange", payload: { choice: "before:2" } },
+    });
     const older = await step(list.screen, { choice: "before:2" });
-    expect(older.data.items).toMatchObject([{ id: "view:1" }, { id: "list" }]);
+    expect(older.data.records).toMatchObject([{ id: "view:1" }, { id: "list" }]);
+    expect(follow(older.data.records, "view:1").data.notes).toContain("Piezīme 1");
     expect(mockTx.sitediaryrecords.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
       where: expect.objectContaining({ ...pilot, diaryNumber: { lt: 2 }, archivedAt: null }),
     }));
-    expect(await step(older.screen, { choice: "list" })).toEqual(list);
+    expect((await step(older.screen, { choice: "list" })).data.records).toEqual(rows);
     expect(sendMetaGraphMessage).toHaveBeenCalledTimes(1);
   });
 

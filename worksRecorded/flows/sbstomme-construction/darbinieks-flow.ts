@@ -1,3 +1,4 @@
+import { localItem, pageItem } from "./darbinieks-navigation";
 import deviation from "./deviation-report.json";
 import inspection from "./inspection-flow.json";
 import work from "./work-report.lv.json";
@@ -8,36 +9,69 @@ function stringField(example: string) {
 	return { type: "string", __example__: example };
 }
 
+type ScreenExample = { id: string; data: object };
+
+function sample(screen: ScreenExample) {
+	return {
+		screen: screen.id,
+		data: Object.fromEntries(
+			Object.entries(screen.data).map(([name, field]) => [
+				name,
+				field.__example__,
+			]),
+		),
+	};
+}
+
 function navigation(
 	id: string,
 	title: string,
-	examples: { id: string; title: string }[],
+	key: "choices" | "records",
+	destinations: ScreenExample[],
+	examples: (ReturnType<typeof localItem> | ReturnType<typeof pageItem>)[],
 ) {
+	const payload = Object.fromEntries(
+		destinations.flatMap((screen) =>
+			Object.entries(screen.data).map(([name, { __example__, ...schema }]) => [
+				name,
+				schema,
+			]),
+		),
+	);
+	const string = { type: "string" };
 	return {
 		id,
 		title: `\${data.title}`,
 		data: {
 			title: stringField(title),
-			items: {
+			[key]: {
 				type: "array",
 				items: {
 					type: "object",
 					properties: {
-						id: { type: "string" },
+						id: string,
 						"main-content": {
 							type: "object",
 							properties: {
-								title: { type: "string" },
-								description: { type: "string" },
-								metadata: { type: "string" },
+								title: string,
+								description: string,
+								metadata: string,
+							},
+						},
+						"on-click-action": {
+							type: "object",
+							properties: {
+								name: string,
+								next: {
+									type: "object",
+									properties: { type: string, name: string },
+								},
+								payload: { type: "object", properties: payload },
 							},
 						},
 					},
 				},
-				__example__: examples.map(({ id, title }) => ({
-					id,
-					"main-content": { title },
-				})),
+				__example__: examples,
 			},
 		},
 		layout: {
@@ -46,11 +80,7 @@ function navigation(
 				{
 					type: "NavigationList",
 					name: "choice",
-					"list-items": `\${data.items}`,
-					"on-click-action": {
-						name: "data_exchange",
-						payload: { choice: `\${form.choice}` },
-					},
+					"list-items": `\${data.${key}}`,
 				},
 			],
 		},
@@ -88,12 +118,15 @@ const details = {
 };
 
 type Component = {
+	text?: string;
 	type: string;
 	children?: Component[];
 	"on-click-action"?: { name: string; payload?: Record<string, unknown> };
 };
 
 function bindBranch(component: Component): Component {
+	if (component.text === `\${data.error_message}`)
+		return { ...component, text: `\${data.feedback_text}` };
 	if (component.children)
 		return { ...component, children: component.children.map(bindBranch) };
 	const action = component["on-click-action"];
@@ -109,6 +142,15 @@ function bindBranch(component: Component): Component {
 	return { ...component, "on-click-action": { ...action, payload } };
 }
 
+function branchFields(fields: object) {
+	const { error_message, ...other } = fields as Record<string, unknown>;
+	return {
+		...other,
+		...(error_message ? { feedback_text: error_message } : {}),
+		branch_token: stringField("session"),
+	};
+}
+
 function formScreens() {
 	return [...work.screens, ...deviation.screens, ...inspection.screens].map(
 		(screen) => ({
@@ -117,7 +159,7 @@ function formScreens() {
 			data:
 				"terminal" in screen && screen.terminal
 					? screen.data
-					: { ...screen.data, branch_token: stringField("session") },
+					: branchFields(screen.data),
 			layout: {
 				...screen.layout,
 				children: screen.layout.children.map(bindBranch),
@@ -127,6 +169,45 @@ function formScreens() {
 }
 
 export function buildDarbinieksFlow() {
+	const forms = formScreens();
+	function project(id: string) {
+		const screen = forms.find((form) => form.id === id);
+		if (!screen) throw new Error(`Missing Darbinieks screen ${id}`);
+		return screen;
+	}
+	const reportList = navigation(
+		"MY_REPORTS",
+		"Mani ieraksti",
+		"records",
+		[details],
+		[
+			localItem("view:17", { title: "Ieraksts #17" }, sample(details)),
+			pageItem("before:17", "Vecāki ieraksti"),
+		],
+	);
+	const workProject = project("PROJECT_SELECT");
+	const deviationProject = project("DEVIATION_PROJECT");
+	const inspectionProject = project("INSPECTION_PROJECT");
+	const menu = navigation(
+		"DARBINIEKS",
+		"Darbinieks",
+		"choices",
+		[workProject, reportList, details, deviationProject, inspectionProject],
+		[
+			localItem("new", { title: "Iesniegt darbu" }, sample(workProject)),
+			localItem("list", { title: "Mani ieraksti" }, sample(reportList)),
+			localItem(
+				"deviation",
+				{ title: "Neatbilstības" },
+				sample(deviationProject),
+			),
+			localItem(
+				"inspection",
+				{ title: "Pieņemšanas kontrole" },
+				sample(inspectionProject),
+			),
+		],
+	);
 	return {
 		version: work.version,
 		data_api_version: work.data_api_version,
@@ -144,19 +225,6 @@ export function buildDarbinieksFlow() {
 			...deviation.routing_model,
 			...inspection.routing_model,
 		},
-		screens: [
-			navigation("DARBINIEKS", "Darbinieks", [
-				{ id: "new", title: "Iesniegt darbu" },
-				{ id: "list", title: "Mani ieraksti" },
-				{ id: "deviation", title: "Neatbilstības" },
-				{ id: "inspection", title: "Pieņemšanas kontrole" },
-			]),
-			navigation("MY_REPORTS", "Mani ieraksti", [
-				{ id: "view:17", title: "Ieraksts #17" },
-				{ id: "before:17", title: "Vecāki ieraksti" },
-			]),
-			details,
-			...formScreens(),
-		],
+		screens: [menu, reportList, details, ...forms],
 	};
 }

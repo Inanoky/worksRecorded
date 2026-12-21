@@ -5,6 +5,7 @@ import {
 	checkEncryptedPing,
 	senderKeyId,
 } from "@/flows/sbstomme-construction/whatsapp-flow-provision";
+import { pageSize } from "@/flows/sbstomme-construction/worker-report-menu";
 
 export const runtime = "nodejs";
 
@@ -32,6 +33,7 @@ export async function GET(request: Request) {
 				status: "active",
 				flowId: config.flowId,
 				mode: config.mode,
+				preload: pageSize,
 				senderKey: senderKeyId(publicKey),
 			},
 			{ headers: { "Cache-Control": "no-store" } },

@@ -196,7 +196,7 @@ function formFeedback(errorText?: string) {
   return { error_message: errorText ?? "", show_error: Boolean(errorText) };
 }
 
-function renderProjectChoice(
+export function renderProjectChoice(
   projects: ApprovedWorkerProject[],
   language: WorkerLanguage,
   error?: string,

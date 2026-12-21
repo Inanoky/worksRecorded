@@ -1,18 +1,28 @@
 import "server-only";
 import { prisma } from "@/lib/utils/db";
+import type { ApprovedWorkerProject } from "./access";
+import { localItem, pageItem } from "./darbinieks-navigation";
 import { summarizeDiaryChanges } from "./diary-change-display";
 import { readDiaryEditHistory } from "./diary-edit-history";
-import { diaryEntryRevision, diaryWorkTimeRange } from "./diary-record";
+import {
+	diaryEntryRevision,
+	diaryReviewFields,
+	diaryWorkTimeRange,
+} from "./diary-record";
 import { canChangeEntry } from "./permissions";
 import {
 	type WorkerLanguage,
 	workerLocale,
 	workerText,
 } from "./whatsapp-language";
-import { findWorkerReport, workerReportEditedAt } from "./work-form-report";
+import {
+	findWorkerReport,
+	type WorkerReport,
+	workerReportEditedAt,
+	workerReportWhere,
+} from "./work-form-report";
 import {
 	dateLabel,
-	listWorkerReports,
 	type MenuScope,
 	pageSize,
 	reportScope,
@@ -38,14 +48,25 @@ function details(language: WorkerLanguage, summary: string) {
 
 export async function darbinieksReports(scope: MenuScope, before?: number) {
 	const { language, projects } = scope;
-	const entries = await listWorkerReports(scope, before);
+	const entries = await prisma.sitediaryrecords.findMany({
+		where: {
+			...workerReportWhere(reportScope(scope)),
+			...(before ? { diaryNumber: { lt: before } } : {}),
+		},
+		select: { ...diaryReviewFields, siteId: true, diaryNumber: true },
+		orderBy: { diaryNumber: "desc" },
+		take: pageSize + 1,
+	});
 	if (!entries.length)
 		return details(
 			language,
 			workerText(language, before ? "noOlderReports" : "noReports"),
 		);
 	const page = entries.slice(0, pageSize);
-	const items = page.map((entry) => {
+	const records: (
+		| ReturnType<typeof localItem>
+		| ReturnType<typeof pageItem>
+	)[] = page.map((entry) => {
 		const project = projects.find(({ id }) => id === entry.siteId);
 		const metadata = [
 			dateLabel(language, entry.Date),
@@ -54,9 +75,9 @@ export async function darbinieksReports(scope: MenuScope, before?: number) {
 		]
 			.filter(Boolean)
 			.join(" · ");
-		return {
-			id: `view:${entry.diaryNumber}`,
-			"main-content": {
+		return localItem(
+			`view:${entry.diaryNumber}`,
+			{
 				title: workerText(language, "reportNumber", {
 					number: entry.diaryNumber,
 				}),
@@ -68,33 +89,23 @@ export async function darbinieksReports(scope: MenuScope, before?: number) {
 				),
 				metadata: shorten(metadata, 44),
 			},
-		};
+			reportDetails(scope, entry, project),
+		);
 	});
+	if (entries.length > pageSize)
+		records.push(
+			pageItem(
+				`before:${page[page.length - 1].diaryNumber}`,
+				workerText(language, "olderReports"),
+			),
+		);
+	if (before)
+		records.push(pageItem("list", workerText(language, "latestReports")));
 	return {
 		screen: "MY_REPORTS",
 		data: {
 			title: workerText(language, "myReports"),
-			items: [
-				...items,
-				...(entries.length > pageSize
-					? [
-							{
-								id: `before:${page[page.length - 1].diaryNumber}`,
-								"main-content": { title: workerText(language, "olderReports") },
-							},
-						]
-					: []),
-				...(before
-					? [
-							{
-								id: "list",
-								"main-content": {
-									title: workerText(language, "latestReports"),
-								},
-							},
-						]
-					: []),
-			],
+			records,
 		},
 	};
 }
@@ -105,22 +116,49 @@ export async function darbinieksReport(
 	action: "view" | "edit",
 	revision: unknown,
 ) {
-	const { language, workerId } = scope;
 	const entry = await findWorkerReport(prisma, reportScope(scope), {
 		diaryNumber,
 	});
-	const project = entry && scope.projects.find(({ id }) => id === entry.siteId);
-	if (!entry || !project)
-		return details(language, workerText(language, "entryUnavailable"));
-	const mayEdit = canChangeEntry(
-		{ role: "worker", workerId, siteId: project.id },
+	if (!entry)
+		return details(
+			scope.language,
+			workerText(scope.language, "entryUnavailable"),
+		);
+	const project = scope.projects.find(({ id }) => id === entry.siteId);
+	if (
+		action === "edit" &&
+		project &&
+		canEdit(scope, entry, project) &&
+		typeof revision === "string" &&
+		revision === diaryEntryRevision(entry)
+	)
+		return { edit: { id: entry.id, revision }, project };
+	return reportDetails(scope, entry, project, action === "edit");
+}
+
+function canEdit(
+	scope: MenuScope,
+	entry: WorkerReport,
+	project: ApprovedWorkerProject,
+) {
+	return canChangeEntry(
+		{ role: "worker", workerId: scope.workerId, siteId: project.id },
 		{ ...entry, siteId: project.id },
 		"edit",
 	);
-	const current = diaryEntryRevision(entry);
-	if (action === "edit" && mayEdit && revision === current)
-		return { edit: { id: entry.id, revision: current }, project };
+}
 
+function reportDetails(
+	scope: MenuScope,
+	entry: WorkerReport,
+	project: ApprovedWorkerProject | undefined,
+	editAttempt = false,
+) {
+	const { language } = scope;
+	const { diaryNumber } = entry;
+	if (!project)
+		return details(language, workerText(language, "entryUnavailable"));
+	const mayEdit = canEdit(scope, entry, project);
 	const time = diaryWorkTimeRange(entry);
 	const latest = readDiaryEditHistory(entry).at(-1);
 	const editedAt = workerReportEditedAt(entry);
@@ -153,7 +191,7 @@ export async function darbinieksReport(
 		.join("\n");
 	result.data.notes = shorten(
 		[
-			action === "edit" &&
+			editAttempt &&
 				workerText(language, mayEdit ? "entryChanged" : "entryApproved"),
 			entry.Comments?.trim() &&
 				`${workerText(language, "commentsLabel")}: ${entry.Comments.trim()}`,
@@ -168,7 +206,7 @@ export async function darbinieksReport(
 	if (mayEdit) {
 		result.data.button = workerText(language, "edit");
 		result.data.choice = `edit:${diaryNumber}`;
-		result.data.revision = current;
+		result.data.revision = diaryEntryRevision(entry);
 	}
 	return result;
 }

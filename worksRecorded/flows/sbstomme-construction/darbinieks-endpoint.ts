@@ -4,6 +4,7 @@ import {
 	type ApprovedWorkerProject,
 	listApprovedSbStommeWorkerProjects,
 } from "./access";
+import { legacyItems, localItem } from "./darbinieks-navigation";
 import { darbinieksReport, darbinieksReports } from "./darbinieks-reports";
 import { darbinieksConfig, isDarbinieksWorker } from "./darbinieks-session";
 import { deviationText } from "./deviation-copy";
@@ -14,7 +15,7 @@ import {
 	type FlowResult,
 	handleSbStommeFlowEnvelope,
 } from "./flow-envelope";
-import { listInspectionProjects } from "./inspection-access";
+import { filterInspectionProjects } from "./inspection-access";
 import { inspectionText } from "./inspection-copy";
 import { exchangeInspection } from "./inspection-flow";
 import {
@@ -26,12 +27,13 @@ import {
 	workerLanguage,
 	workerText,
 } from "./whatsapp-language";
-import { exchangeWorkForm } from "./work-form-endpoint";
+import { exchangeWorkForm, renderProjectChoice } from "./work-form-endpoint";
 import {
 	issueWorkFormToken,
 	readWorkFormToken,
 	verifyWorkFormToken,
 } from "./work-form-token";
+import type { MenuScope } from "./worker-report-menu";
 
 type Config = NonNullable<ReturnType<typeof darbinieksConfig>>;
 type Session = NonNullable<ReturnType<typeof readWorkFormToken>>;
@@ -63,6 +65,59 @@ function rejected(
 	return { status: 427, body: JSON.stringify({ error_msg: message }) };
 }
 
+function branchContext(root: Session, config: Config, branch: Branch) {
+	return {
+		...config,
+		flowId: `${config.flowId}.${root.nonce}.${branch}`,
+		tokenPrefix: "sbstomme-branch.",
+	};
+}
+
+function branchToken(
+	root: Session,
+	config: Config,
+	branch: Branch,
+	edit?: Edit,
+) {
+	const { organizationId, workerId } = root;
+	const language = workerLanguage(root.language);
+	const context = branchContext(root, config, branch);
+	if (branch === "inspection") {
+		return issueInspectionSession(
+			{
+				organizationId,
+				principal: { kind: "worker", id: workerId },
+				language,
+				siteId: null,
+			},
+			context,
+		);
+	}
+	const worker = { organizationId, workerId, language };
+	return issueWorkFormToken(
+		edit
+			? {
+					...worker,
+					language: edit.project.language,
+					siteId: edit.project.id,
+					edit: edit.edit,
+				}
+			: { ...worker, siteId: null },
+		context,
+	);
+}
+
+function workFeedback(data: Record<string, unknown>, language: WorkerLanguage) {
+	const { error_message, ...fields } = data;
+	return {
+		...fields,
+		feedback_text:
+			typeof error_message === "string" && error_message.trim()
+				? error_message
+				: workerText(language, "actionFailed"),
+	};
+}
+
 async function exchangeBranch(
 	root: Session,
 	config: Config,
@@ -70,52 +125,19 @@ async function exchangeBranch(
 	payload?: FlowPayload,
 	edit?: Edit,
 ): Promise<FlowResult> {
-	const { organizationId, workerId } = root;
 	const language = workerLanguage(root.language);
 	if (
 		(branch === "deviation" && !getDeviationFormConfig()) ||
 		(branch === "inspection" && !getInspectionFormConfig())
 	)
 		return rejected(language);
-
-	const context = {
-		...config,
-		flowId: `${config.flowId}.${root.nonce}.${branch}`,
-		tokenPrefix: "sbstomme-branch.",
-	};
-	let token = payload?.data?.branch_token;
-	if (!payload) {
-		const worker = { organizationId, workerId, language };
-		token =
-			branch === "inspection"
-				? issueInspectionSession(
-						{
-							organizationId,
-							principal: { kind: "worker", id: workerId },
-							language,
-							siteId: null,
-						},
-						context,
-					)
-				: issueWorkFormToken(
-						edit
-							? {
-									...worker,
-									language: edit.project.language,
-									siteId: edit.project.id,
-									edit: edit.edit,
-								}
-							: { ...worker, siteId: null },
-						context,
-					);
-	}
+	const token = payload
+		? payload.data?.branch_token
+		: branchToken(root, config, branch, edit);
 	if (typeof token !== "string") return rejected(language);
 	const result: FlowResult = await branches[branch].exchange(
-		{
-			...(payload ?? { action: "INIT" }),
-			flow_token: token,
-		},
-		context,
+		{ ...(payload ?? { action: "INIT" }), flow_token: token },
+		branchContext(root, config, branch),
 	);
 	if (
 		"status" in result ||
@@ -123,36 +145,91 @@ async function exchangeBranch(
 		!branches[branch].screens.includes(result.screen)
 	)
 		return result;
+	const data =
+		branch === "work" ? workFeedback(result.data, language) : result.data;
 	return {
 		screen: result.screen,
-		data: { ...result.data, branch_token: token },
+		data: { ...data, branch_token: token },
 	};
 }
 
-async function menu(root: Session, language: WorkerLanguage) {
-	const inspect =
-		getInspectionFormConfig() &&
-		(await listInspectionProjects(prisma, root.organizationId, root.workerId))
-			.length > 0;
-	const item = (id: string, title: string) => ({
-		id,
-		"main-content": { title },
-	});
+async function menu(root: Session, config: Config, scope: MenuScope) {
+	const { language, projects, workerId } = scope;
+	const [reports, inspections] = await Promise.all([
+		darbinieksReports(scope),
+		getInspectionFormConfig()
+			? filterInspectionProjects(prisma, workerId, projects)
+			: [],
+	]);
+	const work = renderProjectChoice(projects, language);
+	const choices = [
+		localItem(
+			"new",
+			{ title: workerText(language, "submitWork") },
+			{
+				screen: work.screen,
+				data: {
+					...workFeedback(work.data, language),
+					branch_token: branchToken(root, config, "work"),
+				},
+			},
+		),
+		localItem("list", { title: workerText(language, "myReports") }, reports),
+	];
+	if (getDeviationFormConfig()) {
+		choices.push(
+			localItem(
+				"deviation",
+				{ title: deviationText(language, "title") },
+				{
+					screen: "DEVIATION_PROJECT",
+					data: {
+						title: deviationText(language, "choose"),
+						project_label: deviationText(language, "project"),
+						next_label: deviationText(language, "next"),
+						projects: work.data.projects,
+						init_values: work.data.init_values,
+						branch_token: branchToken(root, config, "deviation"),
+					},
+				},
+			),
+		);
+	}
+	if (inspections.length) {
+		const allowed = renderProjectChoice(inspections, language);
+		choices.push(
+			localItem(
+				"inspection",
+				{ title: inspectionText(language, "title") },
+				{
+					screen: "INSPECTION_PROJECT",
+					data: {
+						title: inspectionText(language, "project"),
+						next_label: inspectionText(language, "next"),
+						projects: allowed.data.projects,
+						init_values: allowed.data.init_values,
+						branch_token: branchToken(root, config, "inspection"),
+					},
+				},
+			),
+		);
+	}
 	return {
 		screen: "DARBINIEKS",
 		data: {
 			title: workerText(language, "workerMenu"),
-			items: [
-				item("new", workerText(language, "submitWork")),
-				item("list", workerText(language, "myReports")),
-				...(getDeviationFormConfig()
-					? [item("deviation", deviationText(language, "title"))]
-					: []),
-				...(inspect
-					? [item("inspection", inspectionText(language, "title"))]
-					: []),
-			],
+			items: legacyItems(choices),
+			choices,
 		},
+	};
+}
+
+async function reportPage(scope: MenuScope, before?: number) {
+	const page = await darbinieksReports(scope, before);
+	if (!("records" in page.data)) return page;
+	return {
+		screen: page.screen,
+		data: { ...page.data, items: legacyItems(page.data.records) },
 	};
 }
 
@@ -185,11 +262,11 @@ async function exchangeDarbinieks(payload: FlowPayload): Promise<FlowResult> {
 	);
 	if (!projects.length)
 		return rejected(language, workerText(language, "noApprovedProjects"));
-	if (action === "INIT" || action === "BACK") return menu(root, language);
+	const scope = { organizationId, workerId, projects, language };
+	if (action === "INIT" || action === "BACK") return menu(root, config, scope);
 	if (action !== "data_exchange" || typeof data?.choice !== "string")
 		return rejected(language);
 
-	const scope = { organizationId, workerId, projects, language };
 	const choice = data.choice;
 	if (
 		screen === "DARBINIEKS" &&
@@ -202,12 +279,12 @@ async function exchangeDarbinieks(payload: FlowPayload): Promise<FlowResult> {
 	)
 		return exchangeBranch(root, config, "work");
 	if ((screen === "DARBINIEKS" || screen === "MY_REPORTS") && choice === "list")
-		return darbinieksReports(scope);
+		return reportPage(scope);
 	const match = /^(before|view|edit):([1-9]\d{0,9})$/.exec(choice);
 	if (!match || Number(match[2]) > 2_147_483_647) return rejected(language);
 	const number = Number(match[2]);
 	if (screen === "MY_REPORTS" && match[1] === "before")
-		return darbinieksReports(scope, number);
+		return reportPage(scope, number);
 	if (
 		(screen === "MY_REPORTS" && match[1] === "view") ||
 		(screen === "REPORT_DETAILS" && match[1] === "edit")
