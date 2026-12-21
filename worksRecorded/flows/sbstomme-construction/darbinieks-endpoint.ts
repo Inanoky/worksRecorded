@@ -5,7 +5,7 @@ import {
 	listApprovedSbStommeWorkerProjects,
 } from "./access";
 import { darbinieksReport, darbinieksReports } from "./darbinieks-reports";
-import { darbinieksConfig, isDarbinieksTester } from "./darbinieks-session";
+import { darbinieksConfig, isDarbinieksWorker } from "./darbinieks-session";
 import { deviationText } from "./deviation-copy";
 import { getDeviationFormConfig } from "./deviation-form-config";
 import { exchangeDeviation } from "./deviation-report";
@@ -164,7 +164,7 @@ async function exchangeDarbinieks(payload: FlowPayload): Promise<FlowResult> {
 	if (!config) return { status: 503, body: "" };
 	const token = payload.flow_token ?? "";
 	const root = readWorkFormToken(token, config);
-	if (!root || root.siteId !== null || !isDarbinieksTester(root))
+	if (!root || root.siteId !== null || !isDarbinieksWorker(root))
 		return rejected(
 			workerLanguage(verifyWorkFormToken(token, config)?.language),
 		);

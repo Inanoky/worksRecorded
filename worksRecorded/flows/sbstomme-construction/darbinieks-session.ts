@@ -37,32 +37,31 @@ export function darbinieksConfig() {
 	};
 }
 
-export function isDarbinieksTester(scope: {
+export function isDarbinieksWorker(scope: {
 	organizationId: string;
 	workerId: string;
 }) {
 	return (
 		scope.organizationId === SB_STOMME_ORGANIZATION_ID &&
-		Boolean(
-			scope.workerId &&
-				process.env.SBSTOMME_WHATSAPP_DARBINIEKS_TEST_WORKER_IDS?.split(
-					",",
-				).some((id) => id.trim() === scope.workerId),
-		)
+		Boolean(scope.workerId)
 	);
 }
 
-export function darbinieksInvitation(scope: {
-	organizationId: string;
-	workerId: string;
-	language: WorkerLanguage;
-}) {
+export function darbinieksInvitation(
+	scope: {
+		organizationId: string;
+		workerId: string;
+		language: WorkerLanguage;
+	},
+	text = workerText(scope.language, "chooseAction"),
+) {
+	if (!isDarbinieksWorker(scope)) return null;
 	const config = darbinieksConfig();
-	if (!config || !isDarbinieksTester(scope)) return null;
+	if (!config) return null;
 	const { organizationId, workerId, language } = scope;
 	return {
 		type: "flow",
-		body: { text: workerText(language, "chooseAction") },
+		body: { text },
 		action: {
 			name: "flow",
 			parameters: {

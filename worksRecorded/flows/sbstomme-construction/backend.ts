@@ -28,6 +28,7 @@ import {
 } from "./work-form-token";
 import {
   handleWorkerMenuAction,
+  sendDarbinieksMenu,
   sendInspectionForm,
   sendManagerInspectionMenu,
   sendWorkerMenu,
@@ -128,6 +129,8 @@ export async function handleSbStommeReportCompletion(args: {
   if (principal.kind === "user") {
     await sendManagerInspectionMenu(recipient, text);
   } else {
+    if (await sendDarbinieksMenu(recipient, { organizationId, workerId: principal.id, language }, text))
+      return true;
     const canInspect = Boolean(
       getInspectionFormConfig() &&
       (await listInspectionProjects(prisma, organizationId, principal.id)).length,
@@ -172,6 +175,16 @@ export async function handleSbStommeWhatsapp(args: {
     const language = (projects.find(({ id }) => id === siteId) ?? projects[0])
       .language;
     try {
+      if (
+        workerAction.kind !== "complete" &&
+        await sendDarbinieksMenu(
+          recipient,
+          { organizationId, workerId: principal.id, language },
+          workerAction.kind === "menu" && workerAction.showAccess
+            ? `${workerText(language, "accessApproved")} ${workerText(language, "chooseAction")}`
+            : undefined,
+        )
+      ) return;
       const canInspect = Boolean(
         getInspectionFormConfig() &&
           ["inspection", "menu", "complete"].includes(workerAction.kind) &&

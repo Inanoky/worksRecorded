@@ -31,6 +31,7 @@ export async function GET(request: Request) {
 			{
 				status: "active",
 				flowId: config.flowId,
+				mode: config.mode,
 				senderKey: senderKeyId(publicKey),
 			},
 			{ headers: { "Cache-Control": "no-store" } },

@@ -85,6 +85,17 @@ function sendButtons(
   });
 }
 
+export async function sendDarbinieksMenu(
+  recipient: string,
+  scope: Pick<MenuScope, "organizationId" | "workerId" | "language">,
+  text?: string,
+) {
+  const invitation = darbinieksInvitation(scope, text);
+  if (!invitation) return false;
+  await sendInteractive(recipient, invitation);
+  return true;
+}
+
 export function sendWorkerMenu(
   recipient: string,
   language: WorkerLanguage,
@@ -376,11 +387,7 @@ export async function handleWorkerMenuAction(
 ) {
   const { language } = scope;
   switch (action.kind) {
-    case "menu": {
-      if (action.testDarbinieks) {
-        const invitation = darbinieksInvitation(scope);
-        if (invitation) return sendInteractive(recipient, invitation);
-      }
+    case "menu":
       return sendWorkerMenu(
         recipient,
         language,
@@ -389,7 +396,6 @@ export async function handleWorkerMenuAction(
           : undefined,
         scope.canInspect,
       );
-    }
     case "new":
       return sendWorkForm(recipient, scope);
     case "inspection":
@@ -448,13 +454,16 @@ export async function handleWorkerMenuAction(
       );
       if (entry?.id !== (session.edit?.id ?? session.nonce)) return;
       const replyLanguage = session.edit ? language : project.language;
+      const text = workerText(
+        replyLanguage,
+        session.edit ? "editedTitle" : "workSubmitted",
+      );
+      if (await sendDarbinieksMenu(recipient, { ...scope, language: replyLanguage }, text))
+        return;
       return sendWorkerMenu(
         recipient,
         replyLanguage,
-        workerText(
-          replyLanguage,
-          session.edit ? "editedTitle" : "workSubmitted",
-        ),
+        text,
         scope.canInspect,
       );
     }

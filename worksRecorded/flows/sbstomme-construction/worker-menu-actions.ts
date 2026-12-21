@@ -17,7 +17,7 @@ export const workerMenuReplies = {
 type RecordAction = "before" | "view" | "edit";
 
 export type WorkerMenuAction =
-  | { kind: "menu"; showAccess?: boolean; testDarbinieks?: boolean }
+  | { kind: "menu"; showAccess?: boolean }
   | { kind: Exclude<keyof typeof workerMenuReplies, "menu"> }
   | { kind: RecordAction; diaryNumber: number }
   | {
@@ -115,8 +115,6 @@ export function readWorkerMenuAction(message: {
       return { kind: "inspection" };
     if (isWorkFormCommand(body)) return { kind: "new" };
     if (typeof body !== "string") return null;
-    if (/^darbinieks tests$/iu.test(body.trim()))
-      return { kind: "menu", showAccess: true, testDarbinieks: true };
     return {
       kind: "menu",
       showAccess: !/^(sveiki|izvēlne|izvelne|menu|меню|привет)$/iu.test(

@@ -2053,12 +2053,11 @@ it("keeps localized deviation input labels short and binds only supplied initial
 
 describe("SB Stomme Darbinieks draft", () => {
   const pilot = { ...scope, organizationId: SB_STOMME_ORGANIZATION_ID };
-  const command = { type: "text", text: { body: "Darbinieks tests" } };
+  const command = { type: "text", text: { body: "Sveiki" } };
   const pilotConfig = { ...config, flowId: "777", tokenPrefix: DARBINIEKS_TOKEN_PREFIX };
 
   beforeEach(() => {
     process.env.SBSTOMME_WHATSAPP_DARBINIEKS_FLOW_ID = pilotConfig.flowId;
-    process.env.SBSTOMME_WHATSAPP_DARBINIEKS_TEST_WORKER_IDS = pilot.workerId;
     process.env.SBSTOMME_WHATSAPP_INSPECTION_FLOW_ID = "67891";
     process.env.SBSTOMME_WHATSAPP_DEVIATION_FLOW_ID = "67890";
     mockTx.sbStommeProjectMember.findMany.mockResolvedValue([{ siteId: pilot.siteId }]);
@@ -2099,6 +2098,7 @@ describe("SB Stomme Darbinieks draft", () => {
     expect(await response.json()).toEqual({
       status: "active",
       flowId: pilotConfig.flowId,
+      mode: "draft",
       senderKey: senderKeyId(publicKey.export({ type: "spki", format: "pem" }).toString()),
     });
     process.env.PRIVATE_KEY = "invalid";
@@ -2129,17 +2129,27 @@ describe("SB Stomme Darbinieks draft", () => {
     expect(JSON.stringify(sources)).toBe(original);
   });
 
-  it("keeps the normal menu, standalone forms and non-test workers on their existing paths", async () => {
+  it("replaces worker invitations for SB STOMME only, including existing chat buttons", async () => {
+    delete process.env.SBSTOMME_WHATSAPP_DARBINIEKS_FLOW_ID;
+    for (const message of [
+      command, { type: "text", text: { body: "Izvēlne" } },
+      { type: "text", text: { body: "Darbs" } }, { type: "text", text: { body: "Hi" } },
+      tap("list_reply", "sbstomme:new"), tap("button_reply", "sbstomme:list"),
+      tap("list_reply", "sbstomme:inspection"), tap("list_reply", "sbstomme:deviation"),
+    ]) {
+      const invitation = await sendWorkerMessage(message, { ...pilot, workerId: "another" });
+      expect(invitation?.action.parameters).toMatchObject({
+        flow_id: "1597839968819044", mode: "draft", flow_cta: "Atvērt izvēlni",
+      });
+    }
     expect((await sendWorkerMessage(command, scope))?.type).toBe("list");
-    expect((await sendWorkerMessage(command, { ...pilot, workerId: "another" }))?.type).toBe("list");
-    expect((await sendWorkerMessage({ type: "text", text: { body: "Sveiki" } }, pilot))?.type).toBe("list");
-    expect((await sendWorkerMessage(tap("list_reply", "sbstomme:new"), pilot))?.action.parameters)
+    expect((await sendWorkerMessage(tap("list_reply", "sbstomme:new"), scope))?.action.parameters)
       .toMatchObject({ flow_id: config.flowId, mode: "published" });
-    delete process.env.SBSTOMME_WHATSAPP_DARBINIEKS_TEST_WORKER_IDS;
+    process.env.SBSTOMME_WHATSAPP_DARBINIEKS_FLOW_ID = "";
     expect((await sendWorkerMessage(command, pilot))?.type).toBe("list");
   });
 
-  it("checks the tenant, tester, expiry, project grants, branch and launch on every request", async () => {
+  it("checks the tenant, expiry, project grants, branch and launch on every request", async () => {
     const a = await launch();
     const b = await launch();
     await a.send({ action: "INIT", flow_token: issueWorkFormToken({ ...scope, siteId: null }, pilotConfig) }, 427);
@@ -2152,8 +2162,8 @@ describe("SB Stomme Darbinieks draft", () => {
     expect((await a.step("DEVIATION_PROJECT", fields)).screen).toBe("DEVIATION_UNAVAILABLE");
     mockProjects.mockResolvedValueOnce([]);
     await a.select("list", 427);
-    delete process.env.SBSTOMME_WHATSAPP_DARBINIEKS_TEST_WORKER_IDS;
-    await a.step("PROJECT_SELECT", fields, 427);
+    mockProjects.mockResolvedValue([]);
+    expect((await a.step("PROJECT_SELECT", fields)).screen).toBe("REPORT_UNAVAILABLE");
     expect(mockTx.sitediaryrecords.create).not.toHaveBeenCalled();
   });
 
