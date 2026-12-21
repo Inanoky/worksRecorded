@@ -71,7 +71,7 @@ function installRouteMocks(args?: {
         role: args?.pilot, approvedAt: new Date(), approvedByUserId: "manager",
       }),
       findMany: jest.fn().mockResolvedValue(args?.pilot === "worker" ? [
-        { siteId: "site-1", site: { name: "MyOrg testa projekts" }, whatsappLanguage: "lv" },
+        { siteId: "site-1", site: { name: "MyOrg testa projekts" }, worker: { whatsappLanguage: "lv" } },
       ] : []),
     },
     sitediaryrecords: { findFirst: jest.fn() },

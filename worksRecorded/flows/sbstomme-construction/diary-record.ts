@@ -184,9 +184,8 @@ export function readSbStommeLegacyReview(
   canManage: boolean,
 ): SbStommeLegacyReview | undefined {
   if (
-    !record.workerId ||
-    !diaryMetadata(record).form ||
-    !isSubmittedDiaryWork(record)
+    !isSubmittedDiaryWork(record) ||
+    (record.workerId && !diaryMetadata(record).form)
   )
     return undefined;
   return {

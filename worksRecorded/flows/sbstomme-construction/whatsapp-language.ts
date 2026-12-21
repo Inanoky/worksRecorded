@@ -64,6 +64,11 @@ const translations = {
     "Access approved.",
     "Доступ подтверждён.",
   ],
+  workerAccessMenu: [
+    "Piekļuve apstiprināta. Loma — Darbinieks. Raksti “Izvēlne”, lai atvērtu darbību sarakstu.",
+    "Access approved. Role: worker. Send “Menu” to open the actions.",
+    "Доступ подтверждён. Роль: работник. Отправьте «Меню», чтобы открыть список действий.",
+  ],
   accessRevoked: [
     "Piekļuve projektam nav apstiprināta. Sazinieties ar darbu vadītāju.",
     "You do not have access to this project. Contact your supervisor.",

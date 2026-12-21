@@ -7,7 +7,7 @@ export const mockPage = jest.fn();
 export const mockMedia = jest.fn();
 export const mockExcelRecords = jest.fn();
 export const mockConstructionDiary = jest.fn();
-export const mockConstructionFilterOptions = jest.fn();
+export const mockConstructionFilterOptions = jest.fn().mockResolvedValue({ works: [], locations: [] });
 
 jest.mock("@/server/actions/site-diary-actions", () => ({
   getFilledDays: (...args: unknown[]) => mockFilledDays(...args),

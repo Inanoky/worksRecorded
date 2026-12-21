@@ -52,6 +52,7 @@ export function SbStommeLegacyReviewActions({
 	entryId,
 	review,
 	language,
+	compact = false,
 	menuItems,
 	onApproved,
 	onSaved,
@@ -60,6 +61,7 @@ export function SbStommeLegacyReviewActions({
 	entryId: string;
 	review?: SbStommeLegacyReview;
 	language: "lv" | "en";
+	compact?: boolean;
 	menuItems?: ReactNode;
 	onApproved: (previousRevision: string, revision: string) => void;
 	onSaved: () => void;
@@ -86,14 +88,21 @@ export function SbStommeLegacyReviewActions({
 	}
 
 	return (
-		<div className="flex flex-col items-center gap-1">
+		<div
+			className={
+				compact
+					? "flex flex-1 items-center justify-end gap-2"
+					: "flex flex-col items-center gap-1"
+			}
+		>
 			{review && (
 				<span
 					aria-live="polite"
 					className={
-						pending
+						(compact ? "mr-auto whitespace-nowrap " : "") +
+						(pending
 							? "inline-block rounded bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200"
-							: "inline-block rounded bg-emerald-50 px-1.5 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
+							: "inline-block rounded bg-emerald-50 px-1.5 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200")
 					}
 				>
 					{t[review.status]}

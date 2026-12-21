@@ -8,6 +8,8 @@ import { useWorkspaceVisible, useWorkspaceProtection, useWorkspaceManaged } from
 import { LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
 import type { LimeniProjectSnapshot } from "@/flows/default-construction/visual/project-snapshot-store";
 import { DiaryFilterCard } from "./DiaryFilterCard";
+import { DiaryActiveFilters, type DiaryActiveFilter } from "./DiaryActiveFilters";
+import { SearchableFilterSelect } from "./SearchableDiaryFilterSelect";
 import { FimaDiaryFilters } from "./FimaDiaryFilters";
 import { FimaPagination } from "./FimaPagination";
 import { matchesFimaDiaryNumber } from "@/lib/fima/diary-number";
@@ -53,7 +55,9 @@ import { inspectionNumber, inspectionProblemNames, inspectionWeek, parseInspecti
 import { inspectionFilters } from "@/flows/sbstomme-construction/register-query";
 import type { SbStommeLegacyReview } from "@/flows/sbstomme-construction/diary-record";
 import type { ManagerRole } from "@/flows/sbstomme-construction/permissions";
+import { SbStommeCreateDiaryEntry } from "@/flows/sbstomme-construction/SbStommeCreateDiaryEntry";
 import { useSbStommeProjectCache } from "@/flows/sbstomme-construction/SbStommeProjectCache";
+import { workDiaryLabelOptions, type WorkDiaryLabel } from "@/flows/sbstomme-construction/work-diary-analysis";
 import { sbStommeWorkPlanLabels, type SbStommeWorkPlan } from "@/flows/sbstomme-construction/work-plan";
 import { mergeDiaryEditChanges, type DiaryEditChanges } from "@/flows/default-construction/lib/diary-edit";
 import { patchProject } from "@/flows/default-construction/visual/project-sync";
@@ -71,10 +75,8 @@ import { useDiarySaveQueue } from "@/flows/default-construction/frontend/DiarySa
 
 import {
   CalendarIcon,
-  Check,
   ChevronLeft,
   ChevronRight,
-  ChevronsUpDown,
   CloudSun,
   Copy,
   Ellipsis,
@@ -257,6 +259,11 @@ const SbStommeLegacyReviewActions = React.lazy(() =>
     ({ SbStommeLegacyReviewActions }) => ({ default: SbStommeLegacyReviewActions }),
   ),
 );
+const SbStommeWorkAnalysis = React.lazy(() =>
+  import("@/flows/sbstomme-construction/SbStommeWorkAnalysis").then(
+    ({ SbStommeWorkAnalysis }) => ({ default: SbStommeWorkAnalysis }),
+  ),
+);
 const SbStommeDeviationDiaryActions = React.lazy(() =>
   import("@/flows/sbstomme-construction/SbStommeDeviationDiaryActions").then(
     ({ SbStommeDeviationDiaryActions }) => ({ default: SbStommeDeviationDiaryActions }),
@@ -267,12 +274,6 @@ const SbStommeInspectionDiaryActions = React.lazy(() =>
     ({ SbStommeInspectionDiaryActions }) => ({ default: SbStommeInspectionDiaryActions }),
   ),
 );
-const SbStommeAdditionalWorkEditor = React.lazy(() =>
-  import("@/flows/default-construction/frontend/DefaultConstructionForma2ContractEditor").then(
-    ({ DefaultConstructionForma2ContractEditor }) => ({ default: DefaultConstructionForma2ContractEditor }),
-  ),
-);
-
 const WhatsAppIcon = ({ size = 22 }) => (
   <svg
     xmlns="http://www.w3.org/2000/svg"
@@ -348,6 +349,7 @@ type DiaryRow = {
 
   BISId?: string | null;
   bisStatus?: string | null;
+  sbStommePerson?: WorkDiaryLabel;
   sbStommeReview?: SbStommeLegacyReview;
   sbStommeDeviation?: SbStommeDiaryDeviation;
   sbStommeInspection?: SbStommeDiaryInspection;
@@ -599,143 +601,6 @@ function ZtcHoursWithPausePopover({
   );
 }
 
-type SearchableFilterSelectOption = {
-  value: string;
-  label: string;
-};
-
-type SearchableFilterSelectProps = {
-  options: SearchableFilterSelectOption[];
-  allLabel: string;
-  placeholder: string;
-  searchPlaceholder: string;
-  className?: string;
-  emptyLabel?: string;
-} & (
-  | { multiple: true; value: string[]; onValueChange: (values: string[]) => void }
-  | { multiple?: false; value: string; onValueChange: (value: string) => void }
-);
-
-function SearchableFilterSelect(props: SearchableFilterSelectProps) {
-  const { options, allLabel, placeholder, searchPlaceholder, className, emptyLabel = "Nav atrasts" } = props;
-  const [open, setOpen] = React.useState(false);
-  const [search, setSearch] = React.useState("");
-  const normalizedSearch = search.trim().toLocaleLowerCase("lv");
-  const filteredOptions = options.filter((option) =>
-    option.label.toLocaleLowerCase("lv").includes(normalizedSearch),
-  );
-  const selected = props.multiple ? props.value : props.value === "__ALL__" ? [] : [props.value];
-  const selectedLabel = selected.map((value) => options.find((option) => option.value === value)?.label ?? value).join(", ");
-  const select = (value: string | null) => {
-    if (props.multiple) {
-      props.onValueChange(value === null ? [] : selected.includes(value)
-        ? selected.filter((item) => item !== value)
-        : [...selected, value]);
-      return;
-    }
-    props.onValueChange(value ?? "__ALL__");
-    setOpen(false);
-  };
-
-  return (
-    <Popover
-      open={open}
-      onOpenChange={(nextOpen) => {
-        setOpen(nextOpen);
-        if (!nextOpen) setSearch("");
-      }}
-    >
-      <PopoverTrigger asChild>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          role="combobox"
-          aria-expanded={open}
-          aria-label={props.multiple ? placeholder : undefined}
-          className={cn(
-            "h-9 w-full justify-between text-left font-normal",
-            className,
-          )}
-        >
-          <span
-            className={cn(
-              "truncate",
-              selected.length === 0 && "text-muted-foreground",
-            )}
-            title={selectedLabel || undefined}
-          >
-            {selectedLabel || allLabel}
-          </span>
-          {props.multiple && selected.length > 1 ? (
-            <Badge variant="secondary" className="ml-auto shrink-0">{selected.length}</Badge>
-          ) : null}
-          <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        collisionPadding={12}
-        className="w-[var(--radix-popover-trigger-width)] min-w-[240px] max-w-[min(90vw,30rem)] overflow-hidden p-0"
-      >
-        <div className="flex items-center border-b px-3">
-          <Search className="mr-2 h-4 w-4 shrink-0 opacity-50" />
-          <Input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder={searchPlaceholder}
-            className="h-10 border-0 px-0 shadow-none focus-visible:ring-0"
-            autoFocus
-          />
-        </div>
-        <div
-          className="max-h-[min(18rem,var(--radix-popover-content-available-height))] overflow-y-auto overscroll-contain p-1"
-          onWheel={(event) => {
-            event.stopPropagation();
-          }}
-        >
-          <button
-            type="button"
-            className="flex w-full min-w-0 items-start gap-2 rounded-sm px-2 py-2 text-left text-sm hover:bg-accent"
-            aria-pressed={props.multiple ? selected.length === 0 : undefined}
-            onClick={() => select(null)}
-          >
-            <Check
-              className={`mt-0.5 h-4 w-4 shrink-0 ${selected.length === 0 ? "opacity-100" : "opacity-0"}`}
-            />
-            <span className="min-w-0 truncate">{allLabel}</span>
-          </button>
-          {filteredOptions.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              className="flex w-full min-w-0 items-start gap-2 rounded-sm px-2 py-2 text-left text-sm hover:bg-accent"
-              aria-pressed={props.multiple ? selected.includes(option.value) : undefined}
-              onClick={() => select(option.value)}
-            >
-              {props.multiple ? (
-                <span aria-hidden="true" className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-sm border">
-                  {selected.includes(option.value) ? <Check className="size-3" /> : null}
-                </span>
-              ) : (
-                <Check className={`mt-0.5 h-4 w-4 shrink-0 ${selected.includes(option.value) ? "opacity-100" : "opacity-0"}`} />
-              )}
-              <span className="min-w-0 whitespace-normal break-words">
-                {option.label}
-              </span>
-            </button>
-          ))}
-          {filteredOptions.length === 0 ? (
-            <p className="px-3 py-6 text-center text-sm text-muted-foreground">
-              {emptyLabel}
-            </p>
-          ) : null}
-        </div>
-      </PopoverContent>
-    </Popover>
-  );
-}
-
 type WeatherHour = {
   hour: number;
   temperatureC: number | null;
@@ -947,8 +812,13 @@ export default function SiteDiaryCalendar({
 
   // 👇 add "gallery" to view mode
   const [viewMode, setViewMode] = React.useState<
-    "calendar" | "list" | "gallery"
+    "calendar" | "list" | "gallery" | "entries" | "analysis"
   >("list");
+  const [workAnalysisView, setWorkAnalysisView] = React.useState<"entries" | "analysis" | null>(null);
+  const workAnalysisActive = sbStommeReview && (viewMode === "entries" || viewMode === "analysis");
+  React.useEffect(() => {
+    if (!sbStommeReview && (viewMode === "entries" || viewMode === "analysis")) setViewMode("list");
+  }, [sbStommeReview, viewMode]);
 
   // Shared dialog for editing a day
   const [fimaRecordId, setFimaRecordId] = React.useState<string | null>(null);
@@ -1069,6 +939,7 @@ export default function SiteDiaryCalendar({
   const setFloorFilter = React.useCallback((value: string) => setFloorFilters(value === "__ALL__" ? [] : [value]), []);
   const [elementFilter, setElementFilter] = React.useState<string>("__ALL__");
   const [workerFilter, setWorkerFilter] = React.useState<string>("__ALL__");
+  const [sbStommeWorkerFilter, setSbStommeWorkerFilter] = React.useState<WorkDiaryLabel | null>(null);
   const [keywordFilter, setKeywordFilter] = React.useState<string>("");
   const [fimaFilters, setFimaFilters] = React.useState<FimaFilters>({});
   const [listPage, setListPage] = React.useState(1);
@@ -1136,22 +1007,29 @@ export default function SiteDiaryCalendar({
   }, [siteId, filterNeedsDiaryHistory, historyLoadedSiteId]);
   const [constructionFilterOptions, setConstructionFilterOptions] = React.useState<{
     siteId: string;
+    sbStommeReview: boolean;
     options: Awaited<ReturnType<typeof getConstructionDiaryFilterOptions>>;
   } | null>(null);
-  const loadConstructionFilterOptions = active && multiSelectDiaryFilters && configSiteId === siteId &&
-    (!clientDiary || (initialLimeniProject?.bootstrap === true && historyLoadedSiteId !== siteId));
+  const [filterOptionsRevision, setFilterOptionsRevision] = React.useState(0);
+  const loadConstructionFilterOptions = active && configSiteId === siteId && (
+    sbStommeReview ? viewMode === "list" : multiSelectDiaryFilters &&
+    (!clientDiary || (initialLimeniProject?.bootstrap === true && historyLoadedSiteId !== siteId))
+  );
   React.useEffect(() => {
     if (!siteId || !loadConstructionFilterOptions) return;
     let cancelled = false;
-    void getConstructionDiaryFilterOptions(siteId)
+    const request = sbStommeReview
+      ? getConstructionDiaryFilterOptions(siteId, { sbStommeReview: true })
+      : getConstructionDiaryFilterOptions(siteId);
+    void request
       .then((options) => {
-        if (!cancelled) setConstructionFilterOptions({ siteId, options });
+        if (!cancelled) setConstructionFilterOptions({ siteId, sbStommeReview, options });
       })
       .catch(() => {
         if (!cancelled) toast.error(language === "lv" ? "Neizdevās ielādēt visus projekta filtrus." : "Could not load all project filter options.");
       });
     return () => { cancelled = true; };
-  }, [siteId, language, optionsRevision, loadConstructionFilterOptions]);
+  }, [siteId, language, optionsRevision, filterOptionsRevision, loadConstructionFilterOptions, sbStommeReview]);
   const bisReviewColumns = prodevBisReview ? ["ProdevBisReview"] : undefined;
   const canSendToBis = (row: DiaryRow) =>
     !prodevBisReview || (
@@ -1883,6 +1761,7 @@ export default function SiteDiaryCalendar({
     ...(multiSelectDiaryFilters ? { workFilters, floorFilters } : { workFilter, floorFilter }),
     elementFilter: isZtcSite ? elementFilter : undefined,
     workerFilter: isZtcSite ? workerFilter : undefined,
+    sbStommeWorkerFilter: sbStommeReview ? sbStommeWorkerFilter?.key : undefined,
     keyword: keywordFilter, page: listPage,
     ...(sbStommeReview && workFilter === deviationDiaryLabel && deviationStatus !== "all" ? { sbStommeDeviationStatus: deviationStatus } : {}),
     ...(sbStommeReview && workFilter === inspectionDiaryLabel && inspectionStatus !== "all" ? { sbStommeInspectionStatus: inspectionStatus } : {}),
@@ -1950,6 +1829,7 @@ export default function SiteDiaryCalendar({
       };
       const canShowMediaOnlyDays =
         !remoteFilters.workFilters?.length && (!remoteFilters.workFilter || remoteFilters.workFilter === "__ALL__") &&
+        !remoteFilters.sbStommeWorkerFilter &&
         (!isZtcSite || remoteFilters.elementFilter === "__ALL__") &&
         (!isZtcSite || remoteFilters.workerFilter === "__ALL__") &&
         (!isZtcSite || remoteFilters.floorFilter === "__ALL__");
@@ -2216,10 +2096,13 @@ export default function SiteDiaryCalendar({
             ));
             sbStommeCache.diary.invalidate(siteId);
             sbStommeCache.forma2.invalidate(siteId);
+            sbStommeCache.workAnalysis.invalidate(siteId);
           }}
           onSaved={() => {
             sbStommeCache.diary.invalidate(siteId);
             sbStommeCache.forma2.invalidate(siteId);
+            sbStommeCache.workAnalysis.invalidate(siteId);
+            setFilterOptionsRevision((revision) => revision + 1);
             void refreshRowsWithBisSync({ skipSync: true }).catch(() => {
               toast.error(language === "lv"
                 ? "Ieraksts saglabāts. Atjaunojiet ierakstus, lai redzētu labojumus."
@@ -2291,6 +2174,7 @@ export default function SiteDiaryCalendar({
     floorFilters,
     elementFilter,
     workerFilter,
+    sbStommeWorkerFilter,
     keywordFilter,
     fimaFilters,
     fimaDiary,
@@ -2536,6 +2420,7 @@ export default function SiteDiaryCalendar({
   const GALLERY_PAGE_SIZE = 20;
 
   const projectFilterOptions = constructionFilterOptions?.siteId === siteId &&
+    constructionFilterOptions.sbStommeReview === sbStommeReview &&
     (!clientDiary || historyLoadedSiteId !== siteId) ? constructionFilterOptions.options : null;
 
   // Works filter options
@@ -2572,12 +2457,12 @@ export default function SiteDiaryCalendar({
     () => {
       if (isZtcSite) return ztcFilterOptions.works;
       if (fimaDiary) return withSelectedOption(fimaFilterOptions?.works ?? pageWorksOptions, workFilter);
-      if (multiSelectDiaryFilters) return sortDefaultConstructionSiteDiaryWorks([...new Set([
+      if (sbStommeReview || multiSelectDiaryFilters) return sortDefaultConstructionSiteDiaryWorks([...new Set([
         ...(projectFilterOptions?.works ?? []), ...pageWorksOptions, ...workFilters,
       ])]);
       return pageWorksOptions;
     },
-    [isZtcSite, fimaDiary, fimaFilterOptions, pageWorksOptions, multiSelectDiaryFilters, projectFilterOptions, workFilter, workFilters, ztcFilterOptions.works],
+    [isZtcSite, fimaDiary, fimaFilterOptions, pageWorksOptions, multiSelectDiaryFilters, sbStommeReview, projectFilterOptions, workFilter, workFilters, ztcFilterOptions.works],
   );
   const groupedWorksOptions = React.useMemo(
     () => groupDefaultConstructionSiteDiaryWorks(worksOptions, (work) => work),
@@ -2609,12 +2494,12 @@ export default function SiteDiaryCalendar({
     () => {
       if (isZtcSite) return withSelectedOption(ztcFilterOptions.projects, floorFilter);
       if (fimaDiary) return withSelectedOption(fimaFilterOptions?.locations ?? pageFloorOptions, floorFilter);
-      if (multiSelectDiaryFilters) return [...new Set([
+      if (sbStommeReview || multiSelectDiaryFilters) return [...new Set([
         ...(projectFilterOptions?.locations ?? []), ...pageFloorOptions, ...floorFilters,
-      ])].sort((a, b) => a.localeCompare(b, dateLocale));
+      ])].sort((a, b) => a.localeCompare(b, dateLocale, sbStommeReview ? { numeric: true, sensitivity: "base" } : undefined));
       return pageFloorOptions;
     },
-    [floorFilter, floorFilters, isZtcSite, fimaDiary, fimaFilterOptions, pageFloorOptions, multiSelectDiaryFilters, projectFilterOptions, dateLocale, ztcFilterOptions.projects],
+    [floorFilter, floorFilters, isZtcSite, fimaDiary, fimaFilterOptions, pageFloorOptions, multiSelectDiaryFilters, sbStommeReview, projectFilterOptions, dateLocale, ztcFilterOptions.projects],
   );
 
   const pageElementOptions = React.useMemo(() => {
@@ -2669,6 +2554,11 @@ export default function SiteDiaryCalendar({
         : pageWorkerOptions,
     [isZtcSite, pageWorkerOptions, workerFilter, ztcFilterOptions.workers],
   );
+  const sbStommeWorkerOptions = React.useMemo(() => sbStommeReview ? workDiaryLabelOptions([
+    ...(sbStommeWorkerFilter ? [sbStommeWorkerFilter] : []),
+    ...rows.flatMap((row) => row.sbStommePerson ? [row.sbStommePerson] : []),
+    ...(projectFilterOptions?.workers ?? []),
+  ]) : [], [sbStommeReview, sbStommeWorkerFilter, rows, projectFilterOptions]);
 
   // Rows after applying structured filters (date, works, floor)
   const filteredRows: DiaryRow[] = React.useMemo(() => {
@@ -2714,6 +2604,7 @@ export default function SiteDiaryCalendar({
       if (isZtcSite && workerFilter !== "__ALL__") {
         if (!r.createdBy || r.createdBy !== workerFilter) return false;
       }
+      if (sbStommeReview && sbStommeWorkerFilter && r.sbStommePerson?.key !== sbStommeWorkerFilter.key) return false;
 
       return true;
     });
@@ -2732,6 +2623,7 @@ export default function SiteDiaryCalendar({
     floorFilters,
     elementFilter,
     workerFilter,
+    sbStommeWorkerFilter,
     isZtcSite,
     ztc.defaultRates,
   ]);
@@ -2756,10 +2648,11 @@ export default function SiteDiaryCalendar({
     ? (workFilter === "__ALL__" && floorFilter === "__ALL__" && elementFilter === "__ALL__" && workerFilter === "__ALL__"
       ? (ztcWorkspace.data?.mediaOnlyDays ?? []).filter(day => (!dateFrom || day.key >= toLocalDateKey(dateFrom)) && (!dateTo || day.key <= toLocalDateKey(dateTo)))
       : [])
+    : sbStommeReview && sbStommeWorkerFilter ? []
     : clientDiary
     ? getClientDiaryMediaDays(clientMediaPhotos, filteredRows.filter(row => diaryRowMatchesKeyword(row, keywordFilter)).map(row => row.Date), { dateFrom, dateTo, work: workFilter, location: multiSelectDiaryFilters ? floorFilters : floorFilter, keyword: keywordFilter })
     : serverMediaOnlyDays,
-    [isZtcSite, ztcWorkspace.data, elementFilter, workerFilter, clientDiary, clientMediaPhotos, filteredRows, keywordFilter, dateFrom, dateTo, workFilter, floorFilter, floorFilters, multiSelectDiaryFilters, serverMediaOnlyDays]);
+    [isZtcSite, ztcWorkspace.data, elementFilter, workerFilter, sbStommeReview, sbStommeWorkerFilter, clientDiary, clientMediaPhotos, filteredRows, keywordFilter, dateFrom, dateTo, workFilter, floorFilter, floorFilters, multiSelectDiaryFilters, serverMediaOnlyDays]);
 
   // Group filtered rows by day
   const dayGroups: DayGroup[] = React.useMemo(() => {
@@ -3131,6 +3024,15 @@ export default function SiteDiaryCalendar({
     }
   };
 
+  const clearKeywordFilter = () => {
+    setKeywordFilter("");
+    if (keywordDebounceRef.current) {
+      window.clearTimeout(keywordDebounceRef.current);
+    }
+    if (keywordInputRef.current) {
+      keywordInputRef.current.value = "";
+    }
+  };
   const clearFilters = () => {
     setFimaFilters({});
     setDateFrom(null);
@@ -3139,15 +3041,84 @@ export default function SiteDiaryCalendar({
     setFloorFilter("__ALL__");
     setElementFilter("__ALL__");
     setWorkerFilter("__ALL__");
-    setKeywordFilter("");
+    setSbStommeWorkerFilter(null);
+    clearKeywordFilter();
+    if (sbStommeReview) setListPage(1);
     defaultConstructionSummary.clearSummary();
-    if (keywordDebounceRef.current) {
-      window.clearTimeout(keywordDebounceRef.current);
-    }
-    if (keywordInputRef.current) {
-      keywordInputRef.current.value = "";
-    }
   };
+  const dailyWorkLabel = language === "lv" ? "Darbs" : "Work";
+  const dailyLocationLabel = language === "lv" ? "Stāvs / lokācija" : "Floor / location";
+  const dailyWorkerLabel = language === "lv" ? "Darbinieks" : "Worker";
+  const dailyKeywordLabel = language === "lv" ? "Atslēgvārds" : "Keyword";
+  const dailyFilterField = sbStommeReview ? "grid min-w-0 max-w-full flex-1 basis-[calc(50%_-_0.25rem)] gap-1 sm:flex-none sm:basis-auto" : "contents";
+  const dailyFilterLabelClass = "text-xs font-medium text-muted-foreground";
+  const activeDailyFilters: DiaryActiveFilter[] = [];
+  if (sbStommeReview) {
+    if (dateFrom) {
+      activeDailyFilters.push({
+        key: "from",
+        label: t.fromDate,
+        value: dateFrom.toLocaleDateString(dateLocale),
+        onRemove: () => { setDateFrom(null); setListPage(1); },
+      });
+    }
+    if (dateTo) {
+      activeDailyFilters.push({
+        key: "to",
+        label: t.toDate,
+        value: dateTo.toLocaleDateString(dateLocale),
+        onRemove: () => { setDateTo(null); setListPage(1); },
+      });
+    }
+    if (workFilter !== "__ALL__") {
+      activeDailyFilters.push({
+        key: "work",
+        label: dailyWorkLabel,
+        value: workFilter,
+        onRemove: () => { setWorkFilter("__ALL__"); setListPage(1); },
+      });
+    }
+    if (floorFilter !== "__ALL__") {
+      activeDailyFilters.push({
+        key: "floor",
+        label: dailyLocationLabel,
+        value: floorFilter,
+        onRemove: () => { setFloorFilter("__ALL__"); setListPage(1); },
+      });
+    }
+    if (sbStommeWorkerFilter) {
+      activeDailyFilters.push({
+        key: "worker",
+        label: dailyWorkerLabel,
+        value: sbStommeWorkerOptions.find(({ value }) => value === sbStommeWorkerFilter.key)?.label ?? sbStommeWorkerFilter.label,
+        onRemove: () => { setSbStommeWorkerFilter(null); setListPage(1); },
+      });
+    }
+    if (workFilter === deviationDiaryLabel && deviationStatus !== "all") {
+      activeDailyFilters.push({
+        key: "deviation",
+        label: "Neatbilstību statuss",
+        value: deviationStatus === "open" ? "Atvērtas" : "Atrisinātas",
+        onRemove: () => { setDeviationStatus("all"); setListPage(1); },
+      });
+    }
+    if (workFilter === inspectionDiaryLabel && inspectionStatus !== "all") {
+      activeDailyFilters.push({
+        key: "inspection",
+        label: "Pārbaudes statuss",
+        value: inspectionFilters.find(({ key }) => key === inspectionStatus)?.label ?? inspectionStatus,
+        onRemove: () => { setInspectionStatus("all"); setListPage(1); },
+      });
+    }
+    if (keywordFilter.trim()) {
+      activeDailyFilters.push({
+        key: "keyword",
+        label: dailyKeywordLabel,
+        value: keywordFilter,
+        onRemove: () => { clearKeywordFilter(); setListPage(1); },
+      });
+    }
+  }
 
   const loadAllFilteredRowsForExport = React.useCallback(async () => {
     if (!siteId) return [];
@@ -3160,6 +3131,7 @@ export default function SiteDiaryCalendar({
       ...(multiSelectDiaryFilters ? { workFilters, floorFilters } : { workFilter, floorFilter }),
       elementFilter: isZtcSite ? elementFilter : undefined,
       workerFilter: isZtcSite ? workerFilter : undefined,
+      sbStommeWorkerFilter: sbStommeReview ? sbStommeWorkerFilter?.key : undefined,
       keyword: keywordFilter || undefined,
       ...(sbStommeReview ? { sbStommeReview: true } : {}),
       ...(sbStommeReview && workFilter === deviationDiaryLabel && deviationStatus !== "all"
@@ -3209,6 +3181,7 @@ export default function SiteDiaryCalendar({
     workFilters,
     multiSelectDiaryFilters,
     workerFilter,
+    sbStommeWorkerFilter,
     fimaDiary,
     fimaFilters,
     fimaClientData,
@@ -3246,7 +3219,7 @@ export default function SiteDiaryCalendar({
             defaultRates: ztcDefaultRates,
           })
         : formatDefaultConstructionQuantityRowsForExcel(
-            exportFilteredRows.map(({ diaryNumber, sbStommeDeviation, sbStommeInspection, ...row }) => {
+            exportFilteredRows.map(({ diaryNumber, sbStommeDeviation, sbStommeInspection, sbStommePerson, ...row }) => {
               if (sbStommeDeviation) {
                 return {
                   ID: deviationNumber(sbStommeDeviation.number),
@@ -3928,6 +3901,7 @@ export default function SiteDiaryCalendar({
       setError(null);
       if (onRefreshCachedProject) await onRefreshCachedProject();
       else await refreshRowsWithBisSync({ skipSync: true });
+      if (sbStommeReview) setFilterOptionsRevision((revision) => revision + 1);
       reloadFilledDays();
     } catch (e: any) {
       const message = e?.message ?? "Failed to refresh site diary records";
@@ -4302,6 +4276,26 @@ export default function SiteDiaryCalendar({
   // this flag is reset on every render – used to mark only the first green day / first card
   let firstFilledMarked = false;
   const DayListContainer = isZtcSite ? ScrollArea : "div";
+  const sbStommeDailyView = sbStommeReview && viewMode === "list";
+  const refreshRecordsButton = (
+    <Button
+      type="button"
+      size={sbStommeDailyView ? "sm" : "default"}
+      variant="outline"
+      onClick={handleRefreshRecords}
+      disabled={recordsRefreshLoading}
+    >
+      <RefreshCw
+        aria-hidden="true"
+        className={cn(
+          "h-4 w-4",
+          !sbStommeDailyView && "mr-2",
+          recordsRefreshLoading && "animate-spin",
+        )}
+      />
+      {recordsRefreshLoading ? t.refreshing : t.refreshRecords}
+    </Button>
+  );
 
   return (
     <TooltipProvider>
@@ -4326,9 +4320,10 @@ export default function SiteDiaryCalendar({
       >
         <Tabs
           value={viewMode}
-          onValueChange={(v) =>
-            setViewMode(v as "calendar" | "list" | "gallery")
-          }
+          onValueChange={(v) => {
+            if (v === "entries" || v === "analysis") setWorkAnalysisView(v);
+            setViewMode(v as typeof viewMode);
+          }}
         >
           {/* Header with toggle */}
           <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -4340,8 +4335,14 @@ export default function SiteDiaryCalendar({
             </div>
 
             <div className="flex flex-col items-stretch gap-2 sm:items-end">
-              <TabsList className="self-start sm:self-end">
-                <TabsTrigger value="list">{t.tabList}</TabsTrigger>
+              <TabsList className={cn("self-start sm:self-end", sbStommeReview && "h-auto max-w-full flex-wrap")}>
+                <TabsTrigger value="list">{sbStommeReview ? (language === "lv" ? "Dienas" : "Days") : t.tabList}</TabsTrigger>
+                {sbStommeReview && (
+                  <>
+                    <TabsTrigger value="entries">{language === "lv" ? "Ieraksti" : "Records"}</TabsTrigger>
+                    <TabsTrigger value="analysis">{language === "lv" ? "Analīze" : "Analysis"}</TabsTrigger>
+                  </>
+                )}
                 <TabsTrigger value="calendar">{t.tabCalendar}</TabsTrigger>
                 <TabsTrigger value="gallery">{t.tabGallery}</TabsTrigger>
               </TabsList>
@@ -4368,7 +4369,7 @@ export default function SiteDiaryCalendar({
                   </button>
                 ) : null}
 
-                <Button
+                {!workAnalysisActive && <Button
                   variant="outline"
                   onClick={exportToExcel}
                   disabled={Boolean(excelExportLoading)}
@@ -4377,31 +4378,22 @@ export default function SiteDiaryCalendar({
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                   ) : null}
                   {t.exportToExcel}
-                </Button>
+                </Button>}
                 {!isZtcSite && siteId ? (
                   <>
                     <DiaryFeedbackBrain key={siteId} siteId={siteId} organizationLanguage={organizationLanguage} />
                     <PlannerControls
                       planner={planner}
                       organizationLanguage={organizationLanguage}
-                      onCatalogChanged={() => { setOptionsRevision((revision) => revision + 1); void onFimaSync?.(); }}
+                      onCatalogChanged={() => { setOptionsRevision((revision) => revision + 1); if (sbStommeReview) sbStommeCache.workAnalysis.invalidate(siteId); void onFimaSync?.(); }}
                       onShow={() => setViewMode("list")}
                     />
                     <SiteDiaryOptionsManager
                       siteId={siteId}
                       organizationLanguage={organizationLanguage}
                       sbStommePlanning={sbStommeReview}
-                      onSaved={() => { setOptionsRevision((revision) => revision + 1); void onFimaSync?.(); }}
+                      onSaved={() => { setOptionsRevision((revision) => revision + 1); if (sbStommeReview) sbStommeCache.workAnalysis.invalidate(siteId); void onFimaSync?.(); }}
                     />
-                    {sbStommeReview && sbStommeRole && (
-                      <React.Suspense fallback={null}>
-                        <SbStommeAdditionalWorkEditor
-                          siteId={siteId}
-                          diaryRole={sbStommeRole}
-                          organizationLanguage={organizationLanguage}
-                        />
-                      </React.Suspense>
-                    )}
                   </>
                 ) : null}
                 {isZtcSite ? (
@@ -4462,24 +4454,31 @@ export default function SiteDiaryCalendar({
                     />
                     {bisSyncLoading ? t.refreshing : t.refreshBisSync}
                   </Button>
-                ) : (
-                  <Button
-                    variant="outline"
-                    onClick={handleRefreshRecords}
-                    disabled={recordsRefreshLoading}
-                  >
-                    <RefreshCw
-                      className={cn(
-                        "mr-2 h-4 w-4",
-                        recordsRefreshLoading ? "animate-spin" : "",
-                      )}
-                    />
-                    {recordsRefreshLoading ? t.refreshing : t.refreshRecords}
-                  </Button>
-                )}
+                ) : !workAnalysisActive && !sbStommeDailyView ? refreshRecordsButton : null}
               </div>
             </div>
           </div>
+
+          {sbStommeReview && siteId && workAnalysisView && (
+            <TabsContent value={workAnalysisView} forceMount hidden={!workAnalysisActive} className={cn("mt-0", !workAnalysisActive && "hidden")}>
+              <React.Suspense fallback={<Skeleton className="h-48 w-full" />}>
+                <SbStommeWorkAnalysis
+                  key={`${siteId}:${sbStommeRole ?? "read"}`}
+                  siteId={siteId}
+                  role={sbStommeRole}
+                  language={language}
+                  mode={workAnalysisView}
+                  active={Boolean(workAnalysisActive && active)}
+                  onShowEntries={() => { setWorkAnalysisView("entries"); setViewMode("entries"); }}
+                  onChanged={() => {
+                    void refreshRowsWithBisSync({ skipSync: true }).catch(() => {
+                      toast.error(language === "lv" ? "Neizdevās atjaunot dienu žurnālu." : "Could not refresh the daily diary.");
+                    });
+                  }}
+                />
+              </React.Suspense>
+            </TabsContent>
+          )}
 
           {/* CALENDAR VIEW */}
           <TabsContent value="calendar" className="mt-0">
@@ -4585,79 +4584,124 @@ export default function SiteDiaryCalendar({
           {revalidationFailed ? <p role="status" className="mb-3 text-sm text-muted-foreground">{language === "lv" ? "Neizdevās pārbaudīt jaunākos ierakstus. Redzami iepriekš ielādētie dati; mēģiniet ‘Atjaunot ierakstus’." : "Could not check for new records. Previously loaded data is shown; try Refresh records."}</p> : null}
           {/* LIST VIEW */}
           <TabsContent value="list" className="mt-0">
+            {sbStommeReview && (
+              <div
+                role="group"
+                aria-label={language === "lv" ? "Žurnāla darbības" : "Diary actions"}
+                className="mb-3 flex flex-wrap items-center justify-end gap-2"
+              >
+                {refreshRecordsButton}
+                {sbStommeRole && siteId && (
+                  <SbStommeCreateDiaryEntry
+                    key={siteId}
+                    siteId={siteId}
+                    language={language}
+                    onSaved={() => {
+                      sbStommeCache.diary.invalidate(siteId);
+                      sbStommeCache.forma2.invalidate(siteId);
+                      sbStommeCache.workAnalysis.invalidate(siteId);
+                      sbStommeCache.reportPeople.invalidate(siteId);
+                      setFilterOptionsRevision((revision) => revision + 1);
+                      void refreshRowsWithBisSync({ skipSync: true }).catch(() => {
+                        toast.error(language === "lv"
+                          ? "Neizdevās atjaunot ierakstus."
+                          : "Could not refresh the records.");
+                      });
+                    }}
+                  />
+                )}
+              </div>
+            )}
             {/* {t.filters} */}
-            <DiaryFilterCard sticky={fimaDiary} className="mb-4 border-muted bg-muted/30">
+            <DiaryFilterCard sticky={fimaDiary} className={cn("mb-4", sbStommeReview ? "rounded-lg border-border bg-card py-0 shadow-none" : "border-muted bg-muted/30")}>
               <CardContent className="px-3 py-3 sm:px-4">
-                <div className="flex flex-col gap-3 md:flex-row md:items-center md:gap-4">
-                  <div className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground">
+                <div role={sbStommeReview ? "region" : undefined} aria-label={sbStommeReview ? (language === "lv" ? "Žurnāla filtri" : "Diary filters") : undefined} className={cn("flex flex-col gap-3", !sbStommeReview && "md:flex-row md:items-center md:gap-4")}>
+                  <div className={cn("inline-flex items-center gap-2 text-sm font-medium text-muted-foreground", sbStommeReview && "flex-wrap text-foreground")}>
                     <Filter className="h-4 w-4" />
                     {t.filters}
+                    {sbStommeReview && activeDailyFilters.length > 0 && <Badge variant="secondary">{activeDailyFilters.length}</Badge>}
+                    {sbStommeReview && (
+                      <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+                        {hasLoadedRowsOnce && !loading && <span className="text-xs font-normal text-muted-foreground">{serverListTotalCount} {language === "lv" ? (serverListTotalCount === 1 ? "ieraksts" : "ieraksti") : (serverListTotalCount === 1 ? "record" : "records")}</span>}
+                        <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>{t.clearFilters}</Button>
+                      </div>
+                    )}
                   </div>
 
-                  <div className="flex flex-1 flex-wrap gap-2">
+                  <div className={cn("flex flex-1 flex-wrap gap-2", sbStommeReview && "items-end")}>
                     {/* Date from */}
-                    <Popover>
-                      <PopoverTrigger asChild>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className={cn(
-                            "w-full justify-start text-left font-normal sm:w-auto",
-                            !dateFrom && "text-muted-foreground",
-                          )}
-                        >
-                          <CalendarIcon className="mr-2 h-4 w-4" />
-                          {dateFrom
-                            ? dateFrom.toLocaleDateString(dateLocale, {
-                                year: "numeric",
-                                month: "short",
-                                day: "numeric",
-                              })
-                            : t.fromDate}
-                        </Button>
-                      </PopoverTrigger>
-                      <PopoverContent className="w-auto p-0" align="start">
-                        <Calendar
-                          mode="single"
-                          selected={dateFrom || undefined}
-                          onSelect={(d) => setDateFrom(d ?? null)}
-                          initialFocus
-                          {...ztcDatePickerProps}
-                        />
-                      </PopoverContent>
-                    </Popover>
+                    <div className={cn(dailyFilterField, sbStommeReview && "max-[374px]:basis-full sm:w-44")}>
+                      {sbStommeReview && <span className={dailyFilterLabelClass}>{t.fromDate}</span>}
+                      <Popover>
+                        <PopoverTrigger asChild>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            aria-label={sbStommeReview ? `${t.fromDate}${dateFrom ? ` ${dateFrom.toLocaleDateString(dateLocale)}` : ""}` : undefined}
+                            className={cn(
+                              "w-full justify-start text-left font-normal sm:w-auto",
+                              !dateFrom && "text-muted-foreground",
+                              sbStommeReview && "h-9 w-full min-w-0 sm:w-full",
+                            )}
+                          >
+                            <CalendarIcon className="mr-2 h-4 w-4" />
+                            {dateFrom
+                              ? dateFrom.toLocaleDateString(dateLocale, {
+                                  year: "numeric",
+                                  month: "short",
+                                  day: "numeric",
+                                })
+                              : sbStommeReview ? (language === "lv" ? "Jebkurš" : "Any date") : t.fromDate}
+                          </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-auto p-0" align="start">
+                          <Calendar
+                            mode="single"
+                            selected={dateFrom || undefined}
+                            onSelect={(d) => setDateFrom(d ?? null)}
+                            initialFocus
+                            {...ztcDatePickerProps}
+                          />
+                        </PopoverContent>
+                      </Popover>
+                    </div>
 
                     {/* Date to */}
-                    <Popover>
-                      <PopoverTrigger asChild>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className={cn(
-                            "w-full justify-start text-left font-normal sm:w-auto",
-                            !dateTo && "text-muted-foreground",
-                          )}
-                        >
-                          <CalendarIcon className="mr-2 h-4 w-4" />
-                          {dateTo
-                            ? dateTo.toLocaleDateString(dateLocale, {
-                                year: "numeric",
-                                month: "short",
-                                day: "numeric",
-                              })
-                            : t.toDate}
-                        </Button>
-                      </PopoverTrigger>
-                      <PopoverContent className="w-auto p-0" align="start">
-                        <Calendar
-                          mode="single"
-                          selected={dateTo || undefined}
-                          onSelect={(d) => setDateTo(d ?? null)}
-                          initialFocus
-                          {...ztcDatePickerProps}
-                        />
-                      </PopoverContent>
-                    </Popover>
+                    <div className={cn(dailyFilterField, sbStommeReview && "max-[374px]:basis-full sm:w-44")}>
+                      {sbStommeReview && <span className={dailyFilterLabelClass}>{t.toDate}</span>}
+                      <Popover>
+                        <PopoverTrigger asChild>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            aria-label={sbStommeReview ? `${t.toDate}${dateTo ? ` ${dateTo.toLocaleDateString(dateLocale)}` : ""}` : undefined}
+                            className={cn(
+                              "w-full justify-start text-left font-normal sm:w-auto",
+                              !dateTo && "text-muted-foreground",
+                              sbStommeReview && "h-9 w-full min-w-0 sm:w-full",
+                            )}
+                          >
+                            <CalendarIcon className="mr-2 h-4 w-4" />
+                            {dateTo
+                              ? dateTo.toLocaleDateString(dateLocale, {
+                                  year: "numeric",
+                                  month: "short",
+                                  day: "numeric",
+                                })
+                              : sbStommeReview ? (language === "lv" ? "Jebkurš" : "Any date") : t.toDate}
+                          </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-auto p-0" align="start">
+                          <Calendar
+                            mode="single"
+                            selected={dateTo || undefined}
+                            onSelect={(d) => setDateTo(d ?? null)}
+                            initialFocus
+                            {...ztcDatePickerProps}
+                          />
+                        </PopoverContent>
+                      </Popover>
+                    </div>
 
                     {isZtcSite ? (
                       <>
@@ -4745,7 +4789,25 @@ export default function SiteDiaryCalendar({
                     ) : (
                       <>
                         {/* Works filter */}
-                        <Select
+                        {sbStommeReview ? (
+                          <div className={cn(dailyFilterField, "sm:w-[240px]")}>
+                            <span className={dailyFilterLabelClass}>{dailyWorkLabel}</span>
+                            <SearchableFilterSelect
+                              value={workFilter}
+                              onValueChange={(value) => { setWorkFilter(value); setListPage(1); }}
+                              options={[
+                                ...groupedWorksOptions.customWorks.map((value) => ({ value, label: value, group: t.customWorksGroup })),
+                                ...groupedWorksOptions.defaultWorks.map((value) => ({ value, label: value, group: t.defaultWorksGroup })),
+                              ]}
+                              allLabel={t.allWorks}
+                              placeholder={dailyWorkLabel}
+                              ariaLabel={t.filterByWorks}
+                              searchPlaceholder={language === "lv" ? "Meklēt darbu…" : "Search work…"}
+                              emptyLabel={language === "lv" ? "Nav atrasts" : "No matches"}
+                              highlightSelection
+                            />
+                          </div>
+                        ) : <Select
                           value={workFilter}
                           onValueChange={(val) => setWorkFilter(val)}
                         >
@@ -4777,7 +4839,7 @@ export default function SiteDiaryCalendar({
                               </SelectGroup>
                             ) : null}
                           </SelectContent>
-                        </Select>
+                        </Select>}
 
                         {sbStommeReview && workFilter === deviationDiaryLabel ? (
                           <Select value={deviationStatus} onValueChange={(value: "all" | "open" | "resolved") => setDeviationStatus(value)}>
@@ -4824,7 +4886,22 @@ export default function SiteDiaryCalendar({
                         ) : null}
 
                         {/* Floor filter (Location) */}
-                        <Select
+                        {sbStommeReview ? (
+                          <div className={cn(dailyFilterField, "sm:w-[190px]")}>
+                            <span className={dailyFilterLabelClass}>{dailyLocationLabel}</span>
+                            <SearchableFilterSelect
+                              value={floorFilter}
+                              onValueChange={(value) => { setFloorFilter(value); setListPage(1); }}
+                              options={floorOptions.map((value) => ({ value, label: value }))}
+                              allLabel={t.allFloorsLocations}
+                              placeholder={dailyLocationLabel}
+                              ariaLabel={t.filterByFloorLocation}
+                              searchPlaceholder={language === "lv" ? "Meklēt lokāciju…" : "Search location…"}
+                              emptyLabel={language === "lv" ? "Nav atrasts" : "No matches"}
+                              highlightSelection
+                            />
+                          </div>
+                        ) : <Select
                           value={floorFilter}
                           onValueChange={(val) => setFloorFilter(val)}
                         >
@@ -4843,23 +4920,46 @@ export default function SiteDiaryCalendar({
                               </SelectItem>
                             ))}
                           </SelectContent>
-                        </Select>
+                        </Select>}
+                        {sbStommeReview && <div className={cn(dailyFilterField, "sm:w-[200px]")}>
+                          <span className={dailyFilterLabelClass}>{dailyWorkerLabel}</span>
+                          <SearchableFilterSelect
+                            value={sbStommeWorkerFilter?.key ?? "__ALL__"}
+                            onValueChange={(value) => {
+                              const person = sbStommeWorkerOptions.find((option) => option.value === value);
+                              setSbStommeWorkerFilter(person ? { key: person.value, label: person.label } : null);
+                              setListPage(1);
+                            }}
+                            options={sbStommeWorkerOptions}
+                            allLabel={language === "lv" ? "Visi darbinieki" : "All workers"}
+                            placeholder={dailyWorkerLabel}
+                            ariaLabel={dailyWorkerLabel}
+                            searchPlaceholder={language === "lv" ? "Meklēt darbinieku…" : "Search workers…"}
+                            emptyLabel={language === "lv" ? "Nav atrasts" : "No matches"}
+                            highlightSelection
+                          />
+                        </div>}
                       </>
                     )}
 
-                    <div className="relative w-full sm:w-[240px]">
-                      <Search className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                      <Input
-                        ref={keywordInputRef}
-                        defaultValue={keywordFilter}
-                        onChange={handleKeywordInputChange}
-                        placeholder={fimaDiary ? "Meklēt: FIMA, BIS, akta Nr., teksts..." : t.keywordSearchPlaceholder}
-                        className="h-9 pl-8"
-                      />
+                    <div className={sbStommeReview ? "grid w-64 min-w-0 max-w-full flex-none gap-1" : "contents"}>
+                      {sbStommeReview && <span className={dailyFilterLabelClass}>{dailyKeywordLabel}</span>}
+                      <div className={cn("relative w-full", !sbStommeReview && "sm:w-[240px]")}>
+                        <Search className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                        <Input
+                          ref={keywordInputRef}
+                          defaultValue={keywordFilter}
+                          onChange={handleKeywordInputChange}
+                          placeholder={fimaDiary ? "Meklēt: FIMA, BIS, akta Nr., teksts..." : t.keywordSearchPlaceholder}
+                          aria-label={sbStommeReview ? dailyKeywordLabel : undefined}
+                          className="h-9 pl-8"
+                        />
+                      </div>
                     </div>
                     {fimaDiary ? <FimaDiaryFilters value={fimaFilters} onChange={setFimaFilters} /> : null}
                   </div>
 
+                  {sbStommeReview && <DiaryActiveFilters items={activeDailyFilters} label={language === "lv" ? "Aktīvie filtri" : "Active filters"} removeLabel={language === "lv" ? "Noņemt filtru" : "Remove filter"} />}
                   <div className="flex flex-wrap items-center gap-2">
                     {keywordMatchedDayGroups.length > 0 ? (
                       <div className="inline-flex items-center gap-2 rounded-md border px-2 py-1 text-xs sm:text-sm">
@@ -4899,14 +4999,14 @@ export default function SiteDiaryCalendar({
                         </span>
                       </button>
                     ) : null}
-                    <Button
+                    {!sbStommeReview && <Button
                       variant="ghost"
                       size="sm"
                       className="text-xs sm:text-sm"
                       onClick={clearFilters}
                     >
                       {t.clearFilters}
-                    </Button>
+                    </Button>}
                     {loading && (
                       <div className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                         <Loader2 className="h-3 w-3 animate-spin" />

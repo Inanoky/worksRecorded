@@ -11,6 +11,8 @@ export const inspectionDiarySelect = {
 	createdAt: true,
 	updatedAt: true,
 	supplier: true,
+	submittedById: true,
+	submittedByKind: true,
 	submittedBy: true,
 	problems: true,
 	description: true,
@@ -22,9 +24,13 @@ type Inspection = Prisma.SbStommeInspectionGetPayload<{
 	select: typeof inspectionDiarySelect;
 }>;
 
-export type SbStommeDiaryInspection = Inspection & { canReview: boolean };
+export type SbStommeDiaryInspection = Omit<
+	Inspection,
+	"submittedById" | "submittedByKind"
+> & { canReview: boolean };
 
 export function mapInspectionDiaryRow(record: Inspection, canReview: boolean) {
+	const { submittedById, submittedByKind, ...report } = record;
 	const summary = [
 		[record.supplier, inspectionProblemNames(record.problems)]
 			.filter(Boolean)
@@ -45,8 +51,17 @@ export function mapInspectionDiaryRow(record: Inspection, canReview: boolean) {
 		Date: record.inspectionDate,
 		createdAt: record.createdAt,
 		createdBy: record.submittedBy,
+		...(submittedById &&
+		(submittedByKind === "worker" || submittedByKind === "user")
+			? {
+					sbStommePerson: {
+						key: `${submittedByKind}:${submittedById}`,
+						label: record.submittedBy,
+					},
+				}
+			: {}),
 		sbStommeInspection: {
-			...record,
+			...report,
 			canReview,
 		} satisfies SbStommeDiaryInspection,
 	};

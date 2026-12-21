@@ -19,6 +19,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { MoreHorizontal } from "lucide-react";
+import {
+  type WorkerLanguage,
+  workerLanguage,
+  workerLanguageLabels,
+} from "@/flows/sbstomme-construction/whatsapp-language";
 import { COUNTRY_CALLING_CODES } from "@/lib/constants/countryCallingCodes";
 import { getToastMessages, getWorkersUiMessages, normalizeOrganizationLanguage } from "@/lib/dashboard-i18n";
 import {
@@ -34,6 +39,7 @@ type WorkerRow = {
   surname: string | null;
   role: string | null;
   phone: string | null;
+  whatsappLanguage?: string | null;
   siteId: string | null;
   reminderTime: string | Date | null;
   remindersEnabled: boolean | null;
@@ -48,6 +54,7 @@ type Props = {
   projects: ProjectOption[];
   organizationLanguage?: string | null;
   hideReminders?: boolean;
+  showWhatsappLanguage?: boolean;
 };
 
 type WorkerFormState = {
@@ -57,6 +64,7 @@ type WorkerFormState = {
   role: string;
   countryCode: string;
   phone: string;
+  whatsappLanguage: WorkerLanguage;
   siteId: string;
   reminderTime: string;
   remindersEnabled: boolean;
@@ -71,6 +79,36 @@ const HHMM_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const MIN_NAME_LENGTH = 2;
 const MAX_NAME_LENGTH = 50;
 const MAX_REMINDER_TEXT_LENGTH = 300;
+
+function WorkerLanguageField({
+  label,
+  value,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  value: WorkerLanguage;
+  onChange: (language: WorkerLanguage) => void;
+  disabled: boolean;
+}) {
+  const id = React.useId();
+  return (
+    <div className="space-y-1">
+      <Label htmlFor={id}>{label}</Label>
+      <select
+        id={id}
+        className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-xs"
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onChange(workerLanguage(event.target.value))}
+      >
+        {Object.entries(workerLanguageLabels).map(([code, name]) => (
+          <option key={code} value={code}>{name}</option>
+        ))}
+      </select>
+    </div>
+  );
+}
 
 function splitPhone(phone: string | null | undefined) {
   const digits = normalizePhonePart(phone || "");
@@ -121,7 +159,14 @@ function getWorkerValidationMessages(language: string) {
   };
 }
 
-export function WorkersSettingsTable({ orgId, workers, projects, organizationLanguage, hideReminders = false }: Props) {
+export function WorkersSettingsTable({
+  orgId,
+  workers,
+  projects,
+  organizationLanguage,
+  hideReminders = false,
+  showWhatsappLanguage = false,
+}: Props) {
   const refreshSettings = useRefreshSettings();
   const language = normalizeOrganizationLanguage(organizationLanguage);
   const t = getWorkersUiMessages(language);
@@ -137,6 +182,7 @@ export function WorkersSettingsTable({ orgId, workers, projects, organizationLan
     role: "worker",
     countryCode: DEFAULT_COUNTRY_CODE,
     phone: "",
+    whatsappLanguage: "lv",
     siteId: "none",
     reminderTime: "",
     remindersEnabled: false,
@@ -203,6 +249,7 @@ export function WorkersSettingsTable({ orgId, workers, projects, organizationLan
       role: worker.role ?? "worker",
       countryCode: parsedPhone.countryCode,
       phone: parsedPhone.phone,
+      whatsappLanguage: workerLanguage(worker.whatsappLanguage),
       siteId: worker.siteId ?? "none",
       reminderTime: toHHmm(worker.reminderTime),
       remindersEnabled: !!worker.remindersEnabled,
@@ -226,13 +273,22 @@ export function WorkersSettingsTable({ orgId, workers, projects, organizationLan
         surname: newWorker.surname.trim(),
         role: newWorker.role === "worker" ? null : newWorker.role,
         phone: newWorker.phone ? `${newWorker.countryCode}${normalizePhonePart(newWorker.phone)}` : null,
+        ...(showWhatsappLanguage ? { whatsappLanguage: newWorker.whatsappLanguage } : {}),
         siteId: newWorker.siteId === "none" ? null : newWorker.siteId,
       });
 
     if (res.ok) {
         toast.success(toastMessages.workerCreated);
         setAddOpen(false);
-        setNewWorker((prev) => ({ ...prev, name: "", surname: "", role: "worker", phone: "", siteId: "none" }));
+        setNewWorker((prev) => ({
+          ...prev,
+          name: "",
+          surname: "",
+          role: "worker",
+          phone: "",
+          siteId: "none",
+          whatsappLanguage: "lv",
+        }));
         refreshSettings();
       } else {
         toast.error(toastMessages.failedCreateWorker);
@@ -254,6 +310,7 @@ export function WorkersSettingsTable({ orgId, workers, projects, organizationLan
         surname: editWorker.surname.trim(),
         role: editWorker.role === "worker" ? null : editWorker.role,
         phone: editWorker.phone ? `${editWorker.countryCode}${normalizePhonePart(editWorker.phone)}` : null,
+        ...(showWhatsappLanguage ? { whatsappLanguage: editWorker.whatsappLanguage } : {}),
         siteId: editWorker.siteId === "none" ? null : editWorker.siteId,
         ...(!hideReminders
           ? {
@@ -310,7 +367,7 @@ export function WorkersSettingsTable({ orgId, workers, projects, organizationLan
           <DialogTrigger asChild>
             <Button size="sm">{t.addWorker}</Button>
           </DialogTrigger>
-          <DialogContent className="sm:max-w-md">
+          <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
             <DialogHeader>
               <DialogTitle>{t.addWorker}</DialogTitle>
               <DialogDescription>{t.createWorkerAndSetProjectAssignment}</DialogDescription>
@@ -351,6 +408,14 @@ export function WorkersSettingsTable({ orgId, workers, projects, organizationLan
                   <Input value={newWorker.phone} onChange={(e) => setNewWorker((p) => ({ ...p, phone: normalizePhonePart(e.target.value) }))} />
                 </div>
               </div>
+              {showWhatsappLanguage && (
+                <WorkerLanguageField
+                  label={t.whatsappLanguage}
+                  value={newWorker.whatsappLanguage}
+                  onChange={(whatsappLanguage) => setNewWorker((p) => ({ ...p, whatsappLanguage }))}
+                  disabled={pending}
+                />
+              )}
               <div className="space-y-1">
                 <Label>{t.project}</Label>
                 <Select value={newWorker.siteId} onValueChange={(v) => setNewWorker((p) => ({ ...p, siteId: v }))}>
@@ -379,6 +444,7 @@ export function WorkersSettingsTable({ orgId, workers, projects, organizationLan
               <TableHead>{t.worker}</TableHead>
               <TableHead>{t.role}</TableHead>
               <TableHead>{t.phone}</TableHead>
+              {showWhatsappLanguage && <TableHead>{t.whatsappLanguage}</TableHead>}
               <TableHead>{t.project}</TableHead>
               {!hideReminders ? (
                 <>
@@ -396,6 +462,9 @@ export function WorkersSettingsTable({ orgId, workers, projects, organizationLan
                 <TableCell>{`${worker.name ?? ""} ${worker.surname ?? ""}`.trim() || t.unnamed}</TableCell>
                 <TableCell>{workerRoleLabel(worker.role)}</TableCell>
                 <TableCell>{worker.phone ?? ""}</TableCell>
+                {showWhatsappLanguage && (
+                  <TableCell>{workerLanguageLabels[workerLanguage(worker.whatsappLanguage)]}</TableCell>
+                )}
                 <TableCell>{projects.find((p) => p.id === worker.siteId)?.name ?? t.noProject}</TableCell>
                 {!hideReminders ? (
                   <>
@@ -427,7 +496,7 @@ export function WorkersSettingsTable({ orgId, workers, projects, organizationLan
       </CardContent>
 
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{t.editWorker}</DialogTitle>
             <DialogDescription>{t.allWorkerEditsDoneInThisModal}</DialogDescription>
@@ -468,6 +537,14 @@ export function WorkersSettingsTable({ orgId, workers, projects, organizationLan
                 <Input value={editWorker.phone} onChange={(e) => setEditWorker((p) => ({ ...p, phone: normalizePhonePart(e.target.value) }))} />
               </div>
             </div>
+            {showWhatsappLanguage && (
+              <WorkerLanguageField
+                label={t.whatsappLanguage}
+                value={editWorker.whatsappLanguage}
+                onChange={(whatsappLanguage) => setEditWorker((p) => ({ ...p, whatsappLanguage }))}
+                disabled={pending}
+              />
+            )}
             <div className="space-y-1">
               <Label>{t.project}</Label>
               <Select value={editWorker.siteId} onValueChange={(v) => setEditWorker((p) => ({ ...p, siteId: v }))}>

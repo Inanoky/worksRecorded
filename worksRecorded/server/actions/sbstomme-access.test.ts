@@ -1,4 +1,4 @@
-import { listApprovedSbStommeWorkerProjects } from "@/flows/sbstomme-construction/access";
+import { approvedActor, listApprovedSbStommeWorkerProjects } from "@/flows/sbstomme-construction/access";
 import { DEIVIDS_ORGANIZATION_ID } from "@/lib/client-flows/constants";
 
 const mockDb = {
@@ -23,7 +23,6 @@ jest.mock("@/lib/utils/requireUser", () => ({
 import {
   getSbStommeTeam,
   setSbStommeMember,
-  setSbStommeWorkerLanguage,
 } from "./sbstomme-access";
 
 const approval = { approvedAt: new Date(), approvedByUserId: "manager" };
@@ -137,7 +136,7 @@ it("lets a project manager approve the same organization worker outside the old 
   );
 });
 
-it("lists approved worker memberships in the assigned organization regardless of the previous pilot", async () => {
+it("uses the worker's organization-wide language across approved projects", async () => {
   mockDb.flowAssignment.findUnique.mockResolvedValue({
     organizationId: DEIVIDS_ORGANIZATION_ID,
     enabled: true,
@@ -156,12 +155,20 @@ it("lists approved worker memberships in the assigned organization regardless of
       siteId: "second",
       site: { name: "Otrais projekts" },
       whatsappLanguage: "en",
+      worker: { whatsappLanguage: "ru" },
+    },
+    {
+      siteId: "site",
+      site: { name: "Pirmais projekts" },
+      whatsappLanguage: "lv",
+      worker: { whatsappLanguage: "ru" },
     },
   ]);
   await expect(
     listApprovedSbStommeWorkerProjects(db, DEIVIDS_ORGANIZATION_ID, "w"),
   ).resolves.toEqual([
-    { id: "second", name: "Otrais projekts", language: "en" },
+    { id: "second", name: "Otrais projekts", language: "ru" },
+    { id: "site", name: "Pirmais projekts", language: "ru" },
   ]);
   expect(mockDb.sbStommeProjectMember.findMany).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -174,28 +181,36 @@ it("lists approved worker memberships in the assigned organization regardless of
         approvedAt: { not: null },
         approvedByUserId: { not: null },
       },
+      select: {
+        siteId: true,
+        site: { select: { name: true } },
+        worker: { select: { whatsappLanguage: true } },
+      },
     }),
   );
 });
 
-it("persists a worker language without granting or revoking access", async () => {
-  await setSbStommeWorkerLanguage("site", "w", "en");
-  expect(mockDb.sbStommeProjectMember.upsert).toHaveBeenCalledWith({
-    where: { siteId_workerId: { siteId: "site", workerId: "w" } },
-    create: {
-      siteId: "site",
-      workerId: "w",
-      role: "worker",
-      whatsappLanguage: "en",
-    },
-    update: { whatsappLanguage: "en" },
+it("reads the global worker language for Team and individual WhatsApp project authorization", async () => {
+  mockDb.workers.findMany.mockResolvedValue([{
+    id: "w", name: "Jānis", surname: "Testa", phone: "123",
+    whatsappLanguage: "en",
+    sbStommeProjectMemberships: [{ ...approval, whatsappLanguage: "ru" }],
+  }]);
+  expect((await getSbStommeTeam("site")).workers[0]).toMatchObject({
+    id: "w", whatsappLanguage: "en", approvedAt: approval.approvedAt,
   });
-  await expect(setSbStommeWorkerLanguage("other", "w", "ru")).rejects.toThrow();
-  mockDb.workers.findFirst.mockResolvedValue(null);
-  await expect(
-    setSbStommeWorkerLanguage("site", "foreign", "ru"),
-  ).rejects.toThrow();
-  expect(mockDb.sbStommeProjectMember.upsert).toHaveBeenCalledTimes(1);
+  mockDb.sbStommeProjectMember.findFirst.mockResolvedValue({
+    role: "worker", ...approval, whatsappLanguage: "lv",
+    worker: { whatsappLanguage: "en" },
+  });
+  const db = mockDb as unknown as Parameters<typeof approvedActor>[0];
+  for (const siteId of ["site", "second"]) {
+    await expect(approvedActor(db, siteId, { kind: "worker", id: "w" }, DEIVIDS_ORGANIZATION_ID)).resolves.toMatchObject({
+      actor: { role: "worker", siteId, workerId: "w" }, language: "en",
+    });
+  }
+  expect(mockDb.sbStommeProjectMember.upsert).not.toHaveBeenCalled();
+  expect(mockDb.sbStommeProjectMember.updateMany).not.toHaveBeenCalled();
 });
 
 it("keeps the web roster and role grants away from foremen", async () => {

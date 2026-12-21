@@ -218,13 +218,25 @@ export async function handleSbStommeWhatsapp(args: {
     }
     return;
   }
+  if (principal.kind === "worker") {
+    const profile = !projects.length && organizationId
+      ? await prisma.workers.findFirst({
+          where: { id: principal.id, organizationId },
+          select: { whatsappLanguage: true },
+        })
+      : null;
+    const language = projects[0]?.language ?? workerLanguage(profile?.whatsappLanguage);
+    return sendMessage(
+      recipient,
+      workerText(language, projects.length ? "workerAccessMenu" : "accessRevoked"),
+    );
+  }
   const access =
-    principal.kind === "user" && organizationId && siteId
+    organizationId && siteId
       ? await approvedActor(prisma, siteId, principal, organizationId)
       : null;
-  const role = access?.actor.role ?? (projects.length ? "worker" : null);
+  const role = access?.actor.role;
   if (
-    principal.kind === "user" &&
     access &&
     organizationId &&
     siteId &&
@@ -240,11 +252,7 @@ export async function handleSbStommeWhatsapp(args: {
     : "Piekļuve projektam nav apstiprināta. Sazinieties ar darbu vai projekta vadītāju.";
   await sendMessage(
     recipient,
-    principal.kind === "user"
-      ? `${body} Lai mainītu projektu, rakstiet “Projekts”.`
-      : role
-        ? `${body} Raksti “Izvēlne”, lai atvērtu darbību sarakstu.`
-        : body,
+    `${body} Lai mainītu projektu, rakstiet “Projekts”.`,
   );
 }
 

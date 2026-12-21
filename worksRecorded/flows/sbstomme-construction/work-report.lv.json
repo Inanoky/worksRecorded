@@ -286,6 +286,23 @@
             { "id": "14:30", "title": "14:30" }
           ]
         },
+        "start_time_options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string" }
+            }
+          },
+          "__example__": [
+            { "id": "06:00", "title": "06:00" },
+            { "id": "06:15", "title": "06:15" },
+            { "id": "06:30", "title": "06:30" },
+            { "id": "11:00", "title": "11:00" },
+            { "id": "23:00", "title": "23:00" }
+          ]
+        },
         "field_errors": {
           "type": "object",
           "properties": {
@@ -399,7 +416,7 @@
                 "type": "Dropdown",
                 "name": "start_time",
                 "label": "${data.copy.startTime}",
-                "data-source": "${data.time_options}",
+                "data-source": "${data.start_time_options}",
                 "required": false
               },
               {

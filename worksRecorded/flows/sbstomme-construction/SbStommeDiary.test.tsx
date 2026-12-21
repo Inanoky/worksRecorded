@@ -517,6 +517,8 @@ it("lets a foreman correct an approved entry from its Forma 2 work", async () =>
   fireEvent.change(await within(dialog).findByLabelText("Stundas"), {
     target: { value: "3" },
   });
+  expect(within(dialog).getByLabelText("Mērvienība")).toBeEnabled();
+  expect(within(dialog).getByLabelText("Mērvienība")).toHaveValue("gab");
   fireEvent.change(within(dialog).getByLabelText("Komentāri"), {
     target: { value: "Pārbaudīts objektā" },
   });
@@ -582,6 +584,8 @@ it("records own hours, a default work, comments and project weather from the sam
   fireEvent.change(await within(dialog).findByLabelText("Darbs"), {
     target: { value: "default:Apsekošana" },
   });
+  expect(within(dialog).getByLabelText("Mērvienība")).toBeEnabled();
+  expect(within(dialog).getByLabelText("Mērvienība")).toHaveValue("");
   fireEvent.change(within(dialog).getByLabelText("Stundas"), {
     target: { value: "7" },
   });

@@ -9,12 +9,11 @@ import { normalizeOrganizationLanguage } from "@/lib/dashboard-i18n";
 import {
   getSbStommeTeam,
   setSbStommeMember,
-  setSbStommeWorkerLanguage,
 } from "@/server/actions/sbstomme-access";
 import { setSbStommeInspectionWorkers } from "@/server/actions/sbstomme-inspections";
 import { roleNames } from "./permissions";
 import { useSbStommeProjectCache } from "./SbStommeProjectCache";
-import { workerLanguage, workerLanguageLabels } from "./whatsapp-language";
+import { workerLanguageLabels } from "./whatsapp-language";
 
 type Team = Awaited<ReturnType<typeof getSbStommeTeam>>;
 
@@ -29,7 +28,7 @@ const messages = {
     loading: "Ielādē komandu…",
     workers: "Darbinieki · WhatsApp",
     workersHint:
-      "Pirms apstiprināšanas pārbaudiet tālruņa numuru. Darbiniekus pievieno",
+      "Pirms apstiprināšanas pārbaudiet tālruņa numuru. Darbiniekus pievieno un saziņas valodu izvēlas",
     organizationSettings: "organizācijas iestatījumos",
     noWorkers: "Projektam vēl nav piesaistīts neviens darbinieks.",
     missingPhone: "Trūkst tālruņa numura",
@@ -59,7 +58,7 @@ const messages = {
     saveError: "Could not save your changes. Refresh the list and try again.",
     loading: "Loading team…",
     workers: "Workers · WhatsApp",
-    workersHint: "Check the phone number before approving. Add workers in",
+    workersHint: "Check the phone number before approving. Add workers and set their communication language in",
     organizationSettings: "organization settings",
     noWorkers: "No workers have been assigned to this project yet.",
     missingPhone: "Missing phone number",
@@ -221,33 +220,12 @@ function AccessRoster({
                       {t.awaitingApproval}
                     </span>
                   )}
-                  <label className="flex items-center gap-2 text-xs">
-                    {t.whatsappLanguage}
-                    <select
-                      className="rounded-md border bg-background px-2 py-1.5"
-                      aria-label={`${t.whatsappLanguage} · ${worker.name}`}
-                      disabled={busy}
-                      value={worker.whatsappLanguage}
-                      onChange={(event) => {
-                        const language = workerLanguage(event.target.value);
-                        void change(() =>
-                          setSbStommeWorkerLanguage(
-                            siteId,
-                            worker.id,
-                            language,
-                          ),
-                        );
-                      }}
-                    >
-                      {Object.entries(workerLanguageLabels).map(
-                        ([id, label]) => (
-                          <option key={id} value={id}>
-                            {label}
-                          </option>
-                        ),
-                      )}
-                    </select>
-                  </label>
+                  <div className="text-xs text-muted-foreground">
+                    <span>{t.whatsappLanguage}</span>{" "}
+                    <span className="font-medium text-foreground">
+                      {workerLanguageLabels[worker.whatsappLanguage]}
+                    </span>
+                  </div>
                   <Button
                     size="sm"
                     variant={worker.approvedAt ? "outline" : "default"}

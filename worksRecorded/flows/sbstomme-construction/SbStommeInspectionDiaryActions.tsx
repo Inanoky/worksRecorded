@@ -1,7 +1,7 @@
 "use client";
 
-import { Loader2 } from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import { Ellipsis, Eye, Loader2 } from "lucide-react";
+import { type FormEvent, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,8 +11,13 @@ import {
 	DialogDescription,
 	DialogHeader,
 	DialogTitle,
-	DialogTrigger,
 } from "@/components/ui/dialog";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { reviewSbStommeInspection } from "@/server/actions/sbstomme-inspections";
@@ -78,6 +83,8 @@ export function SbStommeInspectionDiaryActions({
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
 	const fieldId = useId();
+	const menuTrigger = useRef<HTMLButtonElement>(null);
+	const viewRequested = useRef(false);
 	const number = inspectionNumber(report.number);
 	const status = report.approvedAt ? "Apstiprināta" : "Gaida apstiprinājumu";
 
@@ -165,7 +172,7 @@ export function SbStommeInspectionDiaryActions({
 	}
 
 	return (
-		<div className="flex flex-wrap items-center justify-start gap-1.5 sm:justify-center">
+		<div className="flex flex-col items-center gap-1">
 			<Badge
 				variant="outline"
 				className={
@@ -176,6 +183,39 @@ export function SbStommeInspectionDiaryActions({
 			>
 				{status}
 			</Badge>
+			<DropdownMenu>
+				<DropdownMenuTrigger asChild>
+					<Button
+						ref={menuTrigger}
+						type="button"
+						size="icon"
+						variant="ghost"
+						className="size-8"
+						aria-label="Pieņemšanas kontroles darbības"
+					>
+						<Ellipsis className="size-4" aria-hidden="true" />
+					</Button>
+				</DropdownMenuTrigger>
+				<DropdownMenuContent
+					align="end"
+					onCloseAutoFocus={() => {
+						if (!viewRequested.current) return;
+						viewRequested.current = false;
+						setDialogReport(currentReport);
+						setError("");
+					}}
+				>
+					<DropdownMenuItem
+						aria-label="Skatīt pieņemšanas kontroli"
+						onSelect={() => {
+							viewRequested.current = true;
+						}}
+					>
+						<Eye aria-hidden="true" />
+						Skatīt
+					</DropdownMenuItem>
+				</DropdownMenuContent>
+			</DropdownMenu>
 			<Dialog
 				open={open}
 				onOpenChange={(value) => {
@@ -183,17 +223,15 @@ export function SbStommeInspectionDiaryActions({
 					if (value) setError("");
 				}}
 			>
-				<DialogTrigger asChild>
-					<Button
-						type="button"
-						size="sm"
-						variant="outline"
-						aria-label="Skatīt pieņemšanas kontroli"
-					>
-						Skatīt
-					</Button>
-				</DialogTrigger>
-				<DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+				<DialogContent
+					className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl"
+					onCloseAutoFocus={(event) => {
+						if (menuTrigger.current?.isConnected) {
+							event.preventDefault();
+							menuTrigger.current.focus();
+						}
+					}}
+				>
 					<DialogHeader>
 						<DialogTitle>Pieņemšanas kontrole {number}</DialogTitle>
 						<DialogDescription>
@@ -377,12 +415,6 @@ export function SbStommeInspectionDiaryActions({
 					)}
 				</DialogContent>
 			</Dialog>
-			<SbStommeReportPhotos
-				photos={report.photos}
-				title="Pārbaudes foto"
-				author={report.submittedBy}
-				compact
-			/>
 		</div>
 	);
 }

@@ -43,13 +43,13 @@ export async function listApprovedSbStommeWorkerProjects(
     select: {
       siteId: true,
       site: { select: { name: true } },
-      whatsappLanguage: true,
+      worker: { select: { whatsappLanguage: true } },
     },
   });
-  return grants.map(({ siteId, site, whatsappLanguage }) => ({
+  return grants.map(({ siteId, site, worker }) => ({
     id: siteId,
     name: site.name,
-    language: workerLanguage(whatsappLanguage),
+    language: workerLanguage(worker?.whatsappLanguage),
   }));
 }
 
@@ -104,7 +104,9 @@ export async function readApprovedProjectActor(
       role: true,
       approvedAt: true,
       approvedByUserId: true,
-      ...(principal.kind === "worker" ? { whatsappLanguage: true } : {}),
+      ...(principal.kind === "worker"
+        ? { worker: { select: { whatsappLanguage: true } } }
+        : {}),
     },
   });
   if (!member) {
@@ -140,7 +142,7 @@ export async function readApprovedProjectActor(
     organizationId,
     actor,
     ...(actor.role === "worker"
-      ? { language: workerLanguage(member.whatsappLanguage) }
+      ? { language: workerLanguage(member.worker?.whatsappLanguage) }
       : {}),
   };
 }

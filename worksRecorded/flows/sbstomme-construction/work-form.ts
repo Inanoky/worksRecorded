@@ -41,6 +41,9 @@ const quarterHourTimes = Array.from({ length: 96 }, (_, index) => {
   const minutes = index * 15;
   return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 });
+const quarterHourStartTimes = quarterHourTimes.filter(
+  (time) => time >= "06:00" && time <= "23:00",
+);
 const workLabels = {
   date: "dateLabel",
   work: "workLabel",
@@ -326,6 +329,12 @@ export function workFormData(catalog: WorkFormCatalog, input?: unknown) {
   const comments = commentsInput.safeParse(values.comments).data;
   const startTime = parseWorkTime(values.start_time)?.value;
   const endTime = parseWorkTime(values.end_time)?.value;
+  const startTimes = [
+    ...new Set([
+      ...quarterHourStartTimes,
+      ...(startTime ? [startTime] : []),
+    ]),
+  ].sort();
   const times = [
     ...new Set([
       ...quarterHourTimes,
@@ -386,6 +395,7 @@ export function workFormData(catalog: WorkFormCatalog, input?: unknown) {
       },
     })),
     locations: catalog.locations.map(({ option }) => option),
+    start_time_options: startTimes.map((time) => ({ id: time, title: time })),
     time_options: times.map((time) => ({ id: time, title: time })),
     durations: [
       ...quickDurations.map((minutes) => ({

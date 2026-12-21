@@ -15,6 +15,7 @@ import type { getSbStommeDiary } from "@/server/actions/sbstomme-diary";
 import type { getSbStommeInspectionPage } from "@/server/actions/sbstomme-inspections";
 import type { ReportPerson } from "./internal-report-query";
 import type { ManagerRole } from "./permissions";
+import type { WorkDiaryAnalysisSnapshot } from "./work-diary-analysis";
 
 const freshFor = 30_000;
 const retainFor = 5 * 60_000;
@@ -132,6 +133,7 @@ function createProjectCache<T>(limit = projectLimit) {
 function createProjectCaches() {
   return {
     diary: createProjectCache<Awaited<ReturnType<typeof getSbStommeDiary>>>(),
+    workAnalysis: createProjectCache<WorkDiaryAnalysisSnapshot>(),
     forma2: createProjectCache<SbStommeForma2Payload>(),
     reportPeople: createProjectCache<ReportPerson[]>(),
     inspections: createProjectCache<
@@ -155,6 +157,7 @@ export function SbStommeProjectCacheProvider({
       const siteId = (event as CustomEvent<{ siteId?: string }>).detail?.siteId;
       if (!siteId) return;
       cache.diary.invalidate(siteId);
+      cache.workAnalysis.invalidate(siteId);
       cache.forma2.invalidate(siteId);
       if (event.type === DIARY_RECORD_UPDATED)
         cache.reportPeople.invalidate(siteId);

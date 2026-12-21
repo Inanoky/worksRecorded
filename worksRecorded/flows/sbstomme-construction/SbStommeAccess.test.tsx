@@ -4,7 +4,6 @@ import { WorkspaceView } from "@/components/projects/WorkspaceActivity";
 import {
   getSbStommeTeam,
   setSbStommeMember,
-  setSbStommeWorkerLanguage,
 } from "@/server/actions/sbstomme-access";
 import { setSbStommeInspectionWorkers } from "@/server/actions/sbstomme-inspections";
 import { projectPermissions } from "./permissions";
@@ -17,7 +16,6 @@ import {
 jest.mock("@/server/actions/sbstomme-access", () => ({
   getSbStommeTeam: jest.fn(),
   setSbStommeMember: jest.fn(),
-  setSbStommeWorkerLanguage: jest.fn(),
 }));
 jest.mock("@/server/actions/sbstomme-inspections", () => ({
   setSbStommeInspectionWorkers: jest.fn(),
@@ -170,21 +168,16 @@ it("protects the current manager and clears the roster on loss of access", async
   );
 });
 
-it("sets the worker's WhatsApp language separately from approval", async () => {
-  render(<SbStommeAccess siteId="pilot" />);
-  const language = await screen.findByLabelText("WhatsApp valoda · Jānis");
+it("shows the organization-wide WhatsApp language without a project language editor", async () => {
   jest.mocked(getSbStommeTeam).mockResolvedValueOnce({
     ...team,
     workers: [{ ...team.workers[0], whatsappLanguage: "ru" }],
   });
-  fireEvent.change(language, { target: { value: "ru" } });
-  expect(setSbStommeWorkerLanguage).toHaveBeenCalledWith(
-    "pilot",
-    "worker",
-    "ru",
-  );
+  render(<SbStommeAccess siteId="pilot" />);
+  expect(await screen.findByText(/Русский/)).toBeVisible();
+  expect(screen.queryByRole("combobox", { name: /WhatsApp valoda/ })).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "organizācijas iestatījumos" })).toHaveAttribute("href", "/dashboard/settings");
   expect(setSbStommeMember).not.toHaveBeenCalled();
-  await waitFor(() => expect(language).toHaveValue("ru"));
   expect(
     await screen.findByRole("button", { name: "Apstiprināt" }),
   ).toBeEnabled();

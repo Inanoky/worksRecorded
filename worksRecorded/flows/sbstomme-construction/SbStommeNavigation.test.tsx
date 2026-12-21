@@ -203,17 +203,14 @@ const steps = [
   { title: "Forma 2 B", siteId: "b", tab: "analytics" },
 ] as const;
 
-it("enables WhatsApp reviews when opening the legacy diary link directly", async () => {
+it("enables WhatsApp reviews without the team shortcut when opening the legacy diary link directly", async () => {
   render(await LegacyDiaryPage({ params: Promise.resolve({ siteId: "a" }) }));
 
   expect(
     screen.getByRole("heading", { name: "Standarta žurnāls a" }),
   ).toHaveAttribute("data-manager-role", "project_manager");
   expect(screen.getByText("WhatsApp apstiprinājumi")).toBeVisible();
-  expect(screen.getByRole("link", { name: "Komanda" })).toHaveAttribute(
-    "href",
-    "/dashboard/sites/a/settings?section=team",
-  );
+  expect(screen.queryByRole("link", { name: "Komanda" })).not.toBeInTheDocument();
 });
 
 it("keeps the team link hidden for read-only access to the project diary", async () => {
@@ -336,13 +333,8 @@ it("opens and retains the standard diary as the main view and keeps the SB Stomm
     ).toHaveAttribute("data-manager-role", "project_manager");
     expect(screen.getByText("Ieraksta numurs")).toBeVisible();
     expect(screen.getByText("WhatsApp apstiprinājumi")).toBeVisible();
-    expect(
-      screen.getByRole("link", { name: "SB Stomme žurnāls" }),
-    ).toHaveAttribute("href", "/dashboard/sites/a/siteDiary");
-    expect(screen.getByRole("link", { name: "Komanda" })).toHaveAttribute(
-      "href",
-      "/dashboard/sites/a/settings?section=team",
-    );
+    expect(screen.queryByRole("link", { name: "SB Stomme žurnāls" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Komanda" })).not.toBeInTheDocument();
     expect(diary).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Atlasīt ierakstus" }));
 

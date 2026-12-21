@@ -2928,7 +2928,7 @@ it("uses two quarter-hour dropdowns and forwards their values to the endpoint", 
     },
   });
   expect(form.children).toEqual(expect.arrayContaining([
-    expect.objectContaining({ type: "Dropdown", name: "start_time", "data-source": "${data.time_options}" }),
+    expect.objectContaining({ type: "Dropdown", name: "start_time", "data-source": "${data.start_time_options}" }),
     expect.objectContaining({ type: "Dropdown", name: "end_time", "data-source": "${data.time_options}" }),
   ]));
   expect(form.children.at(-1)).toMatchObject({
@@ -2946,6 +2946,15 @@ it("uses two quarter-hour dropdowns and forwards their values to the endpoint", 
     endTime: "Beigu laiks *",
   });
   expect(result.data.field_errors).toEqual({});
+  expect(result.data.start_time_options).toHaveLength(69);
+  expect(result.data.start_time_options.slice(0, 3)).toEqual([
+    { id: "06:00", title: "06:00" },
+    { id: "06:15", title: "06:15" },
+    { id: "06:30", title: "06:30" },
+  ]);
+  expect(result.data.start_time_options.at(-1)).toEqual({
+    id: "23:00", title: "23:00",
+  });
   expect(result.data.time_options).toHaveLength(96);
   expect(result.data.time_options.slice(40, 43)).toEqual([
     { id: "10:00", title: "10:00" },
@@ -2985,9 +2994,9 @@ it.each([
 it("preserves the time range for a legacy edit with the same duration", async () => {
   const entries = captureDiary();
   const report = await startReport();
-  const range = { time_input: "range", start_time: "7:31", end_time: "11:01" };
+  const range = { time_input: "range", start_time: "5:31", end_time: "9:01" };
   const preview = await report.submit(range);
-  expect(preview.data.date_and_time).toBe("2026-12-14 · 07:31–11:01 · 3 h 30 min");
+  expect(preview.data.date_and_time).toBe("2026-12-14 · 05:31–09:01 · 3 h 30 min");
   await report.confirm(preview.data.confirmation, range);
 
   const openEdit = async () => {
@@ -2998,17 +3007,21 @@ it("preserves the time range for a legacy edit with the same duration", async ()
   const edit = await openEdit();
   expect(edit.result.data.time_options).toHaveLength(98);
   expect(edit.result.data.time_options).toEqual(expect.arrayContaining([
-    { id: "07:31", title: "07:31" },
-    { id: "11:01", title: "11:01" },
+    { id: "05:31", title: "05:31" },
+    { id: "09:01", title: "09:01" },
   ]));
-  expect(edit.result.data.init_values).toMatchObject({ start_time: "07:31", end_time: "11:01" });
+  expect(edit.result.data.start_time_options).toHaveLength(70);
+  expect(edit.result.data.start_time_options[0]).toEqual({
+    id: "05:31", title: "05:31",
+  });
+  expect(edit.result.data.init_values).toMatchObject({ start_time: "05:31", end_time: "09:01" });
   const legacy = { duration_choice: "210" };
   const oldPreview = await edit.submit(legacy);
   expect(oldPreview.data.date_and_time).toBe(preview.data.date_and_time);
   await edit.confirm(oldPreview.data.confirmation, legacy);
   expect(entries[0]).toMatchObject({
     TimeInvolved: 3.5,
-    evalMetadata: { sbStommeWorkForm: { timeRange: { start: "07:31", end: "11:01" } } },
+    evalMetadata: { sbStommeWorkForm: { timeRange: { start: "05:31", end: "09:01" } } },
   });
   const changed = await openEdit();
   const shorter = { duration_choice: "120" };

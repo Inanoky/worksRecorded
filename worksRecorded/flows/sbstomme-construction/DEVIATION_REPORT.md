@@ -45,7 +45,7 @@ Poga darbojas kā esošās čata pogas. Bots atsūta ziņu ar formas atvēršana
 | **Pārskatīt ziņojumu** | Vienā skatā redzams projekts, adrese, datums, sastādītājs, abi teksti, izmaksas un pievienoto foto skaits. Atgriežoties ievadē, saglabā tekstu un izvēles. Meta `PhotoPicker` uzvedību pēc atgriešanās pārbauda tālrunī, jo komponents nepieņem sākotnēji aizpildītu failu sarakstu. Darbība **Iesniegt ziņojumu**. |
 | **Ziņojums iesniegts** | Pēc saglabāšanas rāda cilvēkam lasāmu ziņojuma numuru un statusu **Atvērts**. Darbība **Atgriezties čatā**. Pabeigšanas ziņā var atvērt foto atzīmēšanu, ja ir pievienots foto un tālrunī vajadzīgs WorksRecorded redaktors. |
 
-WhatsApp izvēlnes un formas tekstiem izmanto esošo projekta dalībnieka valodu (`lv`, `en`, `ru`). PDF valodu izvēlas eksportējot. Formā pietiek ar vienu galveno darbību katrā ekrānā, īsiem lauku nosaukumiem un laukam piesaistītām kļūdām.
+WhatsApp izvēlnes un formas tekstiem izmanto darbinieka profilā izvēlēto valodu (`lv`, `en`, `ru`) visos viņa projektos. PDF valodu izvēlas eksportējot. Formā pietiek ar vienu galveno darbību katrā ekrānā, īsiem lauku nosaukumiem un laukam piesaistītām kļūdām.
 
 ### Foto atzīmēšana telefonā
 

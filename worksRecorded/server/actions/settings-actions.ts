@@ -1,6 +1,6 @@
 "use server";
 
-import { Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import { Resend } from "resend";
 import { z } from "zod";
 import { InvitationEmail } from "@/components/email/InvitationEmail";
@@ -9,11 +9,15 @@ import {
   enableDefaultConstructionQuantityProfile,
   hasDefaultConstructionQuantityProfile,
 } from "@/flows/default-construction/lib/quantity-plan-actual";
+import {
+  type WorkerLanguage,
+  workerLanguageSchema,
+} from "@/flows/sbstomme-construction/whatsapp-language";
 import { isZtcProductionFlowRuntime } from "@/lib/production-flow/runtime-server";
 import { prisma } from "@/lib/utils/db";
 import { requireUser } from "@/lib/utils/requireUser";
 import { sendManualWhatsappReminder } from "@/lib/whatsapp-reminders/engine";
-import { orgCheck } from "@/server/actions/shared-actions";
+import { getOrganizationIdByUserId, orgCheck } from "@/server/actions/shared-actions";
 
 const ORG_CODE = "org_ed664b1eedd";
 
@@ -273,27 +277,52 @@ export async function saveSiteDiaryMode(siteId: string, mode: SiteDiaryMode) {
   return { success: true };
 }
 
+async function workerSettingsOrganization() {
+  return getOrganizationIdByUserId((await requireUser()).id);
+}
+
+function organizationWorkerWhere(
+  organizationId: string,
+): Prisma.workersWhereInput {
+  return {
+    OR: [
+      { organizationId },
+      { organizationId: null, Site: { organizationId } },
+    ],
+  };
+}
+
+async function isWorkerSettingsSite(
+  organizationId: string,
+  siteId?: string | null,
+) {
+  if (!siteId) return true;
+  return Boolean(
+    await prisma.site.findFirst({
+      where: { id: siteId, organizationId },
+      select: { id: true },
+    }),
+  );
+}
+
 export async function getOrganizationWorkers(orgId: string) {
+  if (!orgId || (await workerSettingsOrganization()) !== orgId)
+    throw new Error("Nav piekļuves organizācijas darbiniekiem.");
   const projects = await prisma.site.findMany({
     where: { organizationId: orgId },
     select: { id: true, name: true },
     orderBy: { name: "asc" },
   });
 
-  const siteIds = projects.map((site) => site.id);
-
   const workers = await prisma.workers.findMany({
-    where: {
-      OR: [
-        { organizationId: orgId },
-        ...(siteIds.length ? [{ siteId: { in: siteIds } }] : []),
-      ],
-    },
+    where: organizationWorkerWhere(orgId),
     select: {
       id: true,
       name: true,
       surname: true,
+      role: true,
       phone: true,
+      whatsappLanguage: true,
       siteId: true,
       reminderTime: true,
       remindersEnabled: true,
@@ -302,20 +331,7 @@ export async function getOrganizationWorkers(orgId: string) {
     orderBy: [{ name: "asc" }, { surname: "asc" }],
   });
 
-  const roleRows = workers.length
-    ? await prisma.$queryRaw<Array<{ id: string; role: string | null }>>`
-        SELECT id, role FROM "public"."workers" WHERE id IN (${Prisma.join(workers.map((worker) => worker.id))})
-      `
-    : [];
-  const roleByWorkerId = new Map(roleRows.map((row) => [row.id, row.role]));
-
-  return {
-    workers: workers.map((worker) => ({
-      ...worker,
-      role: roleByWorkerId.get(worker.id) ?? null,
-    })),
-    projects,
-  };
+  return { workers, projects };
 }
 
 export async function updateWorkerOrganizationSettings(
@@ -326,25 +342,39 @@ export async function updateWorkerOrganizationSettings(
     surname?: string | null;
     role?: string | null;
     phone?: string | null;
+    whatsappLanguage?: WorkerLanguage;
     reminderTime?: Date | null;
     remindersEnabled?: boolean;
     reminderText?: string | null;
     timezone?: string | null;
   },
 ) {
-  const { role, ...workerData } = data;
-  await prisma.workers.update({
-    where: { id: workerId },
-    data: workerData,
+  const organizationId = await workerSettingsOrganization();
+  const language = workerLanguageSchema.optional().safeParse(data.whatsappLanguage);
+  if (
+    !organizationId ||
+    !language.success ||
+    !(await isWorkerSettingsSite(organizationId, data.siteId))
+  )
+    return { ok: false };
+
+  const result = await prisma.workers.updateMany({
+    where: { id: workerId, ...organizationWorkerWhere(organizationId) },
+    data: {
+      siteId: data.siteId,
+      name: data.name,
+      surname: data.surname,
+      role: data.role,
+      phone: data.phone,
+      reminderTime: data.reminderTime,
+      remindersEnabled: data.remindersEnabled,
+      reminderText: data.reminderText,
+      timezone: data.timezone,
+      ...(language.data ? { whatsappLanguage: language.data } : {}),
+    },
   });
 
-  if (role !== undefined) {
-    await prisma.$executeRaw`
-      UPDATE "public"."workers" SET role = ${role} WHERE id = ${workerId}
-    `;
-  }
-
-  return { ok: true };
+  return { ok: result.count === 1 };
 }
 
 export async function createOrganizationWorker(data: {
@@ -354,25 +384,32 @@ export async function createOrganizationWorker(data: {
   surname?: string | null;
   phone?: string | null;
   role?: string | null;
+  whatsappLanguage?: WorkerLanguage;
 }) {
+  const organizationId = await workerSettingsOrganization();
+  const language = workerLanguageSchema.optional().safeParse(data.whatsappLanguage);
+  if (
+    !organizationId ||
+    organizationId !== data.organizationId ||
+    !language.success ||
+    !(await isWorkerSettingsSite(organizationId, data.siteId))
+  )
+    return { ok: false };
+
   const created = await prisma.workers.create({
     data: {
-      organizationId: data.organizationId,
+      organizationId,
       siteId: data.siteId ?? null,
       name: data.name.trim(),
       surname: data.surname?.trim() || null,
       phone: data.phone?.trim() || null,
+      role: data.role?.trim() || null,
+      ...(language.data ? { whatsappLanguage: language.data } : {}),
       remindersEnabled: false,
       timezone: "Europe/Riga",
     },
     select: { id: true },
   });
-
-  if (data.role?.trim()) {
-    await prisma.$executeRaw`
-      UPDATE "public"."workers" SET role = ${data.role.trim()} WHERE id = ${created.id}
-    `;
-  }
 
   return { ok: true, id: created.id };
 }

@@ -211,6 +211,7 @@ type WorkersUiMessages = {
   surname: string;
   phone: string;
   countryCode: string;
+  whatsappLanguage: string;
   saveChanges: string;
   cancel: string;
   unnamed: string;
@@ -1065,6 +1066,7 @@ const WORKERS_UI_MESSAGES: Record<OrganizationLanguage, WorkersUiMessages> = {
     surname: "Surname",
     phone: "Phone",
     countryCode: "Country code",
+    whatsappLanguage: "WhatsApp communication language",
     saveChanges: "Save changes",
     cancel: "Cancel",
     unnamed: "Unnamed",
@@ -1105,6 +1107,7 @@ const WORKERS_UI_MESSAGES: Record<OrganizationLanguage, WorkersUiMessages> = {
     surname: "Uzvārds",
     phone: "Tālrunis",
     countryCode: "Valsts kods",
+    whatsappLanguage: "WhatsApp saziņas valoda",
     saveChanges: "Saglabāt izmaiņas",
     cancel: "Atcelt",
     unnamed: "Bez vārda",

@@ -4,7 +4,6 @@ import { after } from "next/server";
 import { Suspense } from "react";
 import AiWidgetRag from "@/components/ai/AiChatLazy";
 import { ClientFlowDashboard } from "@/components/client-flows/ClientFlowDashboard";
-import { FimaProjectNavigationLink } from "@/components/fima/FimaProjectNavigationLink";
 import { getJoyRideSteps } from "@/components/joyride/JoyRideSteps";
 import TourRunner from "@/components/joyride/TourRunner";
 import { RegisterProjectPage } from "@/components/projects/ProjectRegistration";
@@ -19,7 +18,6 @@ import {
 import { buildDefaultConstructionDiaryConfig } from "@/flows/default-construction/lib/diary-config";
 import { hasInlineDiaryPhotos } from "@/flows/default-construction/lib/diary-photos";
 import { SbStommeDiary } from "@/flows/sbstomme-construction/frontend";
-import { SbStommeTeamLink } from "@/flows/sbstomme-construction/SbStommeTeamLink";
 import { inspectionQuery } from "@/flows/sbstomme-construction/register-query";
 import type { ManagerRole } from "@/flows/sbstomme-construction/permissions";
 import {
@@ -245,32 +243,17 @@ const RetainedSbStommeMainDiary = withRetainedProjectPage(
 		initialInspectionStatus?: "all" | "pending" | "approved";
 		initialInspectionWeek?: string;
 	}) => (
-		<>
-			<div className="flex flex-wrap items-center justify-end gap-4 px-2 pt-4 sm:px-4">
-				{sbStommeRole && (
-					<SbStommeTeamLink siteId={siteId} organizationLanguage={organizationLanguage} />
-				)}
-				<FimaProjectNavigationLink
-					href={`/dashboard/sites/${siteId}/siteDiary`}
-					className="text-sm font-medium underline underline-offset-4"
-				>
-					{normalizeOrganizationLanguage(organizationLanguage) === "lv"
-						? "SB Stomme žurnāls"
-						: "SB Stomme work diary"}
-				</FimaProjectNavigationLink>
-			</div>
-			<SiteDiaryList
-				siteId={siteId}
-				bisEnabled={false}
-				showRecordIds
-				sbStommeReview
-				sbStommeRole={sbStommeRole}
-				initialDeviationStatus={initialDeviationStatus}
-				initialInspectionStatus={initialInspectionStatus}
-				initialInspectionWeek={initialInspectionWeek}
-				organizationLanguage={organizationLanguage}
-			/>
-		</>
+		<SiteDiaryList
+			siteId={siteId}
+			bisEnabled={false}
+			showRecordIds
+			sbStommeReview
+			sbStommeRole={sbStommeRole}
+			initialDeviationStatus={initialDeviationStatus}
+			initialInspectionStatus={initialInspectionStatus}
+			initialInspectionWeek={initialInspectionWeek}
+			organizationLanguage={organizationLanguage}
+		/>
 	),
 	"dashboard",
 );

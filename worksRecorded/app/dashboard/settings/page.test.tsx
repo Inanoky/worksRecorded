@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { redirect } from "next/navigation";
 import { MembersTable } from "@/components/settings/MembersTable";
+import { WorkersSettingsTable } from "@/components/settings/WorkersSettingsTable";
 import { TGEM_ORGANIZATION_ID } from "@/lib/client-flows/constants";
 import { getFlowModuleUi } from "@/lib/flows/registry";
 import { resolveFlowModuleKeyForRuntime } from "@/lib/flows/resolve-flow-module-server";
@@ -65,7 +66,7 @@ jest.mock("@/components/settings/MembersTable", () => ({
 	MembersTable: jest.fn(() => <div>Members</div>),
 }));
 jest.mock("@/components/settings/WorkersSettingsTable", () => ({
-	WorkersSettingsTable: () => <div>Workers</div>,
+	WorkersSettingsTable: jest.fn(() => <div>Workers</div>),
 }));
 jest.mock("@/components/settings/WhatsappReminderLogsTable", () => ({
 	WhatsappReminderLogsTable: () => <div>Reminder logs</div>,
@@ -191,6 +192,14 @@ it("preserves existing flow settings outside TGEM", async () => {
 	expect(jest.mocked(MembersTable).mock.calls[0][0]).toEqual(
 		expect.objectContaining({ titleVariant: "adminPanel", hideStatus: false }),
 	);
+});
+
+it("enables the worker WhatsApp language selector for organizations assigned SB Stomme", async () => {
+	jest.mocked(getOrganizationIdByUserId).mockResolvedValue("myorg");
+	jest.mocked(resolveFlowModuleKeyForRuntime).mockResolvedValueOnce("sbstomme-construction");
+	jest.mocked(getFlowModuleUi).mockReturnValue({ showWorkerWhatsappLanguage: true });
+	render(<OrganizationSettingsView data={await loadOrganizationSettings()} />);
+	expect(jest.mocked(WorkersSettingsTable).mock.calls[0][0]).toMatchObject({ showWhatsappLanguage: true });
 });
 
 it("resolves the organization from the authenticated user rather than a client argument", async () => {

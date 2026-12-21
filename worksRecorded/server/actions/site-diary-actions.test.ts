@@ -28,6 +28,8 @@ const photosDeleteMock = jest.fn();
 const bisMaterialFindManyMock = jest.fn();
 const siteDiaryFindManyMock = jest.fn();
 const siteDiaryGroupByMock = jest.fn();
+const workersFindManyMock = jest.fn();
+const usersFindManyMock = jest.fn();
 const siteDiaryFindUniqueMock = jest.fn();
 const siteDiaryFindFirstMock = jest.fn();
 const batchCreateMock = jest.fn();
@@ -62,6 +64,8 @@ jest.mock("@/lib/utils/db", () => ({
     flowAssignment: {
       findUnique: flowAssignmentFindUniqueMock,
     },
+    workers: { findMany: workersFindManyMock },
+    user: { findMany: usersFindManyMock },
     sbStommeProjectMember: { findFirst: projectMemberFindFirstMock },
     sbStommeDeviation: { count: deviationCountMock, findMany: deviationFindManyMock },
     sbStommeInspection: { count: inspectionCountMock, findMany: inspectionFindManyMock },
@@ -253,6 +257,127 @@ describe("SB Stomme reviews in the standard diary page", () => {
     analyticsFindUniqueMock.mockReset();
   });
 
+  it("reads the complete work, location and employee catalog from an authorized SB Stomme diary", async () => {
+    siteDiaryGroupByMock.mockResolvedValueOnce([
+      { Works: "Betonēšana" },
+      { Works: "Vecāks montāžas darbs" },
+      { Works: " " },
+    ]);
+    siteDiaryGroupByMock.mockResolvedValueOnce([{ Location: "Pagrabs" }]);
+    workersFindManyMock.mockResolvedValueOnce([
+      { id: "current-worker", name: "Jānis", surname: "Bērziņš" },
+      { id: "historical-worker", name: "Jānis", surname: "Bērziņš" },
+    ]);
+    usersFindManyMock.mockResolvedValueOnce([{ id: "foreman-1", firstName: "Anna", lastName: "Testa" }]);
+    deviationFindManyMock.mockResolvedValueOnce([{ workerId: "deviation-worker", reportedBy: "Vēsturiskais darbinieks" }]);
+    inspectionFindManyMock.mockResolvedValueOnce([{ submittedByKind: "user", submittedById: "inspector-1", submittedBy: "Pēteris Testa" }]);
+    await expect(getConstructionDiaryFilterOptions(siteId, { sbStommeReview: true })).resolves.toEqual({
+      works: ["Betonēšana", "Vecāks montāžas darbs"],
+      locations: ["Pagrabs"],
+      workers: expect.arrayContaining([
+        { key: "worker:current-worker", label: "Jānis Bērziņš" },
+        { key: "worker:historical-worker", label: "Jānis Bērziņš" },
+        { key: "user:foreman-1", label: "Anna Testa" },
+        { key: "worker:deviation-worker", label: "Vēsturiskais darbinieks" },
+        { key: "user:inspector-1", label: "Pēteris Testa" },
+      ]),
+    });
+    const where = { siteId, archivedAt: null, OR: [{ organizationId }, { organizationId: null }] };
+    expect(siteDiaryGroupByMock).toHaveBeenNthCalledWith(1, { by: ["Works"], where: { ...where, Works: { not: null } } });
+    expect(siteDiaryGroupByMock).toHaveBeenNthCalledWith(2, { by: ["Location"], where: { ...where, Location: { not: null } } });
+    expect(workersFindManyMock).toHaveBeenCalledWith(expect.objectContaining({ where: { sitediaryrecords: { some: where } } }));
+    expect(usersFindManyMock).toHaveBeenCalledWith(expect.objectContaining({ where: { sitediaryrecords: { some: {
+      ...where, workerId: null, evalMetadata: { path: ["sbStommeManagement", "ownWork"], equals: true },
+    } } } }));
+    expect(deviationFindManyMock).toHaveBeenCalledWith(expect.objectContaining({ where: { siteId, organizationId }, distinct: ["workerId"] }));
+    expect(inspectionFindManyMock).toHaveBeenCalledWith(expect.objectContaining({ where: { siteId, organizationId }, distinct: ["submittedByKind", "submittedById"] }));
+    jest.mocked(requireUser).mockResolvedValueOnce({ id: "foreman-1" } as never);
+    siteFindFirstMock.mockResolvedValueOnce(null);
+    await expect(getConstructionDiaryFilterOptions("another-site", { sbStommeReview: true })).rejects.toThrow("Nav piekļuves projektam");
+    expect(siteDiaryGroupByMock).toHaveBeenCalledTimes(2);
+    expect(workersFindManyMock).toHaveBeenCalledTimes(1);
+    expect(usersFindManyMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["worker", "user"] as const)("filters a %s by identity across the whole diary before paging", async (kind) => {
+    const employeeId = kind === "worker" ? "worker-1" : "foreman-1";
+    const row = {
+      ...report,
+      workerId: kind === "worker" ? employeeId : null,
+      userId: "foreman-1",
+      Worker: kind === "worker" ? { name: "Jānis", surname: "Bērziņš" } : null,
+      User: { firstName: "Anna", lastName: "Testa" },
+      evalMetadata: { sbStommeManagement: { ownWork: kind === "user", weather: null } },
+    };
+    siteDiaryFindManyMock.mockResolvedValueOnce([row]);
+    const filtered = await getSiteDiaryRecordsPage(siteId, {
+      ...options, workFilter: "Betonēšana", floorFilter: "1. stāvs", dateFrom: "2026-12-01",
+      sbStommeWorkerFilter: `${kind}:${employeeId}`,
+    });
+    const identity = kind === "worker" ? { workerId: employeeId } : {
+      userId: employeeId, workerId: null,
+      evalMetadata: { path: ["sbStommeManagement", "ownWork"], equals: true },
+    };
+    const where = expect.objectContaining({
+      siteId, archivedAt: null, OR: [{ organizationId }, { organizationId: null }],
+      AND: expect.arrayContaining([identity, { Works: "Betonēšana" }, { Location: "1. stāvs" }, { Date: { gte: expect.any(Date) } }]),
+    });
+    expect(siteDiaryCountMock).toHaveBeenCalledWith({ where });
+    expect(siteDiaryFindManyMock).toHaveBeenCalledWith(expect.objectContaining({ where, skip: 10, take: 10 }));
+    expect(filtered).toMatchObject({ page: 2, totalCount: 24, rows: [{ id: row.id, sbStommePerson: {
+      key: `${kind}:${employeeId}`, label: kind === "worker" ? "Jānis Bērziņš" : "Anna Testa",
+    } }] });
+  });
+
+  it("applies the employee identity to work, nonconformity and inspection rows in both diary and Excel queries", async () => {
+    const workerId = "worker-1";
+    const worker = { key: `worker:${workerId}`, label: "Jānis Bērziņš" };
+    const row = { ...report, Worker: { name: "Jānis", surname: "Bērziņš" }, User: { firstName: "Anna", lastName: "Testa" } };
+    const deviation = { id: "dev-1", number: 7, createdAt: date, description: "Bojāta mala", proposedFix: "Salabot", reportedBy: worker.label, workerId, projectAddress: null, estimatedCost: null, currency: "SEK", resolvedAt: null, photos: [] };
+    const inspected = { ...inspection, submittedBy: worker.label, submittedByKind: "worker", submittedById: workerId };
+    siteDiaryCountMock.mockResolvedValue(1);
+    deviationCountMock.mockResolvedValue(1);
+    inspectionCountMock.mockResolvedValue(1);
+    siteDiaryFindManyMock.mockResolvedValue([row]);
+    deviationFindManyMock.mockResolvedValue([deviation]);
+    inspectionFindManyMock.mockResolvedValue([inspected]);
+    const workerOptions = { ...options, page: 1, sbStommeWorkerFilter: worker.key };
+    const filtered = await getSiteDiaryRecordsPage(siteId, workerOptions);
+    expect(filtered.totalCount).toBe(3);
+    expect(filtered.rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: row.id, sbStommePerson: worker, createdBy: worker.label }),
+      expect.objectContaining({ id: "deviation:dev-1", sbStommePerson: worker }),
+      expect.objectContaining({ id: "inspection:inspection-12", sbStommePerson: worker }),
+    ]));
+    const workWhere = expect.objectContaining({ siteId, archivedAt: null, OR: [{ organizationId }, { organizationId: null }], AND: expect.arrayContaining([{ workerId }]) });
+    const deviationWhere = { siteId, organizationId, workerId };
+    const inspectionWhere = { siteId, organizationId, submittedByKind: "worker", submittedById: workerId };
+    expect(siteDiaryCountMock).toHaveBeenCalledWith({ where: workWhere });
+    expect(deviationCountMock).toHaveBeenCalledWith({ where: deviationWhere });
+    expect(inspectionCountMock).toHaveBeenCalledWith({ where: inspectionWhere });
+
+    jest.mocked(requireUser).mockResolvedValueOnce({ id: "foreman-1" } as never);
+    siteFindFirstMock.mockResolvedValueOnce({ id: siteId, organizationId });
+    flowAssignmentFindUniqueMock.mockResolvedValueOnce(assignment);
+    projectMemberFindFirstMock.mockResolvedValueOnce({ role: "foreman", approvedAt: date, approvedByUserId: "manager-1" });
+    const exported = await getSitediaryRecordsBySiteIdForExcel(siteId, workerOptions);
+    expect(exported).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: row.id, createdBy: worker.label }),
+      expect.objectContaining({ id: "deviation:dev-1" }),
+      expect.objectContaining({ id: "inspection:inspection-12" }),
+    ]));
+    expect(siteDiaryFindManyMock).toHaveBeenLastCalledWith(expect.objectContaining({ where: workWhere }));
+    expect(deviationFindManyMock).toHaveBeenLastCalledWith(expect.objectContaining({ where: deviationWhere }));
+    expect(inspectionFindManyMock).toHaveBeenLastCalledWith(expect.objectContaining({ where: inspectionWhere }));
+  });
+
+  it("does not add unrelated photo-only days to an employee's filtered diary", async () => {
+    photosFindManyMock.mockResolvedValue([{ Date: date, Comment: "Cits projekts", Location: null }]);
+    siteDiaryFindManyMock.mockResolvedValue([]);
+    await expect(getSiteDiaryMediaOnlyDays(siteId, { ...options, sbStommeWorkerFilter: "worker:worker-1" })).resolves.toEqual([]);
+    expect(photosFindManyMock).not.toHaveBeenCalled();
+  });
+
   it("includes current review state from the paginated MyOrg query", async () => {
     const approved = { ...report, id: "whatsapp-approved" };
     const approvedFields = { sbStommeApprovedAt: date, sbStommeApprovedByUserId: "foreman-1" };
@@ -291,6 +416,51 @@ describe("SB Stomme reviews in the standard diary page", () => {
       take: 10,
       select: expect.objectContaining({ sbStommeApprovedAt: true, sbStommeApprovedByUserId: true }),
     }));
+  });
+
+  it("includes managers' own work in the review workflow of the standard diary", async () => {
+    const ownWork = {
+      ...report,
+      id: "manager-entry",
+      workerId: null,
+      userId: "foreman-1",
+      User: { firstName: "Darbu", lastName: "Vadītājs" },
+      evalMetadata: {
+        sbStommeManagement: {
+          ownWork: true,
+          weather: null,
+          position: { documentId: "forma2", positionId: "p1" },
+        },
+      },
+    };
+    const approved = { ...ownWork, id: "manager-approved" };
+    siteDiaryFindManyMock.mockResolvedValueOnce([
+      ownWork,
+      {
+        ...approved,
+        sbStommeApprovedAt: date,
+        sbStommeApprovedByUserId: "manager-1",
+        evalMetadata: { ...approved.evalMetadata, sbStommeApprovedVersion: diaryContentVersion(approved) },
+      },
+      {
+        ...ownWork,
+        id: "manager-default",
+        evalMetadata: { sbStommeManagement: { ownWork: true, weather: null, position: null } },
+      },
+      { ...ownWork, id: "historical-web-entry", evalMetadata: null },
+      { ...report, id: "historical-worker-entry", evalMetadata: null },
+    ]);
+
+    const page = await getSiteDiaryRecordsPage(siteId, options);
+
+    expect(page.rows.map((row) => row.sbStommeReview?.status)).toEqual([
+      "pending", "approved", "pending", undefined, undefined,
+    ]);
+    expect(page.rows[0]).toMatchObject({
+      id: ownWork.id,
+      createdBy: "Darbu Vadītājs",
+      sbStommeReview: { status: "pending", revision: expect.any(String) },
+    });
   });
 
   it("displays the assigned worker when a manager also authored the report", async () => {

@@ -16,6 +16,7 @@ export const sbStommeConstructionFlowModule = {
     showDashboardAiWidget: false,
     showSiteDiaryAiWidget: false,
     hideBisSettings: true,
+    showWorkerWhatsappLanguage: true,
     hiddenProjectNavPaths: [
       "acts",
       "izpildshemas",

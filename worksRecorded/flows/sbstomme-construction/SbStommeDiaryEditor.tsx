@@ -40,11 +40,13 @@ export function SbStommeDiaryEditor({
   siteId,
   entryId,
   onClose,
+  onRestoreFocus,
   onSaved,
 }: {
   siteId: string;
   entryId?: string;
   onClose: () => void;
+  onRestoreFocus?: () => void;
   onSaved: () => void;
 }) {
   const [editor, setEditor] = useState<Editor>();
@@ -145,7 +147,14 @@ export function SbStommeDiaryEditor({
         if (!open && !saving) onClose();
       }}
     >
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent
+        className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl"
+        onCloseAutoFocus={(event) => {
+          if (!onRestoreFocus) return;
+          event.preventDefault();
+          onRestoreFocus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>
             {entryId ? "Labot darba ierakstu" : "Jauns darba ieraksts"}
@@ -315,6 +324,7 @@ export function SbStommeDiaryEditor({
                     <Input
                       id={`${fieldId}-unit`}
                       maxLength={40}
+                      disabled={!draft.workId}
                       value={draft.unit}
                       onChange={(event) => change("unit", event.target.value)}
                     />

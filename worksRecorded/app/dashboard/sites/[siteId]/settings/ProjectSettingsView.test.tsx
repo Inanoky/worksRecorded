@@ -39,7 +39,6 @@ jest.mock("@/server/actions/shared-actions", () => ({
 jest.mock("@/server/actions/sbstomme-access", () => ({
 	getSbStommeTeam: jest.fn(),
 	setSbStommeMember: jest.fn(),
-	setSbStommeWorkerLanguage: jest.fn(),
 }));
 jest.mock("@/server/actions/sbstomme-inspections", () => ({
 	setSbStommeInspectionWorkers: jest.fn(),

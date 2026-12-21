@@ -8,11 +8,7 @@ import {
   type ManagerRole,
   projectPermissions,
 } from "@/flows/sbstomme-construction/permissions";
-import {
-  type WorkerLanguage,
-  workerLanguage,
-  workerLanguageSchema,
-} from "@/flows/sbstomme-construction/whatsapp-language";
+import { workerLanguage } from "@/flows/sbstomme-construction/whatsapp-language";
 import { prisma } from "@/lib/utils/db";
 import { requireUser } from "@/lib/utils/requireUser";
 
@@ -83,12 +79,12 @@ export async function getSbStommeTeam(siteId: string) {
           name: true,
           surname: true,
           phone: true,
+          whatsappLanguage: true,
           sbStommeProjectMemberships: {
             where: { siteId, userId: null, role: "worker" },
             select: {
               approvedAt: true,
               approvedByUserId: true,
-              whatsappLanguage: true,
               canSubmitInspection: true,
             },
           },
@@ -129,7 +125,7 @@ export async function getSbStommeTeam(siteId: string) {
             approvedAt: membership?.approvedByUserId
               ? membership.approvedAt
               : null,
-            whatsappLanguage: workerLanguage(membership?.whatsappLanguage),
+            whatsappLanguage: workerLanguage(worker.whatsappLanguage),
             canSubmitInspection: Boolean(
               membership?.approvedAt && membership.approvedByUserId && membership.canSubmitInspection,
             ),
@@ -146,41 +142,6 @@ export async function getSbStommeTeam(siteId: string) {
       };
     },
     { isolationLevel: "RepeatableRead" },
-  );
-}
-
-export async function setSbStommeWorkerLanguage(
-  siteId: string,
-  workerId: string,
-  language: WorkerLanguage,
-) {
-  const { id } = await requireUser();
-  const whatsappLanguage = workerLanguageSchema.parse(language);
-  await prisma.$transaction(
-    async (tx) => {
-      const { organizationId, actor } = await manager(tx, siteId, id);
-      if (!canManageMember(actor, { kind: "worker", id: workerId }))
-        throw new Error("Valodu nevar mainīt.");
-      const worker = await tx.workers.findFirst({
-        where: {
-          id: workerId,
-          ...availableWorkers(organizationId, siteId, actor.role),
-        },
-        select: { id: true },
-      });
-      if (!worker) throw new Error("Darbinieks nav pieejams.");
-      await tx.sbStommeProjectMember.upsert({
-        where: { siteId_workerId: { siteId, workerId: worker.id } },
-        create: {
-          siteId,
-          workerId: worker.id,
-          role: "worker",
-          whatsappLanguage,
-        },
-        update: { whatsappLanguage },
-      });
-    },
-    { isolationLevel: "Serializable" },
   );
 }
 

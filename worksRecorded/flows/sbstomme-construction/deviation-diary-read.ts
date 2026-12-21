@@ -13,6 +13,7 @@ export const deviationDiarySelect = {
 	description: true,
 	forma2NonconformityId: true,
 	forma2NonconformityDescription: true,
+	workerId: true,
 	reportedBy: true,
 	projectAddress: true,
 	estimatedCost: true,
@@ -26,7 +27,13 @@ type Deviation = Prisma.SbStommeDeviationGetPayload<{
 	select: typeof deviationDiarySelect;
 }>;
 
-export type SbStommeDiaryDeviation = Omit<Deviation, "estimatedCost" | "forma2NonconformityId" | "forma2NonconformityDescription"> & {
+export type SbStommeDiaryDeviation = Omit<
+	Deviation,
+	| "estimatedCost"
+	| "forma2NonconformityId"
+	| "forma2NonconformityDescription"
+	| "workerId"
+> & {
 	estimatedCost: number | null;
 	forma2NonconformityId?: string | null;
 	forma2NonconformityDescription?: string | null;
@@ -55,7 +62,7 @@ export function deviationDiaryDateRange(
 }
 
 export function mapDeviationDiaryRow(record: Deviation, canResolve: boolean) {
-	const { estimatedCost, ...report } = record;
+	const { estimatedCost, workerId, ...report } = record;
 	return {
 		...mapCommonDiaryListRecord({
 			id: `deviation:${record.id}`,
@@ -66,6 +73,14 @@ export function mapDeviationDiaryRow(record: Deviation, canResolve: boolean) {
 			Photos: record.photos,
 		}),
 		createdBy: record.reportedBy,
+		...(workerId
+			? {
+					sbStommePerson: {
+						key: `worker:${workerId}`,
+						label: record.reportedBy,
+					},
+				}
+			: {}),
 		sbStommeDeviation: {
 			...report,
 			estimatedCost: estimatedCost === null ? null : estimatedCost.toNumber(),

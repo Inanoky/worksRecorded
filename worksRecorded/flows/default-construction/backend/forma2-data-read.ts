@@ -1,4 +1,5 @@
 import "server-only";
+import type { Prisma } from "@prisma/client";
 import defaultConfig from "@/components/sitediary/configs/defaultConfig.json";
 import {
 	DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY,
@@ -25,6 +26,7 @@ import {
 import {
 	diaryMetadata,
 	diaryRecordScope,
+	diaryReviewFields,
 } from "@/flows/sbstomme-construction/diary-record";
 import { readSbStommeForma2Nonconformities } from "@/flows/sbstomme-construction/forma2-nonconformities";
 import { sharedWorkerQuantities } from "@/flows/sbstomme-construction/shared-work";
@@ -102,8 +104,11 @@ export function analyticsRoot(value: unknown) {
 		: {};
 }
 
-export async function readForma2Root(siteId: string) {
-	const row = await prisma.analytics.findUnique({
+export async function readForma2Root(
+	siteId: string,
+	db: Pick<Prisma.TransactionClient, "analytics"> = prisma,
+) {
+	const row = await db.analytics.findUnique({
 		where: { siteId },
 		select: { currentWeekProgress: true },
 	});
@@ -250,10 +255,11 @@ export async function measuredQuantitiesFor(
 	siteId: string,
 	config: Parameters<typeof usesForma2DrawingQuantities>[0],
 	includeDrawingQuantities = false,
+	db: Pick<Prisma.TransactionClient, "documents"> = prisma,
 ) {
 	if (!includeDrawingQuantities && !usesForma2DrawingQuantities(config))
 		return new Map<string, { quantity: number | null; drawingIds: string[] }>();
-	const documents = await prisma.documents.findMany({
+	const documents = await db.documents.findMany({
 		where: {
 			siteId,
 			documentType: { in: ["limeni-visual-v1", "limeni-visual-preview-v1"] },
@@ -280,7 +286,7 @@ type AuthorizedForma2Site = {
 export async function loadDefaultConstructionForma2Data(
 	siteId: string,
 	options: {
-		sourceScope?: "all" | "allocated";
+		sourceScope?: "all" | "allocated" | "sb-stomme-diary-work";
 		includeDiaryDetails?: boolean;
 		includeActCoverage?: boolean;
 		includePilot?: boolean;
@@ -288,11 +294,14 @@ export async function loadDefaultConstructionForma2Data(
 		authorized?: AuthorizedForma2Site;
 		root?: Record<string, unknown>;
 		sbStommeAccess?: "read" | "write";
+		db?: Prisma.TransactionClient;
 		trace?: {
 			measure<T>(phase: string, task: () => T | Promise<T>): Promise<T>;
 		};
 	} = {},
 ) {
+	const db = options.db ?? prisma;
+	const sbStommeDiaryWork = options.sourceScope === "sb-stomme-diary-work";
 	const access = options.authorized
 		? null
 		: await requireDefaultConstructionSite(siteId, options.sbStommeAccess);
@@ -308,13 +317,13 @@ export async function loadDefaultConstructionForma2Data(
 				bisCaseId: options.authorized.bisCaseId,
 			})
 		: measure("site", () =>
-				prisma.site.findUnique({
+				db.site.findUnique({
 					where: { id: siteId },
 					select: { name: true, siteDiaryRecordsMap: true, bisCaseId: true },
 				}),
 			);
 	const rootPromise = Promise.resolve(
-		options.root ?? measure("state", () => readForma2Root(siteId)),
+		options.root ?? measure("state", () => readForma2Root(siteId, db)),
 	);
 	const statePromise =
 		options.includeActCoverage || options.includePilot
@@ -347,7 +356,7 @@ export async function loadDefaultConstructionForma2Data(
 			statePromise,
 			sitePromise,
 			measure("diarySources", () =>
-				prisma.sitediaryrecords.findMany({
+				db.sitediaryrecords.findMany({
 					where: {
 						...(sbStommeOrganizationId
 							? diaryRecordScope(siteId, sbStommeOrganizationId)
@@ -370,36 +379,46 @@ export async function loadDefaultConstructionForma2Data(
 						TimeInvolved: true,
 						evalMetadata: true,
 						workerId: Boolean(sbStommeOrganizationId),
+						...(sbStommeDiaryWork
+							? {
+									...diaryReviewFields,
+									diaryNumber: true,
+									Worker: { select: { name: true, surname: true } },
+									User: { select: { firstName: true, lastName: true } },
+								}
+							: {}),
 					},
 				}),
 			),
-			measure("materialSources", () =>
-				prisma.bISmaterialRecords.findMany({
-					where:
-						options.sourceScope === "allocated"
-							? { siteId, id: { in: allocatedMaterialIds } }
-							: { siteId },
-					orderBy: [
-						{ materialDate: "desc" },
-						{ invoiceDate: "desc" },
-						{ createdAt: "desc" },
-					],
-					select: {
-						id: true,
-						name: true,
-						categoryName: true,
-						costCode: true,
-						quantity: true,
-						measurementUnit: true,
-						cost: true,
-						invoiceNr: true,
-						supplierName: true,
-						sourcePhoto: true,
-						invoiceDate: true,
-						materialDate: true,
-					},
-				}),
-			),
+			sbStommeDiaryWork
+				? []
+				: measure("materialSources", () =>
+						db.bISmaterialRecords.findMany({
+							where:
+								options.sourceScope === "allocated"
+									? { siteId, id: { in: allocatedMaterialIds } }
+									: { siteId },
+							orderBy: [
+								{ materialDate: "desc" },
+								{ invoiceDate: "desc" },
+								{ createdAt: "desc" },
+							],
+							select: {
+								id: true,
+								name: true,
+								categoryName: true,
+								costCode: true,
+								quantity: true,
+								measurementUnit: true,
+								cost: true,
+								invoiceNr: true,
+								supplierName: true,
+								sourcePhoto: true,
+								invoiceDate: true,
+								materialDate: true,
+							},
+						}),
+					),
 			rootPromise,
 		]);
 
@@ -432,7 +451,7 @@ export async function loadDefaultConstructionForma2Data(
 	);
 
 	const measured = await measure("drawingQuantities", () =>
-		measuredQuantitiesFor(siteId, config, options.includeDrawingQuantities),
+		measuredQuantitiesFor(siteId, config, options.includeDrawingQuantities, db),
 	);
 	const quantityShares = sbStommeOrganizationId
 		? sharedWorkerQuantities(workRows)
@@ -615,9 +634,11 @@ export async function loadDefaultConstructionForma2Data(
 		sources: [
 			...scopedWorkSources,
 			...materialSources,
-			...forma2UnmatchedBeginSources(config),
+			...(sbStommeDiaryWork ? [] : forma2UnmatchedBeginSources(config)),
 		],
 		diaryRecords: options.includeDiaryDetails ? workRows : [],
+		sbStommeDiaryRecords: sbStommeDiaryWork ? workRows : [],
+		sbStommeQuantityShares: sbStommeDiaryWork ? quantityShares : null,
 		hasQuantityProfile: hasDefaultConstructionQuantityProfile(config),
 		usesDrawingQuantities: usesForma2DrawingQuantities(config),
 		measuredQuantities: measured,
