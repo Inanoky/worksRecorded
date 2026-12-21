@@ -6,7 +6,7 @@ Pirmais `INIT` pieprasījums ielādē izvēlni, apstiprinātos projektus un līd
 
 Vienotās formas darba ekrāni vienmēr saņem `feedback_text`. To rāda tikai tad, ja `show_error` ir patiess. Pirms jaunā Meta JSON augšupielādes pārbauda, vai izvietotā galapunkta GET atbildē ir `preload` ar vērtību `8`. Atsevišķās darba formas datu lauki nemainās.
 
-**SB Stomme Darbinieks** (`1597839968819044`) ir noklusējuma WhatsApp forma apstiprinātiem SB STOMME darbiniekiem. **Sveiki**, **Izvēlne**, **Darbs** un iepriekšējās čata pogas nosūta vienu uzaicinājumu **Atvērt izvēlni**. Vadītāju un citu organizāciju maršrutēšana nemainās. Iepriekš atvērto formu saglabāšana un pabeigšanas atbildes joprojām darbojas.
+**SB Stomme Darbinieks** (`1597839968819044`) ir noklusējuma WhatsApp forma apstiprinātiem SB STOMME darbiniekiem. Pēc ziņas **Sveiki**, **Izvēlne**, **Darbs** vai iepriekšējās čata pogas nospiešanas darbinieks saņem vienu uzaicinājumu ar virsrakstu **SB STOMME**, tekstu “Darba uzskaite” un pogu **Uzsākt**. Vadītāju un citu organizāciju maršrutēšana nemainās. Iepriekš atvērto formu saglabāšana un pabeigšanas atbildes joprojām darbojas.
 
 [Formas apraksts](./darbinieks-flow.ts) apvieno trīs esošo formu ekrānus ar izvēlni, ierakstu sarakstu un detaļām. **Mani ieraksti** rāda pa astoņiem ierakstiem no darbinieka apstiprinātajiem projektiem. **Labot** pieejams līdz apstiprināšanai. **Pieņemšanas kontrole** ir pieejama norīkotiem darbiniekiem. Pārvietojoties un izmantojot WhatsApp atpakaļpogu, jaunas čata ziņas netiek sūtītas. Pēc formas noslēgšanas serveris izvēlni atkārtoti nesūta.
 

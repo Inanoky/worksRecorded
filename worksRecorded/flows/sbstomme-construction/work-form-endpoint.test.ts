@@ -2163,8 +2163,12 @@ describe("SB Stomme Darbinieks draft", () => {
       tap("list_reply", "sbstomme:inspection"), tap("list_reply", "sbstomme:deviation"),
     ]) {
       const invitation = await sendWorkerMessage(message, { ...pilot, workerId: "another" });
-      expect(invitation?.action.parameters).toMatchObject({
-        flow_id: "1597839968819044", mode: "draft", flow_cta: "Atvērt izvēlni",
+      expect(invitation).toMatchObject({
+        type: "flow",
+        body: { text: "*SB STOMME*\n\nDarba uzskaite" },
+        action: { parameters: {
+          flow_id: "1597839968819044", mode: "draft", flow_cta: "Uzsākt",
+        } },
       });
     }
     expect((await sendWorkerMessage(command, scope))?.type).toBe("list");
@@ -2172,6 +2176,17 @@ describe("SB Stomme Darbinieks draft", () => {
       .toMatchObject({ flow_id: config.flowId, mode: "published" });
     process.env.SBSTOMME_WHATSAPP_DARBINIEKS_FLOW_ID = "";
     expect((await sendWorkerMessage(command, pilot))?.type).toBe("list");
+  });
+
+  it.each([
+    ["en", "Work tracking", "Start"],
+    ["ru", "Учёт работ", "Начать"],
+  ])("localizes the Darbinieks invitation in %s", async (language, title, button) => {
+    mockProjects.mockResolvedValue([{ id: pilot.siteId, name: "Test", language }]);
+    expect(await sendWorkerMessage(command, pilot)).toMatchObject({
+      body: { text: `*SB STOMME*\n\n${title}` },
+      action: { parameters: { flow_cta: button } },
+    });
   });
 
   it("checks the tenant, expiry, project grants, branch and launch on every request", async () => {

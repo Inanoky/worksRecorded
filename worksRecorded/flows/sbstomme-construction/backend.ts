@@ -177,13 +177,11 @@ export async function handleSbStommeWhatsapp(args: {
     try {
       if (
         workerAction.kind !== "complete" &&
-        await sendDarbinieksMenu(
-          recipient,
-          { organizationId, workerId: principal.id, language },
-          workerAction.kind === "menu" && workerAction.showAccess
-            ? `${workerText(language, "accessApproved")} ${workerText(language, "chooseAction")}`
-            : undefined,
-        )
+        await sendDarbinieksMenu(recipient, {
+          organizationId,
+          workerId: principal.id,
+          language,
+        })
       ) return;
       const canInspect = Boolean(
         getInspectionFormConfig() &&

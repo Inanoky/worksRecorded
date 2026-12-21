@@ -53,7 +53,7 @@ export function darbinieksInvitation(
 		workerId: string;
 		language: WorkerLanguage;
 	},
-	text = workerText(scope.language, "chooseAction"),
+	confirmation?: string,
 ) {
 	if (!isDarbinieksWorker(scope)) return null;
 	const config = darbinieksConfig();
@@ -61,7 +61,11 @@ export function darbinieksInvitation(
 	const { organizationId, workerId, language } = scope;
 	return {
 		type: "flow",
-		body: { text },
+		body: {
+			text:
+				confirmation ??
+				`*SB STOMME*\n\n${workerText(language, "workTracking")}`,
+		},
 		action: {
 			name: "flow",
 			parameters: {
@@ -71,7 +75,7 @@ export function darbinieksInvitation(
 					{ organizationId, workerId, language, siteId: null },
 					config,
 				),
-				flow_cta: workerText(language, "openMenu"),
+				flow_cta: workerText(language, confirmation ? "openMenu" : "start"),
 				flow_action: "data_exchange",
 				mode: config.mode,
 			},
