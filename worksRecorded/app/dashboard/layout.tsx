@@ -27,6 +27,8 @@ import { OceltSuiteTheme } from "@/components/dashboard/OceltSuiteTheme";
 import { DEMO_SITE_ID } from "@/flows/demo/constants";
 import { ProdevSuiteLogo } from "@/components/dashboard/ProdevSuiteLogo";
 import { ProdevSuiteTheme } from "@/components/dashboard/ProdevSuiteTheme";
+import { SbStommeSuiteLogo } from "@/components/dashboard/SbStommeSuiteLogo";
+import { SbStommeSuiteTheme } from "@/components/dashboard/SbStommeSuiteTheme";
 import { ThemeToggle } from "@/components/dashboard/ThemeToggle";
 import { clearUserTourAction } from "@/components/joyride/user-tour-action";
 import {
@@ -51,6 +53,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { DiarySaveProvider } from "@/flows/default-construction/frontend/DiarySaveProvider";
 import { LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
+import { SB_STOMME_ORGANIZATION_ID } from "@/flows/default-construction/sb-stomme-inline-plan/model";
 import { getSbStommeOwnerAccess } from "@/flows/sbstomme-construction/owner-access";
 import { SbStommeProjectCacheProvider } from "@/flows/sbstomme-construction/SbStommeProjectCache";
 import { ZtcNavigationProvider, ZtcNavigationViewport } from "@/flows/ztc-production/frontend/ZtcNavigation";
@@ -106,10 +109,14 @@ export default async function DashboardLayout({
 	const sbStommeProjectIds = sbStommeOrganizationId
 		? allHeaderProjects.filter((project) => project.organizationId === sbStommeOrganizationId).map(({ id }) => id)
 		: undefined;
-	const organization = !isSuperUser ? account?.organization : null;
+	const sbStommeSuiteEnabled =
+		!isSuperUser && organizationId === SB_STOMME_ORGANIZATION_ID;
+	const brandingName =
+		isSuperUser || sbStommeSuiteEnabled ? undefined : account?.organization?.name;
 	const fimaCollaborationEnabled = !isSuperUser && flowModuleKey !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION && allHeaderProjects.some((project) => project.id !== DEMO_SITE_ID && isFimaDiary(project.siteDiaryRecordsMap));
-	const oceltSuiteEnabled =
-		!isSuperUser && isOceltOrganization(organization?.name);
+	const oceltSuiteEnabled = isOceltOrganization(brandingName);
+	const fimaSuiteEnabled =
+		fimaCollaborationEnabled && !oceltSuiteEnabled && !sbStommeSuiteEnabled;
 	const limeniSuiteEnabled =
 		!isSuperUser &&
 		!fimaCollaborationEnabled &&
@@ -118,16 +125,16 @@ export default async function DashboardLayout({
 		!isSuperUser &&
 		!fimaCollaborationEnabled &&
 		!limeniSuiteEnabled &&
-		isProdevOrganization(organization?.name);
+		isProdevOrganization(brandingName);
 	const bbbuveSuiteEnabled =
 		!isSuperUser &&
 		!fimaCollaborationEnabled &&
 		!limeniSuiteEnabled &&
 		!prodevSuiteEnabled &&
-		isBbbuveOrganization(organization?.name);
+		isBbbuveOrganization(brandingName);
 	const suiteClassName = oceltSuiteEnabled
 		? "ocelt-suite"
-		: fimaCollaborationEnabled
+		: fimaSuiteEnabled
 			? "fima-suite"
 			: limeniSuiteEnabled
 				? "limeni-suite"
@@ -135,7 +142,9 @@ export default async function DashboardLayout({
 					? "prodev-suite"
 					: bbbuveSuiteEnabled
 						? "bbbuve-suite"
-						: "";
+						: sbStommeSuiteEnabled
+							? "sb-stomme-suite"
+							: "";
 	const suiteLabel = oceltSuiteEnabled
 		? "WorksRecorded — Ocelt business suite"
 		: limeniSuiteEnabled
@@ -144,7 +153,9 @@ export default async function DashboardLayout({
 				? "WorksRecorded — ProDev business suite"
 				: bbbuveSuiteEnabled
 					? "WorksRecorded — BB BŪVE business suite"
-					: undefined;
+					: sbStommeSuiteEnabled
+						? "WorksRecorded — SB STOMME business suite"
+						: undefined;
 	let headerProjects = allHeaderProjects.map(({ siteDiaryRecordsMap, bisCaseId, ...project }) => {
 		const fima = !sbStommeProjectIds?.includes(project.id) && isFimaDiary(siteDiaryRecordsMap);
 		return {
@@ -189,7 +200,8 @@ export default async function DashboardLayout({
 			>
 			<ZtcNavigationProvider enabled={flowModuleKey === FLOW_MODULE_KEYS.ZTC_PRODUCTION} userId={userId} organizationId={organizationId} projects={allHeaderProjects.map(({ id, name, description, imageUrl }) => ({ id, name, description, imageUrl }))} language={organizationLanguage}>
 			<FimaWarehouseProvider key={`${userId}-${organizationId ?? ""}`}>
-				<FimaSuiteTheme enabled={fimaCollaborationEnabled && !oceltSuiteEnabled} />
+				<FimaSuiteTheme enabled={fimaSuiteEnabled} />
+				{sbStommeSuiteEnabled ? <SbStommeSuiteTheme /> : null}
 				<ProdevSuiteTheme enabled={prodevSuiteEnabled} />
 				<LimeniSuiteTheme enabled={limeniSuiteEnabled} />
 				<BbbuveSuiteTheme enabled={bbbuveSuiteEnabled} />
@@ -271,6 +283,8 @@ export default async function DashboardLayout({
 									<ProdevSuiteLogo />
 								) : bbbuveSuiteEnabled ? (
 									<BbbuveSuiteLogo />
+								) : sbStommeSuiteEnabled ? (
+									<SbStommeSuiteLogo />
 								) : (
 									<FimaSuiteLogo enabled={fimaCollaborationEnabled} />
 								)}

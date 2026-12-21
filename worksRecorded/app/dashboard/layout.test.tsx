@@ -206,6 +206,7 @@ jest.mock("@/server/actions/shared-actions", () => ({
 }));
 
 import { LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
+import { SB_STOMME_ORGANIZATION_ID } from "@/flows/default-construction/sb-stomme-inline-plan/model";
 import DashboardLayout from "./layout";
 
 const projects = [
@@ -377,6 +378,59 @@ describe("DashboardLayout project visibility", () => {
 		expect(screen.queryByAltText("PRO DEV")).not.toBeInTheDocument();
 		expect(document.documentElement.dataset.prodevSuite).toBeUndefined();
 		expect(document.documentElement.dataset.limeniSuite).toBeUndefined();
+	});
+
+	it("brands the dashboard and portals only for the SB STOMME account ID", async () => {
+		setDashboardAccount(SB_STOMME_ORGANIZATION_ID, "Renamed company");
+		const { container, rerender, unmount } = render(
+			await DashboardLayout({ children: <div>Page</div> }),
+		);
+		const home = screen.getByRole("link", {
+			name: "WorksRecorded — SB STOMME business suite",
+		});
+		const logo = screen.getByAltText("SB STOMME AB");
+		expect(home).toContainElement(logo);
+		expect(logo.getAttribute("src")).toContain("sb-stomme-logo.png");
+		expect(home).toHaveTextContent("business suite");
+		expect(screen.getByText("Page").closest(".sb-stomme-suite")).toBeTruthy();
+		expect(document.documentElement.dataset.sbStommeSuite).toBe("true");
+
+		setDashboardAccount("org-1", "SB STOMME AB");
+		mockSiteFindMany.mockResolvedValue([
+			{ ...projects[0], organizationId: SB_STOMME_ORGANIZATION_ID },
+		]);
+		rerender(await DashboardLayout({ children: <div>Page</div> }));
+		expect(screen.queryByAltText("SB STOMME AB")).not.toBeInTheDocument();
+		expect(container.querySelector(".sb-stomme-suite")).toBeNull();
+		expect(document.documentElement.dataset.sbStommeSuite).toBeUndefined();
+
+		setDashboardAccount(SB_STOMME_ORGANIZATION_ID);
+		rerender(await DashboardLayout({ children: <div>Page</div> }));
+		expect(document.documentElement.dataset.sbStommeSuite).toBe("true");
+		unmount();
+		expect(document.documentElement.dataset.sbStommeSuite).toBeUndefined();
+	});
+
+	it("keeps the SB STOMME theme when a project uses FIMA diary features", async () => {
+		setDashboardAccount(SB_STOMME_ORGANIZATION_ID, "SB STOMME AB");
+		mockSiteFindMany.mockResolvedValue([
+			{
+				...projects[0],
+				siteDiaryRecordsMap: { otherSettings: { fimaCollaboration: true } },
+			},
+		]);
+		render(await DashboardLayout({ children: <div>Page</div> }));
+		expect(screen.getByAltText("SB STOMME AB")).toBeInTheDocument();
+		expect(document.documentElement.dataset.sbStommeSuite).toBe("true");
+		expect(document.documentElement.dataset.fimaSuite).toBeUndefined();
+	});
+
+	it("leaves global superusers unbranded even with an SB STOMME account", async () => {
+		setDashboardAccount(SB_STOMME_ORGANIZATION_ID, "SB STOMME AB");
+		mockIsSuperUserId.mockReturnValue(true);
+		render(await DashboardLayout({ children: <div>Page</div> }));
+		expect(screen.queryByAltText("SB STOMME AB")).not.toBeInTheDocument();
+		expect(document.documentElement.dataset.sbStommeSuite).toBeUndefined();
 	});
 
 	it("shows the official Ocelt logo for Ocelt members", async () => {

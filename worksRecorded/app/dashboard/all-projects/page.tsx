@@ -3,7 +3,6 @@ import { fimaDiaryFilterKeys, readFimaDiaryFilters } from "@/lib/fima/diary-filt
 import { summarizeFimaCollaboration } from "@/lib/fima/diary-list-summary";
 import { DiaryPhotoActions } from "@/flows/default-construction/frontend/DiaryPhotoActions";
 import Link from "next/link";
-import Image from "next/image";
 import { notFound } from "next/navigation";
 import { ProjectNavigationLink } from "@/components/providers/ProjectNavigationLink";
 import { OriginalSourceContent } from "@/components/sitediary/OriginalSourceContent";
@@ -268,15 +267,6 @@ export default async function AllProjectsPage({
             </h1>
             <p className="text-muted-foreground">{messages.description}</p>
           </div>
-          {isSbStomme ? (
-            <Image
-              src="/sb-stomme-logo.png"
-              alt="SB STOMME AB"
-              width={1086}
-              height={924}
-              className="h-auto w-20 shrink-0 rounded sm:w-24"
-            />
-          ) : null}
         </div>
       </div>
 
