@@ -82,6 +82,9 @@ export async function readProjectSettings(
 	if (!workspace.organizationId) notFound();
 	const { siteId, userId, flowModuleKey, visualPreload } = workspace;
 	const flowUi = getFlowModuleUi(flowModuleKey);
+	const manageDeviations =
+		flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION &&
+		workspace.sbStommeRole === "project_manager";
 	const [site, organizationLanguage, bis, photoCount, visualPlanningContacts] =
 		await Promise.all([
 			prisma.site.findUnique({
@@ -92,6 +95,12 @@ export async function readProjectSettings(
 					subdirectory: true,
 					geofenceMapLink: true,
 					geofencePolygon: true,
+					...(manageDeviations
+						? {
+								sbStommeDeviationAddress: true,
+								sbStommeDeviationCurrency: true,
+							}
+						: {}),
 				},
 			}),
 			getOrganizationLanguageByUserId(userId),
@@ -121,6 +130,17 @@ export async function readProjectSettings(
 		showSbStommeTeam:
 			flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION &&
 			Boolean(workspace.sbStommeRole),
+		...(manageDeviations
+			? {
+					deviationSettings: {
+						address: site.sbStommeDeviationAddress ?? "",
+						currency:
+							site.sbStommeDeviationCurrency === "EUR"
+								? ("EUR" as const)
+								: ("SEK" as const),
+					},
+				}
+			: {}),
 		showVisualPlanningContacts: !!visualPreload,
 		hideSiteAreaSettings: !!flowUi.hideSiteAreaSettings,
 		visualPlanningContacts,

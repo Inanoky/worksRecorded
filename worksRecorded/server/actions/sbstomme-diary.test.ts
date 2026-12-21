@@ -12,6 +12,7 @@ import {
   approveSbStommeDiaryEntry,
   getSbStommeDiary,
   getSbStommeDiaryEditor,
+  getSbStommeDiaryHistory,
   getSbStommeDiaryWeather,
   pollSbStommeDiary,
   saveSbStommeDiaryEntry,
@@ -22,6 +23,8 @@ const mockTx = {
   flowAssignment: { findUnique: jest.fn() },
   site: { findFirst: jest.fn() },
   analytics: { findUnique: jest.fn() },
+  user: { findMany: jest.fn() },
+  workers: { findMany: jest.fn() },
   sitediaryrecords: {
     aggregate: jest.fn(),
     findFirst: jest.fn(),
@@ -248,6 +251,63 @@ const entryInput = {
   weather: "Sniegs, −2 °C",
   requestId: "02f00dad-bdb1-44d1-b281-86e4c381553c",
 };
+
+it("reads the selected record's history from the authorized project and resolves missing editor names", async () => {
+  jest.mocked(readApprovedProjectActor).mockResolvedValue({
+    organizationId: DEIVIDS_ORGANIZATION_ID,
+    actor: { role: "foreman", siteId: "pilot", userId: "viewer" },
+  });
+  mockTx.sitediaryrecords.findFirst.mockResolvedValue({
+    ...record,
+    evalMetadata: {
+      sbStommeWorkForm: { lastEdit: { savedAt: "2026-12-15T10:00:00.000Z", changed: true } },
+      diaryHumanEdit: { editedAt: "2026-12-15T12:00:00.000Z", editedByUserId: "manager" },
+      sbStommeEditHistory: [
+        { at: "2026-12-15T10:00:00.000Z", actor: { kind: "worker", id: "worker" }, changes: [{ field: "quantity", before: "1 gab", after: "2 gab" }] },
+        { at: "2026-12-15T12:00:00.000Z", actor: { kind: "user", id: "manager", name: "Anna Vadītāja" }, changes: [{ field: "duration", before: 90, after: 120 }] },
+      ],
+    },
+  });
+  mockTx.workers.findMany.mockResolvedValue([{ id: "worker", name: "Jānis", surname: "Testa" }]);
+  const history = await getSbStommeDiaryHistory("pilot", record.id);
+  expect(mockTx.sitediaryrecords.findFirst).toHaveBeenCalledWith(
+    expect.objectContaining({ where: { id: record.id, ...projectScope } }),
+  );
+  expect(history).toEqual({
+    diaryNumber: 40,
+    work: "Montāža",
+    events: [
+      { at: "2026-12-15T12:00:00.000Z", actor: { kind: "user", name: "Anna Vadītāja" }, hasDetails: true, changes: [{ field: "duration", before: 90, after: 120 }] },
+      { at: "2026-12-15T10:00:00.000Z", actor: { kind: "worker", name: "Jānis Testa" }, hasDetails: true, changes: [{ field: "quantity", before: "1 gab", after: "2 gab" }] },
+    ],
+  });
+  expect(mockTx.user.findMany).not.toHaveBeenCalled();
+});
+
+it("shows a known older edit without inventing field values and permits authorized read-only access", async () => {
+  jest.mocked(readApprovedProjectActor).mockResolvedValue(null);
+  jest.mocked(readSbStommeOwnerAccess).mockResolvedValue({ organizationId: DEIVIDS_ORGANIZATION_ID });
+  mockTx.sitediaryrecords.findFirst.mockResolvedValue({
+    ...record,
+    evalMetadata: { diaryHumanEdit: { editedAt: "2026-12-15T10:00:00.000Z", editedByUserId: "manager", fields: ["Comments"] } },
+  });
+  mockTx.user.findMany.mockResolvedValue([{ id: "manager", firstName: "Anna", lastName: "Vadītāja" }]);
+  await expect(getSbStommeDiaryHistory("pilot", record.id)).resolves.toMatchObject({
+    events: [{ at: "2026-12-15T10:00:00.000Z", actor: { kind: "user", name: "Anna Vadītāja" }, hasDetails: false, changes: [] }],
+  });
+});
+
+it("rejects history access without a project grant and rejects records outside the selected project", async () => {
+  jest.mocked(readApprovedProjectActor).mockResolvedValueOnce(null);
+  await expect(getSbStommeDiaryHistory("pilot", "foreign-record")).rejects.toThrow("Nav piekļuves");
+  expect(mockTx.sitediaryrecords.findFirst).not.toHaveBeenCalled();
+  jest.mocked(readApprovedProjectActor).mockResolvedValueOnce({
+    organizationId: DEIVIDS_ORGANIZATION_ID,
+    actor: { role: "foreman", siteId: "pilot", userId: "viewer" },
+  });
+  mockTx.sitediaryrecords.findFirst.mockResolvedValueOnce(null);
+  await expect(getSbStommeDiaryHistory("pilot", "foreign-record")).rejects.toThrow("Ieraksts nav pieejams");
+});
 
 describe("SB Stomme darbu vadītāja žurnāls", () => {
   beforeEach(() => {

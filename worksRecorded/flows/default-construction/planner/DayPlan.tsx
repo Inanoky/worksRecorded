@@ -60,9 +60,11 @@ export function DayPlanToggle({
 export function PlanColumnHead({
 	field,
 	align = defaultAlignment(field),
+	quantityLabel = "Daudzums",
 }: {
 	field: string;
 	align?: Alignment;
+	quantityLabel?: string;
 }) {
 	if (field !== "Works" && field !== "Amounts") return null;
 	return (
@@ -70,7 +72,7 @@ export function PlanColumnHead({
 			className={`whitespace-normal align-middle ${alignmentClasses[align]}`}
 			style={{ width: field === "Works" ? 200 : 125 }}
 		>
-			{field === "Works" ? "Plānotie darbi" : "Daudzums (plāns)"}
+			{field === "Works" ? "Plānotie darbi" : `${quantityLabel} (plāns)`}
 		</TableHead>
 	);
 }
@@ -86,6 +88,7 @@ export function PlanTableColumns({
 	trailingFields = [],
 	hideBisStatus = false,
 	showManHours = true,
+	showSource = true,
 }: {
 	fields: string[];
 	bisEnabled: boolean;
@@ -97,6 +100,7 @@ export function PlanTableColumns({
 	trailingFields?: string[];
 	hideBisStatus?: boolean;
 	showManHours?: boolean;
+	showSource?: boolean;
 }) {
 	const weights: Record<string, number> = {
 		createdAt: 5,
@@ -125,7 +129,7 @@ export function PlanTableColumns({
 	for (const field of beforeActionFields)
 		columns.push({ key: field, weight: weights[field] ?? 7 });
 	columns.push({ key: "action", weight: 4 });
-	columns.push({ key: "source", weight: 4 });
+	if (showSource) columns.push({ key: "source", weight: 4 });
 	for (const field of trailingFields)
 		columns.push({ key: field, weight: weights[field] ?? 7 });
 	for (const column of columns) {
@@ -197,11 +201,15 @@ export function MobilePlan({
 	actualWork,
 	actualQuantity,
 	unit,
+	quantityLabel = "Daudzums",
+	workLabel = "Darbi",
 }: {
 	row?: Comparison;
 	actualWork?: string | null;
 	actualQuantity?: number | string | null;
 	unit?: string | null;
+	quantityLabel?: string;
+	workLabel?: string;
 }) {
 	return (
 		<div className="my-2 grid grid-cols-2 gap-3 border-y py-2 text-xs">
@@ -209,15 +217,15 @@ export function MobilePlan({
 				<p className="font-semibold">Plānotie darbi</p>
 				<p className="break-words">{row?.plan?.work ?? "—"}</p>
 				<p>
-					Daudzums (plāns):{" "}
+					{quantityLabel} (plāns):{" "}
 					{row?.plan ? `${row.plan.quantity} ${row.unit}` : "—"}
 				</p>
 			</div>
 			<div className="min-w-0 space-y-1">
-				<p className="font-semibold">Darbi</p>
+				<p className="font-semibold">{workLabel}</p>
 				<p className="break-words">{actualWork || "—"}</p>
 				<p>
-					Daudzums:{" "}
+					{quantityLabel}:{" "}
 					{actualQuantity == null ? "—" : `${actualQuantity} ${unit ?? ""}`}
 				</p>
 			</div>
@@ -239,6 +247,7 @@ export function PlanOnlyRow({
 	beforeActionFields = [],
 	trailingFields = [],
 	hideBisStatus = false,
+	showSource = true,
 }: {
 	row: Comparison;
 	fields: string[];
@@ -247,6 +256,7 @@ export function PlanOnlyRow({
 	beforeActionFields?: string[];
 	trailingFields?: string[];
 	hideBisStatus?: boolean;
+	showSource?: boolean;
 }) {
 	return (
 		<TableRow
@@ -276,7 +286,7 @@ export function PlanOnlyRow({
 				</TableCell>
 			))}
 			<TableCell className={`${planCellClass} text-center`}>—</TableCell>
-			<TableCell className={`${planCellClass} text-center`}>—</TableCell>
+			{showSource ? <TableCell className={`${planCellClass} text-center`}>—</TableCell> : null}
 			{trailingFields.map((field) => (
 				<TableCell key={field} className={planCellClass}>
 					—

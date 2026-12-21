@@ -233,10 +233,12 @@ const RetainedSbStommeMainDiary = withRetainedProjectPage(
 		siteId,
 		organizationLanguage,
 		sbStommeRole,
+		initialDeviationStatus,
 	}: DashboardPageProps & {
 		siteId: string;
 		organizationLanguage: string;
 		sbStommeRole?: ManagerRole;
+		initialDeviationStatus?: "all" | "open" | "resolved";
 	}) => (
 		<>
 			<div className="flex flex-wrap items-center justify-end gap-4 px-2 pt-4 sm:px-4">
@@ -258,6 +260,7 @@ const RetainedSbStommeMainDiary = withRetainedProjectPage(
 				showRecordIds
 				sbStommeReview
 				sbStommeRole={sbStommeRole}
+				initialDeviationStatus={initialDeviationStatus}
 				organizationLanguage={organizationLanguage}
 			/>
 		</>
@@ -298,11 +301,14 @@ export default async function ProjectDashboard(
 	const context = await getWorkspaceRouteContext(siteId);
 	const { descriptor, organizationLanguage } = context;
 	if (descriptor.flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION) {
+		const filter = (await props.searchParams)?.neatbilstibas;
+		const initialDeviationStatus = filter === "all" || filter === "open" || filter === "resolved" ? filter : undefined;
 		return RetainedSbStommeMainDiary({
 			...props,
 			siteId,
 			organizationLanguage,
 			sbStommeRole: descriptor.sbStommeRole,
+			initialDeviationStatus,
 		});
 	}
 	const previewHost = await getLocalSbStommePreviewHost(descriptor);

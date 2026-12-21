@@ -26,6 +26,7 @@ import {
 	diaryMetadata,
 	diaryRecordScope,
 } from "@/flows/sbstomme-construction/diary-record";
+import { readSbStommeForma2Nonconformities } from "@/flows/sbstomme-construction/forma2-nonconformities";
 import { sharedWorkerQuantities } from "@/flows/sbstomme-construction/shared-work";
 import {
 	type FimaActDiaryRecord,
@@ -603,6 +604,9 @@ export async function loadDefaultConstructionForma2Data(
 	return {
 		siteName: site.name,
 		state,
+		...(sbStommeOrganizationId
+			? { nonconformities: readSbStommeForma2Nonconformities(root) }
+			: {}),
 		isDemo,
 		demoCosts: isDemo
 			? analyticsRoot(analyticsRoot(root[FORMA2_PILOT]).sampleCosts)
@@ -645,6 +649,7 @@ export function forma2ResultsInput(
 			sources: data.sources,
 			allocations: data.state.allocations,
 		},
+		...(data.nonconformities ? { nonconformities: data.nonconformities } : {}),
 		...(data.usesDrawingQuantities
 			? { quantitySource: "drawing" as const }
 			: {}),
@@ -754,6 +759,9 @@ export async function readAuthorizedForma2Results(
 			document: null,
 			resultRows: [],
 			clientCosts: { positions: [], sources: [], allocations: [] },
+			...(access.sbStommeOrganizationId
+				? { nonconformities: readSbStommeForma2Nonconformities(root) }
+				: {}),
 		};
 	return trace.measure("results", () =>
 		readForma2Results(siteId, { authorized: access, root, trace }),

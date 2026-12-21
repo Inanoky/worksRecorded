@@ -1,10 +1,10 @@
-# SB Stomme novirzes ziņojums
+# SB Stomme neatbilstības ziņojums
 
-Darbinieks iesniedz novirzi WhatsApp. Darbu vadītājs to atrod projekta noviržu reģistrā, pārskata foto un atzīmē, kad novirze ir atrisināta.
+Darbinieks iesniedz neatbilstību WhatsApp. Darbu vadītājs to atrod projekta darbu žurnālā attiecīgajā datumā, pārskata foto un atzīmē, kad neatbilstība ir atrisināta.
 
 ## Pirmā versija
 
-Meta forma **SB Stomme Deviation Report** (`1175265368212383`) ir `DRAFT` statusā ar nulli JSON validācijas kļūdu. Lietotnes kodā ir WhatsApp izvēlnes poga, atsevišķs formas datu galapunkts, ziņojuma saglabāšana un projekta **Novirzes** reģistrs ar statusa maiņu. Projekta vadītājs adresi un izmaksu valūtu iestata sadaļā **Ziņojuma iestatījumi**. Ziņojuma datumu rāda pēc Stokholmas laika, un noklusējuma valūta ir SEK.
+Sākotnēji Meta forma **SB Stomme Deviation Report** (`1175265368212383`) tika izveidota `DRAFT` statusā ar nulli JSON validācijas kļūdu. Lietotnes kodā ir WhatsApp izvēlnes poga **Neatbilstības**, formas datu galapunkts, ziņojuma saglabāšana un darbu žurnāla rinda ar statusa maiņu. Projekta vadītājs adresi un izmaksu valūtu norāda projekta iestatījumos sadaļā **Neatbilstību iestatījumi**. Ziņojuma datumu rāda pēc Stokholmas laika, un noklusējuma valūta ir SEK.
 
 Testa palaišanai piemēro jauno migrāciju un izvieto lietotni ar `SBSTOMME_WHATSAPP_DEVIATION_FLOW_ID=1175265368212383` un `SBSTOMME_WHATSAPP_DEVIATION_FLOW_MODE=draft`. Melnrakstu piesaista izvietotajam formas datu galapunktam pēc sekmīgas šifrētas veselības pārbaudes.
 
@@ -14,7 +14,7 @@ npx tsx scripts/provision-sbstomme-whatsapp-flow.ts --waba-id <WABA_ID> \
   --endpoint-uri https://www.worksrecorded.com/api/webhook/meta/flow/sbstomme/deviation
 ```
 
-Pirms atsevišķa foto redaktora izstrādes īstā WhatsApp klientā atver **Pievienot foto**, pārbauda zīmuļa rīku gan kameras, gan galerijas ceļā un atver saglabāto foto **Novirzes** lapā. Atzīmei jābūt redzamai saglabātajā failā. PDF eksports un foto atzīmēšanas redaktors ir turpmākie darbi.
+Pirms atsevišķa foto redaktora izstrādes īstā WhatsApp klientā atver **Pievienot foto**, pārbauda zīmuļa rīku gan kameras, gan galerijas ceļā un atver saglabāto foto neatbilstības rindā darbu žurnālā. Atzīmei jābūt redzamai saglabātajā failā. PDF eksports un foto atzīmēšanas redaktors ir turpmākie darbi.
 
 ## Prasības un pieņēmumi
 
@@ -33,7 +33,7 @@ Priekšlikumā ziņojumu var iesniegt apstiprināts projekta darbinieks. Darbu v
 ```text
 [ Iesniegt darbu ]
 [ Mani ieraksti ]
-[ Novirzes ziņojums ]
+[ Neatbilstības ]
 ```
 
 Poga darbojas kā esošās čata pogas. Bots atsūta ziņu ar formas atvēršanas pogu. Tā izmanto savu Meta Flow ID. WhatsApp čata ziņā ietilpst trīs atbilžu pogas. Kad izvēlnē parādīsies ceturtā augšējā līmeņa darbība, visu izvēlni var attēlot kā WhatsApp sarakstu. Formu palaišanas un atbilžu ID var saglabāt pārejai un vecajām ziņām. [Meta atbilžu pogas](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/interactive-reply-buttons-messages) · [Meta saraksta ziņas](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/interactive-list-messages)
@@ -41,7 +41,7 @@ Poga darbojas kā esošās čata pogas. Bots atsūta ziņu ar formas atvēršana
 | Ekrāns | Saturs un darbība |
 | --- | --- |
 | **Projekts** | Rāda tikai apstiprinātos projektus. Ja ir viens, tas jau atlasīts. Pēc izvēles parāda projekta adresi no iestatījumiem. Datumu un sastādītāju iegūst serverī. |
-| **Aprakstīt novirzi** | Divi teksta lauki **Kas notika?** un **Kā to varētu novērst?**. Izmaksām ir izvēle **Ievadīt summu** vai **Tiks precizētas**. Summu rāda kopā ar projektam iestatīto valūtu. **Pievienot foto** ļauj uzņemt attēlu vai atlasīt to galerijā. Darbība **Pārbaudīt ziņojumu**. |
+| **Aprakstīt neatbilstību** | Divi teksta lauki **Kas notika?** un **Kā to varētu novērst?**. Izmaksām ir izvēle **Ievadīt summu** vai **Tiks precizētas**. Summu rāda kopā ar projektam iestatīto valūtu. **Pievienot foto** ļauj uzņemt attēlu vai atlasīt to galerijā. Darbība **Pārbaudīt ziņojumu**. |
 | **Pārskatīt ziņojumu** | Vienā skatā redzams projekts, adrese, datums, sastādītājs, abi teksti, izmaksas un pievienoto foto skaits. Atgriežoties ievadē, saglabā tekstu un izvēles. Meta `PhotoPicker` uzvedību pēc atgriešanās pārbauda tālrunī, jo komponents nepieņem sākotnēji aizpildītu failu sarakstu. Darbība **Iesniegt ziņojumu**. |
 | **Ziņojums iesniegts** | Pēc saglabāšanas rāda cilvēkam lasāmu ziņojuma numuru un statusu **Atvērts**. Darbība **Atgriezties čatā**. Pabeigšanas ziņā var atvērt foto atzīmēšanu, ja ir pievienots foto un tālrunī vajadzīgs WorksRecorded redaktors. |
 
@@ -55,20 +55,20 @@ Ja apriņķošana formā nav pieejama abās platformās, čata apstiprinājumā 
 
 ## WorksRecorded projekta sadaļa
 
-Blakus projekta darba žurnālam un **Forma 2** pievieno sadaļu **Novirzes**. Izmanto esošo SB Stomme tipogrāfiju, pogas un tabulas. Statusu rāda tekstā ar esošajiem statusu stiliem. Plašā skatā saglabā projekta tabulas blīvumu. Telefonā katram ierakstam rāda numuru, pirmo apraksta rindu, datumu un statusu. Detaļas atver atsevišķā skatā, kur foto var pietuvināt un atzīmes apskatīt virs attēla.
+Esošie un jaunie neatbilstību ziņojumi parādās darbu žurnāla tabulā kopā ar darba ierakstiem attiecīgajā datumā. Darba veida filtrā var atlasīt **Neatbilstības** un tad izvēlēties **Visas**, **Atvērtas** vai **Atrisinātas**. Redzams ziņojuma numurs, sastādītājs, problēmas apraksts, foto poga un statuss. **Skatīt** atver visas ziņojuma detaļas un foto. Iepriekšējās `/deviations` saites atver filtrētu darbu žurnālu.
 
 ```text
-Novirzes
-[ Visas ] [ Atvērtas ] [ Atrisinātas ]
+Darbu žurnāls
+[ Darba veids: Neatbilstības ] [ Visas ]
 
 Nr.       Datums     Apraksts                   Statuss
-N-0004    17.12.     Plaisa sienas panelī         Atvērts
-N-0003    16.12.     Bojāta paneļa mala           Atrisināts
+N-0004    17.12.     Plaisa sienas panelī         Atvērta
+N-0003    16.12.     Bojāta paneļa mala           Atrisināta
 ```
 
-Saraksts sākas ar jaunākajiem ziņojumiem. Detaļu virsrakstā ir ziņojuma numurs un statuss. Zem tā ir sastādītājs un projekta dati, apraksts, piedāvātais risinājums, izmaksas un foto. Poga **Atzīmēt kā atrisinātu** saglabā vadītāju un laiku un uzreiz atjauno statusu. Izmaksas rāda kā summu ar valūtu vai **Tiks precizētas**. Reģistrs, saglabāšana, statusa maiņa, foto un PDF izmanto vienu projekta piekļuves pārbaudi.
+Saraksts sākas ar jaunākajiem ierakstiem. Datu avots ir esošais `SbStommeDeviation` modelis, lai neatbilstībai nepieskaitītu darba apjomu un stundas. Detaļu virsrakstā ir ziņojuma numurs un statuss. Zem tā ir sastādītājs un projekta dati, apraksts, piedāvātais risinājums, izmaksas un foto. Poga **Atzīmēt kā atrisinātu** saglabā vadītāju un laiku un uzreiz atjauno statusu. Izmaksas rāda kā summu ar valūtu vai **Tiks precizētas**. Žurnāla nolasīšanai un statusa maiņai pārbauda projekta piekļuvi un lomu.
 
-Poga **Eksportēt PDF** piedāvā **English** un **Svenska**. Parauga struktūru izmanto kā pamatu vienas lapas kopsavilkumam ar turpmākām foto lapām pēc vajadzības. Galvenes valodu un ievadīto tekstu apstrādā atsevišķi. Saglabā oriģinālo aprakstu un risinājumu, un pirms ārējas kopīgošanas rāda vadītājam pārbaudāmu tulkotā teksta priekšskatījumu. Tulkojuma izveides veids un prasība precīzi atkārtot klienta veidlapu jāvienojas pirms eksporta realizācijas.
+Plānotajā **Eksportēt PDF** skatā paredzētas **English** un **Svenska** valodas. Parauga struktūru izmanto kā pamatu vienas lapas kopsavilkumam ar turpmākām foto lapām pēc vajadzības. Galvenes valodu un ievadīto tekstu apstrādā atsevišķi. Saglabā oriģinālo aprakstu un risinājumu, un pirms ārējas kopīgošanas rāda vadītājam pārbaudāmu tulkotā teksta priekšskatījumu. Tulkojuma izveides veids un prasība precīzi atkārtot klienta veidlapu jāvienojas pirms eksporta realizācijas.
 
 ## Kods un dati
 
@@ -80,7 +80,30 @@ Poga **Eksportēt PDF** piedāvā **English** un **Svenska**. Parauga struktūru
 | Projekta adrese un datums | [Prisma `Site` modelī](../../prisma/schema.prisma) novirzes ziņojuma adresi glabā atsevišķā teksta laukā. Ja adrese vēl nav ievadīta, forma to skaidri parāda. Ziņojuma datumu atvasina no servera laika. |
 | Foto un statusa maiņa | Foto sasaista ar ziņojumu, saglabājot faila atsauci, secību un atzīmes. Statusam ieraksta atrisināšanas laiku un lietotāju. Pirmajā versijā pietiek ar pāreju **Atvērts → Atrisināts**. Atkārtotu atvēršanu pievieno, ja tā vajadzīga reālajā procesā. |
 | Piekļuve un atkārtota piegāde | Pārbauda `sbstomme-construction` piešķīrumu un aktuālo projekta dalību gan atverot, gan saglabājot formu. Unikāls iesnieguma ID datubāzē nodrošina, ka Meta atkārtots pieprasījums atgriež to pašu ziņojuma numuru. Saglabā apstiprinājuma ziņas aizsardzību pret atkārtotu piegādi. |
-| Reģistrs un PDF | Pievieno projekta maršrutu zem `app/dashboard/sites/[siteId]` un saiti esošajā projekta navigācijā. Servera vaicājumi atlasa pēc organizācijas un projekta. PDF ģenerē serverī ar projektā esošo `pdf-lib`, izmantojot vienu veidni divām valodām. |
+| Darbu žurnāls | [deviation-diary-read.ts](./deviation-diary-read.ts) apvieno ziņojumus ar darba ierakstiem lapošanas un datumu secībā. Servera vaicājumi atlasa pēc organizācijas un projekta. Atsevišķā ziņojuma PDF vēl jāizstrādā. |
+
+## Plānotā sasaite ar Forma 2 neatbilstībām
+
+Forma 2 manuāli pievienotās neatbilstību pozīcijas ir projekta kategorijas WhatsApp ziņojumiem. Katrs darbinieka iesniegums saglabā savu numuru, datumu, sastādītāju, aprakstu, foto un statusu. Katram ziņojumam Forma 2 ir sava labošanas izmaksu rinda zem izvēlētās kategorijas.
+
+- Pēc projekta izvēles WhatsApp ielādē šī projekta manuālo pozīciju nosaukumus un ID un vienmēr piedāvā arī **Cita neatbilstība**. Ziņojumu var iesniegt arī projektā bez Forma 2 importa un bez manuāli izveidotām kategorijām.
+- Ziņojumā saglabā kategorijas ID. Tukša vērtība apzīmē **Cita neatbilstība**, tostarp vēsturiskajiem ziņojumiem. Kategorijai un ziņojumam jābūt vienā projektā un organizācijā.
+- Vadītājs Forma 2 redz katru ziņojumu un tā statusu, atver detaļas un norāda labošanas apjomu, fiksētu summu, vienības cenu vai stundas un stundas likmi. Izmanto esošo [Forma 2 neatbilstību izmaksu aprēķinu](./forma2-nonconformities.ts). Izmaksu rinda ir piesaistīta konkrētā ziņojuma ID, un sākotnēji tās izmaksas ir tukšas.
+- Manuāli ievadītās izmaksas saglabā kā patstāvīgas pozīcijas. Ja manuālā pozīcija paredzēta tikai kategorijai, tās izmaksas atstāj tukšas. Kategorijas kopsummu veido katras individuālās izmaksu rindas summa vienu reizi. Darbinieka sākotnēji norādīto aptuveno summu saglabā ziņojumā informatīvi.
+- Vadītājs var pārvietot **Cita neatbilstība** ziņojumu uz esošu vai jaunu kategoriju. Ziņojuma numurs un tā labošanas izmaksas paliek piesaistītas tam pašam ziņojumam.
+- WhatsApp formas izstrādē papildina `deviation-report.json` un servera datu apmaiņu kopā. Pieņemšanas pārbaudē izmanto MyOrg un šīs formas testa versiju.
+
+### Pieņemšanas pārbaudes
+
+| Scenārijs | Sagaidāmais rezultāts |
+| --- | --- |
+| Projektā nav manuālo kategoriju | WhatsApp darbinieks izvēlas **Cita neatbilstība**, iesniedz ziņojumu un vadītājs to redz žurnālā un Forma 2. |
+| Divi apstiprināti projekti ar atšķirīgām kategorijām | Pēc projekta izvēles redzamas tikai šī projekta kategorijas. Cita projekta kategorijas ID iesniegumu serveris noraida. |
+| Divi darbinieki izvēlas vienu kategoriju | Saglabājas divi atšķirīgi ziņojuma numuri un divas izmaksu rindas. Vadītājs ievada, piemēram, 150 EUR un 75 EUR, un kategorijas kopsumma ir 225 EUR. |
+| Ziņojuma atkārtota nosūtīšana | Atgriež jau saglabāto numuru, Forma 2 saglabā vienu izmaksu rindu. |
+| Kategorijas maiņa | Vadītājs pārvieto ziņojumu uz citu kategoriju, saglabājot tā numuru, vēsturi un vienreiz uzskaitītās izmaksas. |
+| Vēsturiskie ziņojumi un tāmes aizstāšana | Esošie ziņojumi parādās pie **Cita neatbilstība**, manuālās pozīcijas, kategoriju saites un izmaksas saglabājas pēc Forma 2 importa aizstāšanas. |
+| Piekļuves pārbaude | Darbinieks var iesniegt ziņojumu savā apstiprinātajā projektā. Labošanas izmaksas var saglabāt tikai esošajām tiesīgajām vadītāju lomām. |
 
 ## Izstrādes secība
 

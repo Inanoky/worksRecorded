@@ -38,12 +38,18 @@ import { getClientDiaryMediaDays, type DiaryMediaPhoto } from "@/flows/default-c
 import { useDiaryImagePreload } from "@/flows/default-construction/frontend/useDiaryImagePreload";
 import { getDiaryPagePhotoUrls } from "@/flows/default-construction/lib/diary-image-pages";
 import { formatLimeniDiaryHours } from "@/flows/default-construction/lib/diary-hours-display";
+import { normalizeForma2PositionCode } from "@/flows/default-construction/lib/forma2-position-code";
 import { useDiaryRevalidation } from "@/flows/default-construction/frontend/useDiaryRevalidation";
 import { FORMA2_CHANGED, type Forma2ChangeDetail } from "@/flows/default-construction/frontend/forma2-client-refresh";
+import {
+  deviationDiaryLabel,
+  deviationNumber,
+  parseDeviationNumber,
+} from "@/flows/sbstomme-construction/deviation-copy";
+import type { SbStommeDiaryDeviation } from "@/flows/sbstomme-construction/deviation-diary-read";
 import type { SbStommeLegacyReview } from "@/flows/sbstomme-construction/diary-record";
 import type { ManagerRole } from "@/flows/sbstomme-construction/permissions";
 import { useSbStommeProjectCache } from "@/flows/sbstomme-construction/SbStommeProjectCache";
-import { SbStommeReportPhotos } from "@/flows/sbstomme-construction/SbStommeReportPhotos";
 import { sbStommeWorkPlanLabels, type SbStommeWorkPlan } from "@/flows/sbstomme-construction/work-plan";
 import { mergeDiaryEditChanges, type DiaryEditChanges } from "@/flows/default-construction/lib/diary-edit";
 import { patchProject } from "@/flows/default-construction/visual/project-sync";
@@ -247,6 +253,11 @@ const SbStommeLegacyReviewActions = React.lazy(() =>
     ({ SbStommeLegacyReviewActions }) => ({ default: SbStommeLegacyReviewActions }),
   ),
 );
+const SbStommeDeviationDiaryActions = React.lazy(() =>
+  import("@/flows/sbstomme-construction/SbStommeDeviationDiaryActions").then(
+    ({ SbStommeDeviationDiaryActions }) => ({ default: SbStommeDeviationDiaryActions }),
+  ),
+);
 const SbStommeAdditionalWorkEditor = React.lazy(() =>
   import("@/flows/default-construction/frontend/DefaultConstructionForma2ContractEditor").then(
     ({ DefaultConstructionForma2ContractEditor }) => ({ default: DefaultConstructionForma2ContractEditor }),
@@ -329,7 +340,9 @@ type DiaryRow = {
   BISId?: string | null;
   bisStatus?: string | null;
   sbStommeReview?: SbStommeLegacyReview;
+  sbStommeDeviation?: SbStommeDiaryDeviation;
   sbStommePlan?: SbStommeWorkPlan;
+  sbStommePositionCode?: string;
   externalBisRecordUrl?: string;
   prodevBisReview?: ProdevBisReview;
   prodevBisReviewGroupId?: string;
@@ -344,6 +357,12 @@ type SbStommeApprovalPatch = { previousRevision: string; revision: string };
 function applySbStommeApproval(row: DiaryRow, approval?: SbStommeApprovalPatch): DiaryRow {
   return approval && row.sbStommeReview?.revision === approval.previousRevision
     ? { ...row, sbStommeReview: { status: "approved", revision: approval.revision } }
+    : row;
+}
+
+function applyDeviationResolution(row: DiaryRow, resolvedAt?: Date): DiaryRow {
+  return row.sbStommeDeviation && resolvedAt
+    ? { ...row, sbStommeDeviation: { ...row.sbStommeDeviation, resolvedAt } }
     : row;
 }
 
@@ -752,6 +771,7 @@ function toLocalDateKey(d: Date) {
 }
 
 function getDiaryRowSearchableText(row: DiaryRow) {
+  const deviation = row.sbStommeDeviation;
   return [
     row.Works,
     row.Works_Custom_1,
@@ -765,6 +785,12 @@ function getDiaryRowSearchableText(row: DiaryRow) {
     row.Comments_Custom_2,
     row.originalUserComment,
     row.Units,
+    ...(deviation ? [
+      deviationNumber(deviation.number),
+      deviation.proposedFix,
+      deviation.projectAddress,
+      deviation.resolvedAt ? "Atrisināta" : "Atvērta",
+    ] : []),
   ]
     .filter(Boolean)
     .join(" ")
@@ -775,6 +801,7 @@ function diaryRowMatchesKeyword(row: DiaryRow, keyword: string) {
   const diaryNumber = parseDiaryRecordId(keyword);
   return (
     (diaryNumber !== null && row.diaryNumber === diaryNumber) ||
+    (row.sbStommeDeviation != null && parseDeviationNumber(keyword) === row.sbStommeDeviation.number) ||
     matchesFimaDiaryNumber(row.fimaNumber, keyword) ||
     getDiaryRowSearchableText(row).includes(keyword.trim().toLowerCase())
   );
@@ -798,6 +825,7 @@ export default function SiteDiaryCalendar({
   showRecordIds = false,
   sbStommeReview = false,
   sbStommeRole,
+  initialDeviationStatus,
   initialFimaDiary,
   initialLimeniProject,
   onRefreshCachedProject,
@@ -823,6 +851,7 @@ export default function SiteDiaryCalendar({
   showRecordIds?: boolean;
   sbStommeReview?: boolean;
   sbStommeRole?: ManagerRole;
+  initialDeviationStatus?: "all" | "open" | "resolved";
   initialFimaDiary?: FimaProjectDiary | null;
   initialLimeniProject?: LimeniProjectSnapshot;
   onRefreshCachedProject?: () => Promise<void>;
@@ -843,6 +872,9 @@ export default function SiteDiaryCalendar({
   const today = new Date();
   const language = normalizeOrganizationLanguage(organizationLanguage);
   const t = getSiteDiaryListMessages(language);
+  const diaryWorkLabel = sbStommeReview ? "Darba veids" : "Darbi";
+  const diaryQuantityLabel = sbStommeReview ? "Apjoms" : "Daudzums";
+  const showDiarySourceColumn = !sbStommeReview;
   const sbStommePlanLabels = sbStommeWorkPlanLabels[language];
   const toastMessages = getToastMessages(language);
   const dateLocale = language === "lv" ? "lv-LV" : "en-GB";
@@ -955,11 +987,19 @@ export default function SiteDiaryCalendar({
   const [error, setError] = React.useState<string | null>(null);
   const [dateFrom, setDateFrom] = React.useState<Date | null>(null);
   const [dateTo, setDateTo] = React.useState<Date | null>(null);
-  const [workFilters, setWorkFilters] = React.useState<string[]>([]);
+  const [workFilters, setWorkFilters] = React.useState<string[]>(
+    sbStommeReview && initialDeviationStatus ? [deviationDiaryLabel] : [],
+  );
+  const [deviationStatus, setDeviationStatus] = React.useState<"all" | "open" | "resolved">(
+    initialDeviationStatus ?? "all",
+  );
   const [floorFilters, setFloorFilters] = React.useState<string[]>([]);
   const workFilter = workFilters[0] ?? "__ALL__";
   const floorFilter = floorFilters[0] ?? "__ALL__";
-  const setWorkFilter = React.useCallback((value: string) => setWorkFilters(value === "__ALL__" ? [] : [value]), []);
+  const setWorkFilter = React.useCallback((value: string) => {
+    setWorkFilters(value === "__ALL__" ? [] : [value]);
+    if (value !== deviationDiaryLabel) setDeviationStatus("all");
+  }, []);
   const setFloorFilter = React.useCallback((value: string) => setFloorFilters(value === "__ALL__" ? [] : [value]), []);
   const [elementFilter, setElementFilter] = React.useState<string>("__ALL__");
   const [workerFilter, setWorkerFilter] = React.useState<string>("__ALL__");
@@ -984,6 +1024,7 @@ export default function SiteDiaryCalendar({
   const mediaOnlyRequestRef = React.useRef(0);
   const diaryRowsRequestRef = React.useRef(0);
   const sbStommeApprovalsDuringLoad = React.useRef(new Map<string, SbStommeApprovalPatch>());
+  const deviationResolutionsDuringLoad = React.useRef(new Map<string, Date>());
   const diaryLastLoaded = React.useRef(0);
   const [fimaPages] = React.useState(() => createFimaPageCache<Awaited<ReturnType<typeof getSiteDiaryRecordsPage>>>());
   const fimaPageScope = React.useRef<string | null>(null);
@@ -1205,8 +1246,21 @@ export default function SiteDiaryCalendar({
 
   function formatNumberedWork(row: DiaryRow, value = row.Works) {
     const label = formatSiteDiaryDisplayValue("Works", value, defaultMap);
-    const position = row.id ? workPositionCodes?.get(row.id) : undefined;
-    return position && value ? `${position} · ${label}` : label;
+    const position = sbStommeReview
+      ? row.sbStommePositionCode
+      : row.id ? workPositionCodes?.get(row.id) : undefined;
+    if (!position || !value) return label;
+    if (sbStommeReview) {
+      const normalizedLabel = normalizeForma2PositionCode(label).toLocaleLowerCase("lv");
+      const code = normalizeForma2PositionCode(position).replace(/\.$/u, "").toLocaleLowerCase("lv");
+      if (
+        normalizedLabel === code ||
+        normalizedLabel.startsWith(`${code} `) ||
+        normalizedLabel.startsWith(`${code}. `) ||
+        normalizedLabel.startsWith(`${code}:`)
+      ) return label;
+    }
+    return `${position} · ${label}`;
   }
 
   function formatSiteDiaryCompactMetric(key: string, value: unknown): string {
@@ -1284,6 +1338,21 @@ export default function SiteDiaryCalendar({
   }
 
   function getDisplayNameByKey(key: string) {
+    if (sbStommeReview && key === "Works") {
+      const label = defaultMap[key]?.DisplayName;
+      if (label === "Darbi" || (language === "lv" && (!label || label === "Works"))) {
+        return diaryWorkLabel;
+      }
+    }
+    if (isSbStommeDiaryQuantityField(key, defaultMap)) {
+      const label = defaultMap[key]?.DisplayName;
+      if (typeof label === "string" && /^Daudzums\b/u.test(label)) {
+        return label.replace(/^Daudzums\b/u, diaryQuantityLabel);
+      }
+      if (key === "Amounts" && language === "lv" && (!label || label === "Amounts" || label === "Quantity")) {
+        return diaryQuantityLabel;
+      }
+    }
     if (
       defaultMap[key]?.customSettings?.forceDisplayName === true &&
       defaultMap[key]?.DisplayName
@@ -1306,7 +1375,7 @@ export default function SiteDiaryCalendar({
   const localizedHeaderMap =
     language === "lv"
       ? {
-          Works: "Darbi",
+          Works: diaryWorkLabel,
           Location: "Lokācija",
           Comments: "Komentāri",
           NumberOfWorkers: "Darbinieku skaits",
@@ -1744,12 +1813,14 @@ export default function SiteDiaryCalendar({
     elementFilter: isZtcSite ? elementFilter : undefined,
     workerFilter: isZtcSite ? workerFilter : undefined,
     keyword: keywordFilter, page: listPage,
+    ...(sbStommeReview && workFilter === deviationDiaryLabel && deviationStatus !== "all" ? { sbStommeDeviationStatus: deviationStatus } : {}),
     ...(fimaDiary ? fimaFilters : {}),
   });
   const refreshRowsWithBisSync = React.useCallback(
     async (options?: { skipSync?: boolean; useCache?: boolean; invalidateCache?: boolean }) => {
       const requestId = ++diaryRowsRequestRef.current;
       sbStommeApprovalsDuringLoad.current.clear();
+      deviationResolutionsDuringLoad.current.clear();
       ++mediaOnlyRequestRef.current;
       if (!siteId) {
         setMediaOnlyDays([]);
@@ -1802,6 +1873,7 @@ export default function SiteDiaryCalendar({
       const commonOptions = {
         flowId: siteDiaryFlowId,
         ...remoteFilters,
+        ...(sbStommeReview ? { sbStommeReview: true } : {}),
       };
       const canShowMediaOnlyDays =
         !remoteFilters.workFilters?.length && (!remoteFilters.workFilter || remoteFilters.workFilter === "__ALL__") &&
@@ -1837,7 +1909,6 @@ export default function SiteDiaryCalendar({
         ...commonOptions,
         page: remoteFilters.page,
         pageSize: SITE_DIARY_LIST_PAGE_SIZE,
-        ...(sbStommeReview ? { sbStommeReview: true } : {}),
       });
       const fimaLoaded = !isZtcSite && (isFima || (fimaConfig.current?.key === pageScope && fimaConfig.current.enabled));
       if (fimaLoaded && !sbStommeReview) {
@@ -1854,13 +1925,21 @@ export default function SiteDiaryCalendar({
       const data: DiaryRow[] = result.rows || [];
       if (diaryRowsRequestRef.current !== requestId) return data;
       const approvalPatches = sbStommeApprovalsDuringLoad.current;
-      const nextRows = approvalPatches.size
-        ? data.map((row) => applySbStommeApproval(row, row.id ? approvalPatches.get(row.id) : undefined))
+      const deviationPatches = deviationResolutionsDuringLoad.current;
+      const nextRows = approvalPatches.size || deviationPatches.size
+        ? data.map((row) => applyDeviationResolution(
+            applySbStommeApproval(row, row.id ? approvalPatches.get(row.id) : undefined),
+            row.id ? deviationPatches.get(row.id) : undefined,
+          ))
         : data;
       approvalPatches.clear();
+      deviationPatches.clear();
       if (fimaLoaded) setLoadedFimaQuery(pageKey);
       if (fimaLoaded && result.page !== remoteFilters.page) setListPage(result.page);
-      if (sbStommeReview) diaryLastLoaded.current = Date.now();
+      if (sbStommeReview) {
+        diaryLastLoaded.current = Date.now();
+        if (remoteFilters.page > result.totalPages) setListPage(result.totalPages);
+      }
       setRows(nextRows);
       setListTotalCount(result.totalCount ?? 0);
       setListTotalPages(result.totalPages ?? 1);
@@ -1909,8 +1988,8 @@ export default function SiteDiaryCalendar({
   );
 
   function showOrdinaryDiaryActions(row: DiaryRow) {
-    return !row.externalBisRecordUrl &&
-      (!row.sbStommeReview || (!sbStommeReview && Boolean(row.sbStommeReview.revision)));
+    return !sbStommeReview && !row.externalBisRecordUrl &&
+      (!row.sbStommeReview || Boolean(row.sbStommeReview.revision));
   }
 
   function renderDiaryRowMenuItems(
@@ -1979,13 +2058,35 @@ export default function SiteDiaryCalendar({
     );
   }
 
-  function renderSbStommeReview(
+  function renderSbStommeRowActions(
     row: DiaryRow,
     date: Date,
     layout: "desktop" | "mobile",
   ) {
     const { id, sbStommeReview: review } = row;
-    if (!sbStommeReview || !siteId || !id || !review) return null;
+    if (!sbStommeReview || !siteId || !id || row.externalBisRecordUrl) return null;
+    if (row.sbStommeDeviation) {
+      return (
+        <React.Suspense fallback={null}>
+          <SbStommeDeviationDiaryActions
+            siteId={siteId}
+            report={row.sbStommeDeviation}
+            onResolved={(resolvedAt) => {
+              deviationResolutionsDuringLoad.current.set(id, resolvedAt);
+              setRows((current) => current.map((item) =>
+                item.id === id ? applyDeviationResolution(item, resolvedAt) : item,
+              ));
+              if (workFilter === deviationDiaryLabel && deviationStatus === "open") {
+                void refreshRowsWithBisSync({ skipSync: true }).catch(() => {
+                  toast.error("Neizdevās atjaunot ierakstus.");
+                });
+              }
+            }}
+          />
+        </React.Suspense>
+      );
+    }
+    const canManage = review ? Boolean(review.revision) : Boolean(sbStommeRole);
     return (
       <React.Suspense fallback={null}>
         <SbStommeLegacyReviewActions
@@ -1994,7 +2095,7 @@ export default function SiteDiaryCalendar({
           review={review}
           language={language}
           menuItems={
-            !row.externalBisRecordUrl && review.revision
+            canManage
               ? renderDiaryRowMenuItems(row, date, layout)
               : undefined
           }
@@ -2027,19 +2128,6 @@ export default function SiteDiaryCalendar({
     return author && author !== "N/A" ? (
       <span className="mt-1 block text-xs text-muted-foreground">{author}</span>
     ) : null;
-  }
-
-  function renderSbStommeDiaryPhotos(row: DiaryRow, className?: string) {
-    if (!sbStommeReview || !row.Photos?.length) return null;
-    return (
-      <SbStommeReportPhotos
-        photos={row.Photos}
-        author={row.createdBy}
-        compact
-        language={language}
-        className={className}
-      />
-    );
   }
 
   function formatSbStommePlanValue(row: DiaryRow, field: keyof SbStommeWorkPlan) {
@@ -2089,6 +2177,7 @@ export default function SiteDiaryCalendar({
     dateFrom,
     dateTo,
     workFilters,
+    deviationStatus,
     floorFilters,
     elementFilter,
     workerFilter,
@@ -2342,6 +2431,7 @@ export default function SiteDiaryCalendar({
   // Works filter options
   const pageWorksOptions = React.useMemo(() => {
     const set = new Set<string>();
+    if (sbStommeReview) set.add(deviationDiaryLabel);
     if (!isZtcSite && planner.showAny) {
       planner.diaryRows.forEach((row) => { if (row.plan) set.add(row.plan.work); });
     }
@@ -2363,7 +2453,7 @@ export default function SiteDiaryCalendar({
       if (r.Works && String(r.Works).trim()) set.add(String(r.Works).trim());
     });
     return sortDefaultConstructionSiteDiaryWorks(Array.from(set));
-  }, [rows, isZtcSite, floorFilter, elementFilter, planner.showAny, planner.diaryRows]);
+  }, [rows, isZtcSite, floorFilter, elementFilter, planner.showAny, planner.diaryRows, sbStommeReview]);
 
   const worksOptions = React.useMemo(
     () => {
@@ -2484,6 +2574,12 @@ export default function SiteDiaryCalendar({
       if (startMs !== null && t < startMs) return false;
       if (endMs !== null && t > endMs) return false;
 
+      if (sbStommeReview && workFilter === deviationDiaryLabel) {
+        if (!r.sbStommeDeviation) return false;
+        if (deviationStatus === "open" && r.sbStommeDeviation.resolvedAt) return false;
+        if (deviationStatus === "resolved" && !r.sbStommeDeviation.resolvedAt) return false;
+      }
+
       if (multiSelectDiaryFilters) {
         if (workFilters.length && !workFilters.includes(String(r.Works ?? "").trim())) return false;
         if (floorFilters.length && !floorFilters.includes(String(r.Location ?? "").trim())) return false;
@@ -2511,6 +2607,8 @@ export default function SiteDiaryCalendar({
     multiSelectDiaryFilters,
     workFilter,
     workFilters,
+    deviationStatus,
+    sbStommeReview,
     floorFilter,
     floorFilters,
     elementFilter,
@@ -2704,7 +2802,7 @@ export default function SiteDiaryCalendar({
     () =>
       keywordMatchedDayGroups.flatMap((group) =>
         group.rows
-          .filter((row) => !row.externalBisRecordUrl)
+          .filter((row) => !row.externalBisRecordUrl && !row.sbStommeDeviation)
           .map((row) => row.id)
           .filter((id): id is string => Boolean(id)),
       ),
@@ -2723,7 +2821,7 @@ export default function SiteDiaryCalendar({
   React.useEffect(() => {
     if (fimaDiary) return;
     const knownIds = new Set(
-      rows.map((row) => row.id).filter((id): id is string => Boolean(id)),
+      rows.filter(row => !row.sbStommeDeviation).map((row) => row.id).filter((id): id is string => Boolean(id)),
     );
     setSelectedRecordIds((prev) => {
       let changed = false;
@@ -2944,6 +3042,10 @@ export default function SiteDiaryCalendar({
       elementFilter: isZtcSite ? elementFilter : undefined,
       workerFilter: isZtcSite ? workerFilter : undefined,
       keyword: keywordFilter || undefined,
+      ...(sbStommeReview ? { sbStommeReview: true } : {}),
+      ...(sbStommeReview && workFilter === deviationDiaryLabel && deviationStatus !== "all"
+        ? { sbStommeDeviationStatus: deviationStatus }
+        : {}),
     })) as DiaryRow[];
     if (multiSelectDiaryFilters) return allRows;
     const normalizedKeyword = keywordFilter.trim().toLowerCase();
@@ -2989,6 +3091,8 @@ export default function SiteDiaryCalendar({
     fimaFilters,
     fimaClientData,
     remoteQueryKey,
+    sbStommeReview,
+    deviationStatus,
   ]);
 
   const runExcelExport = React.useCallback(
@@ -3019,9 +3123,20 @@ export default function SiteDiaryCalendar({
             defaultRates: ztcDefaultRates,
           })
         : formatDefaultConstructionQuantityRowsForExcel(
-            exportFilteredRows.map(({ diaryNumber, ...row }) =>
-              recordIdsEnabled ? { ID: formatDiaryRecordId(diaryNumber), ...row } : row,
-            ),
+            exportFilteredRows.map(({ diaryNumber, sbStommeDeviation, ...row }) => {
+              if (sbStommeDeviation) {
+                return {
+                  ID: deviationNumber(sbStommeDeviation.number),
+                  ...row,
+                  "Neatbilstības statuss": sbStommeDeviation.resolvedAt ? "Atrisināta" : "Atvērta",
+                  "Iespējamais risinājums": sbStommeDeviation.proposedFix,
+                  "Aptuvenās izmaksas": sbStommeDeviation.estimatedCost ?? "Tiks precizētas",
+                  Valūta: sbStommeDeviation.currency,
+                  "Projekta adrese": sbStommeDeviation.projectAddress ?? "",
+                };
+              }
+              return recordIdsEnabled ? { ID: formatDiaryRecordId(diaryNumber), ...row } : row;
+            }),
             defaultMap,
             language,
           );
@@ -3063,7 +3178,7 @@ export default function SiteDiaryCalendar({
     const cachedRows = rows.filter((row) => {
       const rowDate = new Date(row.Date);
       return (
-        !row.externalBisRecordUrl &&
+        !row.externalBisRecordUrl && !row.sbStommeDeviation &&
         !Number.isNaN(rowDate.getTime()) && toLocalDateKey(rowDate) === dateKey
       );
     });
@@ -3080,7 +3195,7 @@ export default function SiteDiaryCalendar({
   };
 
   const openRecordDialog = (row: DiaryRow, fallbackDate: Date) => {
-    if (!row.id || row.externalBisRecordUrl) return;
+    if (!row.id || row.externalBisRecordUrl || row.sbStommeDeviation) return;
     const rowDate = new Date(row.Date);
     const date = Number.isNaN(rowDate.getTime()) ? fallbackDate : rowDate;
 
@@ -4056,7 +4171,7 @@ export default function SiteDiaryCalendar({
   return (
     <TooltipProvider>
       <DiaryPhotoUploadProvider>
-      {sourceSidebar ? (
+      {showDiarySourceColumn && sourceSidebar ? (
         <DiarySourceSidebar
           row={active ? sourceRow : null}
           onClose={() => setSourceRow(null)}
@@ -4528,6 +4643,19 @@ export default function SiteDiaryCalendar({
                             ) : null}
                           </SelectContent>
                         </Select>
+
+                        {sbStommeReview && workFilter === deviationDiaryLabel ? (
+                          <Select value={deviationStatus} onValueChange={(value: "all" | "open" | "resolved") => setDeviationStatus(value)}>
+                            <SelectTrigger aria-label="Neatbilstību statuss" className="h-9 w-full text-sm sm:w-40">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="all">Visas</SelectItem>
+                              <SelectItem value="open">Atvērtas</SelectItem>
+                              <SelectItem value="resolved">Atrisinātas</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        ) : null}
 
                         {/* Floor filter (Location) */}
                         <Select
@@ -5146,6 +5274,7 @@ export default function SiteDiaryCalendar({
                         });
                       const dayTableHeads = tableHeads.filter((head) =>
                         !(fimaDiary && (head === "FimaReviewStatus" || head === "FimaConfidence")) &&
+                        !(sbStommeReview && head === "Photos") &&
                         !(showDayPlan && isDefaultConstructionActualQuantityField(defaultMap, head)) &&
                         !(stackTimeUnderId && head === "createdAt") &&
                         !(stackUnitUnderQuantity && head === "Units"),
@@ -5180,7 +5309,7 @@ export default function SiteDiaryCalendar({
                         ])),
                         select: 32,
                         action: sbStommeReview ? SB_STOMME_DIARY_ACTION_WIDTH : 52,
-                        source: sourceSidebar ? 108 : 56,
+                        ...(showDiarySourceColumn ? { source: sourceSidebar ? 108 : 56 } : {}),
                         ...(dayTableHeads.includes("TimeInvolved") ? {
                           cost: 84,
                           ...(!stackDiaryMetrics ? { "man-hours": 88 } : {}),
@@ -5382,7 +5511,15 @@ export default function SiteDiaryCalendar({
                                 isMediaOnlyGroup && "hidden",
                               )}
                             >
-                              {group.rows.map((r, idx) => (
+                              {group.rows.map((r, idx) => r.sbStommeDeviation ? (
+                                <div key={r.id} className="space-y-1 rounded-md border bg-muted/40 p-2 text-xs">
+                                  <span className="block tabular-nums text-muted-foreground">{deviationNumber(r.sbStommeDeviation.number)}</span>
+                                  <p className="font-semibold">{deviationDiaryLabel}</p>
+                                  {renderSbStommeDiaryAuthor(r)}
+                                  <p className="whitespace-pre-wrap break-words">{r.Comments}</p>
+                                  <div className="pt-1">{renderSbStommeRowActions(r, group.date, "mobile")}</div>
+                                </div>
+                              ) : (
                                 <div
                                   key={r.id ?? `${group.key}-${idx}`}
                                   className={cn(
@@ -5504,7 +5641,7 @@ export default function SiteDiaryCalendar({
                                   ) : null}
                                   {fimaDiary && r.id ? <dl className="mt-3 grid grid-cols-2 gap-3 text-xs">{(["Works", "Works_Custom_1", "Location", "Date", "Works_Custom_2", "Amounts", "Units"] as FimaInlineField[]).map(field => <div key={field} className="min-w-0"><dt className="text-muted-foreground">{({ Works: "Darba apraksts", Works_Custom_1: "BIS apraksts", Location: "Balsti", Date: "Datums", Works_Custom_2: "Maiņa", Amounts: "Apjoms", Units: "Mērvienība" })[field]}</dt><dd><FimaInlineCell siteId={siteId!} recordId={r.id!} field={field} value={r[field]} onSaved={updateFimaField} /></dd></div>)}</dl> : null}
                                   {fimaDiary ? <div className="mt-2 grid grid-cols-2 gap-3 border-t pt-2">{fimaVirtualFields.map((field) => <div className={cn("min-w-0", field === "FimaActType" && "col-span-2")} key={field}><p className="text-muted-foreground">{defaultMap[field]?.DisplayName}</p><FimaDiaryCell field={field} siteId={siteId!} row={r} caseNumber={defaultMap.otherSettings?.bisCaseNumber} caseId={defaultMap.otherSettings?.bisCaseId} onOpenRecord={() => openFimaRecord(r)} onChange={updateFimaCollaboration} /></div>)}</div> : null}
-                                  {showDayPlan ? <MobilePlan row={planByRecordId.get(r.id ?? "")} actualWork={r.Works} actualQuantity={getDefaultConstructionQuantityComparison(r, defaultMap).enabled ? getDefaultConstructionQuantityComparison(r, defaultMap).actualAmount : r.Amounts} unit={r.Units} /> : null}
+                                  {showDayPlan ? <MobilePlan row={planByRecordId.get(r.id ?? "")} actualWork={r.Works} actualQuantity={getDefaultConstructionQuantityComparison(r, defaultMap).enabled ? getDefaultConstructionQuantityComparison(r, defaultMap).actualAmount : r.Amounts} unit={r.Units} quantityLabel={diaryQuantityLabel} workLabel={diaryWorkLabel} /> : null}
                                   {!isZtcSite && !showDayPlan
                                     ? (() => {
                                         const comparison =
@@ -5578,7 +5715,7 @@ export default function SiteDiaryCalendar({
                                           )
                                         }
                                       >
-                                        {workPositionCodes ? formatNumberedWork(r) : r.Works}
+                                        {workPositionCodes || (sbStommeReview && r.sbStommePositionCode) ? formatNumberedWork(r) : r.Works}
                                       </button>
                                     ) : (
                                       <div className="font-semibold">
@@ -5780,7 +5917,7 @@ export default function SiteDiaryCalendar({
                                     )}
                                   </div> : null}
 
-                                  {sbStommeReview ? renderSbStommeDiaryPhotos(r, "mt-2") : !isZtcSite && defaultMap?.otherSettings?.inlineDiaryPhotos ? (
+                                  {!sbStommeReview && !isZtcSite && defaultMap?.otherSettings?.inlineDiaryPhotos ? (
                                     <div className="mt-2"><DiaryRecordPhotos photos={r.Photos} language={language} /></div>
                                   ) : null}
                                   {sbStommeReview ? (
@@ -5793,7 +5930,7 @@ export default function SiteDiaryCalendar({
                                       ))}
                                     </dl>
                                   ) : null}
-                                  {r.sbStommeReview ? <div className="mt-2">{renderSbStommeReview(r, group.date, "mobile")}</div> : null}
+                                  {sbStommeReview && r.id && !r.externalBisRecordUrl ? <div className="mt-2">{renderSbStommeRowActions(r, group.date, "mobile")}</div> : null}
                                   {bisUiEnabled && !(prodevBisReview && (r.prodevBisWorkLink || r.prodevMaterialDeliveryDraft)) ? (
                                     <div className="mt-2 flex flex-wrap gap-2">
                                       {!compactDiaryTable && (r.externalBisRecordUrl ? renderExternalBisRecord(r.externalBisRecordUrl) : (() => {
@@ -5926,7 +6063,7 @@ export default function SiteDiaryCalendar({
                                     </div>
                                   ) : null}
 
-                                  {r.externalBisRecordUrl ? null : sourceSidebar ? (
+                                  {!showDiarySourceColumn || r.externalBisRecordUrl ? null : sourceSidebar ? (
                                     <div className="mt-2"><DiarySourceTrigger row={r} onOpen={(button) => showSource(r, button)} /></div>
                                   ) : r.originalUserComment ||
                                   r.originalAudioUrl || r.sectionMapping ? (
@@ -5960,7 +6097,7 @@ export default function SiteDiaryCalendar({
                               ))}
                               {unmatchedPlans.map((row) => <div key={row.key} className={cn("rounded-md border p-2 text-xs", planTone(row))}>
                                 <p className="font-medium">{row.location}</p>
-                                <MobilePlan row={row} />
+                                <MobilePlan row={row} quantityLabel={diaryQuantityLabel} workLabel={diaryWorkLabel} />
                               </div>)}
                             </div>
 
@@ -5975,7 +6112,7 @@ export default function SiteDiaryCalendar({
                             >
                               {(() => {
                                 const dayRecordIds = group.rows
-                                  .filter((row) => !row.externalBisRecordUrl)
+                                  .filter((row) => !row.externalBisRecordUrl && !row.sbStommeDeviation)
                                   .map((r) => r.id)
                                   .filter((id): id is string => Boolean(id));
                                 const selectedDayCount = dayRecordIds.filter(
@@ -6627,6 +6764,7 @@ export default function SiteDiaryCalendar({
                                         bisEnabled={showDiaryBisColumn}
                                         showPlan={showDayPlan}
                                         showManHours={!stackDiaryMetrics}
+                                        showSource={showDiarySourceColumn}
                                         columnWidths={compactWidths}
                                         fixedColumnWidths={sbStommeQuantityWidths}
                                         columnWeights={fitDiaryTable && !compactDiaryTable ? {
@@ -6693,12 +6831,12 @@ export default function SiteDiaryCalendar({
                                               defaultMap,
                                             );
                                           const displayName = showDayPlan && head === "Amounts"
-                                            ? "Daudzums (fakts)"
+                                            ? `${diaryQuantityLabel} (fakts)`
                                             : getDisplayNameByKey(head);
 
                                           return (
                                             <React.Fragment key={head}>
-                                              {showDayPlan ? <PlanColumnHead field={head} align={align} /> : null}
+                                              {showDayPlan ? <PlanColumnHead field={head} align={align} quantityLabel={diaryQuantityLabel} /> : null}
                                               <TableHead
                                                 className={cn(`text-${align}`, showDayPlan && "whitespace-normal break-words")}
                                                 style={{
@@ -6788,12 +6926,12 @@ export default function SiteDiaryCalendar({
                                         >
                                           {t.action}
                                         </TableHead>
-                                        <TableHead
+                                        {showDiarySourceColumn ? <TableHead
                                           className="text-center"
                                           style={{ width: 60 }}
                                         >
                                           {t.source}
-                                        </TableHead>
+                                        </TableHead> : null}
                                         {fimaDiary ? <TableHead className="text-left">Rīcība</TableHead> : null}
                                         {fimaDiary ? <TableHead className="text-left">Confidence</TableHead> : null}
                                       </TableRow>
@@ -6812,7 +6950,7 @@ export default function SiteDiaryCalendar({
                                             ).status,
                                           ))}
                                           aria-label={
-                                            showDayPlan ? planStatusLabels[planByRecordId.get(row.id ?? "")?.status ?? "unplanned"] : getDefaultConstructionQuantityStatusLabel(
+                                            row.sbStommeDeviation ? undefined : showDayPlan ? planStatusLabels[planByRecordId.get(row.id ?? "")?.status ?? "unplanned"] : getDefaultConstructionQuantityStatusLabel(
                                               getDefaultConstructionQuantityComparison(
                                                 group.rows[i] ?? row,
                                                 defaultMap,
@@ -6825,7 +6963,7 @@ export default function SiteDiaryCalendar({
                                             className="align-top px-3 py-3 text-center"
                                             style={{ width: 52 }}
                                           >
-                                            {row.id && !row.externalBisRecordUrl ? (
+                                            {row.id && !row.externalBisRecordUrl && !row.sbStommeDeviation ? (
                                               <Checkbox
                                                 checked={selectedRecordIds.has(
                                                   row.id,
@@ -6855,7 +6993,7 @@ export default function SiteDiaryCalendar({
                                                   className="select-text align-top tabular-nums"
                                                   style={{ width: getCellWidthByKey(field, defaultMap) }}
                                                 >
-                                                  {formatDiaryRecordId(group.rows[i]?.diaryNumber) || "—"}
+                                                  {row.sbStommeDeviation ? deviationNumber(row.sbStommeDeviation.number) : formatDiaryRecordId(group.rows[i]?.diaryNumber) || "—"}
                                                   {!showWorkColumn ? renderSbStommeDiaryAuthor(group.rows[i] ?? row) : null}
                                                   {stackTimeUnderId && row.createdAt ? (
                                                     <span className="mt-1 block whitespace-nowrap text-muted-foreground">
@@ -6918,8 +7056,6 @@ export default function SiteDiaryCalendar({
                                                     <FimaDiaryCell field={field} siteId={siteId!} row={originalRow} caseNumber={defaultMap.otherSettings?.bisCaseNumber} caseId={defaultMap.otherSettings?.bisCaseId} onOpenRecord={() => openFimaRecord(originalRow)} onChange={updateFimaCollaboration} />
                                                   ) : fimaDiary && originalRow.id && isFimaInlineField(field) ? (
                                                     <FimaInlineCell siteId={siteId!} recordId={originalRow.id} field={field} value={originalRow[field]} onSaved={updateFimaField} />
-                                                  ) : field === "Photos" && sbStommeReview ? (
-                                                    renderSbStommeDiaryPhotos(originalRow)
                                                   ) : field === "Photos" && defaultMap?.otherSettings?.inlineDiaryPhotos ? (
                                                     <DiaryRecordPhotos photos={originalRow.Photos} language={language} />
                                                   ) : showDayPlan && field === "Amounts" ? (
@@ -6943,7 +7079,7 @@ export default function SiteDiaryCalendar({
                                                       )}
                                                       dateLocale={dateLocale}
                                                     />
-                                                  ) : !isZtcSite && !fimaDiary &&
+                                                  ) : !isZtcSite && !fimaDiary && !row.sbStommeDeviation &&
                                                     (field === "Location" ||
                                                       field === "Works") ? (
                                                     <button
@@ -6968,7 +7104,7 @@ export default function SiteDiaryCalendar({
                                                             )
                                                       }
                                                     >
-                                                      {field === "Works" && workPositionCodes ? formatNumberedWork(originalRow, row.Works) : formatSiteDiaryDisplayValue(
+                                                      {field === "Works" && (workPositionCodes || (sbStommeReview && originalRow.sbStommePositionCode)) ? formatNumberedWork(originalRow, row.Works) : formatSiteDiaryDisplayValue(
                                                         field,
                                                         row[field],
                                                         defaultMap,
@@ -7136,8 +7272,7 @@ export default function SiteDiaryCalendar({
                                             className="align-top px-3 py-3 text-center"
                                             style={{ width: sbStommeReview ? SB_STOMME_DIARY_ACTION_WIDTH : 100 }}
                                           >
-                                            {renderSbStommeReview(group.rows[i] ?? row, group.date, "desktop")}
-                                            {!dayTableHeads.includes("Photos") ? renderSbStommeDiaryPhotos(group.rows[i] ?? row, "mt-1 justify-center") : null}
+                                            {renderSbStommeRowActions(group.rows[i] ?? row, group.date, "desktop")}
                                             {fimaDiary ? <div className="mb-1"><FimaOpenRecordButton disabled={!row.id} onOpen={(trigger) => openFimaRecord(group.rows[i] ?? row, trigger)} /></div> : null}
                                             {showOrdinaryDiaryActions(group.rows[i] ?? row) ? <DropdownMenu>
                                               <DropdownMenuTrigger asChild>
@@ -7155,7 +7290,7 @@ export default function SiteDiaryCalendar({
                                               </DropdownMenuContent>
                                             </DropdownMenu> : null}
                                           </TableCell>
-                                          <TableCell
+                                          {showDiarySourceColumn ? <TableCell
                                             className="align-top px-3 py-3 text-center"
                                             style={{ width: 60 }}
                                           >
@@ -7191,12 +7326,12 @@ export default function SiteDiaryCalendar({
                                             ) : (
                                               "—"
                                             )}
-                                          </TableCell>
+                                          </TableCell> : null}
                                           {fimaDiary ? <TableCell className="align-top px-3 py-3"><FimaDiaryCell field="FimaReviewStatus" siteId={siteId!} row={group.rows[i] ?? row} onChange={updateFimaCollaboration} /></TableCell> : null}
                                           {fimaDiary ? <TableCell className="align-top px-3 py-3"><FimaDiaryCell field="FimaConfidence" siteId={siteId!} row={group.rows[i] ?? row} onChange={updateFimaCollaboration} /></TableCell> : null}
                                         </TableRow>
                                       ))}
-                                      {unmatchedPlans.map((row) => <PlanOnlyRow hideBisStatus={mergeDiaryBisStatus} beforeActionFields={bisReviewColumns} trailingFields={trailingFields} key={row.key} row={row} fields={dayTableHeads} bisEnabled={showDiaryBisColumn} getAlignment={(field) => getSiteListTextAlignmentByKey(field, defaultMap)} />)}
+                                      {unmatchedPlans.map((row) => <PlanOnlyRow hideBisStatus={mergeDiaryBisStatus} showSource={showDiarySourceColumn} beforeActionFields={bisReviewColumns} trailingFields={trailingFields} key={row.key} row={row} fields={dayTableHeads} bisEnabled={showDiaryBisColumn} getAlignment={(field) => getSiteListTextAlignmentByKey(field, defaultMap)} />)}
                                     </TableBody>
                                   </Table>
                                 );
@@ -7268,7 +7403,7 @@ export default function SiteDiaryCalendar({
                     const refreshedDayRows = refreshedRows.filter((row) => {
                       const rowDate = new Date(row.Date);
                       return (
-                        !Number.isNaN(rowDate.getTime()) &&
+                        !("sbStommeDeviation" in row && row.sbStommeDeviation) && !Number.isNaN(rowDate.getTime()) &&
                         toLocalDateKey(rowDate) === dateKey
                       );
                     });

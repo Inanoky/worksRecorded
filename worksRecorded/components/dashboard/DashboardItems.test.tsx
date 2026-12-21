@@ -790,15 +790,12 @@ it.each([
 		const forma2 = await project.findByRole("link", { name: "Forma 2" });
 		expect(forma2).toHaveAttribute("aria-current", "page");
 		expect(primary.queryByRole("link", { name: "Kopsavilkums" })).toBeNull();
-		const deviations = project.queryByRole("link", { name: "Novirzes" });
+		expect(project.queryByRole("link", { name: "Novirzes" })).toBeNull();
+		expect(project.queryByRole("link", { name: "Neatbilstības" })).toBeNull();
+		const inspections = project.queryByRole("link", { name: "Pieņemšanas kontrole" });
 		if (flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION) {
-			expect(deviations).toHaveAttribute(
-				"href",
-				`/dashboard/sites/${siteId}/deviations`,
-			);
-		} else {
-			expect(deviations).toBeNull();
-		}
+			expect(inspections).toHaveAttribute("href", `/dashboard/sites/${siteId}/inspections`);
+		} else expect(inspections).toBeNull();
 		const summary = project.queryByRole("link", { name: "Kopsavilkums" });
 		if (visible) {
 			expect(summary).toHaveAttribute(

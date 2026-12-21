@@ -1,3 +1,4 @@
+import { deviationDiaryLabel } from "./deviation-copy";
 import {
   isWorkFormCommand,
   SB_STOMME_WORK_FORM_TOKEN_PREFIX,
@@ -7,7 +8,7 @@ export const workerMenuReplies = {
   menu: { id: "sbstomme:menu", title: "Izvēlne" },
   new: { id: "sbstomme:new", title: "Iesniegt darbu" },
   inspection: { id: "sbstomme:inspection", title: "Pieņemšanas kontrole" },
-  deviation: { id: "sbstomme:deviation", title: "Novirzes ziņojums" },
+  deviation: { id: "sbstomme:deviation", title: deviationDiaryLabel },
   list: { id: "sbstomme:list", title: "Mani ieraksti" },
 } as const;
 

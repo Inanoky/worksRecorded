@@ -54,11 +54,6 @@ const SbStommeForma2 = lazy(() =>
 		({ SbStommeForma2 }) => ({ default: SbStommeForma2 }),
 	),
 );
-const SbStommeDeviations = lazy(() =>
-	import("@/flows/sbstomme-construction/SbStommeDeviations").then(
-		({ SbStommeDeviations }) => ({ default: SbStommeDeviations }),
-	),
-);
 const SbStommeInspections = lazy(() =>
 	import("@/flows/sbstomme-construction/SbStommeInspections").then(
 		({ SbStommeInspections }) => ({ default: SbStommeInspections }),
@@ -315,26 +310,17 @@ function Workspace({
 		const reviewHref = `/dashboard/sites/${siteId}/siteDiary`;
 		const forma2Href = `/dashboard/sites/${siteId}/analytics`;
 		const reportsHref = `/dashboard/sites/${siteId}/reports`;
-		const deviationsHref = `/dashboard/sites/${siteId}/deviations`;
 		const inspectionsHref = `/dashboard/sites/${siteId}/inspections`;
 		const localPaths = [
 			reviewHref,
 			forma2Href,
 			reportsHref,
-			deviationsHref,
 			inspectionsHref,
 		];
 		const pathname = href.split("?", 1)[0];
 		const isForma2 = pathname === forma2Href;
 		const isReview = pathname === reviewHref;
-		const registerView =
-			pathname === deviationsHref
-				? "deviations"
-				: pathname === inspectionsHref
-					? "inspections"
-					: undefined;
-		const Register =
-			registerView === "deviations" ? SbStommeDeviations : SbStommeInspections;
+		const isInspections = pathname === inspectionsHref;
 		return (
 			<div
 				ref={root}
@@ -357,14 +343,14 @@ function Workspace({
 								/>
 							);
 						})}
-						{active && registerView && (
+						{active && isInspections && (
 							<Suspense
-								key={registerView}
+								key="inspections"
 								fallback={
-									<SbStommeRegisterLoading {...props} view={registerView} />
+									<SbStommeRegisterLoading {...props} view="inspections" />
 								}
 							>
-								<Register {...props} />
+								<SbStommeInspections {...props} />
 							</Suspense>
 						)}
 						{active && pathname === reportsHref && (

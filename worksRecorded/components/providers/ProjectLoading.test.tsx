@@ -44,7 +44,7 @@ it.each([ProjectLoading, DiaryLoading])(
 );
 
 it.each([
-	{ Loading: DeviationsLoading, label: "Ielādē novirzes…" },
+	{ Loading: DeviationsLoading, label: "Ielādē darbu žurnālu" },
 	{ Loading: InspectionsLoading, label: "Ielādē pieņemšanas kontroli…" },
 	{ Loading: OwnerLoading, label: "Ielādē kopsavilkumu…" },
 	{ Loading: ProjectOwnerLoading, label: "Ielādē kopsavilkumu…" },

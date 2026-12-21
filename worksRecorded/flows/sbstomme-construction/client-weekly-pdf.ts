@@ -31,7 +31,7 @@ const messages = {
 		period: "Reporting week",
 		completed: "Completed work",
 		notes: "Other matters",
-		deviations: "Deviations",
+		deviations: "Nonconformities",
 		additionalWorks: "Additional work",
 		delays: "Delays",
 		defects: "Defective elements",

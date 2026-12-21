@@ -87,7 +87,7 @@
 			"data": {
 				"title": {
 					"type": "string",
-					"__example__": "Novirzes ziņojums"
+					"__example__": "Neatbilstības"
 				},
 				"summary": {
 					"type": "string",
@@ -397,11 +397,11 @@
 			"data": {
 				"title": {
 					"type": "string",
-					"__example__": "Novirzes ziņojums"
+					"__example__": "Neatbilstības"
 				},
 				"message": {
 					"type": "string",
-					"__example__": "Atver jaunu novirzes ziņojumu no WhatsApp izvēlnes."
+					"__example__": "Atver jaunu neatbilstības ziņojumu no WhatsApp izvēlnes."
 				},
 				"close_label": {
 					"type": "string",

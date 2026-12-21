@@ -53,10 +53,10 @@ it("waits for the main SB Stomme diary route to be registered and still opens th
 	expect(store.hasRoute("/dashboard/sites/a/siteDiary")).toBe(true);
 	expect(store.hasRoute("/dashboard/sites/a/analytics")).toBe(true);
 	expect(store.hasRoute("/dashboard/sites/a/reports")).toBe(true);
-	expect(store.hasRoute("/dashboard/sites/a/deviations")).toBe(true);
+	expect(store.hasRoute("/dashboard/sites/a/deviations")).toBe(false);
 	expect(
 		store.hasRoute("/dashboard/sites/a/deviations?status=open&page=2"),
-	).toBe(true);
+	).toBe(false);
 	expect(
 		store.hasRoute(
 			"/dashboard/sites/a/inspections?week=2026-12-14&status=pending",

@@ -1,5 +1,6 @@
 "use server";
 import { Prisma } from "@prisma/client";
+import { diaryEditFields } from "@/flows/default-construction/lib/diary-edit-input";
 import { recordDiaryHumanEdit } from "@/flows/default-construction/lib/diary-human-edit";
 import { validateBisDiaryReferences } from "@/server/actions/bis-diary-references";
 import { requireConstructionProjectAccess } from "@/flows/default-construction/backend/construction-project-access";
@@ -18,13 +19,29 @@ import {
   type ConstructionDiaryListRow,
 } from "@/flows/default-construction/backend/diary-list-record";
 import { requireSbStommeDiaryAccess } from "@/flows/sbstomme-construction/diary-access";
+import { deviationDiaryLabel, parseDeviationNumber } from "@/flows/sbstomme-construction/deviation-copy";
+import {
+  compareDiaryPageItems,
+  deviationDiaryDate,
+  deviationDiaryDateRange,
+  deviationDiarySelect,
+  mapDeviationDiaryRow,
+  readCombinedDiaryPage,
+  type SbStommeDiaryDeviation,
+} from "@/flows/sbstomme-construction/deviation-diary-read";
+import { appendDiaryEdit, readDiaryEditHistory } from "@/flows/sbstomme-construction/diary-edit-history";
+import { readSbStommeDiaryPositionCodeLookup } from "@/flows/sbstomme-construction/diary-position-codes";
 import {
   createSbStommeDiaryPlanLookup,
+  diaryMetadata,
+  diaryRecordScope,
   diaryRecordVisibility,
   diaryReviewFields,
+  isSubmittedDiaryWork,
   readSbStommeLegacyReview,
   type SbStommeLegacyReview,
 } from "@/flows/sbstomme-construction/diary-record";
+import { hasSbStommeAssignment } from "@/flows/sbstomme-construction/scope";
 import type { SbStommeWorkPlan } from "@/flows/sbstomme-construction/work-plan";
 import {
   sbStommePhotoAuthorSelect,
@@ -1793,84 +1810,148 @@ export async function saveSiteDiaryRecordFromWeb({ rows, siteId }) {
   return { ok: true, count: toInsert.length };
 }
 
+const legacyDiaryEditSelect = {
+  ...diaryReviewFields,
+  siteId: true,
+  Date_Custom_1: true,
+  Date_Custom_2: true,
+  Location_Custom_1: true,
+  Location_Custom_2: true,
+  Works_Custom_1: true,
+  Works_Custom_2: true,
+  Comments_Custom_2: true,
+  Site: { select: { siteDiaryRecordsMap: true } },
+} as const;
+
+type LegacyDiaryEditRecord = Prisma.sitediaryrecordsGetPayload<{
+  select: typeof legacyDiaryEditSelect;
+}>;
+
+async function saveLegacyDiaryEdit(
+  db: Prisma.TransactionClient,
+  id: string,
+  current: LegacyDiaryEditRecord,
+  fields: Record<string, unknown>,
+  user: { id: string; given_name?: string | null; family_name?: string | null },
+  sbStommeOrganizationId?: string,
+) {
+  if (!current.siteId) throw new Error("Site diary record not found");
+  let submitted = fields;
+  if (sbStommeOrganizationId) {
+    const { siteId: _siteId, ...changes } = fields;
+    const parsed = diaryEditFields.safeParse(changes);
+    if (!parsed.success) throw new Error("Pārbaudiet ievadītos laukus.");
+    submitted = parsed.data;
+  }
+  const nextFields: Record<string, unknown> & { siteId: string } = {
+    ...submitted,
+    siteId: current.siteId,
+  };
+  const diaryConfig = current.Site?.siteDiaryRecordsMap as Record<string, unknown> | null;
+  const quantityProfile = hasDefaultConstructionQuantityProfile(diaryConfig);
+  const merged = { ...current, ...submitted };
+  const workUnit = createDefaultConstructionDiaryUnitResolver(diaryConfig)(merged.Works);
+  let unitGuard: Record<string, unknown> = {};
+  if (["Works", "Units", "Amounts", "Comments_Custom_1"].some((key) => Object.hasOwn(submitted, key))) {
+    const patch = reconcileDiaryQuantityUnit(merged, workUnit, quantityProfile);
+    Object.assign(nextFields, patch);
+    if (Object.keys(patch).length) {
+      unitGuard = Object.fromEntries([...new Set(["Works", "Units", ...Object.keys(patch)])].map(key => [key, current[key as keyof typeof current] ?? null]));
+    }
+  }
+  if (
+    quantityProfile &&
+    Object.hasOwn(nextFields, DEFAULT_CONSTRUCTION_ACTUAL_QUANTITY_FIELD)
+  ) {
+    nextFields[DEFAULT_CONSTRUCTION_ACTUAL_QUANTITY_FIELD] =
+      normalizeActualQuantityForStorage(
+        nextFields[DEFAULT_CONSTRUCTION_ACTUAL_QUANTITY_FIELD],
+      );
+  }
+
+  let evalMetadata = recordDiaryHumanEdit(current, submitted, nextFields, user.id, {
+    unit: workUnit,
+    useActualQuantity: quantityProfile,
+  });
+  if (sbStommeOrganizationId) {
+    const savedFields = diaryEditFields.parse(
+      Object.fromEntries(
+        Object.entries(nextFields).filter(([field, value]) => field !== "siteId" && value !== undefined),
+      ),
+    );
+    const marker = evalMetadata?.diaryHumanEdit;
+    const savedAt =
+      marker && typeof marker === "object" && !Array.isArray(marker) &&
+      "editedAt" in marker && typeof marker.editedAt === "string"
+        ? marker.editedAt
+        : new Date().toISOString();
+    const name = [user.given_name, user.family_name].filter(Boolean).join(" ").trim();
+    const history = appendDiaryEdit(
+      current,
+      { ...current, ...savedFields },
+      { kind: "user", id: user.id, ...(name ? { name } : {}) },
+      savedAt,
+    );
+    if (history.length > readDiaryEditHistory(current).length) {
+      evalMetadata = {
+        ...(evalMetadata ?? diaryMetadata(current).stored),
+        sbStommeEditHistory: history,
+      };
+      if (isSubmittedDiaryWork(current)) {
+        nextFields.sbStommeApprovedAt = null;
+        nextFields.sbStommeApprovedByUserId = null;
+      }
+    }
+  }
+  return db.sitediaryrecords.update({
+    where: {
+      id,
+      ...unitGuard,
+      ...(sbStommeOrganizationId ? diaryRecordScope(current.siteId, sbStommeOrganizationId) : {}),
+      ...(evalMetadata
+        ? { evalMetadata: { equals: current.evalMetadata ?? Prisma.AnyNull } }
+        : {}),
+    },
+    data: evalMetadata ? { ...nextFields, evalMetadata } : nextFields,
+  });
+}
+
 export async function updateSiteDiaryRecord({ id, evalMetadata: _evalMetadata, ...fields }: {
   id: string;
   [key: string]: unknown;
 }) {
-  console.log("=== updateSiteDiaryRecord called ===");
-  console.log("Update ID:", id);
-  console.log("Update fields:", JSON.stringify(fields, null, 2));
+  let sbStommeTrace: ReturnType<typeof createPerfTrace> | undefined;
   try {
     const user = await requireUser();
     const current = await prisma.sitediaryrecords.findUnique({
       where: { id },
-      select: {
-        siteId: true,
-        Date: true,
-        Date_Custom_1: true,
-        Date_Custom_2: true,
-        Location: true,
-        Location_Custom_1: true,
-        Location_Custom_2: true,
-        Works: true,
-        Works_Custom_1: true,
-        Works_Custom_2: true,
-        Units: true,
-        Amounts: true,
-        WorkersInvolved: true,
-        TimeInvolved: true,
-        Comments: true,
-        Comments_Custom_1: true,
-        Comments_Custom_2: true,
-        evalMetadata: true,
-        Site: { select: { siteDiaryRecordsMap: true } },
-      },
+      select: legacyDiaryEditSelect,
     });
     if (!current?.siteId) throw new Error("Site diary record not found");
-    if (!(await orgCheck(user.id, current.siteId))) {
-      throw new Error("Site diary record not found");
-    }
+    const site = await orgCheck(user.id, current.siteId);
+    if (!site) throw new Error("Site diary record not found");
 
-    const nextFields: Record<string, unknown> & { siteId: string } = {
-      ...fields,
-      siteId: current.siteId,
-    };
-    const diaryConfig = current.Site?.siteDiaryRecordsMap as Record<string, unknown> | null;
-    const quantityProfile = hasDefaultConstructionQuantityProfile(diaryConfig);
-    const merged = { ...current, ...fields };
-    const workUnit = createDefaultConstructionDiaryUnitResolver(diaryConfig)(merged.Works);
-    let unitGuard: Record<string, unknown> = {};
-    if (["Works", "Units", "Amounts", "Comments_Custom_1"].some(key => Object.hasOwn(fields, key))) {
-      const patch = reconcileDiaryQuantityUnit(merged, workUnit, quantityProfile);
-      Object.assign(nextFields, patch);
-      if (Object.keys(patch).length) {
-        unitGuard = Object.fromEntries([...new Set(["Works", "Units", ...Object.keys(patch)])].map(key => [key, current[key as keyof typeof current] ?? null]));
-      }
-    }
-    if (
-      quantityProfile &&
-      Object.hasOwn(nextFields, DEFAULT_CONSTRUCTION_ACTUAL_QUANTITY_FIELD)
-    ) {
-      nextFields[DEFAULT_CONSTRUCTION_ACTUAL_QUANTITY_FIELD] =
-        normalizeActualQuantityForStorage(
-          nextFields[DEFAULT_CONSTRUCTION_ACTUAL_QUANTITY_FIELD],
-        );
-    }
-
-    const evalMetadata = recordDiaryHumanEdit(current, fields, nextFields, user.id, {
-      unit: workUnit,
-      useActualQuantity: quantityProfile,
-    });
-    const updated = await prisma.sitediaryrecords.update({
-      where: {
-        id,
-        ...unitGuard,
-        ...(evalMetadata
-          ? { evalMetadata: { equals: current.evalMetadata ?? Prisma.AnyNull } }
-          : {}),
-      },
-      data: evalMetadata ? { ...nextFields, evalMetadata } : nextFields,
-    });
+    const organizationId = site.organizationId;
+    const sbStomme = organizationId && hasSbStommeAssignment(
+      await prisma.flowAssignment.findUnique({ where: { organizationId } }),
+      organizationId,
+    );
+    const trace = sbStomme
+      ? createPerfTrace({ route: "updateSbStommeLegacyDiary", category: "action", siteId: site.id })
+      : undefined;
+    sbStommeTrace = trace;
+    const updated = trace
+      ? await prisma.$transaction(async (tx) => {
+          const access = await requireSbStommeDiaryAccess(tx, site.id, user.id, trace);
+          if (!access.canManageTeam) throw new Error("Nav tiesību labot projekta ierakstus.");
+          const record = await tx.sitediaryrecords.findFirst({
+            where: { id, ...diaryRecordScope(site.id, access.site.organizationId) },
+            select: legacyDiaryEditSelect,
+          });
+          if (!record) throw new Error("Ieraksts nav pieejams.");
+          return saveLegacyDiaryEdit(tx, id, record, fields, user, access.site.organizationId);
+        }, { isolationLevel: "Serializable" })
+      : await saveLegacyDiaryEdit(prisma, id, current, fields, user);
     if (updated.siteId) {
       await syncDefaultConstructionForma2WorkAssignments({
         siteId: updated.siteId,
@@ -1882,11 +1963,12 @@ export async function updateSiteDiaryRecord({ id, evalMetadata: _evalMetadata, .
         );
       });
     }
-    console.log("Update result:", updated);
+    trace?.end({ status: 200 });
     return { ok: true, record: updated };
   } catch (err: any) {
+    sbStommeTrace?.fail(err, { status: 500 });
     console.error("Error updating record:", err);
-    return { ok: false, message: err.code === "P2025" ? "Ieraksts pa šo laiku mainīts. Atjaunojiet žurnālu un pārskatiet izmaiņas." : err.message };
+    return { ok: false, message: err.code === "P2025" || err.code === "P2034" ? "Ieraksts pa šo laiku mainīts. Atjaunojiet žurnālu un pārskatiet izmaiņas." : err.message };
   }
 }
 
@@ -2402,11 +2484,14 @@ type SiteDiaryRecordsPageOptions = SiteDiaryFlowHint & FimaDiaryFilters & {
   workerFilter?: string;
   keyword?: string;
   sbStommeReview?: boolean;
+  sbStommeDeviationStatus?: "open" | "resolved";
 };
 
 type SiteDiaryPageRow = ConstructionDiaryListRow & {
   sbStommeReview?: SbStommeLegacyReview;
   sbStommePlan?: SbStommeWorkPlan;
+  sbStommePositionCode?: string;
+  sbStommeDeviation?: SbStommeDiaryDeviation;
 };
 
 const SITE_DIARY_LIST_DEFAULT_PAGE_SIZE = 50;
@@ -2614,6 +2699,45 @@ function buildSiteDiaryListWhere(
       };
 }
 
+function buildDeviationDiaryWhere(
+  siteId: string,
+  organizationId: string,
+  options: SiteDiaryRecordsPageOptions,
+): Prisma.SbStommeDeviationWhereInput | null {
+  const works = diaryFilterCondition(options.workFilter, options.workFilters);
+  const includesDeviation = !works || (typeof works === "string"
+    ? works === deviationDiaryLabel
+    : works.in.includes(deviationDiaryLabel));
+  if (!includesDeviation || diaryFilterCondition(options.floorFilter, options.floorFilters)) {
+    return null;
+  }
+  const range = deviationDiaryDateRange(options.dateFrom, options.dateTo);
+  const status = options.sbStommeDeviationStatus;
+  const keyword = compactFilterValue(options.keyword);
+  const normalizedKeyword = keyword?.toLocaleLowerCase("lv");
+  const where: Prisma.SbStommeDeviationWhereInput = {
+    siteId,
+    organizationId,
+    ...(Object.keys(range).length ? { createdAt: range } : {}),
+    ...(status === "open" ? { resolvedAt: null } : {}),
+    ...(status === "resolved" ? { resolvedAt: { not: null } } : {}),
+  };
+  if (keyword && normalizedKeyword && !deviationDiaryLabel.toLocaleLowerCase("lv").includes(normalizedKeyword)) {
+    const contains = { contains: keyword, mode: "insensitive" as const };
+    const number = parseDeviationNumber(keyword);
+    where.OR = [
+      { description: contains },
+      { proposedFix: contains },
+      { reportedBy: contains },
+      { projectAddress: contains },
+      ...(number !== null ? [{ number }] : []),
+      ...("atvērta".includes(normalizedKeyword) ? [{ resolvedAt: null }] : []),
+      ...("atrisināta".includes(normalizedKeyword) ? [{ resolvedAt: { not: null } }] : []),
+    ];
+  }
+  return where;
+}
+
 export async function getConstructionDiarySnapshot(siteId:string,options:ConstructionDiarySnapshotOptions = {}) {
   const user=await requireUser();
   const access=await requireConstructionProjectAccess(user.id,siteId);
@@ -2752,6 +2876,52 @@ export async function getSiteDiaryRecordsPage(
     const sbStommePlanFor = sbStommeAccess
       ? createSbStommeDiaryPlanLookup(sbStommeAccess.site.siteDiaryRecordsMap)
       : undefined;
+    const onlyDeviations = sbStommeAccess &&
+      compactFilterValue(options.workFilter) === deviationDiaryLabel;
+    const readWorkRows = async (offset: number, take: number): Promise<SiteDiaryPageRow[]> => {
+      if (onlyDeviations) return [];
+      const [records, positionCodeFor] = await Promise.all([
+        prisma.sitediaryrecords.findMany({
+          where: scopedWhere,
+          orderBy,
+          skip: offset,
+          take,
+          select: {
+            ...constructionDiaryListSelect,
+            ...(sbStommeAccess ? diaryReviewFields : {}),
+          },
+        }),
+        sbStommeAccess
+          ? trace.measure("forma2PositionCodes", () =>
+              readSbStommeDiaryPositionCodeLookup(siteId, sbStommeAccess.site.siteDiaryRecordsMap),
+            )
+          : undefined,
+      ]);
+      return records.map((record) => {
+        const row = mapConstructionDiaryListRecord(record);
+        if (!sbStommeAccess) return row;
+        const workerName = [record.Worker?.name, record.Worker?.surname]
+          .map((part) => part?.trim())
+          .filter(Boolean)
+          .join(" ");
+        const review = readSbStommeLegacyReview(record, sbStommeAccess.canManageTeam);
+        const plan = sbStommePlanFor?.(record);
+        const positionCode = positionCodeFor?.(record);
+        return {
+          ...row,
+          createdBy: workerName || row.createdBy,
+          ...(review ? { sbStommeReview: review } : {}),
+          ...(plan ? { sbStommePlan: plan } : {}),
+          ...(positionCode ? { sbStommePositionCode: positionCode } : {}),
+        };
+      });
+    };
+    const readWorkCount = () => onlyDeviations
+      ? Promise.resolve(0)
+      : prisma.sitediaryrecords.count({ where: scopedWhere });
+    const deviationWhere = sbStommeAccess
+      ? buildDeviationDiaryWhere(siteId, sbStommeAccess.site.organizationId, options)
+      : null;
 
     const [pageRows, totalCount] = await trace.measure("recordsPageQuery", () =>
       useZtcRecords
@@ -2765,36 +2935,26 @@ export async function getSiteDiaryRecordsPage(
             }).then((records) => records.map(mapZtcDiaryListRecord)),
             prisma.ztcRecords.count({ where }),
           ])
-        : Promise.all([
-            prisma.sitediaryrecords
-              .findMany({
-                where: scopedWhere,
-                orderBy,
-                skip,
-                take: pageSize,
-                select: {
-                  ...constructionDiaryListSelect,
-                  ...(sbStommeAccess ? diaryReviewFields : {}),
+        : deviationWhere && sbStommeAccess
+          ? readCombinedDiaryPage<SiteDiaryPageRow>(
+              { count: readWorkCount, read: readWorkRows },
+              {
+                count: () => prisma.sbStommeDeviation.count({ where: deviationWhere }),
+                read: async (offset, take) => {
+                  const records = await prisma.sbStommeDeviation.findMany({
+                    where: deviationWhere,
+                    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+                    skip: offset,
+                    take,
+                    select: deviationDiarySelect,
+                  });
+                  return records.map(record => mapDeviationDiaryRow(record, sbStommeAccess.canManageTeam));
                 },
-              })
-              .then((records) => records.map((record): SiteDiaryPageRow => {
-                const row = mapConstructionDiaryListRecord(record);
-                if (!sbStommeAccess) return row;
-                const workerName = [record.Worker?.name, record.Worker?.surname]
-                  .map((part) => part?.trim())
-                  .filter(Boolean)
-                  .join(" ");
-                const review = readSbStommeLegacyReview(record, sbStommeAccess.canManageTeam);
-                const plan = sbStommePlanFor?.(record);
-                return {
-                  ...row,
-                  createdBy: workerName || row.createdBy,
-                  ...(review ? { sbStommeReview: review } : {}),
-                  ...(plan ? { sbStommePlan: plan } : {}),
-                };
-              })),
-            prisma.sitediaryrecords.count({ where: scopedWhere }),
-          ]),
+              },
+              skip,
+              pageSize,
+            )
+          : Promise.all([readWorkRows(skip, pageSize), readWorkCount()]),
     );
     let rows: SiteDiaryPageRow[] = pageRows;
     if (!useZtcRecords && rows.some(row => row.fimaCollaboration?.examples?.entries.length)) {
@@ -2868,7 +3028,13 @@ export async function getSiteDiaryMediaOnlyDays(
   }
 
   try {
-    const [photos, records, defaultRates] = await trace.measure(
+    const sbStommeAccess = !useZtcRecords && options.sbStommeReview === true
+      ? await requireSbStommeDiaryAccess(prisma, siteId, (await requireUser()).id, trace)
+      : null;
+    const deviationWhere = sbStommeAccess
+      ? buildDeviationDiaryWhere(siteId, sbStommeAccess.site.organizationId, options)
+      : null;
+    const [photos, records, defaultRates, deviations] = await trace.measure(
       "mediaOnlyDaysQuery",
       () =>
         Promise.all([
@@ -2900,12 +3066,16 @@ export async function getSiteDiaryMediaOnlyDays(
                 },
               })
             : prisma.sitediaryrecords.findMany({
-                where: buildSiteDiaryListWhere(siteId, options, false),
+                where: {
+                  ...buildSiteDiaryListWhere(siteId, options, false),
+                  ...(sbStommeAccess ? diaryRecordVisibility(sbStommeAccess.site.organizationId) : {}),
+                },
                 select: { Date: true, Date_Custom_1: true },
               }),
           useZtcRecords && ztcWorkFilter
             ? loadZtcFilterRates(siteId)
             : Promise.resolve([]),
+          deviationWhere ? prisma.sbStommeDeviation.findMany({ where: deviationWhere, select: { createdAt: true } }) : [],
         ]),
     );
     const filteredRecords =
@@ -2922,6 +3092,9 @@ export async function getSiteDiaryMediaOnlyDays(
       const customDateKey = toLocalDayISOFromDate(record.Date_Custom_1);
       if (customDateKey) recordDays.add(customDateKey);
     });
+    for (const { createdAt } of deviations) {
+      recordDays.add(deviationDiaryDate(createdAt).toISOString().slice(0, 10));
+    }
 
     const summariesByDay = new Map<
       string,
@@ -3009,7 +3182,7 @@ export async function getSitediaryRecordsBySiteIdForExcel(
   const ztcWorkFilter = useZtcRecords
     ? compactFilterValue(options.workFilter)
     : null;
-  const searchSite = !useZtcRecords && options.keyword?.trim()
+  const searchSite = !useZtcRecords && !options.sbStommeReview && options.keyword?.trim()
     ? await prisma.site.findUnique({ where: { id: siteId }, select: { organizationId: true } })
     : null;
   const documentRecordIds = searchSite?.organizationId
@@ -3113,13 +3286,25 @@ export async function getSitediaryRecordsBySiteIdForExcel(
   };
 
   try {
-    const records = useZtcRecords
-      ? await trace.measure("recordsQuery", () =>
-          prisma.ztcRecords.findMany(query),
-        )
-      : await trace.measure("recordsQuery", () =>
-          prisma.sitediaryrecords.findMany(query),
-        );
+    const sbStommeAccess = !useZtcRecords && options.sbStommeReview
+      ? await requireSbStommeDiaryAccess(prisma, siteId, (await requireUser()).id, trace)
+      : null;
+    const onlyDeviations = sbStommeAccess && compactFilterValue(options.workFilter) === deviationDiaryLabel;
+    const deviationWhere = sbStommeAccess
+      ? buildDeviationDiaryWhere(siteId, sbStommeAccess.site.organizationId, options)
+      : null;
+    const [records, deviations] = await trace.measure("recordsQuery", () => Promise.all([
+      useZtcRecords
+        ? prisma.ztcRecords.findMany(query)
+        : onlyDeviations ? [] : prisma.sitediaryrecords.findMany({
+          ...query,
+          where: sbStommeAccess ? { ...where, ...diaryRecordVisibility(sbStommeAccess.site.organizationId) } : where,
+        }),
+      deviationWhere ? prisma.sbStommeDeviation.findMany({
+        where: deviationWhere,
+        select: deviationDiarySelect,
+      }) : [],
+    ]));
     const defaultRates =
       useZtcRecords && ztcWorkFilter ? await loadZtcFilterRates(siteId) : [];
     const exportRecords =
@@ -3192,12 +3377,16 @@ export async function getSitediaryRecordsBySiteIdForExcel(
       };
     });
 
+    const exportRows = deviations.length && sbStommeAccess
+      ? [...rows, ...deviations.map(record => mapDeviationDiaryRow(record, sbStommeAccess.canManageTeam))]
+          .sort((a, b) => compareDiaryPageItems(b, a))
+      : rows;
     trace.end({
       status: 200,
-      extra: { returnedCount: rows.length },
+      extra: { returnedCount: exportRows.length },
     });
 
-    return rows;
+    return exportRows;
   } catch (error) {
     trace.fail(error, { status: 500 });
     throw error;

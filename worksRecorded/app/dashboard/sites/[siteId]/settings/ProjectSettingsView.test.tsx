@@ -8,6 +8,7 @@ import {
 	getSbStommeTeam,
 	setSbStommeMember,
 } from "@/server/actions/sbstomme-access";
+import { updateSbStommeDeviationSettings } from "@/server/actions/sbstomme-deviations";
 import { getOrganizationLanguageByUserId } from "@/server/actions/shared-actions";
 import ProjectSettingsPage from "./page";
 
@@ -39,6 +40,9 @@ jest.mock("@/server/actions/sbstomme-access", () => ({
 	getSbStommeTeam: jest.fn(),
 	setSbStommeMember: jest.fn(),
 	setSbStommeWorkerLanguage: jest.fn(),
+}));
+jest.mock("@/server/actions/sbstomme-deviations", () => ({
+	updateSbStommeDeviationSettings: jest.fn(),
 }));
 jest.mock("@/components/dashboard/DashboardSettingsLink", () => ({
 	DashboardSettingsLink: () => null,
@@ -98,6 +102,56 @@ beforeEach(() => {
 		.mockResolvedValue({ name: "MyOrg project" } as never);
 	jest.mocked(getOrganizationLanguageByUserId).mockResolvedValue("lv");
 });
+
+it.each(["foreman", "project_manager"] as const)(
+	"shows the moved nonconformity report settings only to the project manager (%s)",
+	async (role) => {
+		const siteId = "project-settings";
+		jest.mocked(getWorkspaceAccess).mockResolvedValue(descriptor(siteId, role));
+		jest.mocked(prisma.site.findUnique).mockResolvedValue({
+			name: "MyOrg project",
+			sbStommeDeviationAddress: "Objekts A",
+			sbStommeDeviationCurrency: "SEK",
+		} as never);
+		const actor = { siteId, role, userId: "manager" } as const;
+		jest.mocked(getSbStommeTeam).mockResolvedValue({
+			actor,
+			permissions: projectPermissions(actor),
+			workers: [],
+			users: [],
+		});
+		render(await ProjectSettingsPage({ params: Promise.resolve({ siteId }) }));
+		if (role === "foreman") {
+			expect(
+				screen.queryByRole("heading", { name: "Neatbilstību iestatījumi" }),
+			).not.toBeInTheDocument();
+		} else {
+			expect(
+				await screen.findByRole("heading", {
+					name: "Neatbilstību iestatījumi",
+				}),
+			).toBeVisible();
+			expect(screen.getByLabelText("Projekta adrese")).toHaveValue("Objekts A");
+			fireEvent.change(screen.getByLabelText("Projekta adrese"), {
+				target: { value: "Objekts B" },
+			});
+			fireEvent.change(screen.getByLabelText("Izmaksu valūta"), {
+				target: { value: "EUR" },
+			});
+			fireEvent.click(
+				screen.getByRole("button", { name: "Saglabāt iestatījumus" }),
+			);
+			await waitFor(() =>
+				expect(updateSbStommeDeviationSettings).toHaveBeenCalledTimes(1),
+			);
+			const [project, input] = jest.mocked(updateSbStommeDeviationSettings).mock
+				.calls[0];
+			expect(project).toBe(siteId);
+			expect(input.get("address")).toBe("Objekts B");
+			expect(input.get("currency")).toBe("EUR");
+		}
+	},
+);
 
 it.each([
 	["a", "foreman"],

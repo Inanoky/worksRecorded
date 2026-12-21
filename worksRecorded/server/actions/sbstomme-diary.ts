@@ -19,6 +19,7 @@ import { approvedActor } from "@/flows/sbstomme-construction/access";
 import { requireSbStommeDiaryAccess } from "@/flows/sbstomme-construction/diary-access";
 import { readSbStommeDiary } from "@/flows/sbstomme-construction/diary-data";
 import { appendDiaryEdit } from "@/flows/sbstomme-construction/diary-edit-history";
+import { readSbStommeRecordHistory } from "@/flows/sbstomme-construction/diary-history";
 import {
   type DiaryPosition,
   diaryContentVersion,
@@ -26,6 +27,7 @@ import {
   diaryMetadata,
   diaryRecordScope,
   diaryReviewFields,
+  diaryWorkTimeRange,
   isDiaryApprovalCurrent,
   isSubmittedDiaryWork,
 } from "@/flows/sbstomme-construction/diary-record";
@@ -34,6 +36,7 @@ import {
   getProjectWorkLocations,
   quantityFromPlanPercentage,
 } from "@/flows/sbstomme-construction/work-form";
+import { workerReportMetadata } from "@/flows/sbstomme-construction/work-form-report";
 import {
   fitsWorkQuantityBudget,
   readWorkQuantityReports,
@@ -105,6 +108,24 @@ async function readAuthorizedDiary<
 
 export async function getSbStommeDiary(siteId: string) {
   return readAuthorizedDiary(siteId, "getSbStommeDiary", loadDiarySnapshot);
+}
+
+export async function getSbStommeDiaryHistory(siteId: string, entryId: string) {
+  const trace = createPerfTrace({ route: "getSbStommeDiaryHistory", category: "action", siteId });
+  try {
+    const { id } = await trace.measure("auth", () => requireUser());
+    const history = await prisma.$transaction(async (tx) => {
+      const { site } = await requireSbStommeDiaryAccess(tx, siteId, id, trace);
+      return trace.measure("recordHistory", () =>
+        readSbStommeRecordHistory(tx, siteId, site.organizationId, entryId),
+      );
+    }, { isolationLevel: "RepeatableRead" });
+    trace.end({ status: 200 });
+    return history;
+  } catch (error) {
+    trace.fail(error, { status: 500 });
+    throw error;
+  }
 }
 
 const diaryPollState = z.object({
@@ -490,6 +511,16 @@ export async function saveSbStommeDiaryEntry(
       const savedAt = new Date().toISOString();
       const metadata = {
         ...previous.stored,
+        ...(record &&
+        diaryWorkTimeRange(record) &&
+        input.minutes !== Math.round((record.TimeInvolved ?? 0) * 60)
+          ? {
+              sbStommeWorkForm: {
+                ...workerReportMetadata(record),
+                timeRange: null,
+              },
+            }
+          : {}),
         sbStommeManagement: {
           ownWork: record ? (previous.management?.ownWork ?? false) : true,
           weather: input.weather || null,

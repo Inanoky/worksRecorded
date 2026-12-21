@@ -87,3 +87,42 @@ describe("Forma 2 quantity export", () => {
 		},
 	);
 });
+
+it("exports a separate nonconformities worksheet even before an estimate is imported", async () => {
+	jest.mocked(XLSX.writeFile).mockClear();
+	render(
+		<DefaultConstructionForma2Export
+			siteName="MyOrg"
+			document={null}
+			rows={[]}
+			organizationLanguage="lv"
+			nonconformities={[
+				{
+					id: "ed55c513-a179-4ac8-930e-73b3e853566b",
+					revision: 1,
+					description: "Nepareizi uzstādīti paneļi",
+					quantity: 12.5,
+					unit: "m2",
+					pricing: { kind: "hourly", hours: 3.5, rate: 42 },
+					createdAt: "2026-12-18T10:00:00.000Z",
+					updatedAt: "2026-12-18T10:00:00.000Z",
+					createdBy: "manager",
+					updatedBy: "manager",
+				},
+			]}
+		/>,
+	);
+	fireEvent.click(screen.getByRole("button", { name: "Eksportēt uz Excel" }));
+	await waitFor(() => expect(XLSX.writeFile).toHaveBeenCalledTimes(1));
+	const workbook = jest.mocked(XLSX.writeFile).mock.calls[0][0];
+	expect(workbook.SheetNames).toEqual(["Forma 2", "Neatbilstības"]);
+	const worksheet = workbook.Sheets.Neatbilstības;
+	expect(worksheet.A2.v).toBe("Nepareizi uzstādīti paneļi");
+	expect(worksheet.B2).toMatchObject({ v: 12.5, t: "n" });
+	expect(worksheet.C2.v).toBe("m²");
+	expect(worksheet.E2).toMatchObject({ v: 3.5, t: "n" });
+	expect(worksheet.F2).toMatchObject({ v: 42, t: "n" });
+	expect(worksheet.G2.v).toBe(147);
+	expect(worksheet.G3.v).toBe(147);
+	expect(workbook.Sheets["Forma 2"].N5.v).toBe(0);
+});

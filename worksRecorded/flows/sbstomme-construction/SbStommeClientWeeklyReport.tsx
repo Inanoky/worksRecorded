@@ -27,7 +27,7 @@ import {
 } from "./client-weekly-report";
 
 const sectionLabels: Record<ClientReportSection, string> = {
-	deviations: "Novirzes",
+	deviations: "Neatbilstības",
 	additionalWorks: "Papildu darbi",
 	delays: "Kavējumi",
 	defects: "Brāķēti elementi",

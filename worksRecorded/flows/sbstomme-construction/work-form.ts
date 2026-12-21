@@ -7,6 +7,7 @@ import {
   normalizeDefaultConstructionForma2State,
 } from "@/flows/default-construction/lib/forma2-analytics";
 import { normalizeForma2QuantityUnit } from "@/flows/default-construction/lib/forma2-quantities";
+import { diaryWorkTimeRange, parseWorkTime } from "./diary-record";
 import {
   type WorkerLanguage,
   workerLocale,
@@ -41,6 +42,9 @@ const workLabels = {
   work: "workLabel",
   location: "locationLabel",
   duration: "durationLabel",
+  startTime: "startTimeLabel",
+  endTime: "endTimeLabel",
+  timeHint: "timeHint",
   hours: "hoursLabel",
   hoursHint: "hoursHint",
   minutes: "minutesLabel",
@@ -293,6 +297,9 @@ const quantityInput = z
 const commentsInput = z.string().trim().max(4000);
 const reportSchema = z.object({
   work_date: workDate,
+  time_input: z.literal("range").optional(),
+  start_time: z.unknown(),
+  end_time: z.unknown(),
   duration_choice: z.string().nullish(),
   hours: z.unknown(),
   minutes: z.unknown(),
@@ -313,6 +320,8 @@ export function workFormData(catalog: WorkFormCatalog, input?: unknown) {
   const { language } = catalog;
   const values = asRecord(input);
   const comments = commentsInput.safeParse(values.comments).data;
+  const startTime = z.string().max(5).safeParse(values.start_time).data;
+  const endTime = z.string().max(5).safeParse(values.end_time).data;
   const work = catalog.work.find(({ option }) => option.id === values.work);
   const location = catalog.locations.find(
     ({ option }) => option.id === values.location,
@@ -381,6 +390,8 @@ export function workFormData(catalog: WorkFormCatalog, input?: unknown) {
       hours,
       minutes,
       ...(comments ? { comments } : {}),
+      ...(startTime ? { start_time: startTime } : {}),
+      ...(endTime ? { end_time: endTime } : {}),
       ...(work ? { work: work.option.id } : {}),
       ...(location ? { location: location.option.id } : {}),
       ...(duration ? { duration_choice: duration } : {}),
@@ -423,7 +434,31 @@ export function checkWorkForm(
     };
   }
   const report = parsed.data;
-  const durationMinutes = reportMinutes(report);
+  const usesTimeRange =
+    report.time_input === "range" ||
+    report.start_time !== undefined ||
+    report.end_time !== undefined;
+  const start = parseWorkTime(report.start_time);
+  const end = parseWorkTime(report.end_time);
+  if (usesTimeRange && (!start || !end)) {
+    return {
+      error: workerText(language, "wrongTimeRange"),
+      fieldErrors: {
+        ...(!start
+          ? { start_time: workerText(language, "wrongStartTime") }
+          : {}),
+        ...(!end
+          ? { end_time: workerText(language, "wrongEndTime") }
+          : {}),
+      },
+    };
+  }
+  if (start && end && end.minutes <= start.minutes) {
+    const error = workerText(language, "endBeforeStart");
+    return { error, fieldErrors: { end_time: error } };
+  }
+  const durationMinutes =
+    start && end ? end.minutes - start.minutes : reportMinutes(report);
   if (
     durationMinutes === null ||
     durationMinutes < 1 ||
@@ -433,6 +468,13 @@ export function checkWorkForm(
       error: workerText(language, "wrongDuration"),
     };
   }
+  const timeRange =
+    start && end
+      ? { start: start.value, end: end.value }
+      : previous &&
+          Math.round((previous.TimeInvolved ?? 0) * 60) === durationMinutes
+        ? diaryWorkTimeRange(previous)
+        : null;
   const work = catalog.work.find(({ option }) => option.id === report.work);
   const location = catalog.locations.find(
     ({ option }) => option.id === report.location,
@@ -531,6 +573,7 @@ export function checkWorkForm(
       location: location.name,
       date: report.work_date,
       minutes: durationMinutes,
+      ...(timeRange ? { timeRange } : {}),
       quantity,
       quantityKind: report.quantity_kind,
       ...(percent ? { percentage: amount.data } : {}),
@@ -540,7 +583,11 @@ export function checkWorkForm(
     },
     preview: {
       project: catalog.project,
-      date_and_time: `${report.work_date} · ${durationLabel(language, durationMinutes)}`,
+      date_and_time: [
+        report.work_date,
+        ...(timeRange ? [`${timeRange.start}–${timeRange.end}`] : []),
+        durationLabel(language, durationMinutes),
+      ].join(" · "),
       work_and_quantity: `${work.label}\n${formattedQuantity}${formattedPercentage}`,
       location: location.name,
       photos: workerText(language, "chosenPhotos", { count: photoCount }),

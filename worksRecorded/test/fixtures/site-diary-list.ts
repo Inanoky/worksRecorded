@@ -5,6 +5,7 @@ export const mockGetConfig = jest.fn();
 export const mockFilledDays = jest.fn();
 export const mockPage = jest.fn();
 export const mockMedia = jest.fn();
+export const mockExcelRecords = jest.fn();
 export const mockConstructionDiary = jest.fn();
 export const mockConstructionFilterOptions = jest.fn();
 
@@ -13,6 +14,7 @@ jest.mock("@/server/actions/site-diary-actions", () => ({
   getConfig: (...args: unknown[]) => mockGetConfig(...args),
   getSiteDiaryRecordsPage: (...args: unknown[]) => mockPage(...args),
   getSiteDiaryMediaOnlyDays: (...args: unknown[]) => mockMedia(...args),
+  getSitediaryRecordsBySiteIdForExcel: (...args: unknown[]) => mockExcelRecords(...args),
   getConstructionDiarySnapshot: (...args: unknown[]) => mockConstructionDiary(...args),
   getConstructionDiaryFilterOptions: (...args: unknown[]) => mockConstructionFilterOptions(...args),
 }));

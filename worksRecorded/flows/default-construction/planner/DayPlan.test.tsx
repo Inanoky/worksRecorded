@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import {
+	MobilePlan,
 	PlanColumnCell,
 	PlanColumnHead,
 	PlanOnlyRow,
@@ -34,6 +35,38 @@ const fields = [
 ];
 
 describe("plan table alignment", () => {
+	it("keeps plan-only rows aligned when the source column is hidden", () => {
+		const { container } = render(
+			<table>
+				<PlanTableColumns fields={fields} bisEnabled={false} showSource={false} />
+				<tbody>
+					<PlanOnlyRow row={row} fields={fields} bisEnabled={false} showSource={false} />
+				</tbody>
+			</table>,
+		);
+		expect(container.querySelectorAll("col")).toHaveLength(fields.length + 6);
+		expect(container.querySelectorAll("td")).toHaveLength(fields.length + 6);
+	});
+
+	it("uses the supplied quantity label for the planned and actual amounts", () => {
+		render(
+			<>
+				<table>
+					<thead>
+						<tr>
+							<PlanColumnHead field="Amounts" quantityLabel="Apjoms" />
+						</tr>
+					</thead>
+				</table>
+				<MobilePlan row={row} actualQuantity={12} unit="m2" quantityLabel="Apjoms" workLabel="Darba veids" />
+			</>,
+		);
+		expect(screen.getByRole("columnheader", { name: "Apjoms (plāns)" })).toBeVisible();
+		expect(screen.getByText("Apjoms (plāns): 35 m2")).toBeVisible();
+		expect(screen.getByText("Apjoms: 12 m2")).toBeVisible();
+		expect(screen.getByText("Darba veids")).toBeVisible();
+	});
+
 	it.each([false, true])(
 		"fits diary columns into 100%% width with showPlan=%s",
 		(showPlan) => {

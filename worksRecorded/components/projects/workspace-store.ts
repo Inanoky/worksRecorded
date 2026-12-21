@@ -189,7 +189,6 @@ export function createWorkspaceStore(
 						href === `${base}siteDiary` ||
 						href === `${base}analytics` ||
 						path === `${base}reports` ||
-						path === `${base}deviations` ||
 						path === `${base}inspections`
 					);
 				}

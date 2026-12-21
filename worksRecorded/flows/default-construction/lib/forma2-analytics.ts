@@ -631,7 +631,7 @@ export function normalizeDefaultConstructionForma2State(
 }
 
 export function resolveForma2PositionId(
-	source: Forma2ActualSource,
+	source: Pick<Forma2ActualSource, "type" | "selectedPositionId">,
 	allocation: Forma2Allocation | undefined,
 	positionsById: ReadonlyMap<string, Forma2Position>,
 ) {

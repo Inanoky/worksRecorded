@@ -227,6 +227,7 @@ function renderWorkForm(
   entry: WorkerReport | null,
   input?: unknown,
   errorText?: string,
+  fieldErrors: Record<string, string> = {},
 ) {
   const savedPhotos = entry?.Photos.length ?? 0;
   const { language } = catalog;
@@ -240,6 +241,7 @@ function renderWorkForm(
         : workerText(language, "formTitle"),
       saved_photos: workerText(language, "savedPhotos", { count: savedPhotos }),
       show_saved_photos: savedPhotos > 0,
+      field_errors: fieldErrors,
       ...formFeedback(errorText),
     },
   };
@@ -262,6 +264,13 @@ function review(
         diaryChanges(entry, {
           ...entry,
           ...submittedFields(checked.submission),
+          evalMetadata: {
+            ...diaryMetadata(entry).stored,
+            sbStommeWorkForm: {
+              ...workerReportMetadata(entry),
+              timeRange: checked.submission.timeRange ?? null,
+            },
+          },
           photoCount: entry.Photos.length + checked.submission.photos.length,
         }),
       )
@@ -377,6 +386,7 @@ async function persistWorkReport(
   const formMetadata = {
     ...position,
     quantityKind: submission.quantityKind,
+    ...(submission.timeRange ? { timeRange: submission.timeRange } : {}),
     ...(submission.percentage === undefined
       ? {}
       : {
@@ -418,8 +428,32 @@ async function persistWorkReport(
   const { management, stored } = diaryMetadata(entry);
   const rawManagement = stored.sbStommeManagement;
   const photos = [...entry.Photos, ...photoUrls];
-  const changes = diaryChanges(entry, { ...entry, ...fields, Photos: photos });
+  const updatedFormMetadata = {
+    ...workerReportMetadata(entry),
+    ...formMetadata,
+    percentage: formMetadata.percentage ?? null,
+    timeRange: submission.timeRange ?? null,
+  };
+  const changes = diaryChanges(entry, {
+    ...entry,
+    ...fields,
+    Photos: photos,
+    evalMetadata: { ...stored, sbStommeWorkForm: updatedFormMetadata },
+  });
   const savedAt = now.toISOString();
+  const history = readDiaryEditHistory(entry);
+  if (changes.length) {
+    const worker = await tx.workers.findFirst({
+      where: { id: key.workerId, organizationId: key.organizationId },
+      select: { name: true, surname: true },
+    });
+    const name = [worker?.name, worker?.surname].filter(Boolean).join(" ").trim();
+    history.push({
+      at: savedAt,
+      actor: { kind: "worker", id: key.workerId, ...(name ? { name } : {}) },
+      changes,
+    });
+  }
   if (
     entry.Date?.getTime() !== fields.Date.getTime() ||
     entry.Location !== submission.location
@@ -446,27 +480,14 @@ async function persistWorkReport(
           ? { sbStommeManagement: { ...rawManagement, position } }
           : {}),
         sbStommeWorkForm: {
-          ...workerReportMetadata(entry),
-          ...formMetadata,
-          percentage: formMetadata.percentage ?? null,
+          ...updatedFormMetadata,
           lastEdit: {
             nonce: session.nonce,
             savedAt,
             changed: changes.length > 0,
           },
         },
-        ...(changes.length
-          ? {
-              sbStommeEditHistory: [
-                ...readDiaryEditHistory(entry),
-                {
-                  at: savedAt,
-                  actor: { kind: "worker", id: key.workerId },
-                  changes,
-                },
-              ],
-            }
-          : {}),
+        ...(history.length ? { sbStommeEditHistory: history } : {}),
       },
       ...(uploaded.length
         ? {
@@ -728,6 +749,7 @@ async function exchangeWorkForm(payload: FlowPayload) {
             state.entry,
             payload.data,
             result.error,
+            result.fieldErrors,
           );
         }
         const confirmedFlowToken = session.projectToken ?? flowToken;

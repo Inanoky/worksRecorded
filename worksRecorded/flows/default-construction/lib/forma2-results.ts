@@ -1,3 +1,4 @@
+import type { SbStommeForma2Nonconformity } from "@/flows/sbstomme-construction/forma2-nonconformities";
 import {
 	buildForma2ActCoverage,
 	type Forma2ActAssignment,
@@ -24,6 +25,7 @@ export type Forma2ResultsInput = {
 		  })
 		| null;
 	clientCosts: Forma2ClientCosts;
+	nonconformities?: SbStommeForma2Nonconformity[];
 	isDemo?: boolean;
 	demoCosts?: Record<string, unknown>;
 	quantitySource?: "drawing";
@@ -116,6 +118,9 @@ export function calculateForma2Results(input: Forma2ResultsInput) {
 				? applyForma2DemoCosts(view.resultRows, input.demoCosts)
 				: view.resultRows,
 			clientCosts: input.clientCosts,
+			...(input.nonconformities
+				? { nonconformities: input.nonconformities }
+				: {}),
 			...(input.isDemo ? { isDemo: true } : {}),
 			...(input.quantitySource ? { quantitySource: input.quantitySource } : {}),
 			...(coverage

@@ -20,7 +20,9 @@ export function SbStommeLoading({
   const label = isDiary ? "Ielādē darbu žurnālu" : "Ielādē Forma 2";
   const content = (
     <div className="space-y-4" data-sbstomme-loading={view}>
-      <output className="sr-only">{label}</output>
+      <output className="sr-only" aria-label={label}>
+        {label}
+      </output>
       <div aria-hidden="true" className="space-y-4 motion-safe:animate-pulse">
         <div className="flex gap-2">
           <div className="h-9 w-28 rounded-md border bg-muted/40" />

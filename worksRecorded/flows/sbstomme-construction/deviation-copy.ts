@@ -1,9 +1,10 @@
 import type { WorkerLanguage } from "./whatsapp-language";
 
 export const deviationTimeZone = "Europe/Stockholm";
+export const deviationDiaryLabel = "Neatbilstības";
 
 const copy = {
-	title: ["Novirzes ziņojums", "Deviation report", "Отчёт об отклонении"],
+	title: [deviationDiaryLabel, "Nonconformity report", "Несоответствия"],
 	invite: [
 		"Apraksti, kas notika un kā to varētu novērst.",
 		"Describe what happened and how it could be fixed.",
@@ -32,8 +33,8 @@ const copy = {
 	openStatus: ["Atvērts", "Open", "Открыт"],
 	close: ["Atgriezties čatā", "Return to chat", "Вернуться в чат"],
 	unavailable: [
-		"Atver jaunu novirzes ziņojumu no WhatsApp izvēlnes.",
-		"Open a new deviation report from the WhatsApp menu.",
+		"Atver jaunu neatbilstības ziņojumu no WhatsApp izvēlnes.",
+		"Open a new nonconformity report from the WhatsApp menu.",
 		"Откройте новый отчёт в меню WhatsApp.",
 	],
 	invalid: [
@@ -57,4 +58,12 @@ export function deviationText(
 
 export function deviationNumber(number: number) {
 	return `N-${String(number).padStart(4, "0")}`;
+}
+
+export function parseDeviationNumber(value: string) {
+	const match = /^N-(\d{1,10})$/i.exec(value.trim());
+	const number = Number(match?.[1]);
+	return Number.isInteger(number) && number > 0 && number <= 2_147_483_647
+		? number
+		: null;
 }

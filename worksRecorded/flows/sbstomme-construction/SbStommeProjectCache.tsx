@@ -11,7 +11,6 @@ import {
 import type { getDefaultConstructionForma2Results } from "@/flows/default-construction/backend/forma2-analytics-actions";
 import { FORMA2_CHANGED } from "@/flows/default-construction/frontend/forma2-client-refresh";
 import { DIARY_RECORD_UPDATED } from "@/flows/default-construction/lib/diary-record-updated-event";
-import type { getSbStommeDeviationPage } from "@/server/actions/sbstomme-deviations";
 import type { getSbStommeDiary } from "@/server/actions/sbstomme-diary";
 import type { getSbStommeInspectionPage } from "@/server/actions/sbstomme-inspections";
 import type { ReportPerson } from "./internal-report-query";
@@ -26,6 +25,7 @@ export type SbStommeForma2Payload = {
   organizationLanguage: string;
   readOnly: boolean;
   canDeleteImport: boolean;
+  canManageNonconformities: boolean;
 };
 
 function createProjectCache<T>(limit = projectLimit) {
@@ -134,9 +134,6 @@ function createProjectCaches() {
     diary: createProjectCache<Awaited<ReturnType<typeof getSbStommeDiary>>>(),
     forma2: createProjectCache<SbStommeForma2Payload>(),
     reportPeople: createProjectCache<ReportPerson[]>(),
-    deviations: createProjectCache<
-      Awaited<ReturnType<typeof getSbStommeDeviationPage>>
-    >(projectLimit * 5),
     inspections: createProjectCache<
       Awaited<ReturnType<typeof getSbStommeInspectionPage>>
     >(projectLimit * 5),

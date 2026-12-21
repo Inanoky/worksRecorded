@@ -62,6 +62,7 @@ it("reuses the project grant and passes its organization into the scoped result 
     organizationLanguage: "lv",
     readOnly: true,
     canDeleteImport: false,
+    canManageNonconformities: true,
   });
   expect(getWorkspaceRouteContext).toHaveBeenCalledWith("pilot");
   expect(requireForma2FlowAccess).not.toHaveBeenCalled();
@@ -101,6 +102,7 @@ it.each([
     await expect(response.json()).resolves.toMatchObject({
       readOnly,
       canDeleteImport: !readOnly,
+      canManageNonconformities: sbStommeRole === "project_manager",
     });
     expect(readAuthorizedForma2Results).toHaveBeenCalledWith(
       "pilot",

@@ -157,6 +157,33 @@ const translations = {
   workLabel: ["Paveiktais darbs", "Completed work", "Выполненная работа"],
   locationLabel: ["Darba vieta", "Work location", "Место работы"],
   durationLabel: ["Darba ilgums", "Time spent", "Время работы"],
+  startTimeLabel: ["Sākuma laiks *", "Start time *", "Начало работы *"],
+  endTimeLabel: ["Beigu laiks *", "End time *", "Конец работы *"],
+  timeHint: [
+    "Formāts HH:MM, piem. 07:30.",
+    "Use HH:MM, e.g. 07:30.",
+    "Формат ЧЧ:ММ, напр. 07:30.",
+  ],
+  wrongTimeRange: [
+    "Ievadiet darba sākuma un beigu laiku formātā HH:MM.",
+    "Enter the start and end times in HH:MM format.",
+    "Укажите время начала и окончания в формате ЧЧ:ММ.",
+  ],
+  wrongStartTime: [
+    "Ievadiet derīgu sākuma laiku.",
+    "Enter a valid start time.",
+    "Укажите верное время начала.",
+  ],
+  wrongEndTime: [
+    "Ievadiet derīgu beigu laiku.",
+    "Enter a valid end time.",
+    "Укажите верное время окончания.",
+  ],
+  endBeforeStart: [
+    "Beigu laikam jābūt vēlākam par sākuma laiku.",
+    "End time must be later than start time.",
+    "Время окончания должно быть позже времени начала.",
+  ],
   customDuration: ["Cits ilgums", "Custom duration", "Другое время"],
   hoursLabel: ["Stundas", "Hours", "Часы"],
   hoursHint: [
@@ -215,7 +242,7 @@ const translations = {
     "Лимит объёма достигнут. Для общей работы укажите тот же объём.",
   ],
   photosLabel: ["Darba fotoattēli", "Work photos", "Фото работы"],
-  commentsLabel: ["Komentāri", "Comments", "Комментарии"],
+  commentsLabel: ["Komentārs", "Comment", "Комментарий"],
   savedPhotos: [
     "Jau pievienotie fotoattēli ({count})",
     "Previously added photos ({count})",
@@ -361,10 +388,21 @@ const translations = {
   changeWork: ["Darbs", "Work", "Работа"],
   changeLocation: ["Vieta", "Location", "Место"],
   changeDuration: ["Ilgums", "Duration", "Время"],
+  changeTimeRange: ["Darba laiks", "Work time", "Время работы"],
   changeQuantity: ["Apjoms", "Quantity", "Объём"],
+  changeUnit: ["Mērvienība", "Unit", "Единица измерения"],
+  changeWorkers: ["Darbinieku skaits", "Number of workers", "Количество работников"],
   changePhotos: ["Fotoattēli", "Photos", "Фото"],
   changeComments: ["Piezīmes", "Notes", "Примечания"],
   changeWeather: ["Laikapstākļi", "Weather", "Погода"],
+  changeDateCustom1: ["Papildu datums 1", "Additional date 1", "Дополнительная дата 1"],
+  changeDateCustom2: ["Papildu datums 2", "Additional date 2", "Дополнительная дата 2"],
+  changeLocationCustom1: ["Papildu lokācija 1", "Additional location 1", "Дополнительное место 1"],
+  changeLocationCustom2: ["Papildu lokācija 2", "Additional location 2", "Дополнительное место 2"],
+  changeWorkCustom1: ["Papildu darba lauks 1", "Additional work field 1", "Дополнительное поле работы 1"],
+  changeWorkCustom2: ["Papildu darba lauks 2", "Additional work field 2", "Дополнительное поле работы 2"],
+  changeCommentsCustom1: ["Papildu komentāri 1", "Additional comments 1", "Дополнительные комментарии 1"],
+  changeCommentsCustom2: ["Papildu komentāri 2", "Additional comments 2", "Дополнительные комментарии 2"],
 } as const satisfies Record<string, readonly [string, string, string]>;
 
 const languageIndex: Record<WorkerLanguage, number> = { lv: 0, en: 1, ru: 2 };

@@ -19,6 +19,10 @@ const managementSchema = z.object({
   position: positionSchema.nullable().optional(),
 });
 
+const workTimeMetadataSchema = z.object({
+  timeRange: z.object({ start: z.string(), end: z.string() }).nullish(),
+});
+
 export type DiaryPosition = z.infer<typeof positionSchema>;
 
 export type DiaryReviewMetadata = { evalMetadata?: Prisma.JsonValue };
@@ -92,10 +96,39 @@ export function diaryMetadata(record: DiaryReviewMetadata) {
   };
 }
 
+export function parseWorkTime(value: unknown) {
+  if (typeof value !== "string") return null;
+  const time = value.trim();
+  if (!/^(?:[01]?[0-9]|2[0-3]):[0-5][0-9]$/.test(time)) return null;
+  const [hours, minutes] = time.split(":").map(Number);
+  return { value: time.padStart(5, "0"), minutes: hours * 60 + minutes };
+}
+
+export function diaryWorkTimeRange(
+  record: DiaryReviewMetadata & { TimeInvolved: number | null },
+) {
+  const { sbStommeWorkForm } = diaryMetadata(record).stored;
+  if (!sbStommeWorkForm) return null;
+  const range = workTimeMetadataSchema.safeParse(sbStommeWorkForm).data?.timeRange;
+  const start = parseWorkTime(range?.start);
+  const end = parseWorkTime(range?.end);
+  if (
+    !start ||
+    !end ||
+    end.minutes <= start.minutes ||
+    record.TimeInvolved === null ||
+    end.minutes - start.minutes !== Math.round(record.TimeInvolved * 60)
+  ) {
+    return null;
+  }
+  return { start: start.value, end: end.value };
+}
+
 export function diaryContentVersion(record: ReviewContent) {
   const { management, form } = diaryMetadata(record);
   const position =
     management?.position === undefined ? form : management.position;
+  const timeRange = diaryWorkTimeRange(record);
   return createHash("sha256")
     .update(
       JSON.stringify([
@@ -116,6 +149,7 @@ export function diaryContentVersion(record: ReviewContent) {
         management?.weather ?? null,
         position?.documentId ?? null,
         position?.positionId ?? null,
+        ...(timeRange ? [timeRange.start, timeRange.end] : []),
       ]),
     )
     .digest("hex");

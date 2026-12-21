@@ -1,23 +1,16 @@
+import { redirect } from "next/navigation";
 import { requireSbStommeDeviationWorkspace } from "@/flows/sbstomme-construction/deviation-register";
-import { SbStommeDeviations } from "@/flows/sbstomme-construction/SbStommeDeviations";
-import { SbStommeRegisterWorkspaceFallback } from "@/flows/sbstomme-construction/SbStommeRegisterLayout";
+import { deviationQuery } from "@/flows/sbstomme-construction/register-query";
 
 export default async function SbStommeDeviationsPage({
-  params,
+	params,
+	searchParams,
 }: {
-  params: Promise<{ siteId: string }>;
-  searchParams: Promise<{ status?: string; page?: string }>;
+	params: Promise<{ siteId: string }>;
+	searchParams: Promise<{ status?: string; page?: string }>;
 }) {
-  const { siteId } = await params;
-  const workspace = await requireSbStommeDeviationWorkspace(siteId);
-  const props = {
-    siteId,
-    role: workspace.sbStommeRole,
-    projectName: workspace.name,
-  };
-  return (
-    <SbStommeRegisterWorkspaceFallback {...props} view="deviations">
-      <SbStommeDeviations {...props} />
-    </SbStommeRegisterWorkspaceFallback>
-  );
+	const { siteId } = await params;
+	await requireSbStommeDeviationWorkspace(siteId);
+	const { status } = deviationQuery(await searchParams);
+	redirect(`/dashboard/sites/${siteId}/dashboard?neatbilstibas=${status}`);
 }

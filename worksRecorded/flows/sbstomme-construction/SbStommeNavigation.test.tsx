@@ -3,7 +3,6 @@ import {
   fireEvent,
   render,
   screen,
-  waitFor,
 } from "@testing-library/react";
 import { RouterContext } from "next/dist/shared/lib/router-context.shared-runtime";
 import type { NextRouter } from "next/router";
@@ -22,10 +21,6 @@ import { ProjectProvider } from "@/components/providers/ProjectProvider";
 import { readReportPeople } from "@/flows/sbstomme-construction/internal-report-data";
 import type { ReportPerson } from "@/flows/sbstomme-construction/internal-report-query";
 import { getProjectNavigationRuntimeForSite } from "@/lib/production-flow/runtime-server";
-import {
-  getSbStommeDeviationPage,
-  getSbStommeDeviationRevision,
-} from "@/server/actions/sbstomme-deviations";
 import { getSbStommeDiary } from "@/server/actions/sbstomme-diary";
 import { getSbStommeInspectionPage } from "@/server/actions/sbstomme-inspections";
 import { SbStommeProjectCacheProvider } from "./SbStommeProjectCache";
@@ -87,16 +82,18 @@ jest.mock("@/components/sitediary/SiteDiaryList", () => ({
     showRecordIds,
     sbStommeReview,
     sbStommeRole,
+    initialDeviationStatus,
   }: {
     siteId: string;
     showRecordIds: boolean;
     sbStommeReview?: boolean;
     sbStommeRole?: WorkspaceDescriptor["sbStommeRole"];
+    initialDeviationStatus?: string;
   }) {
     const [filtered, setFiltered] = useState(false);
     return (
       <>
-        <h1 data-manager-role={sbStommeRole}>Standarta žurnāls {siteId}</h1>
+        <h1 data-manager-role={sbStommeRole} data-deviation-status={initialDeviationStatus}>Standarta žurnāls {siteId}</h1>
         <button
           type="button"
           aria-pressed={filtered}
@@ -134,12 +131,6 @@ jest.mock("@/server/onboarding/send-first-project-welcome-template", () => ({
 jest.mock("@/server/actions/sbstomme-diary", () => ({
   getSbStommeDiary: jest.fn(),
 }));
-jest.mock("@/server/actions/sbstomme-deviations", () => ({
-  getSbStommeDeviationPage: jest.fn(),
-  getSbStommeDeviationRevision: jest.fn(),
-  resolveSbStommeDeviation: jest.fn(),
-  updateSbStommeDeviationSettings: jest.fn(),
-}));
 jest.mock("@/server/actions/sbstomme-inspections", () => ({
   getSbStommeInspectionPage: jest.fn(),
   reviewSbStommeInspection: jest.fn(),
@@ -169,6 +160,9 @@ jest.mock("@/flows/default-construction/visual/VisualProjectView", () => ({
 }));
 jest.mock("./SbStommeAccess", () => ({ SbStommeAccess: () => null }));
 jest.mock("./SbStommeDiaryEditor", () => ({ SbStommeDiaryEditor: () => null }));
+jest.mock("@/server/actions/sbstomme-forma2-nonconformities", () => ({
+  saveSbStommeForma2Nonconformity: jest.fn(),
+}));
 jest.mock("@/flows/default-construction/frontend/DefaultConstructionForma2ContractEditor", () => ({
   DefaultConstructionForma2ContractEditor: () => null,
 }));
@@ -226,6 +220,11 @@ it("keeps the team link hidden for read-only access to the project diary", async
     screen.queryByRole("link", { name: "Komanda" }),
   ).not.toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Standarta žurnāls read-only" })).not.toHaveAttribute("data-manager-role");
+});
+
+it("opens the nonconformity filter in the retained diary from a legacy link", async () => {
+  render(await ProjectDashboard({ params: Promise.resolve({ siteId: "a" }), searchParams: Promise.resolve({ neatbilstibas: "open" }) }));
+  expect(screen.getByRole("heading", { name: "Standarta žurnāls a" })).toHaveAttribute("data-deviation-status", "open");
 });
 
 function Navigator({
@@ -375,21 +374,15 @@ it("opens and retains the standard diary as the main view and keeps the SB Stomm
   }
 });
 
-it("switches to the report and register shells immediately and restores loaded data without another route request", async () => {
+it("switches to the report and inspection shells immediately and restores loaded data without another route request", async () => {
   const requests: string[] = [];
   const people = Promise.withResolvers<ReportPerson[]>();
   jest.mocked(readReportPeople).mockReturnValueOnce(people.promise);
-  const deviations =
-    Promise.withResolvers<
-      Awaited<ReturnType<typeof getSbStommeDeviationPage>>
-    >();
   const inspections =
     Promise.withResolvers<
       Awaited<ReturnType<typeof getSbStommeInspectionPage>>
     >();
-  jest.mocked(getSbStommeDeviationPage).mockReturnValueOnce(deviations.promise);
   jest.mocked(getSbStommeInspectionPage).mockReturnValue(inspections.promise);
-  jest.mocked(getSbStommeDeviationRevision).mockResolvedValue("1:0:1");
   const dashboards = new Map<string, ReactNode>([
     ["a", await ProjectDashboard({ params: Promise.resolve({ siteId: "a" }) })],
   ]);
@@ -415,6 +408,8 @@ it("switches to the report and register shells immediately and restores loaded d
     );
     fireEvent.click(screen.getByRole("button", { name: "Atvērt A" }));
     await screen.findByRole("heading", { name: "Standarta žurnāls a" });
+    expect(screen.queryByRole("link", { name: "Novirzes" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Neatbilstības" })).not.toBeInTheDocument();
     const clickLink = (name: string) => {
       act(() => {
         fireEvent.click(screen.getByRole("link", { name }));
@@ -437,40 +432,6 @@ it("switches to the report and register shells immediately and restores loaded d
     expect(
       await screen.findByRole("checkbox", { name: "Anna Testa" }),
     ).toBeChecked();
-
-    clickLink("Novirzes");
-    expect(screen.getByRole("heading", { name: "Novirzes" })).toBeVisible();
-    expect(screen.getByRole("link", { name: "Atvērtas" })).toBeVisible();
-    expect(
-      screen.getByRole("status", { name: "Ielādē novirzes…" }),
-    ).toBeVisible();
-    await act(async () =>
-      deviations.resolve({
-        projectName: "MyOrg A",
-        role: "project_manager",
-        count: 1,
-        page: 1,
-        lastPage: 1,
-        revision: "1:0:1",
-        site: null,
-        reports: [
-          {
-            id: "dev",
-            number: 1,
-            createdAt: new Date(),
-            description: "Bojāts panelis",
-            reportedBy: "Jānis",
-            proposedFix: "Labot",
-            projectAddress: null,
-            estimatedCost: null,
-            currency: "SEK",
-            resolvedAt: null,
-            photos: [],
-          },
-        ],
-      }),
-    );
-    expect(await screen.findAllByText("Bojāts panelis")).not.toHaveLength(0);
 
     clickLink("Pieņemšanas kontrole");
     expect(
@@ -495,15 +456,9 @@ it("switches to the report and register shells immediately and restores loaded d
       await screen.findByText("Šajā nedēļā nav atbilstošu pārbaužu."),
     ).toBeVisible();
 
-    clickLink("Novirzes");
-    expect(screen.getByText("Kopā 1")).toBeVisible();
-    expect(
-      screen.queryByRole("status", { name: "Ielādē novirzes…" }),
-    ).not.toBeInTheDocument();
-    await waitFor(() =>
-      expect(getSbStommeDeviationRevision).toHaveBeenCalledWith("a"),
-    );
-    expect(getSbStommeDeviationPage).toHaveBeenCalledTimes(1);
+    clickLink("Atskaites");
+    expect(screen.getByRole("checkbox", { name: "Anna Testa" })).toBeChecked();
+    expect(readReportPeople).toHaveBeenCalledTimes(1);
     clickLink("Pieņemšanas kontrole");
     expect(
       screen.getByText("Šajā nedēļā nav atbilstošu pārbaužu."),

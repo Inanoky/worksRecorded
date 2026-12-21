@@ -140,7 +140,7 @@ export function useDashboardNavigation({
 				showVisual,
 				showFimaActs,
 				showSbStommeOwner,
-				showSbStommeDeviations: isSbStommeProject,
+				showSbStommeInspections: isSbStommeProject,
 				showSbStommeReports: isSbStommeProject,
 			}),
 		[

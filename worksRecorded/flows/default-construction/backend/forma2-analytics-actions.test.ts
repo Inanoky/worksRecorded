@@ -1,3 +1,7 @@
+import {
+	SB_STOMME_FORMA2_NONCONFORMITIES_KEY,
+	type SbStommeForma2Nonconformity,
+} from "@/flows/sbstomme-construction/forma2-nonconformities";
 import { getSbStommeOwnerAccess } from "@/flows/sbstomme-construction/owner-access";
 import {
 	buildWorkFormCatalog,
@@ -95,6 +99,18 @@ const position: Forma2Position = {
 	plannedTotalCost: 100,
 };
 const originalStructuredClone = globalThis.structuredClone;
+const nonconformity: SbStommeForma2Nonconformity = {
+	id: "ed55c513-a179-4ac8-930e-73b3e853566b",
+	revision: 1,
+	description: "Nepareizi piestiprināts panelis",
+	quantity: 2,
+	unit: "gab",
+	pricing: { kind: "fixed", amount: 125 },
+	createdAt: "2026-12-18T10:00:00.000Z",
+	updatedAt: "2026-12-18T10:00:00.000Z",
+	createdBy: "manager",
+	updatedBy: "manager",
+};
 
 describe("Forma 2 diary quantity loaders", () => {
 	beforeAll(() => {
@@ -174,6 +190,33 @@ describe("Forma 2 diary quantity loaders", () => {
 		expect(requireUser).not.toHaveBeenCalled();
 		expect(orgCheck).not.toHaveBeenCalled();
 		expect(resolveFlowModuleKeyForRuntime).not.toHaveBeenCalled();
+	});
+
+	it("returns project nonconformities even without an import and keeps them out of unrelated construction results", async () => {
+		jest.mocked(prisma.analytics.findUnique).mockResolvedValue({
+			currentWeekProgress: {
+				[SB_STOMME_FORMA2_NONCONFORMITIES_KEY]: [nonconformity],
+			},
+		} as never);
+		const trace = { measure: jest.fn(async (_phase, task) => task()) };
+		const access = { siteName: "MyOrg", siteDiaryRecordsMap: {} };
+		const sbStomme = await readAuthorizedForma2Results(
+			"site",
+			{ ...access, sbStommeOrganizationId: "myorg" },
+			trace,
+		);
+		expect(sbStomme).toMatchObject({
+			document: null,
+			resultRows: [],
+			nonconformities: [nonconformity],
+		});
+		const ordinary = await readAuthorizedForma2Results(
+			"other-site",
+			access,
+			trace,
+		);
+		expect(ordinary).not.toHaveProperty("nonconformities");
+		expect(prisma.sitediaryrecords.findMany).not.toHaveBeenCalled();
 	});
 
 	it("reads an Owner's report with organization-scoped SB Stomme diary data", async () => {
@@ -272,6 +315,23 @@ describe("Forma 2 diary quantity loaders", () => {
 	});
 
 	it("keeps the approved SB Stomme diary scope when rereading Forma 2 from the project page", async () => {
+		jest.mocked(prisma.analytics.findUnique).mockResolvedValueOnce({
+			currentWeekProgress: {
+				[DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY]: {
+					version: 1,
+					document: {
+						id: "document",
+						fileName: "estimate.xlsx",
+						sheetName: "Estimate",
+						importedAt: "2026-09-01",
+						positions: [position],
+					},
+					allocations: [],
+					materialRules: [],
+				},
+				[SB_STOMME_FORMA2_NONCONFORMITIES_KEY]: [nonconformity],
+			},
+		} as never);
 		const result = await readAuthorizedForma2Results(
 			"site",
 			{
@@ -282,6 +342,7 @@ describe("Forma 2 diary quantity loaders", () => {
 			{ measure: async (_phase, task) => task() },
 		);
 		expect(result.document).toMatchObject({ id: "document" });
+		expect(result).toHaveProperty("nonconformities", [nonconformity]);
 		expect(prisma.sitediaryrecords.findMany).toHaveBeenCalledWith(
 			expect.objectContaining({
 				where: {
@@ -520,6 +581,7 @@ describe("Forma 2 diary quantity loaders", () => {
 			assignedAt: "2026-12-15",
 		};
 		const root = {
+			[SB_STOMME_FORMA2_NONCONFORMITIES_KEY]: [nonconformity],
 			[DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY]: {
 				version: 1,
 				document: {
@@ -565,6 +627,9 @@ describe("Forma 2 diary quantity loaders", () => {
 			string,
 			unknown
 		>;
+		expect(replacedRoot[SB_STOMME_FORMA2_NONCONFORMITIES_KEY]).toEqual([
+			nonconformity,
+		]);
 		expect(
 			normalizeDefaultConstructionForma2State(
 				replacedRoot[DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY],
@@ -592,6 +657,9 @@ describe("Forma 2 diary quantity loaders", () => {
 			string,
 			unknown
 		>;
+		expect(clearedRoot[SB_STOMME_FORMA2_NONCONFORMITIES_KEY]).toEqual([
+			nonconformity,
+		]);
 		expect(
 			normalizeDefaultConstructionForma2State(
 				clearedRoot[DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY],

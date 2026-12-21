@@ -49,6 +49,8 @@ export async function GET(
         organizationLanguage: context.organizationLanguage,
         readOnly: sbStommeRole !== "project_manager",
         canDeleteImport: sbStommeRole === "project_manager",
+        canManageNonconformities:
+          sbStommeRole === "project_manager" || sbStommeRole === "foreman",
       },
       { headers },
     );

@@ -8,6 +8,7 @@ import {
   type DiaryReviewMetadata,
   diaryMetadata,
   diaryReviewFields,
+  diaryWorkTimeRange,
 } from "./diary-record";
 import { type WorkerLanguage, workerText } from "./whatsapp-language";
 import type { buildWorkFormCatalog } from "./work-form";
@@ -123,6 +124,7 @@ export function workFormEditValues(
     ({ name }) => name === entry.Location,
   );
   const minutes = Math.round((entry.TimeInvolved ?? 0) * 60);
+  const timeRange = diaryWorkTimeRange(entry);
   const amount = entry.Amounts;
   const savedPercentage = work && savedWorkPercentage(entry, work);
   const percent = Boolean(savedPercentage) || entry.Units === "%";
@@ -133,6 +135,9 @@ export function workFormEditValues(
     duration_choice: minutes ? String(minutes) : undefined,
     hours: Math.floor(minutes / 60),
     minutes: minutes % 60,
+    ...(timeRange
+      ? { start_time: timeRange.start, end_time: timeRange.end }
+      : {}),
     quantity_kind: percent ? "percent" : "units",
     quantity: percent ? undefined : amount,
     percent_quantity: savedPercentage?.value ?? (percent ? amount : undefined),

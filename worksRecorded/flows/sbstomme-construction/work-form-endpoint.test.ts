@@ -325,6 +325,7 @@ type TestDiaryEntry = {
   Works: string;
   Amounts: number;
   Comments?: string | null;
+  evalMetadata?: unknown;
   Photos: string[];
   sbStommeApprovedAt: Date | null;
   sbStommeApprovedByUserId: string | null;
@@ -857,6 +858,10 @@ it.each(["pending", "approved while open", "approved during save"] as const)(
   "accepts a WhatsApp report and handles editing the same entry (%s)",
   async (state) => {
     const approvedWhileOpen = state !== "pending";
+    mockTx.workers.findFirst.mockResolvedValue({
+      name: "Jānis",
+      surname: "Testa",
+    });
     const entries = captureDiary();
     expect(
       await sendWorkerMessage({ type: "text", text: { body: "Sveiki" } }),
@@ -978,6 +983,14 @@ it.each(["pending", "approved while open", "approved during save"] as const)(
       );
       expect(entries[0].sbStommeApprovedByUserId).toBe("manager");
     } else {
+      expect(entries[0].evalMetadata).toMatchObject({
+        sbStommeEditHistory: [
+          {
+            actor: { kind: "worker", id: scope.workerId, name: "Jānis Testa" },
+            changes: [{ field: "quantity", before: "12 m²", after: "10 m²" }],
+          },
+        ],
+      });
       expect(edited).toMatchObject({
         screen: "REPORT_SAVED",
         data: {
@@ -1806,7 +1819,9 @@ it("exchanges the reviewed values with WorksRecorded on the final action", () =>
         project_token: `\${data.project_token}`,
         confirmation: `\${data.confirmation}`,
         work_date: `\${screen.WORK_REPORT.form.work_date}`,
-        duration_choice: `\${screen.WORK_REPORT.form.duration_choice}`,
+        time_input: "range",
+        start_time: `\${screen.WORK_REPORT.form.start_time}`,
+        end_time: `\${screen.WORK_REPORT.form.end_time}`,
         count_quantity: `\${screen.WORK_REPORT.form.count_quantity}`,
         percent_quantity: `\${screen.WORK_REPORT.form.percent_quantity}`,
         photos: `\${screen.WORK_REPORT.form.photos}`,
@@ -2008,7 +2023,7 @@ it("opens the deviation form from the third button and saves the confirmed repor
     { type: "reply", reply: { id: "sbstomme:list", title: "Mani ieraksti" } },
     {
       type: "reply",
-      reply: { id: "sbstomme:deviation", title: "Novirzes ziņojums" },
+      reply: { id: "sbstomme:deviation", title: "Neatbilstības" },
     },
   ]);
   const launch = await sendWorkerMessage(
@@ -2052,6 +2067,7 @@ it("opens the deviation form from the third button and saves the confirmed repor
   });
   expect(form.data.summary).toContain("Testa iela 1");
   expect(form.data).toMatchObject({
+    title: "Neatbilstības",
     init_values: {},
     show_error: false,
     fix_label: "Kā to novērst?",
@@ -2303,14 +2319,14 @@ it("places the comments field after the quantity fields and submits it at previe
 it("preserves comments through preview, save, older clients and editing", async () => {
   const entries = captureDiary();
   const first = await startReport();
-  expect(first.result.data.copy.comments).toBe("Komentāri");
+  expect(first.result.data.copy.comments).toBe("Komentārs");
   expect(first.result.data.init_values).not.toHaveProperty("comments");
   const comments = "Jāpārbauda stiprinājumi.\nNepieciešams atkārtots mērījums.";
   const values = { comments: ` ${comments} ` };
   const invalid = await first.submit({ quantity: "0", ...values });
   expect(invalid).toMatchObject({ screen: "WORK_REPORT", data: { init_values: { comments } } });
   const preview = await first.submit(values);
-  expect(preview).toMatchObject({ screen: "REPORT_PREVIEW", data: { comments: `Komentāri: ${comments}`, show_comments: true } });
+  expect(preview).toMatchObject({ screen: "REPORT_PREVIEW", data: { comments: `Komentārs: ${comments}`, show_comments: true } });
   const tampered = await first.confirm(preview.data.confirmation, { comments: "Mainīts" });
   expect(tampered.screen).toBe("REPORT_UNAVAILABLE");
   await first.confirm(preview.data.confirmation, values);
@@ -2337,4 +2353,141 @@ it("preserves comments through preview, save, older clients and editing", async 
   expect(mockTx.sitediaryrecords.update).toHaveBeenLastCalledWith(expect.objectContaining({
     data: expect.objectContaining({ Comments: null }),
   }));
+});
+
+it("uses two time inputs and forwards their values to the endpoint", async () => {
+  const form = workScreen?.layout.children.find(({ type }) => type === "Form");
+  if (!form || !("children" in form) || !form.children)
+    throw new Error("Missing work report form");
+  expect(form).toMatchObject({
+    "error-messages": "${data.field_errors}",
+    "init-values": {
+      start_time: "${data.init_values.start_time}",
+      end_time: "${data.init_values.end_time}",
+    },
+  });
+  expect(form.children).toEqual(expect.arrayContaining([
+    expect.objectContaining({ type: "TextInput", name: "start_time", "max-chars": 5 }),
+    expect.objectContaining({ type: "TextInput", name: "end_time", "max-chars": 5 }),
+  ]));
+  expect(form.children.at(-1)).toMatchObject({
+    "on-click-action": {
+      payload: {
+        time_input: "range",
+        start_time: "${form.start_time}",
+        end_time: "${form.end_time}",
+      },
+    },
+  });
+  const { result } = await startReport();
+  expect(result.data.copy).toMatchObject({
+    startTime: "Sākuma laiks *",
+    endTime: "Beigu laiks *",
+  });
+  expect(result.data.field_errors).toEqual({});
+  expect(result.data.init_values).not.toHaveProperty("start_time");
+  expect(result.data.init_values).not.toHaveProperty("end_time");
+});
+
+it.each([
+  ["", "", ["start_time", "end_time"]],
+  ["", "14:30", ["start_time"]],
+  ["11:00", "", ["end_time"]],
+  ["25:00", "14:30", ["start_time"]],
+  ["11:60", "14:30", ["start_time"]],
+  ["11:00", "24:00", ["end_time"]],
+  ["11:00", "11:00", ["end_time"]],
+  ["14:30", "11:00", ["end_time"]],
+])("validates the same-day work time range %s–%s", async (start_time, end_time, fields) => {
+  const { submit } = await startReport();
+  const result = await submit({ time_input: "range", start_time, end_time });
+  expect(result.screen).toBe("WORK_REPORT");
+  expect(result.data.show_error).toBe(true);
+  expect(Object.keys(result.data.field_errors)).toEqual(fields);
+  if (start_time) expect(result.data.init_values.start_time).toBe(start_time);
+  if (end_time) expect(result.data.init_values.end_time).toBe(end_time);
+  expect(mockTx.sitediaryrecords.create).not.toHaveBeenCalled();
+});
+
+it("preserves the time range for a legacy edit with the same duration", async () => {
+  const entries = captureDiary();
+  const report = await startReport();
+  const range = { time_input: "range", start_time: "7:30", end_time: "11:00" };
+  const preview = await report.submit(range);
+  expect(preview.data.date_and_time).toBe("2026-12-14 · 07:30–11:00 · 3 h 30 min");
+  await report.confirm(preview.data.confirmation, range);
+
+  const openEdit = async () => {
+    const token = (await sendWorkerMessage(tap("button_reply", "sbstomme:edit:8123")))?.action.parameters?.flow_token;
+    if (!token) throw new Error("Missing edit token");
+    return startReport(token);
+  };
+  const edit = await openEdit();
+  const legacy = { duration_choice: "210" };
+  const oldPreview = await edit.submit(legacy);
+  expect(oldPreview.data.date_and_time).toBe(preview.data.date_and_time);
+  await edit.confirm(oldPreview.data.confirmation, legacy);
+  expect(entries[0]).toMatchObject({
+    TimeInvolved: 3.5,
+    evalMetadata: { sbStommeWorkForm: { timeRange: { start: "07:30", end: "11:00" } } },
+  });
+  const changed = await openEdit();
+  const shorter = { duration_choice: "120" };
+  const shorterPreview = await changed.submit(shorter);
+  expect(shorterPreview.data.date_and_time).toBe("2026-12-14 · 2 h");
+  await changed.confirm(shorterPreview.data.confirmation, shorter);
+  expect(entries[0]).toMatchObject({
+    TimeInvolved: 2,
+    evalMetadata: { sbStommeWorkForm: { timeRange: null } },
+  });
+});
+
+it("saves the exact time range, calculates hours, and prefills an edit", async () => {
+  const entries = captureDiary();
+  const report = await startReport();
+  const values = {
+    time_input: "range",
+    start_time: "11:00",
+    end_time: "14:30",
+    hours: undefined,
+    minutes: undefined,
+  };
+  const preview = await report.submit(values);
+  expect(preview).toMatchObject({
+    screen: "REPORT_PREVIEW",
+    data: { date_and_time: "2026-12-14 · 11:00–14:30 · 3 h 30 min" },
+  });
+  const shifted = { ...values, start_time: "12:00", end_time: "15:30" };
+  const tampered = await report.confirm(preview.data.confirmation, shifted);
+  expect(tampered.screen).toBe("REPORT_UNAVAILABLE");
+  expect(await report.confirm(preview.data.confirmation, values)).toMatchObject({
+    screen: "REPORT_SAVED",
+  });
+  expect(entries[0]).toMatchObject({
+    TimeInvolved: 3.5,
+    evalMetadata: { sbStommeWorkForm: { timeRange: { start: "11:00", end: "14:30" } } },
+  });
+  const details = await sendWorkerMessage(tap("list_reply", "sbstomme:view:8123"));
+  expect(details).toMatchObject({
+    body: { text: expect.stringContaining("Darba laiks: 11:00–14:30") },
+  });
+  const token = (await sendWorkerMessage(tap("button_reply", "sbstomme:edit:8123")))?.action.parameters?.flow_token;
+  if (!token) throw new Error("Missing edit token");
+  const edit = await startReport(token);
+  expect(edit.result.data.init_values).toMatchObject({
+    start_time: "11:00", end_time: "14:30",
+  });
+  const revised = await edit.submit(shifted);
+  expect(revised.data.changes).toContain("Darba laiks · 11:00–14:30 → 12:00–15:30");
+  expect(await edit.confirm(revised.data.confirmation, shifted)).toMatchObject({
+    screen: "REPORT_SAVED",
+  });
+  expect(entries).toHaveLength(1);
+  expect(entries[0]).toMatchObject({
+    TimeInvolved: 3.5,
+    evalMetadata: {
+      sbStommeWorkForm: { timeRange: { start: "12:00", end: "15:30" } },
+      sbStommeEditHistory: [{ changes: [{ field: "timeRange", before: "11:00–14:30", after: "12:00–15:30" }] }],
+    },
+  });
 });

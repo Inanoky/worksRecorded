@@ -66,7 +66,7 @@ it("keeps the existing Excel builder and opens a separate client draft with edit
 	expect(
 		await screen.findByDisplayValue("Installed 3 columns"),
 	).toBeInTheDocument();
-	fireEvent.change(screen.getByLabelText("Novirzes"), {
+	fireEvent.change(screen.getByLabelText("Neatbilstības"), {
 		target: { value: "Cracked surface" },
 	});
 	fireEvent.click(screen.getByRole("radio", { name: "Zviedru" }));
@@ -84,12 +84,12 @@ it("keeps the existing Excel builder and opens a separate client draft with edit
 	expect(
 		await screen.findByDisplayValue("Monterat 3 pelare"),
 	).toBeInTheDocument();
-	fireEvent.change(screen.getByLabelText("Novirzes"), {
+	fireEvent.change(screen.getByLabelText("Neatbilstības"), {
 		target: { value: "Åtgärda sprucken yta" },
 	});
 	fireEvent.mouseDown(screen.getByRole("tab", { name: "Iekšējās Excel" }));
 	fireEvent.mouseDown(screen.getByRole("tab", { name: "Klienta PDF" }));
-	expect(screen.getByLabelText("Novirzes")).toHaveValue("Åtgärda sprucken yta");
+	expect(screen.getByLabelText("Neatbilstības")).toHaveValue("Åtgärda sprucken yta");
 	expect(mockFetch).toHaveBeenCalledTimes(2);
 	fireEvent.click(screen.getByRole("button", { name: "Izvēlēties foto one" }));
 	fireEvent.click(screen.getByRole("button", { name: "Izvēlēties foto two" }));

@@ -4,7 +4,9 @@ import { useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { DefaultConstructionForma2View } from "@/flows/default-construction/frontend/DefaultConstructionForma2View";
 import { Forma2RefreshContext } from "@/flows/default-construction/frontend/forma2-client-refresh";
+import { upsertSbStommeForma2Nonconformity } from "./forma2-nonconformities";
 import type { ManagerRole } from "./permissions";
+import { SbStommeForma2Nonconformities } from "./SbStommeForma2Nonconformities";
 import { SbStommeLoading } from "./SbStommeLoading";
 import {
   type SbStommeForma2Payload,
@@ -30,7 +32,7 @@ function Forma2Page({ siteId, role, projectName }: Props) {
     if (!response.ok) throw new Error("Neizdevās ielādēt Forma 2.");
     return (await response.json()) as SbStommeForma2Payload;
   }, [siteId]);
-  const { data, failed, reload } = useSbStommeProjectData(forma2, {
+  const { data, failed, reload, patch } = useSbStommeProjectData(forma2, {
     siteId,
     role,
     load,
@@ -56,6 +58,28 @@ function Forma2Page({ siteId, role, projectName }: Props) {
           {...data}
           canDeleteImport={data.canDeleteImport === true}
           showAdditionalWorks
+          nonconformitiesSection={
+            <SbStommeForma2Nonconformities
+              siteId={siteId}
+              organizationLanguage={data.organizationLanguage}
+              records={data.data.nonconformities ?? []}
+              canManage={
+                data.canManageNonconformities === true && !data.data.isDemo
+              }
+              onSaved={(record) =>
+                patch((current) => ({
+                  ...current,
+                  data: {
+                    ...current.data,
+                    nonconformities: upsertSbStommeForma2Nonconformity(
+                      current.data.nonconformities ?? [],
+                      record,
+                    ),
+                  },
+                }))
+              }
+            />
+          }
         />
       </div>
     </Forma2RefreshContext.Provider>

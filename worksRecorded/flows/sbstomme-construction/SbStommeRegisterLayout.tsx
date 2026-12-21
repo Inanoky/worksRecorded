@@ -23,9 +23,9 @@ import {
   registerHref,
 } from "./register-query";
 
-const titles = { deviations: "Novirzes", inspections: "Pieņemšanas kontrole" };
+const titles = { deviations: "Neatbilstības", inspections: "Pieņemšanas kontrole" };
 const loadingLabels = {
-  deviations: "Ielādē novirzes…",
+  deviations: "Ielādē neatbilstības…",
   inspections: "Ielādē pieņemšanas kontroli…",
 };
 
@@ -82,7 +82,7 @@ export function SbStommeRegisterFilters({
   return (
     <nav
       aria-label={
-        view === "deviations" ? "Noviržu statuss" : "Pārbaudes statuss"
+        view === "deviations" ? "Neatbilstību statuss" : "Pārbaudes statuss"
       }
       className="flex flex-wrap items-center gap-2"
     >
@@ -250,7 +250,7 @@ export function SbStommeRegisterLoading({
         <div className="flex flex-wrap items-center gap-3 rounded-xl border p-4 text-sm">
           <p role="alert">
             {view === "deviations"
-              ? "Neizdevās ielādēt novirzes."
+              ? "Neizdevās ielādēt neatbilstības."
               : "Neizdevās ielādēt pieņemšanas kontroli."}
           </p>
           <Button type="button" size="sm" variant="outline" onClick={onRetry}>

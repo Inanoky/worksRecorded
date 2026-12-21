@@ -11,10 +11,21 @@ const fieldLabels = {
   work: "changeWork",
   location: "changeLocation",
   duration: "changeDuration",
+  timeRange: "changeTimeRange",
   quantity: "changeQuantity",
+  unit: "changeUnit",
+  workers: "changeWorkers",
   photos: "changePhotos",
   comments: "changeComments",
   weather: "changeWeather",
+  dateCustom1: "changeDateCustom1",
+  dateCustom2: "changeDateCustom2",
+  locationCustom1: "changeLocationCustom1",
+  locationCustom2: "changeLocationCustom2",
+  workCustom1: "changeWorkCustom1",
+  workCustom2: "changeWorkCustom2",
+  commentsCustom1: "changeCommentsCustom1",
+  commentsCustom2: "changeCommentsCustom2",
 } as const satisfies Record<DiaryChange["field"], WorkerText>;
 
 export function diaryChangeLabel(
@@ -45,7 +56,7 @@ export function diaryChangeValue(
   if (field === "quantity" && typeof value === "string") {
     const [amount, ...unit] = value.split(" ");
     const number = new Intl.NumberFormat(workerLocale(language), {
-      maximumFractionDigits: 3,
+      maximumFractionDigits: 20,
     });
     return `${number.format(Number(amount))}${unit.length ? ` ${unit.join(" ")}` : ""}`;
   }

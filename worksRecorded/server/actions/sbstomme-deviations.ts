@@ -101,26 +101,33 @@ export async function resolveSbStommeDeviation(
 ) {
 	const user = await requireUser();
 	const id = z.string().uuid().parse(reportId);
-	await prisma.$transaction(
+	const resolvedAt = await prisma.$transaction(
 		async (db) => {
 			const access = await approvedActor(db, siteId, {
 				kind: "user",
 				id: user.id,
 			});
 			if (!access || access.actor.role === "worker") notFound();
-			await db.sbStommeDeviation.updateMany({
+			const resolvedAt = new Date();
+			const where = { id, siteId, organizationId: access.organizationId };
+			const result = await db.sbStommeDeviation.updateMany({
 				where: {
-					id,
-					siteId,
-					organizationId: access.organizationId,
+					...where,
 					resolvedAt: null,
 				},
-				data: { resolvedAt: new Date(), resolvedBy: user.id },
+				data: { resolvedAt, resolvedBy: user.id },
 			});
+			if (result.count) return resolvedAt;
+			const report = await db.sbStommeDeviation.findFirst({
+				where,
+				select: { resolvedAt: true },
+			});
+			if (!report?.resolvedAt) notFound();
+			return report.resolvedAt;
 		},
 		{ isolationLevel: "Serializable" },
 	);
-	revalidatePath(`/dashboard/sites/${siteId}/deviations`);
+	return { resolvedAt };
 }
 
 export async function updateSbStommeDeviationSettings(
@@ -149,5 +156,5 @@ export async function updateSbStommeDeviationSettings(
 		},
 		{ isolationLevel: "Serializable" },
 	);
-	revalidatePath(`/dashboard/sites/${siteId}/deviations`);
+	revalidatePath(`/dashboard/sites/${siteId}/settings`);
 }

@@ -12,7 +12,7 @@ import {
 } from "./inspection-session";
 import { summarizeDiaryChanges } from "./diary-change-display";
 import { readDiaryEditHistory } from "./diary-edit-history";
-import { diaryEntryRevision } from "./diary-record";
+import { diaryEntryRevision, diaryWorkTimeRange } from "./diary-record";
 import { canChangeEntry } from "./permissions";
 import {
   type WorkerLanguage,
@@ -388,11 +388,17 @@ async function sendReportDetails(
   }
   const latestEdit = readDiaryEditHistory(entry).at(-1);
   const editedAt = workerReportEditedAt(entry);
+  const timeRange = diaryWorkTimeRange(entry);
   const details = [
     `${workerText(language, "reportNumber", { number: diaryNumber })} · ${dateLabel(language, entry.Date)}`,
     workerText(language, mayEdit ? "awaitingApproval" : "entryApproved"),
     ...(scope.projects.length > 1 ? [project.name] : []),
     workTitle(language, entry.Works, 650),
+    ...(timeRange
+      ? [
+          `${workerText(language, "changeTimeRange")}: ${timeRange.start}–${timeRange.end}`,
+        ]
+      : []),
     ...(entry.Comments?.trim()
       ? [`${workerText(language, "commentsLabel")}: ${shorten(entry.Comments, 250)}`]
       : []),

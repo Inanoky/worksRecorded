@@ -2,7 +2,14 @@
 
 import { ChevronLeft } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+	lazy,
+	Suspense,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { DashboardSettingsLink } from "@/components/dashboard/DashboardSettingsLink";
 import { getJoyRideSteps } from "@/components/joyride/JoyRideSteps";
 import TourRunner from "@/components/joyride/TourRunner";
@@ -27,6 +34,12 @@ import { getSiteSettingsMessages } from "@/lib/dashboard-i18n";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import type { ProjectSettingsData } from "./load-settings";
 import { UpdateSiteForm } from "./updatesiteform";
+
+const SbStommeDeviationSettings = lazy(() =>
+	import("@/flows/sbstomme-construction/SbStommeDeviationSettings").then(
+		({ SbStommeDeviationSettings }) => ({ default: SbStommeDeviationSettings }),
+	),
+);
 
 export function ProjectSettingsView({
 	data,
@@ -100,6 +113,21 @@ export function ProjectSettingsView({
 						organizationLanguage={organizationLanguage}
 						inSettings
 					/>
+				</Card>
+			) : null}
+			{data.deviationSettings ? (
+				<Card className="mb-6">
+					<Suspense
+						fallback={
+							<div className="mx-6 h-24 rounded bg-muted motion-safe:animate-pulse" />
+						}
+					>
+						<SbStommeDeviationSettings
+							key={siteId}
+							siteId={siteId}
+							settings={data.deviationSettings}
+						/>
+					</Suspense>
 				</Card>
 			) : null}
 			<div data-tour="settings-image">

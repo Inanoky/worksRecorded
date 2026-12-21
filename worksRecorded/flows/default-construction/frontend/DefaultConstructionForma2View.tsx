@@ -778,6 +778,7 @@ export function DefaultConstructionForma2View({
 	readOnly = false,
 	canDeleteImport = true,
 	showAdditionalWorks = false,
+	nonconformitiesSection,
 }: {
 	siteId: string;
 	data: Forma2Results;
@@ -786,6 +787,7 @@ export function DefaultConstructionForma2View({
 	readOnly?: boolean;
 	canDeleteImport?: boolean;
 	showAdditionalWorks?: boolean;
+	nonconformitiesSection?: ReactNode;
 	onActAssignmentsSaved?: React.ComponentProps<
 		typeof DefaultConstructionForma2ActAssignments
 	>["onSaved"];
@@ -901,6 +903,7 @@ export function DefaultConstructionForma2View({
 									siteName={data.siteName}
 									document={importedDocument}
 									rows={tableRows}
+									nonconformities={data.nonconformities}
 									organizationLanguage={organizationLanguage}
 								/>
 							) : null}
@@ -908,6 +911,7 @@ export function DefaultConstructionForma2View({
 					</CardHeader>
 					<CardContent className="px-0">
 						<Forma2ResultsView {...resultViewProps} rows={tableRows} />
+						{nonconformitiesSection}
 					</CardContent>
 				</Card>
 				{data.actCoverage && !readOnly && actPosition !== null ? (

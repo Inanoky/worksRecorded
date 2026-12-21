@@ -1,289 +1,165 @@
+import { revalidatePath } from "next/cache";
+import { getWorkspaceAccess } from "@/components/projects/workspace-access";
+import { approvedActor } from "@/flows/sbstomme-construction/access";
+import { prisma } from "@/lib/utils/db";
+import { requireUser } from "@/lib/utils/requireUser";
 import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
-import { SbStommeProjectCacheProvider } from "@/flows/sbstomme-construction/SbStommeProjectCache";
-import {
-  getSbStommeDeviationPage,
-  getSbStommeDeviationRevision,
-  resolveSbStommeDeviation,
-  updateSbStommeDeviationSettings,
+	getSbStommeDeviationPage,
+	getSbStommeDeviationRevision,
+	resolveSbStommeDeviation,
+	updateSbStommeDeviationSettings,
 } from "@/server/actions/sbstomme-deviations";
-import SbStommeDeviationsPage from "./page";
-
-let mockSearchParams = new URLSearchParams();
-const mockGetWorkspaceAccess = jest.fn();
-const mockAggregate = jest.fn();
-const mockCount = jest.fn();
-const mockFindReports = jest.fn();
-const mockSettings = jest.fn();
+import LegacyDeviationsPage from "./page";
 
 jest.mock("next/navigation", () => ({
-  useSearchParams: () => mockSearchParams,
-  notFound: () => {
-    throw new Error("not found");
-  },
+	notFound: () => {
+		throw new Error("not found");
+	},
+	redirect: (href: string) => {
+		throw new Error(`redirect ${href}`);
+	},
 }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/utils/requireUser", () => ({ requireUser: jest.fn() }));
-jest.mock("@/server/actions/sbstomme-deviations", () => ({
-  ...jest.requireActual("@/server/actions/sbstomme-deviations"),
-  resolveSbStommeDeviation: jest.fn(),
-  updateSbStommeDeviationSettings: jest.fn(),
-}));
 jest.mock("@/components/projects/workspace-access", () => ({
-  getWorkspaceAccess: (...args: unknown[]) => mockGetWorkspaceAccess(...args),
+	getWorkspaceAccess: jest.fn(),
 }));
-jest.mock("@/lib/utils/db", () => ({
-  prisma: {
-    sbStommeDeviation: {
-      aggregate: (...args: unknown[]) => mockAggregate(...args),
-      count: (...args: unknown[]) => mockCount(...args),
-      findMany: (...args: unknown[]) => mockFindReports(...args),
-    },
-    site: { findUnique: (...args: unknown[]) => mockSettings(...args) },
-  },
+jest.mock("@/flows/sbstomme-construction/access", () => ({
+	approvedActor: jest.fn(),
 }));
+jest.mock("@/lib/utils/db", () => {
+	const db = {
+		sbStommeDeviation: {
+			aggregate: jest.fn(),
+			count: jest.fn(),
+			findMany: jest.fn(),
+			findFirst: jest.fn(),
+			updateMany: jest.fn(),
+		},
+		site: { findUnique: jest.fn(), update: jest.fn() },
+	};
+	return { prisma: { ...db, $transaction: jest.fn(async (run) => run(db)) } };
+});
 
 const scope = { siteId: "myorg-project", organizationId: "myorg" };
-const existing = {
-  id: "report-1",
-  number: 1,
-  createdAt: new Date("2026-12-17T08:00:00Z"),
-  description: "Bojāta paneļa mala",
-  estimatedCost: null,
-  reportedBy: "Jānis",
-  currency: "SEK",
-  projectAddress: null,
-  proposedFix: "Salabot",
-  photos: [],
-  resolvedAt: null,
+const descriptor = {
+	...scope,
+	userId: "manager",
+	flowModuleKey: "sbstomme-construction" as const,
+	sbStommeRole: "project_manager" as const,
+	name: "Projekts",
 };
-const newReport = {
-  ...existing,
-  id: "report-2",
-  number: 2,
-  description: "Plaisa sienā",
-};
-const initialSummary = {
-  _count: { _all: 1, resolvedAt: 0 },
-  _max: { number: 1 },
-};
-const nextSummary = {
-  _count: { _all: 2, resolvedAt: 0 },
-  _max: { number: 2 },
-};
-
-async function renderPage(status?: string) {
-  mockSearchParams = new URLSearchParams(status ? { status } : {});
-  return SbStommeDeviationsPage({
-    params: Promise.resolve({ siteId: scope.siteId }),
-    searchParams: Promise.resolve({ status }),
-  });
-}
+const reportId = "02f00dad-bdb1-44d1-b281-86e4c381553c";
 
 beforeEach(() => {
-  jest.resetAllMocks();
-  mockSearchParams = new URLSearchParams();
-  mockGetWorkspaceAccess.mockResolvedValue({
-    organizationId: scope.organizationId,
-    flowModuleKey: "sbstomme-construction",
-    name: "MyOrg projekts",
-  });
-  mockAggregate.mockResolvedValue(initialSummary);
-  mockCount.mockResolvedValue(1);
-  mockFindReports.mockResolvedValue([existing]);
-  mockSettings.mockResolvedValue({
-    sbStommeDeviationAddress: "Adrese A",
-    sbStommeDeviationCurrency: "SEK",
-  });
+	jest.clearAllMocks();
+	jest.mocked(getWorkspaceAccess).mockResolvedValue(descriptor);
+	jest.mocked(requireUser).mockResolvedValue({ id: "manager" } as never);
 });
 
-it("refreshes the cached page on open when a new WhatsApp deviation has arrived", async () => {
-  const page = await renderPage("open");
-  const { rerender } = render(
-    <SbStommeProjectCacheProvider>{page}</SbStommeProjectCacheProvider>,
-  );
-  expect(await screen.findByText("Kopā 1")).toBeVisible();
-  rerender(<SbStommeProjectCacheProvider>{null}</SbStommeProjectCacheProvider>);
+it.each([
+	[undefined, "all"],
+	["open", "open"],
+	["resolved", "resolved"],
+	["unknown", "all"],
+])(
+	"redirects a legacy report link to the filtered diary (%s)",
+	async (status, expected) => {
+		await expect(
+			LegacyDeviationsPage({
+				params: Promise.resolve({ siteId: scope.siteId }),
+				searchParams: Promise.resolve({ status }),
+			}),
+		).rejects.toThrow(
+			`redirect /dashboard/sites/myorg-project/dashboard?neatbilstibas=${expected}`,
+		);
+		expect(prisma.sbStommeDeviation.findMany).not.toHaveBeenCalled();
+	},
+);
 
-  mockAggregate.mockResolvedValue(nextSummary);
-  mockCount.mockResolvedValue(2);
-  mockFindReports.mockResolvedValue([newReport, existing]);
-  rerender(
-    <SbStommeProjectCacheProvider>
-      {await renderPage("open")}
-    </SbStommeProjectCacheProvider>,
-  );
-
-  expect(screen.getByText("Kopā 1")).toBeVisible();
-  expect(await screen.findByText("Kopā 2")).toBeVisible();
-  expect(mockAggregate).toHaveBeenLastCalledWith(
-    expect.objectContaining({ where: scope }),
-  );
-  expect(screen.getByRole("link", { name: "Atvērtas" })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
-  expect(mockFindReports).toHaveBeenLastCalledWith(
-    expect.objectContaining({
-      where: { ...scope, resolvedAt: null },
-      orderBy: [{ createdAt: "desc" }, { number: "desc" }],
-    }),
-  );
+it("keeps the redirect and legacy report reads authorized for SB Stomme projects", async () => {
+	jest.mocked(getWorkspaceAccess).mockResolvedValue({
+		...descriptor,
+		flowModuleKey: "default-construction",
+	});
+	await expect(
+		LegacyDeviationsPage({
+			params: Promise.resolve({ siteId: scope.siteId }),
+			searchParams: Promise.resolve({}),
+		}),
+	).rejects.toThrow("not found");
+	await expect(getSbStommeDeviationPage(scope.siteId, {})).rejects.toThrow(
+		"not found",
+	);
+	await expect(getSbStommeDeviationRevision(scope.siteId)).rejects.toThrow(
+		"not found",
+	);
+	expect(prisma.sbStommeDeviation.aggregate).not.toHaveBeenCalled();
+	expect(prisma.sbStommeDeviation.findMany).not.toHaveBeenCalled();
 });
 
-it("checks the register on cached open and keeps the rendered list when it is current", async () => {
-  const { rerender } = render(
-    <SbStommeProjectCacheProvider>
-      {await renderPage()}
-    </SbStommeProjectCacheProvider>,
-  );
-  expect(await screen.findByText("Kopā 1")).toBeVisible();
-  expect(mockAggregate).toHaveBeenCalledTimes(1);
-  rerender(<SbStommeProjectCacheProvider>{null}</SbStommeProjectCacheProvider>);
-  rerender(
-    <SbStommeProjectCacheProvider>
-      {await renderPage()}
-    </SbStommeProjectCacheProvider>,
-  );
-  expect(screen.getByText("Kopā 1")).toBeVisible();
-  await waitFor(() => expect(mockAggregate).toHaveBeenCalledTimes(2));
-  expect(mockFindReports).toHaveBeenCalledTimes(1);
+it("resolves the selected project's nonconformity once and preserves its original resolution time on retry", async () => {
+	jest.mocked(approvedActor).mockResolvedValue({
+		organizationId: scope.organizationId,
+		actor: { role: "foreman", userId: "manager", siteId: scope.siteId },
+	});
+	jest
+		.mocked(prisma.sbStommeDeviation.updateMany)
+		.mockResolvedValueOnce({ count: 1 })
+		.mockResolvedValueOnce({ count: 0 });
+	const result = await resolveSbStommeDeviation(scope.siteId, reportId);
+	expect(revalidatePath).not.toHaveBeenCalled();
+	expect(prisma.sbStommeDeviation.updateMany).toHaveBeenCalledWith({
+		where: { ...scope, id: reportId, resolvedAt: null },
+		data: { resolvedAt: result.resolvedAt, resolvedBy: "manager" },
+	});
+	jest
+		.mocked(prisma.sbStommeDeviation.findFirst)
+		.mockResolvedValueOnce({ resolvedAt: result.resolvedAt } as never);
+	await expect(
+		resolveSbStommeDeviation(scope.siteId, reportId),
+	).resolves.toEqual(result);
+	jest
+		.mocked(prisma.sbStommeDeviation.updateMany)
+		.mockResolvedValueOnce({ count: 0 });
+	jest.mocked(prisma.sbStommeDeviation.findFirst).mockResolvedValueOnce(null);
+	await expect(
+		resolveSbStommeDeviation(scope.siteId, reportId),
+	).rejects.toThrow("not found");
 });
 
-it("updates statuses after the browser restores the page from history", async () => {
-  render(await renderPage());
-  await screen.findByText("Atvērts");
-  mockAggregate.mockResolvedValue({
-    ...initialSummary,
-    _count: { _all: 1, resolvedAt: 1 },
-  });
-  mockFindReports.mockResolvedValue([{ ...existing, resolvedAt: new Date() }]);
-  fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
-  expect(await screen.findByText("Atrisināts")).toBeVisible();
-  expect(mockFindReports).toHaveBeenCalledTimes(2);
+it("denies mutation by someone without an approved manager grant", async () => {
+	jest.mocked(approvedActor).mockResolvedValueOnce(null);
+	await expect(
+		resolveSbStommeDeviation(scope.siteId, reportId),
+	).rejects.toThrow("not found");
+	expect(prisma.sbStommeDeviation.updateMany).not.toHaveBeenCalled();
 });
 
-it("refreshes the current register after resolving a deviation", async () => {
-  mockGetWorkspaceAccess.mockResolvedValue({
-    organizationId: scope.organizationId,
-    flowModuleKey: "sbstomme-construction",
-    sbStommeRole: "foreman",
-    name: "MyOrg projekts",
-  });
-  jest.mocked(resolveSbStommeDeviation).mockImplementationOnce(async () => {
-    mockAggregate.mockResolvedValue({
-      ...initialSummary,
-      _count: { _all: 1, resolvedAt: 1 },
-    });
-    mockFindReports.mockResolvedValue([
-      { ...existing, resolvedAt: new Date() },
-    ]);
-  });
-  render(await renderPage());
-  fireEvent.click(
-    await screen.findByText(existing.description, { selector: "summary span" }),
-  );
-  const form = screen
-    .getByRole("button", { name: "Atzīmēt kā atrisinātu" })
-    .closest("form");
-  expect(form).not.toBeNull();
-  await act(async () => {
-    if (form) fireEvent.submit(form);
-  });
-  expect(resolveSbStommeDeviation).toHaveBeenCalledWith(
-    scope.siteId,
-    existing.id,
-  );
-  expect(await screen.findByText("Atrisināts")).toBeVisible();
-  expect(mockFindReports).toHaveBeenCalledTimes(2);
-});
-
-it("revalidates cached filters after changing report settings, even when the report revision is unchanged", async () => {
-  mockGetWorkspaceAccess.mockResolvedValue({
-    organizationId: scope.organizationId,
-    flowModuleKey: "sbstomme-construction",
-    sbStommeRole: "project_manager",
-    name: "MyOrg projekts",
-  });
-  const { rerender } = render(
-    <SbStommeProjectCacheProvider>
-      {await renderPage()}
-    </SbStommeProjectCacheProvider>,
-  );
-  expect(await screen.findByText("Kopā 1")).toBeVisible();
-  rerender(
-    <SbStommeProjectCacheProvider>
-      {await renderPage("open")}
-    </SbStommeProjectCacheProvider>,
-  );
-  fireEvent.click(await screen.findByText("Ziņojuma iestatījumi"));
-  jest
-    .mocked(updateSbStommeDeviationSettings)
-    .mockImplementationOnce(async () => {
-      mockSettings.mockResolvedValue({
-        sbStommeDeviationAddress: "Adrese B",
-        sbStommeDeviationCurrency: "EUR",
-      });
-    });
-  fireEvent.change(
-    screen.getByLabelText("Projekta adrese", { selector: "input" }),
-    { target: { value: "Adrese B" } },
-  );
-  const form = screen
-    .getByRole("button", { name: "Saglabāt iestatījumus" })
-    .closest("form");
-  expect(form).not.toBeNull();
-  await act(async () => {
-    if (form) fireEvent.submit(form);
-  });
-  expect(await screen.findByDisplayValue("EUR")).toBeVisible();
-  rerender(
-    <SbStommeProjectCacheProvider>
-      {await renderPage()}
-    </SbStommeProjectCacheProvider>,
-  );
-  fireEvent.click(screen.getByText("Ziņojuma iestatījumi"));
-  expect(await screen.findByDisplayValue("Adrese B")).toBeVisible();
-  expect(mockFindReports).toHaveBeenCalledTimes(4);
-});
-
-it("uses the SB Stomme project access guard on background requests", async () => {
-  mockGetWorkspaceAccess.mockResolvedValue({
-    organizationId: scope.organizationId,
-    flowModuleKey: "default-construction",
-  });
-
-  await expect(getSbStommeDeviationRevision(scope.siteId)).rejects.toThrow(
-    "not found",
-  );
-  await expect(getSbStommeDeviationPage(scope.siteId, {})).rejects.toThrow(
-    "not found",
-  );
-  expect(mockAggregate).not.toHaveBeenCalled();
-  expect(mockFindReports).not.toHaveBeenCalled();
-});
-
-it("opens a deviation attachment at the selected image and browses the report photos", async () => {
-  const photos = [
-    "https://utfs.io/f/deviation-1",
-    "https://utfs.io/f/deviation-2",
-  ];
-  mockFindReports.mockResolvedValue([{ ...existing, photos }, newReport]);
-  render(await renderPage());
-  fireEvent.click(
-    await screen.findByText(existing.description, { selector: "summary span" }),
-  );
-  expect(screen.queryByRole("img")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Foto 2" }));
-  const modal = within(screen.getByRole("dialog", { name: "Novirzes foto" }));
-  expect(modal.getByRole("img")).toHaveAttribute("src", photos[1]);
-  fireEvent.click(modal.getByRole("button", { name: "Iepriekšējais foto" }));
-  expect(modal.getByRole("img")).toHaveAttribute("src", photos[0]);
-  expect(mockFindReports).toHaveBeenCalledTimes(1);
-});
+it.each(["foreman", "project_manager"] as const)(
+	"keeps report settings restricted to project managers (%s)",
+	async (role) => {
+		jest.mocked(approvedActor).mockResolvedValue({
+			organizationId: scope.organizationId,
+			actor: { role, userId: "manager", siteId: scope.siteId },
+		});
+		const input = new FormData();
+		input.set("address", "Objekts B");
+		input.set("currency", "EUR");
+		if (role === "foreman") {
+			await expect(
+				updateSbStommeDeviationSettings(scope.siteId, input),
+			).rejects.toThrow("not found");
+			expect(prisma.site.update).not.toHaveBeenCalled();
+		} else {
+			await updateSbStommeDeviationSettings(scope.siteId, input);
+			expect(prisma.site.update).toHaveBeenCalledWith({
+				where: { id: scope.siteId, organizationId: scope.organizationId },
+				data: {
+					sbStommeDeviationAddress: "Objekts B",
+					sbStommeDeviationCurrency: "EUR",
+				},
+			});
+		}
+	},
+);
