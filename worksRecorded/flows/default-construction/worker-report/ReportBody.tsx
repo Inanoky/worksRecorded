@@ -1,12 +1,16 @@
 import { PencilRuler, ScanLine, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Drawing, Editor } from "./Drawing";
 import { ReportShare } from "./ReportShare";
 import {
+	type AmountRule,
+	amountError,
+	amountRules,
 	caption,
+	descriptionError,
+	descriptionLimit,
 	type Floor,
 	lv,
-	materialFor,
 	type Plan,
 	type Point,
 	today,
@@ -16,6 +20,80 @@ import {
 	zoneFrame,
 } from "./report";
 import type { Assets, ReportClient } from "./report-client";
+
+function AmountInput({
+	rule,
+	value,
+	onChange,
+}: {
+	rule: AmountRule;
+	value: string;
+	onChange: (value: string) => void;
+}) {
+	const id = useId();
+	const [touched, setTouched] = useState(false);
+	const error = touched ? amountError(value, rule) : "";
+	return (
+		<div className="wr-field">
+			<label htmlFor={id} className={rule.required ? "wr-required" : undefined}>
+				{rule.label}
+			</label>
+			<input
+				id={id}
+				required={rule.required}
+				placeholder={rule.required ? "Obligāts" : "Nav obligāts"}
+				inputMode="decimal"
+				maxLength={8}
+				value={value}
+				aria-invalid={!!error}
+				aria-describedby={error ? `${id}-error` : undefined}
+				onChange={(event) => onChange(event.target.value)}
+				onBlur={() => setTouched(true)}
+			/>
+			{error && (
+				<span id={`${id}-error`} role="alert">
+					{error}
+				</span>
+			)}
+		</div>
+	);
+}
+
+function WorkDescription({
+	value,
+	onChange,
+}: {
+	value: string;
+	onChange: (value: string) => void;
+}) {
+	const id = useId();
+	const [touched, setTouched] = useState(false);
+	const error = touched ? descriptionError(value) : "";
+	return (
+		<div className="wr-field">
+			<label htmlFor={id} className="wr-required">
+				Darba apraksts
+			</label>
+			<textarea
+				id={id}
+				required
+				rows={3}
+				maxLength={descriptionLimit}
+				placeholder="Aprakstiet paveikto darbu"
+				value={value}
+				aria-invalid={!!error}
+				aria-describedby={error ? `${id}-error` : undefined}
+				onChange={(event) => onChange(event.target.value)}
+				onBlur={() => setTouched(true)}
+			/>
+			{error && (
+				<span id={`${id}-error`} role="alert">
+					{error}
+				</span>
+			)}
+		</div>
+	);
+}
 
 function ZoneEditor({
 	floor,
@@ -146,12 +224,13 @@ export function ReportBody({
 		thickness: "",
 		bags: "",
 	});
+	const [description, setDescription] = useState("");
 	const [notes, setNotes] = useState("");
 	const [photos, setPhotos] = useState<File[]>([]);
 	const values =
 		amounts.work === work ? amounts : { work, thickness: "", bags: "" };
-	const material = work ? materialFor(work) : null;
-	const fields = { ...values, date, notes };
+	const rules = work ? amountRules(work) : null;
+	const fields = { ...values, date, description, notes };
 	const text =
 		worker && floor && result?.area && work && validateFields(fields, work)
 			? caption({ worker, site: name }, floor, work, fields, result.area)
@@ -159,6 +238,9 @@ export function ReportBody({
 	return (
 		<>
 			<section className="wr-card">
+				{work === "Papilddarbi" && (
+					<WorkDescription value={description} onChange={setDescription} />
+				)}
 				<button
 					className="wr-zone"
 					type="button"
@@ -218,47 +300,23 @@ export function ReportBody({
 						onChange={(event) => setDate(event.target.value)}
 					/>
 				</label>
-				{work && (
-					<div className="wr-pair">
-						<label className="wr-field">
-							Biezums (mm)
-							<input
-								placeholder={material ? "0" : "Nav obligāts"}
-								inputMode="decimal"
-								maxLength={8}
-								required={!!material}
-								value={values.thickness}
-								onChange={(e) =>
-									setAmounts({ ...values, thickness: e.target.value })
-								}
-							/>
-						</label>
-						<label className="wr-field">
-							{material ?? "Materiāls"} (maisi)
-							<input
-								placeholder={material ? "0" : "Nav obligāts"}
-								inputMode="decimal"
-								maxLength={8}
-								required={!!material}
-								value={values.bags}
-								onChange={(e) =>
-									setAmounts({ ...values, bags: e.target.value })
-								}
-							/>
-						</label>
+				{rules && (
+					<div key={work} className="wr-pair">
+						<AmountInput
+							rule={rules.thickness}
+							value={values.thickness}
+							onChange={(thickness) => setAmounts({ ...values, thickness })}
+						/>
+						<AmountInput
+							rule={rules.bags}
+							value={values.bags}
+							onChange={(bags) => setAmounts({ ...values, bags })}
+						/>
 					</div>
 				)}
 				{work && date && date > today() && (
 					<p role="alert">Izvēlieties šodienu vai agrāku datumu.</p>
 				)}
-				{work &&
-					date &&
-					date <= today() &&
-					(values.thickness || !material) &&
-					(values.bags || !material) &&
-					!validateFields(fields, work) && (
-						<p role="alert">Pārbaudiet biezumu un maisu skaitu.</p>
-					)}
 				<details>
 					<summary>Piezīmes un foto</summary>
 					<textarea

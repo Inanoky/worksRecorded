@@ -103,26 +103,61 @@ it("labels messages as tests and includes actual area and the selected work mate
 		expect(message).toContain(value);
 	expect(message).not.toContain("Cements");
 });
-it("accepts local decimal input and rejects missing quantities and future reports", () => {
-	expect(validateFields({ ...fields, thickness: "63,5", bags: "0" })).toBe(
+it("accepts local decimal input and rejects future reports", () => {
+	expect(validateFields({ ...fields, thickness: "63,5", bags: "0,5" })).toBe(
 		true,
 	);
-	for (const invalid of [
-		{ date: "2999-12-01" },
-		{ thickness: "0" },
-		{ bags: "-2" },
-		{ bags: "" },
-		{ thickness: "a" },
-	])
-		expect(validateFields({ ...fields, ...invalid })).toBe(false);
+	expect(validateFields({ ...fields, date: "2999-12-01" })).toBe(false);
 });
-it("keeps generic bag counts optional and rejects nonnumeric quantities", () => {
-	const generic = { ...fields, bags: "", thickness: "" };
-	expect(validateFields(generic, "XPS")).toBe(true);
-	expect(caption(sample, floor, "XPS", generic, 56)).not.toContain("Materiāls");
-	expect(validateFields({ ...generic, bags: "-1" }, "XPS")).toBe(false);
-	expect(validateFields({ ...generic, bags: "abc" }, "XPS")).toBe(false);
-	expect(
-		caption(sample, floor, "XPS", { ...generic, bags: "1" }, 56),
-	).toContain("Materiāls · 1 maiss");
+it.each(["Estrich", "ThermoWhite", "XPS"] as const)(
+	"requires positive thickness and material amounts for %s",
+	(work) => {
+		expect(validateFields(fields, work)).toBe(true);
+		for (const invalid of ["", " ", "0", "0,00", "-2", "a", "1,222"]) {
+			expect(validateFields({ ...fields, thickness: invalid }, work)).toBe(
+				false,
+			);
+			expect(validateFields({ ...fields, bags: invalid }, work)).toBe(false);
+		}
+	},
+);
+it("requires thickness alone for Smilts", () => {
+	expect(validateFields({ ...fields, bags: "" }, "Smilts")).toBe(true);
+	expect(validateFields({ ...fields, thickness: "" }, "Smilts")).toBe(false);
+	expect(validateFields({ ...fields, thickness: "0" }, "Smilts")).toBe(false);
+	expect(validateFields({ ...fields, bags: "bad" }, "Smilts")).toBe(false);
+});
+it.each(["Plēve / hidroizolācija", "PEPI Trafo"] as const)(
+	"allows optional amounts for %s and validates supplied numbers",
+	(work) => {
+		const empty = { ...fields, bags: "", thickness: "" };
+		expect(validateFields(empty, work)).toBe(true);
+		expect(caption(sample, floor, work, empty, 56)).not.toContain("Materiāls");
+		expect(validateFields({ ...empty, bags: "-1" }, work)).toBe(false);
+		expect(validateFields({ ...empty, thickness: "abc" }, work)).toBe(false);
+	},
+);
+it("labels XPS bags in the report", () => {
+	expect(caption(sample, floor, "XPS", { ...fields, bags: "1" }, 56)).toContain(
+		"Materiāls · 1 maiss",
+	);
+});
+it("requires a nonblank description for Papilddarbi even if notes are supplied", () => {
+	const extra = { ...fields, thickness: "", bags: "" };
+	expect(validateFields(extra, "Papilddarbi")).toBe(false);
+	for (const description of ["", "  \n\t", "x".repeat(301)]) {
+		expect(validateFields({ ...extra, description }, "Papilddarbi")).toBe(
+			false,
+		);
+	}
+	const described = { ...extra, description: "  Aizpildītas plaisas  " };
+	expect(validateFields(described, "Papilddarbi")).toBe(true);
+	const message = caption(sample, floor, "Papilddarbi", described, 23);
+	expect(message).toContain(
+		"*Papilddarbi · 23 m²*\nDarba apraksts · Aizpildītas plaisas\n",
+	);
+	expect(message).toContain(fields.notes);
+	expect(caption(sample, floor, "Smilts", described, 23)).not.toContain(
+		"Aizpildītas plaisas",
+	);
 });

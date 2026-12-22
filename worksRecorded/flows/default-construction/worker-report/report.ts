@@ -19,12 +19,14 @@ export const workTypes = [
 	"XPS",
 	"Plēve / hidroizolācija",
 	"PEPI Trafo",
+	"Papilddarbi",
 ] as const;
 export type Work = (typeof workTypes)[number];
 export type ReportFields = {
 	date: string;
 	thickness: string;
 	bags: string;
+	description?: string;
 	notes: string;
 };
 export type Catalog = {
@@ -51,23 +53,53 @@ export const today = () =>
 		new Date(),
 	);
 
-function numberInRange(value: string, min: number) {
-	return (
-		/^\d{1,5}(?:[.,]\d{1,2})?$/.test(value) &&
-		Number(value.replace(",", ".")) >= min
-	);
+export type AmountRule = {
+	label: string;
+	required: boolean;
+	minimum: number;
+};
+export function amountRules(type: Work) {
+	const requireBags =
+		type === "Estrich" || type === "ThermoWhite" || type === "XPS";
+	return {
+		thickness: {
+			label: "Biezums (mm)",
+			required: requireBags || type === "Smilts",
+			minimum: 0.01,
+		},
+		bags: {
+			label: `${materialFor(type) ?? "Materiāls"} (maisi)`,
+			required: requireBags,
+			minimum: requireBags ? 0.01 : 0,
+		},
+	};
+}
+export function amountError(value: string, rule: AmountRule) {
+	if (!value) return rule.required ? "Aizpildiet šo lauku." : "";
+	if (!/^\d{1,5}(?:[.,]\d{1,2})?$/.test(value))
+		return "Ievadiet derīgu skaitli.";
+	if (Number(value.replace(",", ".")) < rule.minimum)
+		return "Ievadiet skaitli virs 0.";
+	return "";
+}
+export const descriptionLimit = 300;
+export function descriptionError(value = "") {
+	if (!value.trim()) return "Aprakstiet paveikto darbu.";
+	if (value.length > descriptionLimit)
+		return `Aprakstā drīkst būt līdz ${descriptionLimit} rakstzīmēm.`;
+	return "";
 }
 export function validateFields(fields: ReportFields, type: Work = "Estrich") {
 	const date = new Date(fields.date);
+	const rules = amountRules(type);
 	return Boolean(
 		/^\d{4}-\d{2}-\d{2}$/.test(fields.date) &&
 			Number.isFinite(date.getTime()) &&
 			date.toISOString().slice(0, 10) === fields.date &&
 			fields.date <= today() &&
-			(fields.thickness || materialFor(type)
-				? numberInRange(fields.thickness, 0.01)
-				: true) &&
-			((!fields.bags && !materialFor(type)) || numberInRange(fields.bags, 0)) &&
+			!amountError(fields.thickness, rules.thickness) &&
+			!amountError(fields.bags, rules.bags) &&
+			(type !== "Papilddarbi" || !descriptionError(fields.description)) &&
 			fields.notes.length <= 300,
 	);
 }
@@ -142,6 +174,9 @@ export function caption(
 		`${data.site} · ${floor.label}`,
 		"",
 		`*${type} · ${lv(area)} m²*`,
+		type === "Papilddarbi" && fields.description?.trim()
+			? `Darba apraksts · ${fields.description.trim()}`
+			: "",
 		fields.thickness ? `Biezums ${fields.thickness.replace(".", ",")} mm` : "",
 		fields.bags
 			? `${material} · ${lv(quantity)} ${quantity === 1 ? "maiss" : "maisi"}`

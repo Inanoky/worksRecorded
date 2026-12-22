@@ -213,3 +213,78 @@ it("labels XPS bags in the caption without redrawing the shared image", async ()
 		}),
 	);
 });
+it("updates the required indicators, validation and share button when work changes", async () => {
+	await prepare();
+	const button = () => screen.getByRole("button", { name: "Kopīgot WhatsApp" });
+	expect(screen.getByLabelText("Cements (maisi)")).toBeRequired();
+	change("Darba veids", "ThermoWhite");
+	expect(screen.getByLabelText("Līme (maisi)")).toBeRequired();
+	expect(button()).toBeDisabled();
+	change("Darba veids", "XPS");
+	expect(screen.getByLabelText("Biezums (mm)")).toBeRequired();
+	const bags = screen.getByLabelText("Materiāls (maisi)");
+	expect(bags).toBeRequired();
+	change("Biezums (mm)", "25");
+	fireEvent.blur(bags);
+	expect(bags).toHaveAccessibleDescription("Aizpildiet šo lauku.");
+	expect(button()).toBeDisabled();
+	change("Materiāls (maisi)", "0");
+	expect(bags).toHaveAccessibleDescription("Ievadiet skaitli virs 0.");
+	expect(button()).toBeDisabled();
+	change("Materiāls (maisi)", "33");
+	expect(bags).toBeValid();
+	expect(button()).toBeEnabled();
+	change("Biezums (mm)", "");
+	expect(button()).toBeDisabled();
+	expect(screen.queryByText("Apskatīt atskaiti")).toBeNull();
+	change("Darba veids", "Smilts");
+	expect(screen.getByLabelText("Biezums (mm)")).toBeRequired();
+	expect(screen.getByLabelText("Materiāls (maisi)")).not.toBeRequired();
+	expect(button()).toBeDisabled();
+	change("Biezums (mm)", "20");
+	expect(button()).toBeEnabled();
+	for (const work of ["Plēve / hidroizolācija", "PEPI Trafo"]) {
+		change("Darba veids", work);
+		expect(screen.getByLabelText("Biezums (mm)")).not.toBeRequired();
+		expect(screen.getByLabelText("Materiāls (maisi)")).not.toBeRequired();
+		expect(button()).toBeEnabled();
+	}
+	expect(share).not.toHaveBeenCalled();
+});
+it("blocks sharing Papilddarbi until the visible description is filled and includes it only for that work", async () => {
+	await prepare();
+	const button = () => screen.getByRole("button", { name: "Kopīgot WhatsApp" });
+	change("Darba veids", "Papilddarbi");
+	const description = screen.getByLabelText("Darba apraksts");
+	expect(description).toBeVisible();
+	expect(description).toBeRequired();
+	expect(screen.getByLabelText("Biezums (mm)")).not.toBeRequired();
+	expect(screen.getByLabelText("Materiāls (maisi)")).not.toBeRequired();
+	expect(button()).toBeDisabled();
+	change("Darba apraksts", "   ");
+	fireEvent.blur(description);
+	expect(description).toHaveAccessibleDescription("Aprakstiet paveikto darbu.");
+	expect(button()).toBeDisabled();
+	change("Darba apraksts", "Aizpildītas plaisas");
+	expect(button()).toBeEnabled();
+	change("Darba apraksts", "");
+	expect(button()).toBeDisabled();
+	change("Darba apraksts", "Salaboti pakāpieni");
+	share.mockResolvedValue(undefined);
+	click("Kopīgot WhatsApp");
+	await waitFor(() => expect(button()).toBeEnabled());
+	expect(share).toHaveBeenCalledWith({
+		files: [drawing],
+		text: expect.stringMatching(
+			/Papilddarbi · .* m².*Darba apraksts · Salaboti pakāpieni/s,
+		),
+	});
+	change("Darba veids", "PEPI Trafo");
+	expect(screen.queryByLabelText("Darba apraksts")).toBeNull();
+	click("Kopīgot WhatsApp");
+	await waitFor(() => expect(button()).toBeEnabled());
+	expect(share).toHaveBeenLastCalledWith({
+		files: [drawing],
+		text: expect.not.stringContaining("Salaboti pakāpieni"),
+	});
+});

@@ -141,7 +141,16 @@
 .wr textarea::placeholder {
 	color: var(--muted);
 }
+.wr-required::after {
+	content: " *";
+	color: #a34121;
+}
+.wr .wr-field input[aria-invalid="true"],
+.wr .wr-field textarea[aria-invalid="true"] {
+	border-color: #a34121;
+}
 .wr .wr-pair {
+	align-items: start;
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
 	gap: 10px;
