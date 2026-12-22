@@ -1,149 +1,191 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import type { Pilot } from "./report";
+import {
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+	within,
+} from "@testing-library/react";
+import type { ReportClient } from "./report-client";
+import { makeDrawing, reportFile } from "./report-image";
 import { WorkerReport } from "./WorkerReport";
 
+jest.mock("./report-image", () => ({
+	...jest.requireActual("./report-image"),
+	makeDrawing: jest.fn(),
+	reportFile: jest.fn(),
+}));
+const drawing = new File(["image"], "report.jpg", { type: "image/jpeg" });
 const floor = {
+	key: "second",
 	label: "2. stāvs",
 	width: 720,
 	height: 720,
 	scale: 100,
-	image: "data:image/png;base64,QQ==",
+	levels: [],
 };
-const task = {
-	floor: 0,
-	type: "Estrich" as const,
-	work: "Sausā betona grīda",
-	quantity: 320,
-	start: "2026-01-21",
-	finish: "2026-01-22",
-	polygons: [
-		[
-			{ x: 0, y: 0 },
-			{ x: 1, y: 0 },
-			{ x: 0, y: 1 },
-		],
+const data = {
+	workers: ["Anna Testa", "Otra Persona"],
+	projects: [
+		{ id: "a", name: "Šmerļa iela 3", hasPlans: true },
+		{ id: "b", name: "Ķemeru iela", hasPlans: true },
+		{ id: "c", name: "Bez plāna", hasPlans: false },
 	],
+	initialSite: "a",
+	until: Date.now() + 864000,
 };
-const data: Pilot = {
-	site: "Projekts",
-	floors: [floor, { ...floor, label: "3. stāvs", scale: 50 }],
-	tasks: [
-		task,
-		{ ...task, work: "ThermoWhite", type: "ThermoWhite", floor: 1 },
-	],
-	worker: "Testa darbinieks",
-};
-
-beforeEach(() => {
-	Object.defineProperty(window, "PointerEvent", {
-		configurable: true,
-		value: MouseEvent,
-	});
-});
-function setup() {
-	const result = render(<WorkerReport data={data} />);
-	const drawing = screen.getByRole("application");
-	drawing.setPointerCapture = jest.fn();
-	drawing.getBoundingClientRect = () =>
-		({ top: 0, left: 0, width: 360, height: 360 / 0.93 }) as DOMRect;
-	const tap = (clientX: number, clientY: number) => {
-		const drawing = screen.getByRole("application");
-		drawing.setPointerCapture = jest.fn();
-		drawing.getBoundingClientRect = () =>
-			({ top: 0, left: 0, width: 360, height: 360 / 0.93 }) as DOMRect;
-		fireEvent.pointerDown(drawing, { clientX, clientY });
-		fireEvent.pointerUp(drawing, { clientX, clientY });
-	};
-	return {
-		...result,
-		drawing,
-		tap,
-		preview: within(screen.getByLabelText("WhatsApp priekšskatījums")),
-	};
-}
-it("renders only the test group and updates the report when a task corner moves", () => {
-	const { drawing, preview } = setup();
-	expect(preview.getByText("Limeni API test")).toBeInTheDocument();
-	expect(preview.getByText("Estrich · 322,58 m²")).toBeInTheDocument();
-	fireEvent.pointerDown(drawing, { clientX: 0, clientY: 14 });
-	fireEvent.pointerMove(drawing, { clientX: 100, clientY: 100 });
-	fireEvent.pointerUp(drawing, { clientX: 100, clientY: 100 });
-	expect(preview.queryByText("Estrich · 322,58 m²")).toBeNull();
-	fireEvent.click(screen.getByText("Atsaukt"));
-	expect(preview.getByText("Estrich · 322,58 m²")).toBeInTheDocument();
-	expect(task.polygons[0][0]).toEqual({ x: 0, y: 0 });
-});
-it("switches to floor mode, draws with taps, changes the scale on a new floor, and clears stale work", () => {
-	const { tap, preview } = setup();
-	fireEvent.click(screen.getByText("Pēc stāva"));
-	expect(screen.getByText("Saglabāt testa atskaiti")).toBeDisabled();
-	fireEvent.change(screen.getByLabelText("Stāvs"), { target: { value: "1" } });
-	fireEvent.change(screen.getByLabelText("Biezums"), {
-		target: { value: "70" },
-	});
-	fireEvent.change(screen.getByLabelText("Cements"), {
-		target: { value: "9" },
-	});
-	tap(90, 104);
-	tap(270, 104);
-	tap(90, 284);
-	expect(preview.getByText("Estrich · 20,16 m²")).toBeInTheDocument();
-	expect(preview.getByText("Cements · 9 maisi")).toBeInTheDocument();
-	fireEvent.click(screen.getByText("Skatīt ziņu"));
-	expect(screen.getByRole("main")).toHaveAttribute("data-step", "review");
-	fireEvent.change(screen.getByLabelText("Stāvs"), { target: { value: "0" } });
-	expect(screen.getByText("Saglabāt testa atskaiti")).toBeDisabled();
-	expect(preview.queryByText("Cements · 9 maisi")).toBeNull();
-});
-it("supports partial completion, restoring the task, and changing the worker's task", () => {
-	const { tap, preview } = setup();
-	fireEvent.click(screen.getByText("Iezīmēt daļu"));
-	tap(40, 70);
-	tap(150, 70);
-	tap(40, 180);
-	expect(preview.getByText("Estrich · 30,12 m²")).toBeInTheDocument();
-	fireEvent.click(screen.getByRole("button", { name: "Visa zona" }));
-	expect(preview.getByText("Estrich · 322,58 m²")).toBeInTheDocument();
-	fireEvent.change(screen.getByLabelText("Uzdevums"), {
-		target: { value: "1" },
-	});
-	expect(screen.getByLabelText("Līme")).toHaveValue("");
-	expect(preview.queryByText("Estrich · 322,58 m²")).toBeNull();
-});
-
-it("requires manual live quantities and a verified WhatsApp connection before sending", async () => {
-	const send = jest.fn().mockResolvedValue(undefined);
-	const delivery = {
-		send,
-		refresh: jest.fn(),
-		ready: false,
-		problem: "Nav savienots",
-	};
-	const { rerender } = render(<WorkerReport data={data} delivery={delivery} />);
-	expect(screen.getByLabelText("Biezums")).toHaveValue("");
-	fireEvent.change(screen.getByLabelText("Biezums"), {
-		target: { value: "62" },
-	});
-	fireEvent.change(screen.getByLabelText("Cements"), {
-		target: { value: "12" },
-	});
-	expect(screen.getByText("Nosūtīt uz Limeni API test")).toBeDisabled();
-	rerender(
+const load = jest.fn().mockResolvedValue(new Blob(["overview"]));
+const plans = jest
+	.fn()
+	.mockResolvedValue([
+		floor,
+		{ ...floor, key: "third", label: "3. stāvs" },
+		{ ...floor, key: "roof", label: "Jumts", reason: "Jāprecizē mērogs" },
+	]);
+const client = {
+	scope: "test:",
+	assets: () => ({ levels: [], load }),
+	plans,
+} as unknown as ReportClient;
+const share = jest.fn();
+const setup = () =>
+	render(
 		<WorkerReport
 			data={data}
-			delivery={{ ...delivery, ready: true, problem: "" }}
+			client={client}
+			error=""
+			ready
+			retry={jest.fn()}
 		/>,
 	);
-	fireEvent.click(screen.getByText("Nosūtīt uz Limeni API test"));
-	expect(await screen.findByText("Pieņemts nosūtīšanai")).toBeDisabled();
-	expect(send).toHaveBeenCalledTimes(1);
-	expect(send).toHaveBeenCalledWith(
-		expect.objectContaining({
-			task: 0,
-			points: null,
-			floor: 0,
-			type: "Estrich",
-		}),
-		[],
+beforeEach(() => {
+	localStorage.clear();
+	jest.clearAllMocks();
+	jest.mocked(makeDrawing).mockResolvedValue(document.createElement("canvas"));
+	jest.mocked(reportFile).mockResolvedValue(drawing);
+	Object.assign(window, { PointerEvent: MouseEvent });
+	Object.assign(URL, {
+		createObjectURL: jest.fn(() => "blob:test"),
+		revokeObjectURL: jest.fn(),
+	});
+	Object.assign(navigator, { canShare: () => true, share });
+	Object.assign(HTMLDialogElement.prototype, {
+		showModal(this: HTMLDialogElement) {
+			this.setAttribute("open", "");
+		},
+		close(this: HTMLDialogElement) {
+			this.removeAttribute("open");
+		},
+	});
+});
+const click = (name: RegExp | string) =>
+	fireEvent.click(screen.getByRole("button", { name }));
+const change = (label: string, value: string) =>
+	fireEvent.change(screen.getByLabelText(label), { target: { value } });
+async function prepare() {
+	setup();
+	await screen.findByText("2. stāvs");
+	click(/Darbinieks/);
+	click("Anna Testa");
+	change("Plāns", "second");
+	change("Darba veids", "Estrich");
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Iezīmēt zonu" })).toBeEnabled(),
 	);
+	click("Iezīmēt zonu");
+	const canvas = screen.getByRole("application");
+	canvas.setPointerCapture = jest.fn();
+	canvas.getBoundingClientRect = () =>
+		({ top: 0, left: 0, width: 360, height: 360 / 0.93 }) as DOMRect;
+	const tap = (clientX: number, clientY: number) => {
+		fireEvent.pointerDown(canvas, { clientX, clientY, button: 0 });
+		fireEvent.pointerUp(canvas, { clientX, clientY, button: 0 });
+	};
+	tap(60, 70);
+	tap(260, 70);
+	tap(260, 280);
+	click("Atsaukt");
+	expect(
+		screen.getByRole("button", { name: "Apstiprināt zonu" }),
+	).toBeDisabled();
+	tap(260, 280);
+	click("Apstiprināt zonu");
+	change("Biezums (mm)", "65");
+	change("Cements (maisi)", "12");
+	await screen.findByText("Apskatīt atskaiti");
+}
+it("keeps buildings and people searchable and defers every plan image until selection", async () => {
+	const first = setup();
+	expect(await screen.findByText(/Jumts/)).toBeDisabled();
+	expect(load).not.toHaveBeenCalled();
+	click(/Projekts/);
+	expect(screen.getByText("Nav plānu").closest("button")).toBeDisabled();
+	change("Meklēt · Projekts", "kemeru");
+	click("Ķemeru iela");
+	await waitFor(() =>
+		expect(plans).toHaveBeenLastCalledWith("b", expect.anything()),
+	);
+	click(/Darbinieks/);
+	change("Meklēt · Darbinieks", "anna");
+	expect(
+		within(screen.getByRole("dialog")).queryByText("Otra Persona"),
+	).toBeNull();
+	click("Anna Testa");
+	first.unmount();
+	setup();
+	await screen.findByText("2. stāvs");
+	expect(
+		screen.getByRole("button", { name: /Projekts · Ķemeru/ }),
+	).toBeEnabled();
+	expect(
+		screen.getByRole("button", { name: /Darbinieks · Anna/ }),
+	).toBeEnabled();
+	expect(load).not.toHaveBeenCalled();
+});
+it("prepares on-device, retains work after cancelling, and only shares the current file", async () => {
+	await prepare();
+	expect(load).toHaveBeenCalledTimes(1);
+	expect(share).not.toHaveBeenCalled();
+	share.mockRejectedValueOnce(new DOMException("cancel", "AbortError"));
+	click("Kopīgot WhatsApp");
+	expect(share).toHaveBeenCalledWith({
+		files: [drawing],
+		text: expect.stringMatching(
+			/Anna Testa.*Šmerļa iela 3 · 2. stāvs.*Estrich · .* m².*65 mm.*Cements · 12 maisi/s,
+		),
+	});
+	await waitFor(() =>
+		expect(
+			screen.getByRole("button", { name: "Kopīgot WhatsApp" }),
+		).toBeEnabled(),
+	);
+	expect(screen.queryByText("Kopēt ziņu")).toBeNull();
+	change("Darba veids", "ThermoWhite");
+	expect(screen.getByLabelText("Līme (maisi)")).toHaveValue("");
+	expect(
+		screen.getByRole("button", { name: "Kopīgot WhatsApp" }),
+	).toBeDisabled();
+	change("Biezums (mm)", "44");
+	change("Līme (maisi)", "7");
+	await screen.findByText("Apskatīt atskaiti");
+	Object.assign(navigator, { canShare: () => false });
+	click("Kopīgot WhatsApp");
+	expect(
+		(screen.getByLabelText("Ziņa") as HTMLTextAreaElement).value,
+	).toContain("Līme · 7 maisi");
+	expect(screen.getByText("Lejupielādēt attēlu")).toHaveAttribute(
+		"download",
+		"report.jpg",
+	);
+	expect(share).toHaveBeenCalledTimes(1);
+	change("Plāns", "third");
+	await screen.findByText("Iezīmēt zonu");
+	expect(screen.queryByText("Apskatīt atskaiti")).toBeNull();
+	expect(screen.queryByText("Kopēt ziņu")).toBeNull();
+});
+it("shares just the labelled image where caption plus attachment is unsupported", async () => {
+	await prepare();
+	Object.assign(navigator, { canShare: (payload: ShareData) => !payload.text });
+	share.mockResolvedValue(undefined);
+	click("Kopīgot WhatsApp");
+	await waitFor(() => expect(share).toHaveBeenCalledWith({ files: [drawing] }));
 });

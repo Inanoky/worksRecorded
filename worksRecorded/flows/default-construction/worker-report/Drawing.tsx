@@ -1,5 +1,5 @@
 import { Focus, Minus, Plus, Trash2, Undo2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
 	camera,
 	clamp,
@@ -11,6 +11,7 @@ import {
 	type Zone,
 	zoneFrame,
 } from "./report";
+import { type Assets, type Tile, visibleTiles } from "./report-client";
 
 const center = { x: 0.5, y: 0.5 };
 const midpoint = (a: Point, b: Point) => ({
@@ -19,7 +20,42 @@ const midpoint = (a: Point, b: Point) => ({
 });
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
+function DetailTile({ tile, assets }: { tile: Tile; assets: Assets }) {
+	const [url, setUrl] = useState("");
+	useEffect(() => {
+		let href = "",
+			cancelled = false;
+		const timer = setTimeout(() => {
+			void assets
+				.load(tile.id)
+				.then((blob) => {
+					if (cancelled) return;
+					href = URL.createObjectURL(blob);
+					setUrl(href);
+				})
+				.catch(() => {});
+		}, 130);
+		return () => {
+			clearTimeout(timer);
+			cancelled = true;
+			if (href) URL.revokeObjectURL(href);
+		};
+	}, [assets, tile.id]);
+	if (!url) return null;
+	return (
+		<image
+			href={url}
+			x={tile.x}
+			y={tile.y}
+			width={tile.width}
+			height={tile.height}
+			preserveAspectRatio="none"
+		/>
+	);
+}
 type DrawingProps = {
+	assets?: Assets;
+	outputWidth?: number;
 	floor: Floor;
 	done: Zone;
 	planned?: Zone;
@@ -34,6 +70,8 @@ export function Drawing({
 	view,
 	points = [],
 	invalid = false,
+	assets,
+	outputWidth = 0,
 }: DrawingProps) {
 	const coords = (ps: Point[]) =>
 		ps.map((p) => [p.x * floor.width, p.y * floor.height].join(",")).join(" ");
@@ -54,6 +92,10 @@ export function Drawing({
 				height={floor.height}
 				preserveAspectRatio="none"
 			/>
+			{assets &&
+				visibleTiles(floor, assets.levels, view, outputWidth).map((tile) => (
+					<DetailTile key={tile.id} assets={assets} tile={tile} />
+				))}
 			{planned.map((p) => (
 				<polygon
 					key={coords(p)}
@@ -118,6 +160,7 @@ type Gesture = {
 	dragged: boolean;
 };
 type EditorProps = {
+	assets: Assets;
 	floor: Floor;
 	planned: Zone;
 	done: Zone;
@@ -128,6 +171,7 @@ type EditorProps = {
 	canUndo: boolean;
 };
 export function Editor({
+	assets,
 	floor,
 	planned,
 	done,
@@ -137,9 +181,24 @@ export function Editor({
 	onUndo,
 	canUndo,
 }: EditorProps) {
-	const aspect = 0.93;
-	const initial = () => zoneFrame(floor, planned, aspect, 1.42);
-	const [view, setView] = useState(initial);
+	const opening = useRef(points.length ? [points] : planned);
+	const container = useRef<HTMLDivElement>(null);
+	const [width, setWidth] = useState(360);
+	const [view, setView] = useState(() =>
+		zoneFrame(floor, points.length ? [points] : planned, 0.93, 1.42),
+	);
+	useEffect(() => {
+		const node = container.current;
+		if (!node || typeof ResizeObserver === "undefined") return;
+		const observer = new ResizeObserver(([entry]) => {
+			const { width: w, height: h } = entry.contentRect;
+			if (!w || !h) return;
+			setWidth(w);
+			setView(zoneFrame(floor, opening.current, w / h, 1.42));
+		});
+		observer.observe(node);
+		return () => observer.disconnect();
+	}, [floor]);
 	const fingers = useRef(new Map<number, Point>());
 	const state = useRef<Gesture | null>(null);
 	const local = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -166,11 +225,15 @@ export function Editor({
 			};
 			return;
 		}
-		const span = e.currentTarget.getBoundingClientRect().width;
+		const rect = e.currentTarget.getBoundingClientRect();
 		let index = -1,
 			nearest = 19;
 		points.forEach((p, i) => {
-			const d = distance(pos, viewPoint(floor, view, p)) * span;
+			const screen = viewPoint(floor, view, p);
+			const d = Math.hypot(
+				(pos.x - screen.x) * rect.width,
+				(pos.y - screen.y) * rect.height,
+			);
 			if (d < nearest) {
 				nearest = d;
 				index = i;
@@ -242,7 +305,7 @@ export function Editor({
 	}
 	return (
 		<>
-			<div className="wr-editor">
+			<div className="wr-editor" ref={container}>
 				<div
 					role="application"
 					aria-label="Zīmēt paveikto zonu"
@@ -256,6 +319,8 @@ export function Editor({
 					<Drawing
 						floor={floor}
 						planned={planned}
+						assets={assets}
+						outputWidth={width * Math.min(2, window.devicePixelRatio || 1)}
 						done={done}
 						points={points}
 						view={view}
@@ -276,7 +341,9 @@ export function Editor({
 					<button
 						type="button"
 						aria-label="Ietilpināt plānu"
-						onClick={() => setView(initial())}
+						onClick={() =>
+							setView(zoneFrame(floor, [], view.width / view.height))
+						}
 					>
 						<Focus />
 					</button>

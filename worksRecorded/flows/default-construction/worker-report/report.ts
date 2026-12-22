@@ -11,31 +11,38 @@ export type Floor = {
 	scale: number;
 	image: string;
 };
-export type Work = "Estrich" | "ThermoWhite";
-export type Task = {
-	floor: number;
-	type: Work;
-	work: string;
-	quantity: number;
-	start: string;
-	finish: string;
-	polygons: Zone;
-};
-export type Pilot = {
-	site: string;
-	floors: Floor[];
-	tasks: Task[];
-	worker: string;
-};
+
+export const workTypes = [
+	"Estrich",
+	"ThermoWhite",
+	"Smilts",
+	"XPS",
+	"Plēve / hidroizolācija",
+	"PEPI Trafo",
+] as const;
+export type Work = (typeof workTypes)[number];
 export type ReportFields = {
 	date: string;
 	thickness: string;
 	bags: string;
 	notes: string;
+	material?: string;
+};
+export type Catalog = {
+	workers: string[];
+	projects: { id: string; name: string; hasPlans: boolean }[];
+	initialSite: string;
+	until: number;
+};
+export type TileLevel = { width: number; height: number };
+export type Plan = Omit<Floor, "image"> & {
+	key: string;
+	levels: TileLevel[];
+	reason?: string;
 };
 export const TEST_GROUP = "Limeni API test";
 export const materialFor = (type: Work) =>
-	type === "Estrich" ? "Cements" : "Līme";
+	type === "Estrich" ? "Cements" : type === "ThermoWhite" ? "Līme" : null;
 export const lv = (value: number) =>
 	value.toLocaleString("lv-LV", { maximumFractionDigits: 2 });
 export const displayDate = (date: string) =>
@@ -44,19 +51,26 @@ export const today = () =>
 	new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Riga" }).format(
 		new Date(),
 	);
-export function validateFields(fields: ReportFields) {
-	const thickness = Number(fields.thickness.replace(",", "."));
-	const bags = Number(fields.bags.replace(",", "."));
+
+function numberInRange(value: string, min: number) {
+	return (
+		/^\d{1,5}(?:[.,]\d{1,2})?$/.test(value) &&
+		Number(value.replace(",", ".")) >= min
+	);
+}
+export function validateFields(fields: ReportFields, type: Work = "Estrich") {
+	const date = new Date(fields.date);
 	return Boolean(
-		fields.date &&
+		/^\d{4}-\d{2}-\d{2}$/.test(fields.date) &&
+			Number.isFinite(date.getTime()) &&
+			date.toISOString().slice(0, 10) === fields.date &&
 			fields.date <= today() &&
-			/^\d{4}-\d{2}-\d{2}$/.test(fields.date) &&
-			Number.isFinite(thickness) &&
-			thickness > 0 &&
-			Number.isFinite(bags) &&
-			bags >= 0 &&
-			fields.bags.trim() &&
-			fields.notes.length <= 300,
+			(fields.thickness || materialFor(type)
+				? numberInRange(fields.thickness, 0.01)
+				: true) &&
+			(!materialFor(type) || numberInRange(fields.bags, 0)) &&
+			fields.notes.length <= 300 &&
+			(fields.material?.length ?? 0) <= 100,
 	);
 }
 export function measure(floor: Floor, zones: Zone) {
@@ -114,33 +128,31 @@ export function validateZone(
 	if (!area) return fail("Iezīmējiet daļu plānotās zonas.");
 	return { zones, area, clipped: original !== area, error: "" };
 }
+
 export function caption(
-	data: Pilot,
+	data: { site: string; worker: string },
 	floor: Floor,
 	type: Work,
 	fields: ReportFields,
 	area: number,
 ) {
 	const quantity = Number(fields.bags.replace(",", "."));
+	const material = materialFor(type);
 	return [
 		"*DARBU ATSKAITE · TESTS*",
 		`${data.worker} · ${displayDate(fields.date)}`,
 		`${data.site} · ${floor.label}`,
 		"",
 		`*${type} · ${lv(area)} m²*`,
-		`Biezums ${fields.thickness.replace(".", ",")} mm`,
-		materialFor(type) +
-			" · " +
-			lv(quantity) +
-			" " +
-			(quantity === 1 ? "maiss" : "maisi"),
+		fields.thickness ? `Biezums ${fields.thickness.replace(".", ",")} mm` : "",
+		material
+			? `${material} · ${lv(quantity)} ${quantity === 1 ? "maiss" : "maisi"}`
+			: fields.material?.trim(),
 		fields.notes.trim() ? `\n${fields.notes.trim()}` : "",
 	]
 		.filter((line, i) => i === 3 || line)
 		.join("\n");
 }
-
-// Camera coordinates are in PDF points. Changing zoom never changes saved geometry.
 export type Frame = { x: number; y: number; width: number; height: number };
 export const clamp = (n: number, min: number, max: number) =>
 	Math.max(min, Math.min(n, max));

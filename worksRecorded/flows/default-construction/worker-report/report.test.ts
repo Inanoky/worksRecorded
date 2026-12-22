@@ -3,7 +3,6 @@ import {
 	caption,
 	type Floor,
 	measure,
-	type Pilot,
 	planPoint,
 	TEST_GROUP,
 	validateFields,
@@ -36,11 +35,9 @@ const fields = {
 	bags: "48",
 	notes: "Darbs pabeigts.",
 };
-const sample: Pilot = {
+const sample = {
 	site: "Projekts",
 	worker: "Testa darbinieks",
-	floors: [floor],
-	tasks: [],
 };
 it("measures normalized PDF points with the saved scale, including overlapping zones once", () => {
 	expect(measure(floor, [triangle])).toBe(322.58);
