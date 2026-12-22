@@ -1,4 +1,4 @@
-import { intersection, type MultiPolygon } from "polygon-clipping";
+import polygonClipping, { type MultiPolygon } from "polygon-clipping";
 import { measuredPlanningArea, roundedArea } from "../visual/drawing-scale";
 import { isSimplePolygon, polygonArea } from "../visual/model";
 
@@ -97,7 +97,10 @@ export function validateZone(
 		const toMulti = (zones: Zone): MultiPolygon =>
 			zones.map((p) => [p.map(({ x, y }) => [x, y])]);
 		try {
-			const clipped = intersection(toMulti([points]), toMulti(planned));
+			const clipped = polygonClipping.intersection(
+				toMulti([points]),
+				toMulti(planned),
+			);
 			if (clipped.some((p) => p.length > 1))
 				return fail("Atzīmējiet zonu bez iekšējiem izgriezumiem.");
 			zones = clipped
