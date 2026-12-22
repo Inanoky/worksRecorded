@@ -1,5 +1,12 @@
 import { PencilRuler, ScanLine, X } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+	useEffect,
+	useId,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { Drawing, Editor } from "./Drawing";
 import { ReportShare } from "./ReportShare";
 import {
@@ -112,10 +119,33 @@ function ZoneEditor({
 	const [draft, setDraft] = useState(points);
 	const [history, setHistory] = useState<Point[][]>([]);
 	const result = validateZone(floor, draft);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const dialog = ref.current;
-		dialog?.showModal();
-		return () => dialog?.close();
+		if (!dialog) return;
+		const { scrollX, scrollY } = window;
+		dialog.showModal();
+		const isTouchDevice =
+			navigator.maxTouchPoints > 0 ||
+			window.matchMedia?.("(pointer: coarse)").matches;
+		if (!isTouchDevice) return () => dialog.close();
+
+		const { body, documentElement } = document;
+		const { top, left } = body.style;
+		documentElement.classList.add("wr-zone-open");
+		body.style.top = `${-scrollY}px`;
+		body.style.left = `${-scrollX}px`;
+		const preventScroll = (event: TouchEvent) => {
+			if (event.cancelable) event.preventDefault();
+		};
+		dialog.addEventListener("touchmove", preventScroll, { passive: false });
+		return () => {
+			dialog.removeEventListener("touchmove", preventScroll);
+			dialog.close();
+			documentElement.classList.remove("wr-zone-open");
+			body.style.top = top;
+			body.style.left = left;
+			window.scrollTo({ left: scrollX, top: scrollY, behavior: "instant" });
+		};
 	}, []);
 	return (
 		<dialog

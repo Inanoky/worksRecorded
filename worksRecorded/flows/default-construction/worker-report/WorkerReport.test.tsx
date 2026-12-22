@@ -81,8 +81,8 @@ const click = (name: RegExp | string) =>
 	fireEvent.click(screen.getByRole("button", { name }));
 const change = (label: string, value: string) =>
 	fireEvent.change(screen.getByLabelText(label), { target: { value } });
-async function prepare() {
-	setup();
+async function openZoneEditor() {
+	const view = setup();
 	await screen.findByText("2. stāvs");
 	click(/Darbinieks/);
 	click("Anna Testa");
@@ -100,6 +100,10 @@ async function prepare() {
 		fireEvent.pointerDown(canvas, { clientX, clientY, button: 0 });
 		fireEvent.pointerUp(canvas, { clientX, clientY, button: 0 });
 	};
+	return { view, canvas, tap };
+}
+async function prepare() {
+	const { tap } = await openZoneEditor();
 	tap(60, 70);
 	tap(260, 70);
 	tap(260, 280);
@@ -287,4 +291,121 @@ it("blocks sharing Papilddarbi until the visible description is filled and inclu
 		files: [drawing],
 		text: expect.not.stringContaining("Salaboti pakāpieni"),
 	});
+});
+
+describe("mobile zone editor scroll lock", () => {
+	const touchPoints = Object.getOwnPropertyDescriptor(
+		navigator,
+		"maxTouchPoints",
+	);
+	const { top, left } = document.body.style;
+	beforeEach(() => {
+		Object.defineProperty(navigator, "maxTouchPoints", {
+			configurable: true,
+			value: 5,
+		});
+		jest.replaceProperty(window, "scrollX", 8);
+		jest.replaceProperty(window, "scrollY", 360);
+		jest.spyOn(window, "scrollTo").mockImplementation(() => {});
+		document.body.style.top = "4px";
+		document.body.style.left = "3px";
+	});
+	afterEach(() => {
+		jest.restoreAllMocks();
+		if (touchPoints)
+			Object.defineProperty(navigator, "maxTouchPoints", touchPoints);
+		else Reflect.deleteProperty(navigator, "maxTouchPoints");
+		document.body.style.top = top;
+		document.body.style.left = left;
+	});
+	const touchMove = (target: Element) =>
+		fireEvent.touchMove(target, { bubbles: true, cancelable: true });
+	it.each(["confirm", "cancel", "escape", "unmount"])(
+		"restores both scroll axes and releases the lock on %s",
+		async (exit) => {
+			const { view, canvas, tap } = await openZoneEditor();
+			const dialog = screen.getByRole("dialog");
+			expect(document.documentElement).toHaveClass("wr-zone-open");
+			expect(document.body.style.top).toBe("-360px");
+			expect(document.body.style.left).toBe("-8px");
+			expect(touchMove(canvas)).toBe(false);
+			expect(touchMove(dialog)).toBe(false);
+			expect(touchMove(screen.getByRole("button", { name: "Atcelt" }))).toBe(
+				false,
+			);
+			if (exit === "confirm") {
+				tap(60, 70);
+				tap(260, 70);
+				tap(260, 280);
+				click("Apstiprināt zonu");
+				await screen.findByText("Labot zonu");
+			} else if (exit === "cancel") click("Atcelt");
+			else if (exit === "escape")
+				fireEvent(dialog, new Event("cancel", { cancelable: true }));
+			else view.unmount();
+			expect(document.documentElement).not.toHaveClass("wr-zone-open");
+			expect(document.body.style.top).toBe("4px");
+			expect(document.body.style.left).toBe("3px");
+			expect(window.scrollTo).toHaveBeenLastCalledWith({
+				left: 8,
+				top: 360,
+				behavior: "instant",
+			});
+			expect(touchMove(dialog)).toBe(true);
+			expect(touchMove(document.body)).toBe(true);
+		},
+	);
+	it("keeps corner dragging, pinch zoom and plan panning while the page is locked", async () => {
+		const { canvas, tap } = await openZoneEditor();
+		const plan = within(canvas).getByRole("img");
+		const point = (
+			type: string,
+			pointerId: number,
+			clientX: number,
+			clientY: number,
+		) =>
+			fireEvent(
+				canvas,
+				Object.assign(
+					new MouseEvent(type, { bubbles: true, clientX, clientY, button: 0 }),
+					{ pointerId, pointerType: "touch" },
+				),
+			);
+		tap(60, 70);
+		tap(260, 70);
+		tap(260, 280);
+		const polygon = () => plan.querySelector("polygon")?.getAttribute("points");
+		const before = polygon();
+		expect(before).toBeTruthy();
+		point("pointerdown", 1, 60, 70);
+		point("pointermove", 1, 88, 102);
+		point("pointerup", 1, 88, 102);
+		expect(polygon()).not.toBe(before);
+		click("Atsaukt");
+		expect(polygon()).toBe(before);
+		const initial = plan.getAttribute("viewBox");
+		point("pointerdown", 1, 120, 190);
+		point("pointerdown", 2, 220, 190);
+		point("pointermove", 2, 310, 190);
+		point("pointerup", 2, 310, 190);
+		point("pointerup", 1, 120, 190);
+		const zoomed = plan.getAttribute("viewBox");
+		expect(zoomed).not.toBe(initial);
+		point("pointerdown", 3, 180, 185);
+		point("pointermove", 3, 220, 205);
+		point("pointerup", 3, 220, 205);
+		expect(plan.getAttribute("viewBox")).not.toBe(zoomed);
+		expect(polygon()).toBe(before);
+		expect(window.scrollTo).not.toHaveBeenCalled();
+		click("Atcelt");
+		click(/Projekts/);
+		expect(touchMove(screen.getByRole("dialog"))).toBe(true);
+		expect(document.documentElement).not.toHaveClass("wr-zone-open");
+	});
+});
+it("leaves non-touch editor scrolling behavior unchanged", async () => {
+	const { canvas } = await openZoneEditor();
+	expect(document.documentElement).not.toHaveClass("wr-zone-open");
+	expect(fireEvent.touchMove(canvas, { cancelable: true })).toBe(true);
+	click("Atcelt");
 });

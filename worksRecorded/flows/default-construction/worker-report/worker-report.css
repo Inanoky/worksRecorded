@@ -311,6 +311,19 @@ body:has(.wr dialog[open]) {
 .wr .wr-choices svg {
 	color: var(--green);
 }
+html.wr-zone-open,
+.wr-zone-open body,
+.wr-zone-open .wr-full[open] {
+	overflow: hidden;
+	overscroll-behavior: none;
+}
+.wr-zone-open body {
+	position: fixed;
+	width: 100%;
+}
+.wr-zone-open .wr-full[open] {
+	touch-action: none;
+}
 .wr .wr-full[open] {
 	display: flex;
 	flex-direction: column;
