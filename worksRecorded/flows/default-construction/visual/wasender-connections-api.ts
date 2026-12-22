@@ -229,6 +229,22 @@ export async function listWasenderGroups(token: string) {
 	);
 }
 
+export async function uploadWasenderReportImage(
+	token: string,
+	bytes: Uint8Array,
+) {
+	const result = success.extend({ publicUrl: z.string().url() }).parse(
+		await request("/upload", token, {
+			method: "POST",
+			headers: { "Content-Type": "image/jpeg" },
+			body: new Uint8Array(bytes),
+		}),
+	);
+	if (new URL(result.publicUrl).protocol !== "https:")
+		throw Error("Invalid media response");
+	return result.publicUrl;
+}
+
 export async function sendWasenderGroupImage(
 	token: string,
 	to: string,

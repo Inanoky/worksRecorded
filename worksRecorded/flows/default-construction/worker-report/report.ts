@@ -1,0 +1,208 @@
+import { intersection, type MultiPolygon } from "polygon-clipping";
+import { measuredPlanningArea, roundedArea } from "../visual/drawing-scale";
+import { isSimplePolygon, polygonArea } from "../visual/model";
+
+export type Point = { x: number; y: number };
+export type Zone = Point[][];
+export type Floor = {
+	label: string;
+	width: number;
+	height: number;
+	scale: number;
+	image: string;
+};
+export type Work = "Estrich" | "ThermoWhite";
+export type Task = {
+	floor: number;
+	type: Work;
+	work: string;
+	quantity: number;
+	start: string;
+	finish: string;
+	polygons: Zone;
+};
+export type Pilot = {
+	site: string;
+	floors: Floor[];
+	tasks: Task[];
+	worker: string;
+};
+export type ReportFields = {
+	date: string;
+	thickness: string;
+	bags: string;
+	notes: string;
+};
+export const TEST_GROUP = "Limeni API test";
+export const materialFor = (type: Work) =>
+	type === "Estrich" ? "Cements" : "Līme";
+export const lv = (value: number) =>
+	value.toLocaleString("lv-LV", { maximumFractionDigits: 2 });
+export const displayDate = (date: string) =>
+	date.split("-").reverse().join(".");
+export const today = () =>
+	new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Riga" }).format(
+		new Date(),
+	);
+export function validateFields(fields: ReportFields) {
+	const thickness = Number(fields.thickness.replace(",", "."));
+	const bags = Number(fields.bags.replace(",", "."));
+	return Boolean(
+		fields.date &&
+			fields.date <= today() &&
+			/^\d{4}-\d{2}-\d{2}$/.test(fields.date) &&
+			Number.isFinite(thickness) &&
+			thickness > 0 &&
+			Number.isFinite(bags) &&
+			bags >= 0 &&
+			fields.bags.trim() &&
+			fields.notes.length <= 300,
+	);
+}
+export function measure(floor: Floor, zones: Zone) {
+	if (
+		!zones.length ||
+		!(floor.width > 0 && floor.height > 0 && floor.scale > 0)
+	)
+		return null;
+	const area = measuredPlanningArea(
+		zones.map((polygon, i) => ({ polygon, id: String(i), page: 1 })),
+		{ 1: { width: floor.width, height: floor.height, scales: [floor.scale] } },
+		{},
+	);
+	return area && Number.isFinite(area) && roundedArea(area) > 0
+		? roundedArea(area)
+		: null;
+}
+export function validateZone(
+	floor: Floor,
+	points: Point[],
+	planned: Zone = [],
+) {
+	const fail = (error: string) => ({
+		zones: [] as Zone,
+		area: null,
+		clipped: false,
+		error,
+	});
+	if (points.length < 3) return fail("Atzīmējiet vismaz trīs stūrus.");
+	if (points.some(({ x, y }) => !(x >= 0 && y >= 0 && x <= 1 && y <= 1)))
+		return fail("Punktiem jāatrodas rasējumā.");
+	if (!isSimplePolygon(points))
+		return fail("Līnijas krustojas. Pārvietojiet stūri.");
+	const original = measure(floor, [points]);
+	if (!original) return fail("Zona ir pārāk maza.");
+	let zones = [points];
+	if (planned.length) {
+		const toMulti = (zones: Zone): MultiPolygon =>
+			zones.map((p) => [p.map(({ x, y }) => [x, y])]);
+		try {
+			const clipped = intersection(toMulti([points]), toMulti(planned));
+			if (clipped.some((p) => p.length > 1))
+				return fail("Atzīmējiet zonu bez iekšējiem izgriezumiem.");
+			zones = clipped
+				.map(([ring]) => ring.slice(0, -1).map(([x, y]) => ({ x, y })))
+				.filter((p) => p.length >= 3 && polygonArea(p) > 0);
+		} catch {
+			return fail("Neizdevās aprēķināt platību. Pielāgojiet stūrus.");
+		}
+	}
+	const area = measure(floor, zones);
+	if (!area) return fail("Iezīmējiet daļu plānotās zonas.");
+	return { zones, area, clipped: original !== area, error: "" };
+}
+export function caption(
+	data: Pilot,
+	floor: Floor,
+	type: Work,
+	fields: ReportFields,
+	area: number,
+) {
+	const quantity = Number(fields.bags.replace(",", "."));
+	return [
+		"*DARBU ATSKAITE · TESTS*",
+		`${data.worker} · ${displayDate(fields.date)}`,
+		`${data.site} · ${floor.label}`,
+		"",
+		`*${type} · ${lv(area)} m²*`,
+		`Biezums ${fields.thickness.replace(".", ",")} mm`,
+		materialFor(type) +
+			" · " +
+			lv(quantity) +
+			" " +
+			(quantity === 1 ? "maiss" : "maisi"),
+		fields.notes.trim() ? `\n${fields.notes.trim()}` : "",
+	]
+		.filter((line, i) => i === 3 || line)
+		.join("\n");
+}
+
+// Camera coordinates are in PDF points. Changing zoom never changes saved geometry.
+export type Frame = { x: number; y: number; width: number; height: number };
+export const clamp = (n: number, min: number, max: number) =>
+	Math.max(min, Math.min(n, max));
+export function constrain(f: Floor, frame: Frame): Frame {
+	const limit = (v: number, span: number, side: number) =>
+		span >= side ? (side - span) / 2 : clamp(v, 0, side - span);
+	return {
+		...frame,
+		x: limit(frame.x, frame.width, f.width),
+		y: limit(frame.y, frame.height, f.height),
+	};
+}
+export function zoneFrame(
+	f: Floor,
+	zones: Zone,
+	aspect: number,
+	pad = 1.34,
+): Frame {
+	const pts = zones.flat();
+	const xs = pts.map((p) => p.x * f.width),
+		ys = pts.map((p) => p.y * f.height);
+	const l = pts.length ? Math.min(...xs) : 0,
+		r = pts.length ? Math.max(...xs) : f.width;
+	const t = pts.length ? Math.min(...ys) : 0,
+		b = pts.length ? Math.max(...ys) : f.height;
+	const width = Math.min(
+		Math.max(f.width, f.height * aspect),
+		Math.max(r - l, (b - t) * aspect, f.width / 30) * (pts.length ? pad : 1),
+	);
+	return constrain(f, {
+		x: (r + l - width) / 2,
+		y: (b + t - width / aspect) / 2,
+		width,
+		height: width / aspect,
+	});
+}
+export function camera(
+	f: Floor,
+	at: Frame,
+	from: Point,
+	to: Point,
+	ratio: number,
+) {
+	const width = clamp(
+		at.width / ratio,
+		f.width / 32,
+		Math.max(f.width, (f.height * at.width) / at.height),
+	);
+	const height = (width * at.height) / at.width;
+	return constrain(f, {
+		width,
+		height,
+		x: at.x + from.x * at.width - to.x * width,
+		y: at.y + from.y * at.height - to.y * height,
+	});
+}
+export function planPoint(f: Floor, view: Frame, point: Point) {
+	return {
+		x: (view.x + point.x * view.width) / f.width,
+		y: (view.y + point.y * view.height) / f.height,
+	};
+}
+export function viewPoint(f: Floor, view: Frame, point: Point) {
+	return {
+		x: (point.x * f.width - view.x) / view.width,
+		y: (point.y * f.height - view.y) / view.height,
+	};
+}
