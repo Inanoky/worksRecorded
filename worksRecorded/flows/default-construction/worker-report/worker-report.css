@@ -357,6 +357,30 @@ html.wr-zone-open,
 .wr-canvas svg {
 	display: block;
 }
+.wr .wr-midpoint {
+	position: absolute;
+	transform: translate(-50%, -50%);
+	padding: 0;
+	border-radius: 50%;
+	background: transparent;
+	color: #006d54;
+	touch-action: none;
+}
+.wr .wr-midpoint svg {
+	box-sizing: border-box;
+	width: 22px;
+	height: 22px;
+	padding: 2px;
+	background: #f0fff9;
+	border: 1.5px solid #008264;
+	border-radius: 6px;
+	box-shadow: 0 1px 3px #11251a30;
+	stroke-width: 2.5;
+}
+.wr .wr-midpoint:active svg {
+	background: #008264;
+	color: white;
+}
 .wr-zoom {
 	position: absolute;
 	right: 9px;

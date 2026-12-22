@@ -100,7 +100,21 @@ async function openZoneEditor() {
 		fireEvent.pointerDown(canvas, { clientX, clientY, button: 0 });
 		fireEvent.pointerUp(canvas, { clientX, clientY, button: 0 });
 	};
-	return { view, canvas, tap };
+	const point = (
+		type: string,
+		pointerId: number,
+		clientX: number,
+		clientY: number,
+		target: Element = canvas,
+	) =>
+		fireEvent(
+			target,
+			Object.assign(
+				new MouseEvent(type, { bubbles: true, clientX, clientY, button: 0 }),
+				{ pointerId, pointerType: "touch" },
+			),
+		);
+	return { view, canvas, tap, point };
 }
 async function prepare() {
 	const { tap } = await openZoneEditor();
@@ -293,6 +307,106 @@ it("blocks sharing Papilddarbi until the visible description is filled and inclu
 	});
 });
 
+const handle = (edge: number) =>
+	screen.getByRole("button", { name: `Pievienot stūri pie malas ${edge}` });
+const handles = () =>
+	screen.queryAllByRole("button", { name: /Pievienot stūri pie malas/ });
+async function triangle() {
+	const { canvas, tap, point } = await openZoneEditor();
+	tap(60, 70);
+	tap(260, 70);
+	expect(handles()).toHaveLength(0);
+	tap(260, 280);
+	const plan = within(canvas).getByRole("img");
+	const vertices = () =>
+		Array.from(plan.querySelectorAll("g > circle:first-child"), (node) => [
+			Number(node.getAttribute("cx")),
+			Number(node.getAttribute("cy")),
+		]);
+	const area = () =>
+		within(screen.getByRole("dialog")).getByText(/m²/).textContent;
+	return { plan, vertices, area, point };
+}
+
+it("inserts an exact midpoint on the closing edge even for an off-centre tap, without changing area", async () => {
+	const { vertices, area, point } = await triangle();
+	expect(handles()).toHaveLength(3);
+	const original = vertices(),
+		initial = area();
+	const button = handle(3);
+	point("pointerdown", 1, 168, 181, button);
+	expect(vertices()).toEqual(original);
+	point("pointerup", 1, 168, 181);
+	fireEvent.click(button, { detail: 1 });
+	expect(vertices()).toHaveLength(4);
+	expect(vertices().slice(0, 3)).toEqual(original);
+	expect(vertices()[3][0]).toBeCloseTo((original[2][0] + original[0][0]) / 2);
+	expect(vertices()[3][1]).toBeCloseTo((original[2][1] + original[0][1]) / 2);
+	expect(area()).toBe(initial);
+	click("Atsaukt");
+	expect(vertices()).toEqual(original);
+});
+it("drags a new edge point with live area updates, a fixed view and one undo step", async () => {
+	const { plan, vertices, area, point } = await triangle();
+	const original = vertices(),
+		initial = area(),
+		frame = plan.getAttribute("viewBox");
+	point("pointerdown", 1, 160, 70, handle(1));
+	point("pointermove", 1, 160, 96);
+	const interim = area();
+	expect(interim).not.toBe(initial);
+	point("pointermove", 1, 169, 126);
+	expect(area()).not.toBe(interim);
+	point("pointerup", 1, 169, 126);
+	const after = vertices();
+	expect(after).toHaveLength(4);
+	expect(after[0]).toEqual(original[0]);
+	expect(after.slice(2)).toEqual(original.slice(1));
+	expect(after[1][0]).toBeCloseTo(338);
+	expect(after[1][1]).toBeCloseTo(original[0][1] + 112);
+	expect(plan.getAttribute("viewBox")).toBe(frame);
+	click("Atsaukt");
+	expect(vertices()).toEqual(original);
+	expect(area()).toBe(initial);
+});
+it("keeps a cancelled insertion or pinch from committing a corner or consuming undo", async () => {
+	const { plan, vertices, point } = await triangle();
+	const original = vertices(),
+		frame = plan.getAttribute("viewBox");
+	point("pointerdown", 1, 160, 70, handle(1));
+	point("pointermove", 1, 160, 90);
+	point("pointercancel", 1, 160, 90);
+	expect(vertices()).toEqual(original);
+	point("pointerdown", 1, 160, 70, handle(1));
+	point("pointermove", 1, 165, 94);
+	point("pointerdown", 2, 230, 110);
+	point("pointermove", 2, 300, 120);
+	point("pointerup", 2, 300, 120);
+	point("pointerup", 1, 165, 94);
+	expect(plan.getAttribute("viewBox")).not.toBe(frame);
+	expect(vertices()).toEqual(original);
+	click("Atsaukt");
+	expect(vertices()).toHaveLength(2);
+});
+it("reveals crowded handles after zoom, keeps the inserted corner and omits controls from the report", async () => {
+	const { tap } = await openZoneEditor();
+	tap(150, 160);
+	tap(211, 160);
+	tap(211, 320);
+	expect(
+		screen.queryByRole("button", { name: "Pievienot stūri pie malas 1" }),
+	).toBeNull();
+	click("Tuvināt");
+	fireEvent.click(handle(1));
+	expect(
+		screen.queryByRole("button", { name: "Pievienot stūri pie malas 1" }),
+	).toBeNull();
+	click("Apstiprināt zonu");
+	await waitFor(() => expect(makeDrawing).toHaveBeenCalledTimes(1));
+	expect(jest.mocked(makeDrawing).mock.calls[0][1][0]).toHaveLength(4);
+	expect(handles()).toHaveLength(0);
+});
+
 describe("mobile zone editor scroll lock", () => {
 	const touchPoints = Object.getOwnPropertyDescriptor(
 		navigator,
@@ -356,21 +470,9 @@ describe("mobile zone editor scroll lock", () => {
 		},
 	);
 	it("keeps corner dragging, pinch zoom and plan panning while the page is locked", async () => {
-		const { canvas, tap } = await openZoneEditor();
+		const { canvas, tap, point } = await openZoneEditor();
 		const plan = within(canvas).getByRole("img");
-		const point = (
-			type: string,
-			pointerId: number,
-			clientX: number,
-			clientY: number,
-		) =>
-			fireEvent(
-				canvas,
-				Object.assign(
-					new MouseEvent(type, { bubbles: true, clientX, clientY, button: 0 }),
-					{ pointerId, pointerType: "touch" },
-				),
-			);
+
 		tap(60, 70);
 		tap(260, 70);
 		tap(260, 280);

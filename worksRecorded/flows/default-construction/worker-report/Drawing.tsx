@@ -1,5 +1,6 @@
 import { Focus, Minus, Plus, Trash2, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { insertVisualPlanVertex } from "../visual/planning-geometry";
 import {
 	camera,
 	clamp,
@@ -151,12 +152,50 @@ export function Drawing({
 	);
 }
 
+const maxCorners = 100;
+const handleSize = 44;
+
+function edgeHandles(
+	floor: Floor,
+	view: Frame,
+	points: Point[],
+	width: number,
+) {
+	if (points.length < 3 || points.length >= maxCorners) return [];
+	const height = (width * view.height) / view.width;
+	const corners = points.map((point) => viewPoint(floor, view, point));
+	const visible: { edge: number; position: Point }[] = [];
+	for (const [edge, corner] of corners.entries()) {
+		const position = midpoint(corner, corners[(edge + 1) % corners.length]);
+		if (position.x < 0 || position.x > 1 || position.y < 0 || position.y > 1)
+			continue;
+		const overlaps = (p: Point) =>
+			Math.hypot((position.x - p.x) * width, (position.y - p.y) * height) <
+			handleSize;
+		if (
+			corners.some(overlaps) ||
+			visible.some((other) => overlaps(other.position))
+		)
+			continue;
+		visible.push({ edge, position });
+	}
+	return visible;
+}
+
+function insertCorner(points: Point[], edge: number) {
+	return insertVisualPlanVertex(
+		{ id: "report", page: 1, polygon: points },
+		edge,
+	).polygon;
+}
+
 type Gesture = {
 	origin: Point;
 	view: Frame;
 	index: number;
 	points: Point[];
 	spread?: number;
+	insertion?: { before: Point[]; next: Point[] };
 	dragged: boolean;
 };
 type EditorProps = {
@@ -215,6 +254,9 @@ export function Editor({
 		fingers.current.set(e.pointerId, pos);
 		const [a, b] = Array.from(fingers.current.values());
 		if (b) {
+			const pending = state.current;
+			if (pending?.insertion && pending.dragged)
+				onEdit(pending.insertion.before);
 			state.current = {
 				origin: midpoint(a, b),
 				view,
@@ -222,6 +264,23 @@ export function Editor({
 				points,
 				spread: Math.max(distance(a, b), 0.005),
 				dragged: true,
+			};
+			return;
+		}
+		const handle =
+			e.target instanceof Element
+				? e.target.closest<HTMLButtonElement>("[data-wr-edge]")
+				: null;
+		if (handle) {
+			const edge = Number(handle.dataset.wrEdge);
+			const next = insertCorner(points, edge);
+			state.current = {
+				origin: pos,
+				view,
+				index: edge + 1,
+				points: next,
+				insertion: { before: points, next },
+				dragged: false,
 			};
 			return;
 		}
@@ -275,10 +334,9 @@ export function Editor({
 					1,
 				),
 			};
-			onEdit(
-				g.points.map((v, i) => (i === g.index ? p : v)),
-				g.dragged ? undefined : g.points,
-			);
+			const next = g.points.map((v, i) => (i === g.index ? p : v));
+			if (g.insertion) g.insertion.next = next;
+			onEdit(next, g.dragged || g.insertion ? undefined : g.points);
 		} else {
 			setView(camera(floor, g.view, g.origin, pos, 1));
 		}
@@ -287,12 +345,15 @@ export function Editor({
 	function end(e: React.PointerEvent<HTMLDivElement>) {
 		if (!fingers.current.delete(e.pointerId)) return;
 		const g = state.current;
-		if (
+		if (g?.insertion) {
+			if (e.type === "pointerup") onEdit(g.insertion.next, g.insertion.before);
+			else if (g.dragged) onEdit(g.insertion.before);
+		} else if (
 			g &&
 			!g.dragged &&
 			g.index < 0 &&
 			e.type === "pointerup" &&
-			points.length < 100
+			points.length < maxCorners
 		) {
 			const p = planPoint(floor, g.view, g.origin);
 			if (p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1)
@@ -326,6 +387,27 @@ export function Editor({
 						view={view}
 						invalid={invalid}
 					/>
+					{edgeHandles(floor, view, points, width).map(({ edge, position }) => (
+						<button
+							key={`edge-${edge}`}
+							type="button"
+							aria-label={`Pievienot stūri pie malas ${edge + 1}`}
+							className="wr-midpoint"
+							data-wr-edge={edge}
+							style={{
+								left: `${position.x * 100}%`,
+								top: `${position.y * 100}%`,
+								width: handleSize,
+								height: handleSize,
+							}}
+							onClick={(event) => {
+								if (event.detail === 0)
+									onEdit(insertCorner(points, edge), points);
+							}}
+						>
+							<Plus aria-hidden="true" />
+						</button>
+					))}
 				</div>
 				<div className="wr-zoom">
 					<button type="button" aria-label="Tuvināt" onClick={() => zoom(1.6)}>
