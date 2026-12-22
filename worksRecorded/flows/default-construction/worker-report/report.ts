@@ -26,7 +26,6 @@ export type ReportFields = {
 	thickness: string;
 	bags: string;
 	notes: string;
-	material?: string;
 };
 export type Catalog = {
 	workers: string[];
@@ -68,9 +67,8 @@ export function validateFields(fields: ReportFields, type: Work = "Estrich") {
 			(fields.thickness || materialFor(type)
 				? numberInRange(fields.thickness, 0.01)
 				: true) &&
-			(!materialFor(type) || numberInRange(fields.bags, 0)) &&
-			fields.notes.length <= 300 &&
-			(fields.material?.length ?? 0) <= 100,
+			((!fields.bags && !materialFor(type)) || numberInRange(fields.bags, 0)) &&
+			fields.notes.length <= 300,
 	);
 }
 export function measure(floor: Floor, zones: Zone) {
@@ -137,7 +135,7 @@ export function caption(
 	area: number,
 ) {
 	const quantity = Number(fields.bags.replace(",", "."));
-	const material = materialFor(type);
+	const material = materialFor(type) ?? "Materiāls";
 	return [
 		"*DARBU ATSKAITE · TESTS*",
 		`${data.worker} · ${displayDate(fields.date)}`,
@@ -145,9 +143,9 @@ export function caption(
 		"",
 		`*${type} · ${lv(area)} m²*`,
 		fields.thickness ? `Biezums ${fields.thickness.replace(".", ",")} mm` : "",
-		material
+		fields.bags
 			? `${material} · ${lv(quantity)} ${quantity === 1 ? "maiss" : "maisi"}`
-			: fields.material?.trim(),
+			: "",
 		fields.notes.trim() ? `\n${fields.notes.trim()}` : "",
 	]
 		.filter((line, i) => i === 3 || line)

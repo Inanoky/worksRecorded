@@ -76,60 +76,13 @@ export async function makeDrawing(floor: Floor, zones: Zone, assets: Assets) {
 	return ctx.canvas;
 }
 
-function linesFor(ctx: CanvasRenderingContext2D, value: string) {
-	const lines: string[] = [];
-	let line = "";
-	for (const word of value.split(/\s+/)) {
-		const joined = line ? `${line} ${word}` : word;
-		if (ctx.measureText(joined).width > width - 112) {
-			if (line) lines.push(line);
-			line = "";
-			for (const ch of word) {
-				if (ctx.measureText(line + ch).width > width - 112) {
-					lines.push(line);
-					line = "";
-				}
-				line += ch;
-			}
-		} else line = joined;
-	}
-	if (line) lines.push(line);
-	return lines;
-}
-export async function reportFile(
-	drawing: HTMLCanvasElement,
-	text: string,
-	date: string,
-	photos: File[],
-) {
-	const measure = canvas2d(1, 1);
-	const rows = text
-		.split("\n")
-		.filter(Boolean)
-		.flatMap((line, index) => {
-			const emphasis = line.startsWith("*") && line.endsWith("*");
-			const font = emphasis ? "bold 54px Arial" : "44px Arial";
-			measure.font = font;
-			return linesFor(measure, emphasis ? line.slice(1, -1) : line).map(
-				(value) => ({ value, font, tint: index === 0 ? "#00694e" : "#182420" }),
-			);
-		});
-	const band = rows.length * 66 + 76;
-	const photoHeight = photos.length === 1 ? 950 : photos.length ? 540 : 0;
-	const ctx = canvas2d(width, height + band + photoHeight);
-	ctx.fillStyle = "#f1f8f4";
-	ctx.fillRect(0, 0, width, band);
-	ctx.fillStyle = "#009869";
-	ctx.fillRect(0, 0, 14, band);
-	rows.forEach((row, index) => {
-		ctx.font = row.font;
-		ctx.fillStyle = row.tint;
-		ctx.fillText(row.value, 56, 80 + index * 66);
-	});
-	ctx.drawImage(drawing, 0, band);
+async function withPhotos(drawing: HTMLCanvasElement, photos: File[]) {
+	const photoHeight = photos.length === 1 ? 950 : 540;
+	const ctx = canvas2d(drawing.width, drawing.height + photoHeight);
+	ctx.drawImage(drawing, 0, 0);
 	for (const [index, photo] of photos.entries()) {
 		const image = await fromBlob(photo);
-		const cell = width / photos.length;
+		const cell = drawing.width / photos.length;
 		const scale = Math.min(
 			(cell - 16) / image.naturalWidth,
 			(photoHeight - 16) / image.naturalHeight,
@@ -139,13 +92,22 @@ export async function reportFile(
 		ctx.drawImage(
 			image,
 			index * cell + (cell - w) / 2,
-			band + height + (photoHeight - h) / 2,
+			drawing.height + (photoHeight - h) / 2,
 			w,
 			h,
 		);
 	}
+	return ctx.canvas;
+}
+
+export async function reportFile(
+	drawing: HTMLCanvasElement,
+	date: string,
+	photos: File[],
+) {
+	const canvas = photos.length ? await withPhotos(drawing, photos) : drawing;
 	const blob = await new Promise<Blob>((resolve, reject) =>
-		ctx.canvas.toBlob(
+		canvas.toBlob(
 			(b) => (b ? resolve(b) : reject(Error("Attēla kļūda."))),
 			"image/jpeg",
 			0.92,
@@ -159,7 +121,7 @@ export function shareReport(
 	text: string,
 	device: Pick<Navigator, "share" | "canShare"> = navigator,
 ) {
-	if (!device.share || !device.canShare?.({ files: [file] })) return null;
-	const payload = { files: [file], text };
-	return device.share(device.canShare(payload) ? payload : { files: [file] });
+	const payload = text ? { files: [file], text } : { files: [file] };
+	if (!device.share || !device.canShare?.(payload)) return null;
+	return device.share(payload);
 }

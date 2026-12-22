@@ -145,14 +145,11 @@ export function ReportBody({
 		work,
 		thickness: "",
 		bags: "",
-		material: "",
 	});
 	const [notes, setNotes] = useState("");
 	const [photos, setPhotos] = useState<File[]>([]);
 	const values =
-		amounts.work === work
-			? amounts
-			: { work, thickness: "", bags: "", material: "" };
+		amounts.work === work ? amounts : { work, thickness: "", bags: "" };
 	const material = work ? materialFor(work) : null;
 	const fields = { ...values, date, notes };
 	const text =
@@ -236,33 +233,19 @@ export function ReportBody({
 								}
 							/>
 						</label>
-						{material ? (
-							<label className="wr-field">
-								{material} (maisi)
-								<input
-									placeholder="0"
-									inputMode="decimal"
-									maxLength={8}
-									value={values.bags}
-									required
-									onChange={(e) =>
-										setAmounts({ ...values, bags: e.target.value })
-									}
-								/>
-							</label>
-						) : (
-							<label className="wr-field">
-								Materiāls
-								<input
-									placeholder="Daudzums"
-									maxLength={100}
-									value={values.material}
-									onChange={(e) =>
-										setAmounts({ ...values, material: e.target.value })
-									}
-								/>
-							</label>
-						)}
+						<label className="wr-field">
+							{material ?? "Materiāls"} (maisi)
+							<input
+								placeholder={material ? "0" : "Nav obligāts"}
+								inputMode="decimal"
+								maxLength={8}
+								required={!!material}
+								value={values.bags}
+								onChange={(e) =>
+									setAmounts({ ...values, bags: e.target.value })
+								}
+							/>
+						</label>
 					</div>
 				)}
 				{work && date && date > today() && (
@@ -274,9 +257,7 @@ export function ReportBody({
 					(values.thickness || !material) &&
 					(values.bags || !material) &&
 					!validateFields(fields, work) && (
-						<p role="alert">
-							Pārbaudiet skaitļus. Norādiet biezumu milimetros.
-						</p>
+						<p role="alert">Pārbaudiet biezumu un maisu skaitu.</p>
 					)}
 				<details>
 					<summary>Piezīmes un foto</summary>

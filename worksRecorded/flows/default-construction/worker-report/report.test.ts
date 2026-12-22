@@ -116,3 +116,13 @@ it("accepts local decimal input and rejects missing quantities and future report
 	])
 		expect(validateFields({ ...fields, ...invalid })).toBe(false);
 });
+it("keeps generic bag counts optional and rejects nonnumeric quantities", () => {
+	const generic = { ...fields, bags: "", thickness: "" };
+	expect(validateFields(generic, "XPS")).toBe(true);
+	expect(caption(sample, floor, "XPS", generic, 56)).not.toContain("Materiāls");
+	expect(validateFields({ ...generic, bags: "-1" }, "XPS")).toBe(false);
+	expect(validateFields({ ...generic, bags: "abc" }, "XPS")).toBe(false);
+	expect(
+		caption(sample, floor, "XPS", { ...generic, bags: "1" }, 56),
+	).toContain("Materiāls · 1 maiss");
+});

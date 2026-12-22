@@ -182,10 +182,34 @@ it("prepares on-device, retains work after cancelling, and only shares the curre
 	expect(screen.queryByText("Apskatīt atskaiti")).toBeNull();
 	expect(screen.queryByText("Kopēt ziņu")).toBeNull();
 });
-it("shares just the labelled image where caption plus attachment is unsupported", async () => {
+it("offers the caption for copying before an image-only share", async () => {
 	await prepare();
 	Object.assign(navigator, { canShare: (payload: ShareData) => !payload.text });
 	share.mockResolvedValue(undefined);
 	click("Kopīgot WhatsApp");
+	expect(share).not.toHaveBeenCalled();
+	expect(screen.getByText("Kopēt ziņu")).toBeEnabled();
+	click("Kopīgot attēlu");
 	await waitFor(() => expect(share).toHaveBeenCalledWith({ files: [drawing] }));
+});
+it("labels XPS bags in the caption without redrawing the shared image", async () => {
+	await prepare();
+	const initialCalls = jest.mocked(reportFile).mock.calls.length;
+	change("Darba veids", "XPS");
+	expect(screen.getByLabelText("Materiāls (maisi)")).toHaveValue("");
+	change("Biezums (mm)", "25");
+	change("Materiāls (maisi)", "33");
+	fireEvent.click(screen.getByText("Apskatīt atskaiti"));
+	expect(screen.getByText(/Materiāls · 33 maisi/)).toBeVisible();
+	expect(reportFile).toHaveBeenCalledTimes(initialCalls);
+	share.mockResolvedValue(undefined);
+	click("Kopīgot WhatsApp");
+	await waitFor(() =>
+		expect(share).toHaveBeenCalledWith({
+			files: [drawing],
+			text: expect.stringMatching(
+				/XPS · .* m².*Biezums 25 mm.*Materiāls · 33 maisi/s,
+			),
+		}),
+	);
 });

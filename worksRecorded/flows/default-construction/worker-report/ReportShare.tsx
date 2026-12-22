@@ -49,10 +49,10 @@ export function ReportShare({
 	}, [render, attempt]);
 	const job = useMemo(
 		() =>
-			drawing?.render === render && text
-				? () => reportFile(drawing.canvas, text, date, photos)
+			drawing?.render === render
+				? () => reportFile(drawing.canvas, date, photos)
 				: null,
-		[drawing, render, text, date, photos],
+		[drawing, render, date, photos],
 	);
 	const [output, setOutput] = useState<{
 		job: typeof job;
@@ -90,12 +90,12 @@ export function ReportShare({
 			if (url) URL.revokeObjectURL(url);
 		};
 	}, [job]);
-	const ready = output?.job === job ? output : undefined;
-	async function share() {
+	const ready = text && output?.job === job ? output : undefined;
+	async function share(imageOnly = false) {
 		if (!ready || busy) return;
 		setMessage("");
 		try {
-			const pending = shareReport(ready.file, text);
+			const pending = shareReport(ready.file, imageOnly ? "" : text);
 			if (!pending) {
 				setFallback(true);
 				return;
@@ -121,13 +121,14 @@ export function ReportShare({
 			{ready && (
 				<details>
 					<summary>Apskatīt atskaiti</summary>
-					<img src={ready.url} alt="Atskaite ar iezīmēto zonu" width="1600" />
+					<img src={ready.url} alt="Plāns ar iezīmēto zonu" width="1600" />
+					<p className="wr-caption">{text}</p>
 				</details>
 			)}
 			<button
 				type="button"
 				className="wr-primary"
-				onClick={share}
+				onClick={() => share()}
 				disabled={!ready || busy}
 			>
 				<Share2 />
@@ -138,10 +139,7 @@ export function ReportShare({
 			</p>
 			{ready && fallback && (
 				<div className="wr-card">
-					<p>
-						Šeit nevar kopīgot tieši. Pievienojiet attēlu un ziņu WhatsApp grupā
-						manuāli.
-					</p>
+					<p>Nokopējiet ziņu un pievienojiet to attēlam WhatsApp grupā.</p>
 					<a href={ready.url} download={ready.file.name}>
 						<Download />
 						Lejupielādēt attēlu
@@ -168,6 +166,12 @@ export function ReportShare({
 						Kopēt ziņu
 					</button>
 					<output>{message}</output>
+					{navigator.canShare?.({ files: [ready.file] }) && (
+						<button type="button" disabled={busy} onClick={() => share(true)}>
+							<Share2 />
+							Kopīgot attēlu
+						</button>
+					)}
 				</div>
 			)}
 		</div>
