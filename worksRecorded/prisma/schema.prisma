@@ -54,6 +54,7 @@ model Organization {
       tgemAccessAuditEvents TgemAccessAuditEvent[]
       whatsappBusinessNumbers WhatsAppBusinessNumber[]
       metaInboundMessages MetaInboundMessage[]
+      sbStommeTools SbStommeTool[]
 
       
 
@@ -164,6 +165,7 @@ model Site {
   sbStommeDeviations SbStommeDeviation[]
   sbStommeInspections SbStommeInspection[]
   sbStommeWeeklyClientReports SbStommeWeeklyClientReport[]
+  sbStommeTools SbStommeTool[]
   sbStommeDeviationAddress String?
   sbStommeDeviationCurrency String?
   tgemAccessAuditEvents TgemAccessAuditEvent[]
@@ -1291,6 +1293,58 @@ model SbStommeWeeklyClientReport {
 
   @@unique([siteId, weekStart])
   @@index([organizationId, siteId, weekStart], map: "sb_client_weekly_scope_idx")
+}
+
+enum SbStommeToolLocation {
+  unknown
+  project
+  warehouse
+  repair
+  unmapped
+}
+
+model SbStommeTool {
+  id                String @id @default(uuid())
+  organizationId    String
+  name              String
+  model             String?
+  manufacturer      String?
+  serialNumber      String?
+  owner             String?
+  purchaseDate      String?
+  warrantyUntil     String?
+  responsiblePerson String?
+  locationKind      SbStommeToolLocation @default(unknown)
+  locationSiteId    String?
+  locationName      String?
+  sourceKey         String?
+  sourceSheet       String?
+  sourceRow         Int?
+  revision          Int @default(1)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  locationSite Site? @relation(fields: [locationSiteId], references: [id], onDelete: SetNull)
+  movements SbStommeToolMovement[]
+
+  @@unique([organizationId, sourceKey])
+  @@index([organizationId, locationKind, locationSiteId])
+  @@index([organizationId, serialNumber])
+}
+
+model SbStommeToolMovement {
+  id          String @id @default(uuid())
+  toolId      String
+  actorId     String
+  actorName   String
+  fromLocation String?
+  toLocation   String
+  createdAt    DateTime @default(now())
+
+  tool SbStommeTool @relation(fields: [toolId], references: [id], onDelete: Cascade)
+
+  @@index([toolId, createdAt])
 }
 
 model WhatsAppIdentity {

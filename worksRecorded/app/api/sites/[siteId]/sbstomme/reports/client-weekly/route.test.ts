@@ -141,9 +141,31 @@ it("translates approved client text and renders a PDF only with selected project
 				url: "https://files.ufs.sh/f/photo",
 				date: week.start,
 				label: "Site",
+				sources: [
+					{
+						kind: "inspection",
+						reference: "PK-0007",
+						date: week.start,
+						label: "Checked delivery",
+					},
+				],
 			},
 		],
 	});
+	jest.mocked(loadClientPdfPhotos).mockResolvedValue([
+		{
+			date: week.start,
+			jpeg: new Uint8Array([1, 2]),
+			sources: [
+				{
+					kind: "inspection",
+					reference: "PK-0007",
+					date: week.start,
+					label: "Checked delivery",
+				},
+			],
+		},
+	]);
 	const response = await pdf(
 		send("POST", {
 			week: week.start,
@@ -154,15 +176,28 @@ it("translates approved client text and renders a PDF only with selected project
 		context,
 	);
 	expect(response.headers.get("content-type")).toBe("application/pdf");
+	expect(response.headers.get("content-disposition")).toBe(
+		'inline; filename="project-veckorapport-2026-W51-2026-12-14_2026-12-20-sv.pdf"',
+	);
 	expect(response.status).toBe(200);
 	expect(loadClientPdfPhotos).toHaveBeenCalledWith([
-		expect.objectContaining({ key: "photo" }),
+		expect.objectContaining({
+			key: "photo",
+			sources: [
+				expect.objectContaining({ kind: "inspection", reference: "PK-0007" }),
+			],
+		}),
 	]);
 	expect(buildClientWeeklyPdf).toHaveBeenCalledWith(
 		expect.objectContaining({
 			projectName: site.name,
 			language: "sv",
 			content,
+			photos: [
+				expect.objectContaining({
+					sources: [expect.objectContaining({ reference: "PK-0007" })],
+				}),
+			],
 		}),
 	);
 	expect(

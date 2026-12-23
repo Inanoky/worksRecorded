@@ -85,12 +85,7 @@ export function buildInternalReportData(args: {
 	const facts: InternalReportFact[] = [];
 
 	for (const entry of entries) {
-		if (
-			entry.date
-				? !reportIncludesDate(entry.date, args.period)
-				: args.period.from || args.period.through
-		)
-			continue;
+		if (!entry.date || !reportIncludesDate(entry.date, args.period)) continue;
 		const record = recordById.get(entry.id);
 		if (!record) continue;
 		const person = personForRecord(record, entry);
@@ -233,13 +228,9 @@ export async function readInternalReportData(
 	period: ReportDateRange,
 ) {
 	const { id: siteId, organizationId } = site;
-	const from = period.from
-		? new Date(`${period.from}T00:00:00.000Z`)
-		: undefined;
-	const end = period.through
-		? new Date(`${period.through}T00:00:00.000Z`)
-		: undefined;
-	if (end) end.setUTCDate(end.getUTCDate() + 1);
+	const from = new Date(`${period.from}T00:00:00.000Z`);
+	const end = new Date(`${period.through}T00:00:00.000Z`);
+	end.setUTCDate(end.getUTCDate() + 1);
 	const [analytics, records, people] = await Promise.all([
 		tx.analytics.findUnique({
 			where: { siteId },
@@ -248,7 +239,7 @@ export async function readInternalReportData(
 		tx.sitediaryrecords.findMany({
 			where: {
 				...diaryRecordScope(siteId, organizationId),
-				...(from || end ? { Date: { gte: from, lt: end } } : {}),
+				Date: { gte: from, lt: end },
 			},
 			orderBy: [{ Date: "asc" }, { diaryNumber: "asc" }],
 			select: {

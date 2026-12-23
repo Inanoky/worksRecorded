@@ -6,6 +6,7 @@ import {
 	reportDateRange,
 } from "@/flows/sbstomme-construction/internal-report-query";
 import { buildInternalReportWorkbook } from "@/flows/sbstomme-construction/internal-report-workbook";
+import { reportProjectFilenameSegment } from "@/flows/sbstomme-construction/report-filename";
 import { createPerfTrace } from "@/lib/observability/perf";
 import { prisma } from "@/lib/utils/db";
 import { requireUser } from "@/lib/utils/requireUser";
@@ -85,19 +86,11 @@ export async function POST(
 				}) as Uint8Array,
 		);
 		const project =
-			data.projectName
-				.normalize("NFKD")
-				.replace(/\p{M}/gu, "")
-				.toLowerCase()
-				.replace(/[^a-z0-9]+/g, "-")
-				.replace(/^-|-$/g, "")
-				.slice(0, 80) || "projekts";
+			reportProjectFilenameSegment(data.projectName) || "projekts";
 		const period =
 			selection.data.period.type === "month"
 				? selection.data.period.month
-				: range.from && range.through
-					? `${range.from}-${range.through}`
-					: "viss-periods";
+				: `${range.from}-${range.through}`;
 		trace.end({
 			status: 200,
 			extra: {

@@ -22,8 +22,11 @@ import {
 	type ClientWeeklyDraft,
 	type ClientWeeklyEditorData,
 	type ClientWeeklyTranslation,
+	clientIsoWeek,
 	clientReportSections,
 	clientWeeklyContentSchema,
+	clientWeeklyPhotoTag,
+	clientWeeklyReportFilename,
 } from "./client-weekly-report";
 
 const sectionLabels: Record<ClientReportSection, string> = {
@@ -113,6 +116,7 @@ export function SbStommeClientWeeklyReport({
 	const [notice, setNotice] = useState("");
 	const [preview, setPreview] = useState<Preview | null>(null);
 	const busy = action !== null;
+	const isoWeek = data ? clientIsoWeek(data.week) : null;
 	const content = language === "en" ? draft?.english : draft?.swedish?.content;
 	const changed = Boolean(
 		draft && data && JSON.stringify(draft) !== JSON.stringify(data.draft),
@@ -346,7 +350,7 @@ export function SbStommeClientWeeklyReport({
 				response.headers
 					.get("content-disposition")
 					?.match(/filename="([^"]+)"/)?.[1] ??
-				`weekly-report-${data.week.start}-${language}.pdf`;
+				clientWeeklyReportFilename(data.projectName, data.week, language);
 			setPreview({ url, filename });
 		});
 	}
@@ -440,7 +444,7 @@ export function SbStommeClientWeeklyReport({
 				>
 					Atvērt nedēļu
 				</Button>
-				{data && (
+				{data && isoWeek && (
 					<>
 						<Button
 							type="button"
@@ -455,7 +459,8 @@ export function SbStommeClientWeeklyReport({
 							Atjaunot no žurnāla
 						</Button>
 						<span className="pb-2 text-sm text-muted-foreground">
-							{data.week.start} – {data.week.through}
+							{isoWeek.year}. gada {isoWeek.number}. nedēļa · {data.week.start}{" "}
+							– {data.week.through}
 						</span>
 					</>
 				)}
@@ -623,6 +628,14 @@ export function SbStommeClientWeeklyReport({
 													>
 														{photo.label}
 													</div>
+													{photo.sources?.map((source) => (
+														<div
+															key={`${source.kind}:${source.reference}:${source.date}:${source.label}`}
+															className="break-words text-muted-foreground"
+														>
+															{clientWeeklyPhotoTag(source, "lv")}
+														</div>
+													))}
 													<div className="text-muted-foreground">
 														{photo.date}
 													</div>

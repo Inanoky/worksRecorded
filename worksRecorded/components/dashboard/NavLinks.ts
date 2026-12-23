@@ -294,6 +294,14 @@ export function getProjectNavLinks(
 						icon: FileSpreadsheet,
 						priority: "primary" as const,
 					},
+					{
+						name: "Instrumenti",
+						description: "Instrumentu uzskaite un atrašanās vietas.",
+						href: "/dashboard/tools",
+						path: "tools",
+						icon: Wrench,
+						priority: "primary" as const,
+					},
 				]
 			: []),
 		{

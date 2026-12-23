@@ -26,7 +26,6 @@ type Props = {
 const periodChoices = [
 	{ type: "month", label: "Mēnesis" },
 	{ type: "range", label: "Datumu periods" },
-	{ type: "all", label: "Viss periods" },
 ] as const;
 
 export function SbStommeInternalReports({
@@ -43,8 +42,8 @@ export function SbStommeInternalReports({
 	const [periodType, setPeriodType] =
 		useState<InternalReportPeriod["type"]>("month");
 	const [month, setMonth] = useState(initialMonth);
-	const [from, setFrom] = useState(initialRange.from ?? "");
-	const [through, setThrough] = useState(initialRange.through ?? "");
+	const [from, setFrom] = useState(initialRange.from);
+	const [through, setThrough] = useState(initialRange.through);
 	const [sheets, setSheets] = useState<InternalReportSheet[]>(() =>
 		internalReportSheets.map((sheet) => sheet.id),
 	);
@@ -56,9 +55,7 @@ export function SbStommeInternalReports({
 	const period: InternalReportPeriod =
 		periodType === "month"
 			? { type: "month", month }
-			: periodType === "range"
-				? { type: "range", from, through }
-				: { type: "all" };
+			: { type: "range", from, through };
 	const personKeys = people?.map((person) => person.key) ?? [];
 	const selectedPeople =
 		peopleSelection === null

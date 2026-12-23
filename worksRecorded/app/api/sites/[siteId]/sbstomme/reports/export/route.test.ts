@@ -139,5 +139,26 @@ it("rejects malformed or empty report selections without accessing the project d
 			})
 		).status,
 	).toBe(400);
+	expect((await send({ ...body, period: { type: "all" } })).status).toBe(400);
 	expect(readInternalReportData).not.toHaveBeenCalled();
+});
+
+it("exports an explicitly selected date range with both inclusive dates in the filename", async () => {
+	jest.mocked(readApprovedProjectActor).mockResolvedValue({
+		organizationId: "org",
+		actor: { role: "foreman", siteId: "site", userId: "manager" },
+	});
+	const response = await send({
+		...body,
+		period: { type: "range", from: "2026-12-10", through: "2026-12-18" },
+	});
+	expect(response.status).toBe(200);
+	expect(readInternalReportData).toHaveBeenCalledWith(
+		mockTx,
+		expect.objectContaining({ id: "site" }),
+		{ from: "2026-12-10", through: "2026-12-18" },
+	);
+	expect(response.headers.get("content-disposition")).toBe(
+		'attachment; filename="atskaites-projekts-2026-12-10-2026-12-18.xlsx"',
+	);
 });

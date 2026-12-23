@@ -18,6 +18,18 @@ const data = {
 		url: `https://files.ufs.sh/f/${key}`,
 		date: week.start,
 		label: key,
+		sources:
+			key === "one"
+				? [
+						{
+							kind: "work",
+							reference: "WR-000101",
+							positionCode: "1.1",
+							date: week.start,
+							label: "Install columns",
+						},
+					]
+				: [],
 	})),
 };
 const mockFetch = jest.fn();
@@ -66,6 +78,10 @@ it("keeps the existing Excel builder and opens a separate client draft with edit
 	expect(
 		await screen.findByDisplayValue("Installed 3 columns"),
 	).toBeInTheDocument();
+	expect(
+		screen.getByText("2026. gada 51. nedēļa · 2026-12-14 – 2026-12-20"),
+	).toBeVisible();
+	expect(screen.getByText("Darbs · 1.1 · WR-000101")).toBeVisible();
 	fireEvent.change(screen.getByLabelText("Neatbilstības"), {
 		target: { value: "Cracked surface" },
 	});
@@ -89,7 +105,9 @@ it("keeps the existing Excel builder and opens a separate client draft with edit
 	});
 	fireEvent.mouseDown(screen.getByRole("tab", { name: "Iekšējās Excel" }));
 	fireEvent.mouseDown(screen.getByRole("tab", { name: "Klienta PDF" }));
-	expect(screen.getByLabelText("Neatbilstības")).toHaveValue("Åtgärda sprucken yta");
+	expect(screen.getByLabelText("Neatbilstības")).toHaveValue(
+		"Åtgärda sprucken yta",
+	);
 	expect(mockFetch).toHaveBeenCalledTimes(2);
 	fireEvent.click(screen.getByRole("button", { name: "Izvēlēties foto one" }));
 	fireEvent.click(screen.getByRole("button", { name: "Izvēlēties foto two" }));
@@ -109,13 +127,16 @@ it("keeps the existing Excel builder and opens a separate client draft with edit
 	mockFetch.mockResolvedValueOnce({
 		ok: true,
 		blob: async () => new Blob(),
-		headers: { get: () => 'inline; filename="weekly-report.pdf"' },
+		headers: { get: () => null },
 	});
 	fireEvent.click(screen.getByRole("button", { name: "Sagatavot PDF" }));
 	expect(await screen.findByTitle("PDF priekšskatījums")).toBeInTheDocument();
 	expect(
 		screen.getByRole("link", { name: "Lejupielādēt PDF" }),
-	).toHaveAttribute("download", "weekly-report.pdf");
+	).toHaveAttribute(
+		"download",
+		"barkaby-veckorapport-2026-W51-2026-12-14_2026-12-20-sv.pdf",
+	);
 	const exportData = JSON.parse(mockFetch.mock.calls[3][1].body);
 	expect(exportData).toMatchObject({
 		language: "sv",

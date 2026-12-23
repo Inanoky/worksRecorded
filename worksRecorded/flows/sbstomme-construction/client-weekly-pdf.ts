@@ -14,12 +14,16 @@ import {
 import { loadClientReportPhoto } from "./client-report-media";
 import {
 	type ClientReportLanguage,
-	type ClientReportPhoto,
 	type ClientWeek,
 	type ClientWeeklyContent,
 	ClientWeeklyError,
+	type ClientWeeklyPhoto,
+	type ClientWeeklyPhotoSource,
+	clientIsoWeek,
+	clientReportReferences,
 	clientReportSections,
 	clientWeeklyContentSchema,
+	clientWeeklyPhotoTag,
 	publicClientText,
 } from "./client-weekly-report";
 
@@ -59,7 +63,11 @@ const margin = 35;
 const width = pageWidth - 2 * margin;
 const footerTop = 55;
 const minPhotoHeight = 110;
-const photoBlock = minPhotoHeight + 40;
+const photoHeadingHeight = 20;
+const photoGap = 12;
+const photoCaptionSize = 9;
+const photoCaptionGap = 6;
+const photoBottomPadding = 4;
 const colors = {
 	ink: rgb(0.13, 0.18, 0.22),
 	accent: rgb(0.08, 0.29, 0.34),
@@ -78,7 +86,11 @@ export class WeeklyReportOverflowError extends ClientWeeklyError {
 	}
 }
 
-export type ClientPdfPhoto = { date: string; jpeg: Uint8Array };
+export type ClientPdfPhoto = {
+	date: string;
+	jpeg: Uint8Array;
+	sources?: ClientWeeklyPhotoSource[];
+};
 
 let fontFiles: Promise<[Buffer, Buffer, Buffer]> | undefined;
 export function loadClientPdfAssets() {
@@ -228,18 +240,73 @@ function dayLabel(date: string, locale: string) {
 	}).format(new Date(`${date}T00:00:00.000Z`));
 }
 
+function preparePhotoLayout(
+	photos: ClientPdfPhoto[],
+	content: ClientWeeklyContent,
+	language: ClientReportLanguage,
+	regular: PDFFont,
+) {
+	const frameWidth = photos.length === 2 ? (width - photoGap) / 2 : width;
+	const locale = messages[language].locale;
+	const references = new Set(
+		clientReportReferences(
+			[
+				...content.days,
+				...clientReportSections.map((section) => content[section]),
+			].join("\n"),
+		),
+	);
+	const captions = photos.map((photo) => {
+		const lines = photo.sources?.length
+			? photo.sources.map((source) => {
+					const linked =
+						references.has(source.reportReference ?? source.reference) ||
+						references.has(source.reference);
+					const name =
+						source.kind !== "site" &&
+						!linked &&
+						source.label !== source.reference
+							? publicClientText(source.label)
+							: "";
+					return [
+						clientWeeklyPhotoTag(source, language),
+						name.length > 120 ? `${name.slice(0, 119).trimEnd()}…` : name,
+						dayLabel(source.date, locale),
+					]
+						.filter(Boolean)
+						.join(" · ");
+				})
+			: [dayLabel(photo.date, locale)];
+		return lines.flatMap((line) =>
+			wrapClientPdfText(line, regular, photoCaptionSize, frameWidth - 4),
+		);
+	});
+	const captionHeight =
+		Math.max(...captions.map((lines) => lines.length)) *
+		photoCaptionSize *
+		1.24;
+	const captionBlock =
+		photoHeadingHeight + photoCaptionGap + captionHeight + photoBottomPadding;
+	return {
+		captions,
+		frameWidth,
+		captionBlock,
+		requiredHeight: minPhotoHeight + captionBlock,
+	};
+}
+
 function drawPhotos(
 	page: PDFPage,
 	title: string,
-	images: Array<{ image: PDFImage; date: string }>,
+	images: PDFImage[],
 	y: number,
 	regular: PDFFont,
 	bold: PDFFont,
-	locale: string,
+	layout: ReturnType<typeof preparePhotoLayout>,
 ) {
 	const photoHeight = Math.min(
 		images.length === 2 ? 210 : 240,
-		y - footerTop - 40,
+		y - footerTop - layout.captionBlock,
 	);
 	page.drawText(title, {
 		x: margin,
@@ -248,11 +315,10 @@ function drawPhotos(
 		size: 12,
 		color: colors.accent,
 	});
-	y -= 20;
-	const gap = 12;
-	const frameWidth = images.length === 2 ? (width - gap) / 2 : width;
-	for (const [index, { image, date }] of images.entries()) {
-		const x = margin + index * (frameWidth + gap);
+	y -= photoHeadingHeight;
+	const { frameWidth, captions } = layout;
+	for (const [index, image] of images.entries()) {
+		const x = margin + index * (frameWidth + photoGap);
 		const size = image.scaleToFit(frameWidth - 8, photoHeight - 8);
 		page.drawRectangle({
 			x,
@@ -269,13 +335,14 @@ function drawPhotos(
 			width: size.width,
 			height: size.height,
 		});
-		page.drawText(dayLabel(date, locale), {
-			x,
-			y: y - photoHeight - 12,
-			size: 9,
-			font: regular,
-			color: colors.muted,
-		});
+		drawLines(
+			page,
+			captions[index],
+			regular,
+			x + 2,
+			y - photoHeight - photoCaptionGap,
+			photoCaptionSize,
+		);
 	}
 }
 
@@ -287,6 +354,7 @@ export async function buildClientWeeklyPdf(args: {
 	photos: ClientPdfPhoto[];
 }) {
 	const { language, week, photos } = args;
+	const isoWeek = clientIsoWeek(week);
 	const content = clientWeeklyContentSchema.parse(args.content);
 	if (photos.length > 2)
 		throw new Error("Nedēļas atskaitē atļauti līdz diviem foto.");
@@ -317,6 +385,9 @@ export async function buildClientWeeklyPdf(args: {
 		t[section],
 		content[section],
 	]);
+	const photoLayout = photos.length
+		? preparePhotoLayout(photos, content, language, regular)
+		: null;
 	const fit = [10.5, 10, 9.5, 9]
 		.map((size) => ({
 			size,
@@ -329,12 +400,14 @@ export async function buildClientWeeklyPdf(args: {
 					linesHeight(plan.days) -
 					linesHeight(plan.notes) -
 					64 -
-					(photos.length ? photoBlock : 0) >=
+					(photoLayout?.requiredHeight ?? 0) >=
 				footerTop,
 		);
 	if (!fit) throw new WeeklyReportOverflowError();
 
-	pdf.setTitle(`${t.title} - ${projectName} - ${week.start}`);
+	pdf.setTitle(
+		`${t.title} - ${projectName} - ${isoWeek.identifier} - ${week.start} - ${week.through}`,
+	);
 	pdf.setCreator("WorksRecorded");
 	const page = pdf.addPage(PageSizes.A4);
 	const logoSize = logo.scaleToFit(68, 57);
@@ -352,13 +425,16 @@ export async function buildClientWeeklyPdf(args: {
 		color: colors.accent,
 	});
 	drawLines(page, projectLines, regular, margin, headerTop - 33, 12);
-	page.drawText(`${t.period}: ${week.start} - ${week.through}`, {
-		x: margin,
-		y: headerTop - 45 - projectLines.length * 15,
-		size: 10,
-		font: regular,
-		color: colors.muted,
-	});
+	page.drawText(
+		`${t.period} ${isoWeek.number} (${isoWeek.year}): ${week.start} - ${week.through}`,
+		{
+			x: margin,
+			y: headerTop - 45 - projectLines.length * 15,
+			size: 10,
+			font: regular,
+			color: colors.muted,
+		},
+	);
 	page.drawLine({
 		start: { x: margin, y: bodyTop + 7 },
 		end: { x: pageWidth - margin, y: bodyTop + 7 },
@@ -376,14 +452,11 @@ export async function buildClientWeeklyPdf(args: {
 		fit.size,
 	);
 	y = drawSection(page, t.notes, fit.notes, y, 145, regular, bold, fit.size);
-	if (photos.length) {
+	if (photoLayout) {
 		const images = await Promise.all(
-			photos.map(async (photo) => ({
-				image: await pdf.embedJpg(Uint8Array.from(photo.jpeg)),
-				date: photo.date,
-			})),
+			photos.map((photo) => pdf.embedJpg(Uint8Array.from(photo.jpeg))),
 		);
-		drawPhotos(page, t.photos, images, y, regular, bold, t.locale);
+		drawPhotos(page, t.photos, images, y, regular, bold, photoLayout);
 	}
 	page.drawLine({
 		start: { x: margin, y: 37 },
@@ -409,14 +482,14 @@ export async function buildClientWeeklyPdf(args: {
 }
 
 export async function loadClientPdfPhotos(
-	photos: ClientReportPhoto[],
+	photos: ClientWeeklyPhoto[],
 ): Promise<ClientPdfPhoto[]> {
 	if (photos.length > 2)
 		throw new Error("Nedēļas atskaitē atļauti līdz diviem foto.");
 	return Promise.all(
 		photos.map(async (photo) => {
 			const { date, jpeg } = await loadClientReportPhoto(photo);
-			return { date, jpeg };
+			return { date, jpeg, sources: photo.sources };
 		}),
 	);
 }

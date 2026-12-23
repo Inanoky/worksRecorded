@@ -49,6 +49,10 @@ it("lets managers choose date range, workers and report sheets and downloads one
 	});
 	renderReports();
 	expect(screen.getByLabelText("Pārskata mēnesis")).toHaveValue("2026-12");
+	expect(screen.getByRole("radio", { name: "Mēnesis" })).toBeChecked();
+	expect(
+		screen.queryByRole("radio", { name: "Viss periods" }),
+	).not.toBeInTheDocument();
 	fireEvent.click(screen.getByRole("radio", { name: "Datumu periods" }));
 	fireEvent.change(screen.getByLabelText("No"), {
 		target: { value: "2026-12-10" },

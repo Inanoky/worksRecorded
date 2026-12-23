@@ -46,7 +46,6 @@ const periodSchema = z.discriminatedUnion("type", [
 		from: z.string().date(),
 		through: z.string().date(),
 	}),
-	z.object({ type: z.literal("all") }),
 ]);
 
 export const internalReportRequestSchema = z
@@ -78,7 +77,7 @@ export const internalReportRequestSchema = z
 export type InternalReportRequest = z.infer<typeof internalReportRequestSchema>;
 export type InternalReportPeriod = InternalReportRequest["period"];
 export type InternalReportSheet = InternalReportRequest["sheets"][number];
-export type ReportDateRange = { from: string | null; through: string | null };
+export type ReportDateRange = { from: string; through: string };
 
 export type ReportPerson = {
 	key: string;
@@ -89,7 +88,6 @@ export type ReportPerson = {
 export function reportDateRange(period: InternalReportPeriod): ReportDateRange {
 	if (period.type === "range")
 		return { from: period.from, through: period.through };
-	if (period.type === "all") return { from: null, through: null };
 	const first = `${period.month}-01`;
 	const last = new Date(`${first}T00:00:00.000Z`);
 	last.setUTCMonth(last.getUTCMonth() + 1, 0);
@@ -97,14 +95,9 @@ export function reportDateRange(period: InternalReportPeriod): ReportDateRange {
 }
 
 export function reportIncludesDate(date: string, period: ReportDateRange) {
-	return (
-		(!period.from || date >= period.from) &&
-		(!period.through || date <= period.through)
-	);
+	return date >= period.from && date <= period.through;
 }
 
 export function reportPeriodLabel(period: ReportDateRange) {
-	return period.from && period.through
-		? `${period.from} – ${period.through}`
-		: "Viss periods";
+	return `${period.from} – ${period.through}`;
 }

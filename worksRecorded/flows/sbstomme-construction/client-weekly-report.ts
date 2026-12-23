@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { inspectionWeek } from "./inspection-fields";
+import { reportProjectFilenameSegment } from "./report-filename";
 
 export const clientReportSections = [
 	"deviations",
@@ -34,6 +35,33 @@ export function clientWeek(value?: string) {
 }
 export type ClientWeek = ReturnType<typeof clientWeek>;
 
+export function clientIsoWeek(week: ClientWeek) {
+	const thursday = new Date(`${week.start}T00:00:00.000Z`);
+	thursday.setUTCDate(thursday.getUTCDate() + 3);
+	const year = thursday.getUTCFullYear();
+	const first = new Date(thursday);
+	first.setUTCMonth(0, 1);
+	const number =
+		Math.floor((thursday.getTime() - first.getTime()) / (7 * 86_400_000)) + 1;
+	return {
+		year,
+		number,
+		identifier: `${year}-W${String(number).padStart(2, "0")}`,
+	};
+}
+
+export function clientWeeklyReportFilename(
+	projectName: string,
+	week: ClientWeek,
+	language: ClientReportLanguage,
+) {
+	const project =
+		reportProjectFilenameSegment(publicClientText(projectName)) ||
+		(language === "sv" ? "projekt" : "project");
+	const title = language === "sv" ? "veckorapport" : "weekly-site-report";
+	return `${project}-${title}-${clientIsoWeek(week).identifier}-${week.start}_${week.through}-${language}.pdf`;
+}
+
 const privateTerms = [
 	/(?<![\p{L}\p{N}])(?:sek|eur|usd|gbp|nok|dkk|pln|rub|uah|kronor|euro|kosten)(?![\p{L}\p{N}])/iu,
 	/(?<![\p{L}\p{N}])(?:costs?|pricing|prices?|budgets?|wages?|salar(?:y|ies)|financ(?:e|es|ial)|payments?|invoices?|hours?|hrs?|hourly|man[- ]?hours?|person[- ]?hours?)(?![\p{L}\p{N}])/iu,
@@ -57,6 +85,12 @@ export function publicClientText(value: string | null | undefined) {
 		.map((part) => part.trim())
 		.filter((part) => part && !containsInternalReportText(part))
 		.join(" ");
+}
+
+export function clientReportReferences(text: string) {
+	return (
+		text.match(/(?<![\p{L}\p{N}])(?:WR|N|PK|PD)-\d+(?![\p{L}\p{N}])/gu) ?? []
+	).sort();
 }
 
 const text = z
@@ -139,6 +173,74 @@ export type ClientReportPhoto = {
 	date: string;
 	label: string;
 };
+export type ClientWeeklyPhotoSource = {
+	kind:
+		| "work"
+		| "additionalWork"
+		| "delay"
+		| "deviation"
+		| "inspection"
+		| "site";
+	date: string;
+	reference: string;
+	reportReference?: string;
+	positionCode?: string;
+	label: string;
+};
+export type ClientWeeklyPhoto = ClientReportPhoto & {
+	sources: ClientWeeklyPhotoSource[];
+};
+
+const photoSourceLabels = {
+	lv: {
+		work: "Darbs",
+		additionalWork: "Papildu darbs",
+		delay: "Kavējums",
+		deviation: "Neatbilstība",
+		inspection: "Pieņemšanas kontrole",
+		site: "Objekta foto",
+		record: "Ieraksts",
+	},
+	en: {
+		work: "Work",
+		additionalWork: "Additional work",
+		delay: "Delay",
+		deviation: "Deviation",
+		inspection: "Acceptance inspection",
+		site: "Site photo",
+		record: "Record",
+	},
+	sv: {
+		work: "Arbete",
+		additionalWork: "ÄTA-arbete",
+		delay: "Försening",
+		deviation: "Avvikelse",
+		inspection: "Mottagningskontroll",
+		site: "Situationsbild",
+		record: "Post",
+	},
+} as const;
+
+export function clientWeeklyPhotoTag(
+	source: ClientWeeklyPhotoSource,
+	language: ClientReportLanguage | "lv",
+) {
+	const labels = photoSourceLabels[language];
+	const reference = publicClientText(source.reference);
+	const reportReference = publicClientText(source.reportReference) || reference;
+	return [
+		labels[source.kind],
+		publicClientText(source.positionCode),
+		reportReference,
+		reportReference !== reference && reference
+			? `${labels.record} ${reference}`
+			: "",
+		source.kind === "site" ? publicClientText(source.label) : "",
+	]
+		.filter(Boolean)
+		.join(" · ");
+}
+
 export type ClientWeeklyDraft = {
 	revision: number;
 	english: ClientWeeklyContent;
@@ -150,6 +252,6 @@ export type ClientWeeklyEditorData = {
 	week: ClientWeek;
 	draft: ClientWeeklyDraft;
 	generated: ClientWeeklyContent;
-	photos: ClientReportPhoto[];
+	photos: ClientWeeklyPhoto[];
 	canSave: boolean;
 };

@@ -8,6 +8,7 @@ import {
 	type ClientReportLanguage,
 	type ClientWeeklyContent,
 	type ClientWeeklyTranslation,
+	clientReportReferences,
 	clientReportSections,
 	clientWeeklyContentSchema,
 	containsInternalReportText,
@@ -88,7 +89,9 @@ export async function translateClientReportTexts(
 			!result ||
 			containsInternalReportText(result) ||
 			JSON.stringify(numericTokens(item.text)) !==
-				JSON.stringify(numericTokens(result))
+				JSON.stringify(numericTokens(result)) ||
+			JSON.stringify(clientReportReferences(item.text)) !==
+				JSON.stringify(clientReportReferences(result))
 		) {
 			throw new Error(
 				"Tulkojumā mainījusies atskaites informācija. Mēģiniet vēlreiz vai labojiet avotu.",

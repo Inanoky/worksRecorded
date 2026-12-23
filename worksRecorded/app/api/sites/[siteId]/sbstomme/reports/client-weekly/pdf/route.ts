@@ -12,6 +12,7 @@ import {
 	ClientWeeklyError,
 	clientWeek,
 	clientWeeklyPdfSchema,
+	clientWeeklyReportFilename,
 } from "@/flows/sbstomme-construction/client-weekly-report";
 import { selectedClientPhotos } from "@/flows/sbstomme-construction/client-weekly-store";
 
@@ -63,7 +64,7 @@ export async function POST(
 			headers: {
 				...clientReportHeaders,
 				"Content-Type": "application/pdf",
-				"Content-Disposition": `inline; filename="weekly-report-${week.start}-${language}.pdf"`,
+				"Content-Disposition": `inline; filename="${clientWeeklyReportFilename(projectName, week, language)}"`,
 			},
 		});
 	} catch (error) {

@@ -1,7 +1,6 @@
 import "server-only";
 
 import * as XLSX from "xlsx";
-import { rigaDate } from "@/flows/default-construction/lib/diary-intake";
 import { normalizeForma2QuantityUnit } from "@/flows/default-construction/lib/forma2-quantities";
 import {
 	type InternalReportData,
@@ -129,14 +128,12 @@ function monthsFor(data: InternalReportData, request: InternalReportRequest) {
 			),
 		),
 	].sort();
-	return months.length
-		? months
-		: [data.period.from?.slice(0, 7) ?? rigaDate(new Date()).slice(0, 7)];
+	return months.length ? months : [data.period.from.slice(0, 7)];
 }
 
 function monthDays(month: string) {
 	const { through } = reportDateRange({ type: "month", month });
-	return Array.from({ length: Number(through?.slice(8, 10)) }, (_, index) =>
+	return Array.from({ length: Number(through.slice(8, 10)) }, (_, index) =>
 		String(index + 1).padStart(2, "0"),
 	);
 }

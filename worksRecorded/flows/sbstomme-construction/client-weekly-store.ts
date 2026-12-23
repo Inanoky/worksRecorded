@@ -5,11 +5,11 @@ import type { z } from "zod";
 import { contentFingerprint } from "./client-report-translation";
 import { readClientWeeklySource } from "./client-weekly-data";
 import {
-	type ClientReportPhoto,
 	type ClientWeek,
 	type ClientWeeklyDraft,
 	type ClientWeeklyEditorData,
 	ClientWeeklyError,
+	type ClientWeeklyPhoto,
 	clientWeeklyContentSchema,
 	type clientWeeklySaveSchema,
 	clientWeeklyTranslationSchema,
@@ -24,7 +24,7 @@ function dateFor(week: ClientWeek) {
 
 export function selectedClientPhotos(
 	keys: string[],
-	photos: ClientReportPhoto[],
+	photos: ClientWeeklyPhoto[],
 ) {
 	const byKey = new Map(photos.map((photo) => [photo.key, photo]));
 	return keys.map((key) => {

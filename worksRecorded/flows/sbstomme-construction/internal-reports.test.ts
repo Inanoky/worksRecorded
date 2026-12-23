@@ -287,9 +287,9 @@ it("exports empty assigned workers and only the selected types", () => {
 	expect(idle[header.indexOf("Apstiprināts kopā (h)")]).toBe(0);
 });
 
-it("creates a separate timesheet for each reported month when selecting all time", () => {
+it("creates a separate timesheet for each reported month within a selected date range", () => {
 	const request: InternalReportRequest = {
-		period: { type: "all" },
+		period: { type: "range", from: "2026-11-30", through: "2026-12-31" },
 		sheets: ["timesheet", "project"],
 	};
 	const data = dataset(reportDateRange(request.period));
@@ -386,6 +386,12 @@ it("validates exact calendar periods, including leap years, and empty sheet sele
 	expect(
 		internalReportRequestSchema.safeParse({ ...monthRequest, sheets: [] })
 			.success,
+	).toBe(false);
+	expect(
+		internalReportRequestSchema.safeParse({
+			...monthRequest,
+			period: { type: "all" },
+		}).success,
 	).toBe(false);
 });
 
