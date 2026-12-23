@@ -159,7 +159,6 @@ export function WorkerReport({ client, data, ready, error, retry }: Props) {
 			<div className="wr-wrap">
 				<header className="wr-line">
 					<strong className="wr-brand">LĪMENI</strong>
-					<span className="wr-badge">Tests</span>
 				</header>
 				<h1>Darba atskaite</h1>
 				{error && (
