@@ -1,10 +1,12 @@
 /** @jest-environment node */
 import { createHash } from "node:crypto";
+import { NextRequest } from "next/server";
 import { GET } from "@/app/api/public/limeni-pilot/route";
 import { prisma } from "@/lib/utils/db";
 import { LIMENI_ORGANIZATION_ID as org } from "../lib/diary-photos";
 import { previewSource } from "../visual/preview-revision";
-import { authenticate } from "./pilot-data";
+import { authenticate, reportCookie } from "./pilot-data";
+import { AccessError, ReportClient } from "./report-client";
 
 jest.mock("server-only", () => ({}));
 jest.mock("@/lib/utils/db", () => ({
@@ -23,10 +25,14 @@ const config = {
 	siteId: "11111111-2222-4333-8444-555555555555",
 };
 const req = (params: string, key = token) =>
-	new Request(`https://example.test/?action=${params}`, {
-		headers: { authorization: `Bearer ${key}` },
-	});
+	new NextRequest(
+		`https://example.test/api/public/limeni-pilot?action=${params}`,
+		{
+			headers: { authorization: `Bearer ${key}` },
+		},
+	);
 beforeEach(() => {
+	jest.clearAllMocks();
 	process.env.LIMENI_MOBILE_REPORT = JSON.stringify(config);
 });
 afterEach(() => {
@@ -43,6 +49,99 @@ it("denies missing, invalid and expired pilot links before loading any project d
 	});
 	expect(authenticate(req("load"))).toBeNull();
 	expect(prisma.site.findMany).not.toHaveBeenCalled();
+});
+const resume = (cookie: string, authorization?: string) =>
+	GET(
+		new NextRequest(
+			"https://example.test/api/public/limeni-pilot?action=load",
+			{
+				headers: {
+					cookie,
+					...(authorization === undefined ? {} : { authorization }),
+				},
+			},
+		),
+	);
+it("reopens the form with the same cache and plans after the scanning tab is gone", async () => {
+	const site = "22222222-2222-4333-8444-555555555555";
+	(prisma.workers.findMany as jest.Mock).mockResolvedValue([{ name: "Anna" }]);
+	(prisma.site.findMany as jest.Mock).mockResolvedValue([
+		{ id: site, name: "Objekts", Documents: [{ id: "doc" }] },
+	]);
+	(prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
+	const signal = new AbortController().signal;
+	let cookie = "";
+	const fetcher = jest
+		.spyOn(global, "fetch")
+		.mockImplementation(async (url, init) => {
+			const headers = new Headers(init?.headers);
+			if (init?.credentials === "same-origin" && cookie)
+				headers.set("cookie", cookie);
+			const response = await GET(
+				new NextRequest(new URL(String(url), "https://example.test"), {
+					headers,
+				}),
+			);
+			const issued = response.headers.get("set-cookie");
+			if (issued) {
+				expect(issued).toContain("Path=/api/public/limeni-pilot;");
+				expect(issued).toContain("HttpOnly");
+				expect(issued).toContain("Secure");
+				expect(issued).toMatch(/SameSite=strict/i);
+				expect(issued).toContain(
+					`Expires=${new Date(config.until).toUTCString()}`,
+				);
+				expect(issued).not.toContain("Domain=");
+				expect(cookie).toBe("");
+				cookie = issued.split(";")[0];
+			}
+			return response;
+		});
+	const scan = await ReportClient.open(token);
+	const first = await scan.catalog(signal);
+	expect(cookie).toMatch(new RegExp(`^${reportCookie}=`));
+	const reopened = await ReportClient.open("");
+	expect(reopened.scope).toBe("");
+	expect(await reopened.catalog(signal)).toEqual(first);
+	expect(reopened.scope).toEqual(scan.scope);
+	expect(await reopened.plans(site, signal)).toEqual([]);
+	expect(fetcher).toHaveBeenCalledTimes(3);
+	for (const [url, init] of fetcher.mock.calls.slice(1)) {
+		expect(String(url)).not.toContain(token);
+		expect(new Headers(init?.headers).has("authorization")).toBe(false);
+	}
+});
+it("rejects expired or replaced cookies and explicitly invalid QR codes before accessing data", async () => {
+	const cookie = `${reportCookie}=${token}`;
+	for (const authorization of ["Bearer invalid", `Bearer ${"x".repeat(43)}`]) {
+		const denied = await resume(cookie, authorization);
+		expect(denied.status).toBe(403);
+		expect(denied.headers.get("set-cookie")).toBeNull();
+	}
+	for (const changed of [
+		{ until: Date.now() },
+		{ tokenHash: "0".repeat(64) },
+	]) {
+		process.env.LIMENI_MOBILE_REPORT = JSON.stringify({
+			...config,
+			...changed,
+		});
+		const denied = await resume(cookie);
+		expect(denied.status).toBe(403);
+		expect(denied.headers.get("set-cookie")).toContain("Max-Age=0");
+	}
+	expect(prisma.site.findMany).not.toHaveBeenCalled();
+});
+it("requires a QR code on a device with no cookie and never clears unrelated caches", async () => {
+	const denied = await resume("");
+	expect(denied.status).toBe(403);
+	expect(denied.headers.get("set-cookie")).toBeNull();
+	jest.spyOn(global, "fetch").mockResolvedValue(denied);
+	const client = await ReportClient.open("");
+	await expect(
+		client.catalog(new AbortController().signal),
+	).rejects.toBeInstanceOf(AccessError);
+	expect(prisma.workers.findMany).not.toHaveBeenCalled();
 });
 it("only returns Līmeni display names, projects and availability in the initial response", async () => {
 	(prisma.workers.findMany as jest.Mock).mockResolvedValue([

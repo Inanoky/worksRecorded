@@ -1,5 +1,6 @@
 import "server-only";
 import { createHash, timingSafeEqual } from "node:crypto";
+import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/utils/db";
 import { LIMENI_ORGANIZATION_ID as org } from "../lib/diary-photos";
@@ -22,20 +23,24 @@ const settings = z
 		siteId: z.string().uuid(),
 	})
 	.strict();
-export function authenticate(request: Request) {
+export const reportCookie = "limeni-worker-access";
+export function authenticate(request: NextRequest) {
 	try {
 		const config = settings.parse(
 			JSON.parse(process.env.LIMENI_MOBILE_REPORT ?? "null"),
 		);
-		const match = /^Bearer ([\w-]{43})$/.exec(
-			request.headers.get("authorization") ?? "",
-		);
-		if (!match || Date.now() >= config.until) return null;
+		const authorization = request.headers.get("authorization");
+		const token =
+			authorization === null
+				? request.cookies.get(reportCookie)?.value
+				: /^Bearer ([\w-]{43})$/.exec(authorization)?.[1];
+		if (!token || !/^[\w-]{43}$/.test(token) || Date.now() >= config.until)
+			return null;
 		return timingSafeEqual(
-			createHash("sha256").update(match[1]).digest(),
+			createHash("sha256").update(token).digest(),
 			Buffer.from(config.tokenHash, "hex"),
 		)
-			? config
+			? { config, scannedToken: authorization === null ? undefined : token }
 			: null;
 	} catch {
 		return null;

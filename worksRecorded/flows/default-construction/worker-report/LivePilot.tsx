@@ -20,11 +20,14 @@ export function LivePilot() {
 			const next = await ReportClient.open(readToken());
 			if (signal.aborted) return;
 			valid = next;
-			setClient(next);
-			const cached = stored<Catalog>(next.scope);
-			if (cached && cached.until > Date.now()) setData(cached);
+			if (next.scope) {
+				setClient(next);
+				const cached = stored<Catalog>(next.scope);
+				if (cached && cached.until > Date.now()) setData(cached);
+			}
 			const fresh = await next.catalog(signal);
 			if (signal.aborted) return;
+			setClient(next);
 			setData(fresh);
 			setReady(true);
 			const expire = () => {

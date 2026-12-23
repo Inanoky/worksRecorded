@@ -5,6 +5,7 @@ import {
 	waitFor,
 	within,
 } from "@testing-library/react";
+import { LivePilot } from "./LivePilot";
 import type { ReportClient } from "./report-client";
 import { makeDrawing, reportFile } from "./report-image";
 import { WorkerReport } from "./WorkerReport";
@@ -81,6 +82,46 @@ const click = (name: RegExp | string) =>
 	fireEvent.click(screen.getByRole("button", { name }));
 const change = (label: string, value: string) =>
 	fireEvent.change(screen.getByLabelText(label), { target: { value } });
+it("restores the worker and plan without a URL key and hides them if access is lost", async () => {
+	const scope = "a".repeat(24);
+	sessionStorage.clear();
+	localStorage.setItem(
+		`limeni-worker-v2:${scope}:preferences`,
+		JSON.stringify({
+			data: { worker: data.workers[0], recent: ["a"] },
+			until: data.until,
+		}),
+	);
+	const originalFetch = window.fetch;
+	const requests = jest
+		.fn()
+		.mockResolvedValueOnce({
+			status: 200,
+			ok: true,
+			headers: new Headers({ "X-Report-Scope": scope }),
+			json: async () => data,
+		})
+		.mockResolvedValueOnce({ status: 200, ok: true, json: async () => [floor] })
+		.mockResolvedValueOnce({ status: 403, ok: false });
+	window.fetch = requests;
+	try {
+		const view = render(<LivePilot />);
+		await screen.findByText("2. stāvs");
+		expect(
+			screen.getByRole("button", { name: /Darbinieks · Anna Testa/ }),
+		).toBeEnabled();
+		expect(screen.queryByRole("alert")).toBeNull();
+		view.unmount();
+		render(<LivePilot />);
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Noskenējiet jauno atskaites QR kodu.",
+		);
+		expect(screen.getByRole("button", { name: /Darbinieks/ })).toBeDisabled();
+		expect(screen.queryByText("Anna Testa")).toBeNull();
+	} finally {
+		window.fetch = originalFetch;
+	}
+});
 async function openZoneEditor() {
 	const view = setup();
 	await screen.findByText("2. stāvs");
