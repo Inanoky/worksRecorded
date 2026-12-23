@@ -6,6 +6,7 @@ import {
 	within,
 } from "@testing-library/react";
 import { LivePilot } from "./LivePilot";
+import { type Work, workTypes } from "./report";
 import type { ReportClient } from "./report-client";
 import { makeDrawing, reportFile } from "./report-image";
 import { WorkerReport } from "./WorkerReport";
@@ -302,13 +303,159 @@ it("updates the required indicators, validation and share button when work chang
 	expect(button()).toBeDisabled();
 	change("Biezums (mm)", "20");
 	expect(button()).toBeEnabled();
-	for (const work of ["Plēve / hidroizolācija", "PEPI Trafo"]) {
+	for (const [work, label] of [
+		["Plēve / hidroizolācija", "Izlietotā plēve (m²)"],
+		["PEPI Trafo", "Materiāls (maisi)"],
+	]) {
 		change("Darba veids", work);
 		expect(screen.getByLabelText("Biezums (mm)")).not.toBeRequired();
-		expect(screen.getByLabelText("Materiāls (maisi)")).not.toBeRequired();
+		expect(screen.getByLabelText(label)).not.toBeRequired();
 		expect(button()).toBeEnabled();
 	}
 	expect(share).not.toHaveBeenCalled();
+});
+
+const film = "Plēve / hidroizolācija";
+const addLabel = "Pievienot vēl vienu darbu";
+const addWork = (work: Work) => change(addLabel, work);
+const workFields = (name: Work) => within(screen.getByRole("group", { name }));
+it("shares one file and one caption for Estrich and film without a second drawing", async () => {
+	await prepare();
+	const fileCalls = jest.mocked(reportFile).mock.calls.length;
+	const button = screen.getByRole("button", { name: "Kopīgot WhatsApp" });
+	expect(
+		within(screen.getByLabelText(addLabel)).queryByRole("option", {
+			name: "Estrich",
+		}),
+	).toBeNull();
+	addWork(film);
+	expect(
+		within(screen.getByLabelText("Darba veids 2")).queryByRole("option", {
+			name: "Estrich",
+		}),
+	).toBeNull();
+	expect(
+		within(screen.getByLabelText("Darba veids")).queryByRole("option", {
+			name: film,
+		}),
+	).toBeNull();
+	expect(button).toBeDisabled();
+	const amount = screen.getByLabelText("Izlietotā plēve (m²)");
+	expect(amount).toBeRequired();
+	fireEvent.change(amount, { target: { value: "0" } });
+	fireEvent.blur(amount);
+	expect(amount).toHaveAccessibleDescription("Ievadiet skaitli virs 0.");
+	expect(button).toBeDisabled();
+	change("Izlietotā plēve (m²)", "135,5");
+	expect(button).toBeEnabled();
+	const measured = workFields("Estrich").getByText(/ m²$/).textContent;
+	expect(workFields(film).getByText(/ m²$/).textContent).toBe(measured);
+	expect(workFields("Estrich").getByLabelText("Biezums (mm)")).toHaveValue(
+		"65",
+	);
+	expect(workFields(film).getByLabelText("Biezums (mm)")).toHaveValue("");
+	expect(reportFile).toHaveBeenCalledTimes(fileCalls);
+	expect(load).toHaveBeenCalledTimes(1);
+	fireEvent.click(screen.getByText("Apskatīt atskaiti"));
+	const preview = screen.getByText(/Materiāls · 135,5 m²/).textContent;
+	expect(preview).toContain(
+		`*Estrich · ${measured}*\nBiezums 65 mm\nCements · 12 maisi\n\n*${film} · ${measured}*\nMateriāls · 135,5 m²`,
+	);
+	share.mockResolvedValue(undefined);
+	fireEvent.click(button);
+	await waitFor(() => expect(button).toBeEnabled());
+	expect(share).toHaveBeenCalledTimes(1);
+	expect(share).toHaveBeenCalledWith({ files: [drawing], text: preview });
+});
+it("retains independent materials and descriptions when changing or removing a work", async () => {
+	await prepare();
+	addWork("ThermoWhite");
+	fireEvent.change(workFields("ThermoWhite").getByLabelText("Biezums (mm)"), {
+		target: { value: "42" },
+	});
+	change("Līme (maisi)", "9");
+	addWork("Papilddarbi");
+	const button = screen.getByRole("button", { name: "Kopīgot WhatsApp" });
+	expect(button).toBeDisabled();
+	change("Darba apraksts", "Aizpildītas plaisas");
+	expect(button).toBeEnabled();
+	change("Darba veids 2", "XPS");
+	expect(button).toBeDisabled();
+	expect(workFields("XPS").getByLabelText("Materiāls (maisi)")).toHaveValue("");
+	expect(workFields("XPS").getByLabelText("Biezums (mm)")).toHaveValue("");
+	click("Noņemt darbu · XPS");
+	expect(button).toBeEnabled();
+	expect(screen.getByLabelText("Cements (maisi)")).toHaveValue("12");
+	expect(screen.getByLabelText("Darba apraksts")).toHaveValue(
+		"Aizpildītas plaisas",
+	);
+	Object.assign(navigator, { canShare: () => false });
+	fireEvent.click(button);
+	const copy = screen.getByLabelText("Ziņa") as HTMLTextAreaElement;
+	expect(copy.value).toContain("Cements · 12 maisi");
+	expect(copy.value).toContain("Darba apraksts · Aizpildītas plaisas");
+	expect(copy.value).not.toMatch(/XPS|ThermoWhite|Līme · 9/);
+	click("Noņemt darbu · Estrich");
+	expect(copy.value).not.toContain("Cements");
+	expect(screen.getByLabelText("Darba veids")).toHaveValue("Papilddarbi");
+	addWork("Estrich");
+	expect(screen.getByLabelText("Cements (maisi)")).toHaveValue("");
+	expect(button).toBeDisabled();
+});
+it("recomputes the shared area after edits, revalidates film in either order and clears quantities on plan changes", async () => {
+	await prepare();
+	change("Darba veids", film);
+	addWork("Estrich");
+	expect(screen.getByLabelText("Izlietotā plēve (m²)")).toBeRequired();
+	click("Noņemt darbu · Estrich");
+	expect(screen.getByLabelText("Izlietotā plēve (m²)")).not.toBeRequired();
+	addWork("Estrich");
+	change("Izlietotā plēve (m²)", "166");
+	change("Cements (maisi)", "52");
+	fireEvent.change(workFields("Estrich").getByLabelText("Biezums (mm)"), {
+		target: { value: "75" },
+	});
+	const previous = workFields(film).getByText(/ m²$/).textContent;
+	click(/Labot zonu/);
+	const canvas = screen.getByRole("application");
+	canvas.setPointerCapture = jest.fn();
+	canvas.getBoundingClientRect = () =>
+		({ top: 0, left: 0, width: 360, height: 360 / 0.93 }) as DOMRect;
+	fireEvent.pointerDown(canvas, { clientX: 60, clientY: 280, button: 0 });
+	fireEvent.pointerUp(canvas, { clientX: 60, clientY: 280, button: 0 });
+	click("Apstiprināt zonu");
+	const measured = workFields("Estrich").getByText(/ m²$/).textContent;
+	expect(measured).not.toBe(previous);
+	expect(workFields(film).getByText(/ m²$/).textContent).toBe(measured);
+	expect(screen.getByLabelText("Izlietotā plēve (m²)")).toHaveValue("166");
+	expect(screen.getByLabelText("Cements (maisi)")).toHaveValue("52");
+	await screen.findByText("Apskatīt atskaiti");
+	change("Plāns", "third");
+	expect(screen.getByLabelText("Cements (maisi)")).toHaveValue("");
+	expect(screen.getByLabelText("Izlietotā plēve (m²)")).toHaveValue("");
+	await screen.findByText("Iezīmēt zonu");
+	expect(
+		screen.getByRole("button", { name: "Kopīgot WhatsApp" }),
+	).toBeDisabled();
+});
+it("only offers unused work types and resets all entries on project change", async () => {
+	const view = setup();
+	await screen.findByText("2. stāvs");
+	const [first, ...rest] = workTypes;
+	change("Darba veids", first);
+	for (const work of rest) addWork(work);
+	expect(screen.queryByLabelText(addLabel)).toBeNull();
+	click("Noņemt darbu · XPS");
+	expect(
+		within(screen.getByLabelText(addLabel)).getByRole("option", {
+			name: "XPS",
+		}),
+	).toBeEnabled();
+	click(/Projekts/);
+	click("Ķemeru iela");
+	expect(screen.getByLabelText("Darba veids")).toHaveValue("");
+	expect(screen.queryByLabelText(addLabel)).toBeNull();
+	view.unmount();
 });
 it("blocks sharing Papilddarbi until the visible description is filled and includes it only for that work", async () => {
 	await prepare();

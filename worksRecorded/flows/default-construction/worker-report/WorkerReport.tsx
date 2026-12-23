@@ -1,8 +1,14 @@
 "use client";
-import { Check, ChevronDown, Search, X } from "lucide-react";
+import { Check, ChevronDown, Plus, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ReportBody } from "./ReportBody";
-import { type Catalog, type Plan, type Work, workTypes } from "./report";
+import {
+	type Catalog,
+	type Plan,
+	type Work,
+	type WorkEntry,
+	workTypes,
+} from "./report";
 import {
 	keep,
 	orderProjects,
@@ -98,6 +104,84 @@ function SearchPicker({
 	);
 }
 
+function emptyEntry(work: Work): WorkEntry {
+	return { work, thickness: "", material: "" };
+}
+
+function WorkPicker({
+	works,
+	onChange,
+}: {
+	works: WorkEntry[];
+	onChange: (works: WorkEntry[]) => void;
+}) {
+	const available = workTypes.filter(
+		(type) => !works.some(({ work }) => work === type),
+	);
+	function pick(index: number, value: string) {
+		const work = available.find((type) => type === value);
+		if (!work) return;
+		const next = [...works];
+		next[index] = emptyEntry(work);
+		onChange(next);
+	}
+	const selected = works.length ? works.map(({ work }) => work) : [""];
+	return (
+		<div className="wr-field wr-works">
+			<span>{works.length > 1 ? "Darbi vienā zonā" : "Darba veids"}</span>
+			{selected.map((work, index) => (
+				<div className="wr-work-row" key={work}>
+					<select
+						aria-label={
+							index === 0 ? "Darba veids" : `Darba veids ${index + 1}`
+						}
+						value={work}
+						onChange={(event) => pick(index, event.target.value)}
+					>
+						<option disabled value="">
+							Izvēlēties darbu
+						</option>
+						{workTypes.map((type) =>
+							type === work || available.includes(type) ? (
+								<option key={type}>{type}</option>
+							) : null,
+						)}
+					</select>
+					{works.length > 1 && (
+						<button
+							type="button"
+							aria-label={`Noņemt darbu · ${work}`}
+							onClick={() =>
+								onChange(works.filter((entry) => entry.work !== work))
+							}
+						>
+							<X />
+						</button>
+					)}
+				</div>
+			))}
+			{works.length > 0 && available.length > 0 && (
+				<label className="wr-add-work">
+					<Plus aria-hidden="true" />
+					Pievienot vēl vienu darbu
+					<select
+						aria-label="Pievienot vēl vienu darbu"
+						value=""
+						onChange={(event) => pick(works.length, event.target.value)}
+					>
+						<option disabled value="">
+							Izvēlēties darbu
+						</option>
+						{available.map((work) => (
+							<option key={work}>{work}</option>
+						))}
+					</select>
+				</label>
+			)}
+		</div>
+	);
+}
+
 type Preferences = { recent: string[]; worker: string };
 type Props = {
 	client?: ReportClient;
@@ -123,7 +207,7 @@ export function WorkerReport({ client, data, ready, error, retry }: Props) {
 	const site = project?.id ?? "";
 	const [list, setList] = useState<{ site: string; plans: Plan[] }>();
 	const [planKey, selectPlan] = useState("");
-	const [work, setWork] = useState<Work | "">("");
+	const [works, setWorks] = useState<WorkEntry[]>([]);
 	const [refresh, reload] = useState(0);
 	const [failed, setFailed] = useState(false);
 	const plans = list?.site === site ? list.plans : undefined;
@@ -185,7 +269,7 @@ export function WorkerReport({ client, data, ready, error, retry }: Props) {
 						onPick={(value) => {
 							if (site !== value) {
 								selectPlan("");
-								setWork("");
+								setWorks([]);
 							}
 							select({
 								worker,
@@ -201,7 +285,10 @@ export function WorkerReport({ client, data, ready, error, retry }: Props) {
 						<select
 							value={plan?.key ?? ""}
 							disabled={!plans?.length}
-							onChange={(e) => selectPlan(e.target.value)}
+							onChange={(e) => {
+								selectPlan(e.target.value);
+								setWorks(works.map(({ work }) => emptyEntry(work)));
+							}}
 						>
 							<option value="" disabled>
 								{site && !plans && !failed
@@ -226,20 +313,7 @@ export function WorkerReport({ client, data, ready, error, retry }: Props) {
 							</button>
 						</div>
 					)}
-					<label className="wr-field">
-						Darba veids
-						<select
-							value={work}
-							onChange={(e) => setWork(e.target.value as Work)}
-						>
-							<option disabled value="">
-								Izvēlēties darbu
-							</option>
-							{workTypes.map((type) => (
-								<option key={type}>{type}</option>
-							))}
-						</select>
-					</label>
+					<WorkPicker works={works} onChange={setWorks} />
 				</section>
 				<ReportBody
 					key={site + plan?.key}
@@ -248,7 +322,8 @@ export function WorkerReport({ client, data, ready, error, retry }: Props) {
 					site={site}
 					name={project?.name ?? ""}
 					worker={worker}
-					work={work}
+					works={works}
+					onChange={setWorks}
 				/>
 			</div>
 		</main>

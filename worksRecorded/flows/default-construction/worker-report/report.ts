@@ -22,11 +22,15 @@ export const workTypes = [
 	"Papilddarbi",
 ] as const;
 export type Work = (typeof workTypes)[number];
+export type WorkEntry = {
+	work: Work;
+	thickness: string;
+	material: string;
+	description?: string;
+};
 export type ReportFields = {
 	date: string;
-	thickness: string;
-	bags: string;
-	description?: string;
+	works: WorkEntry[];
 	notes: string;
 };
 export type Catalog = {
@@ -58,19 +62,24 @@ export type AmountRule = {
 	required: boolean;
 	minimum: number;
 };
-export function amountRules(type: Work) {
+export function amountRules(type: Work, works: WorkEntry[]) {
 	const requireBags =
 		type === "Estrich" || type === "ThermoWhite" || type === "XPS";
+	const film = type === "Plēve / hidroizolācija";
+	const requireMaterial =
+		requireBags || (film && works.some((entry) => entry.work === "Estrich"));
 	return {
 		thickness: {
 			label: "Biezums (mm)",
 			required: requireBags || type === "Smilts",
 			minimum: 0.01,
 		},
-		bags: {
-			label: `${materialFor(type) ?? "Materiāls"} (maisi)`,
-			required: requireBags,
-			minimum: requireBags ? 0.01 : 0,
+		material: {
+			label: film
+				? "Izlietotā plēve (m²)"
+				: `${materialFor(type) ?? "Materiāls"} (maisi)`,
+			required: requireMaterial,
+			minimum: requireMaterial ? 0.01 : 0,
 		},
 	};
 }
@@ -89,18 +98,25 @@ export function descriptionError(value = "") {
 		return `Aprakstā drīkst būt līdz ${descriptionLimit} rakstzīmēm.`;
 	return "";
 }
-export function validateFields(fields: ReportFields, type: Work = "Estrich") {
+export function validateFields(fields: ReportFields) {
 	const date = new Date(fields.date);
-	const rules = amountRules(type);
+	const { works } = fields;
 	return Boolean(
 		/^\d{4}-\d{2}-\d{2}$/.test(fields.date) &&
 			Number.isFinite(date.getTime()) &&
 			date.toISOString().slice(0, 10) === fields.date &&
 			fields.date <= today() &&
-			!amountError(fields.thickness, rules.thickness) &&
-			!amountError(fields.bags, rules.bags) &&
-			(type !== "Papilddarbi" || !descriptionError(fields.description)) &&
-			fields.notes.length <= 300,
+			fields.notes.length <= 300 &&
+			works.length > 0 &&
+			new Set(works.map((entry) => entry.work)).size === works.length &&
+			works.every(({ work, thickness, material, description }) => {
+				const rules = amountRules(work, works);
+				return (
+					!amountError(thickness, rules.thickness) &&
+					!amountError(material, rules.material) &&
+					(work !== "Papilddarbi" || !descriptionError(description))
+				);
+			}),
 	);
 }
 export function measure(floor: Floor, zones: Zone) {
@@ -159,32 +175,49 @@ export function validateZone(
 	return { zones, area, clipped: original !== area, error: "" };
 }
 
+function workCaption(
+	{ work, thickness, material, description }: WorkEntry,
+	area: number,
+) {
+	const quantity = Number(material.replace(",", "."));
+	const unit =
+		work === "Plēve / hidroizolācija"
+			? "m²"
+			: quantity === 1
+				? "maiss"
+				: "maisi";
+	return [
+		`*${work} · ${lv(area)} m²*`,
+		work === "Papilddarbi" && description?.trim()
+			? `Darba apraksts · ${description.trim()}`
+			: "",
+		thickness ? `Biezums ${thickness.replace(".", ",")} mm` : "",
+		material
+			? `${materialFor(work) ?? "Materiāls"} · ${lv(quantity)} ${unit}`
+			: "",
+	]
+		.filter(Boolean)
+		.join("\n");
+}
+
 export function caption(
 	data: { site: string; worker: string },
 	floor: Floor,
-	type: Work,
 	fields: ReportFields,
 	area: number,
 ) {
-	const quantity = Number(fields.bags.replace(",", "."));
-	const material = materialFor(type) ?? "Materiāls";
-	return [
+	const header = [
 		`*${data.site}*`,
 		floor.label,
 		`${data.worker} · ${displayDate(fields.date)}`,
-		"",
-		`*${type} · ${lv(area)} m²*`,
-		type === "Papilddarbi" && fields.description?.trim()
-			? `Darba apraksts · ${fields.description.trim()}`
-			: "",
-		fields.thickness ? `Biezums ${fields.thickness.replace(".", ",")} mm` : "",
-		fields.bags
-			? `${material} · ${lv(quantity)} ${quantity === 1 ? "maiss" : "maisi"}`
-			: "",
-		fields.notes.trim() ? `\n${fields.notes.trim()}` : "",
+	].join("\n");
+	return [
+		header,
+		...fields.works.map((entry) => workCaption(entry, area)),
+		fields.notes.trim(),
 	]
-		.filter((line, i) => i === 3 || line)
-		.join("\n");
+		.filter(Boolean)
+		.join("\n\n");
 }
 export type Frame = { x: number; y: number; width: number; height: number };
 export const clamp = (n: number, min: number, max: number) =>

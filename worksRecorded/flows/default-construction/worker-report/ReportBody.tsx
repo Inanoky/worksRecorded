@@ -23,7 +23,7 @@ import {
 	today,
 	validateFields,
 	validateZone,
-	type Work,
+	type WorkEntry,
 	zoneFrame,
 } from "./report";
 import type { Assets, ReportClient } from "./report-client";
@@ -201,7 +201,8 @@ type BodyProps = {
 	site: string;
 	name: string;
 	worker: string;
-	work: Work | "";
+	works: WorkEntry[];
+	onChange: (works: WorkEntry[]) => void;
 };
 export function ReportBody({
 	client,
@@ -209,7 +210,8 @@ export function ReportBody({
 	site,
 	name,
 	worker,
-	work,
+	works,
+	onChange,
 }: BodyProps) {
 	const [image, setImage] = useState("");
 	const [failed, setFailed] = useState(false);
@@ -249,28 +251,19 @@ export function ReportBody({
 		[floor, points],
 	);
 	const [date, setDate] = useState(today);
-	const [amounts, setAmounts] = useState({
-		work,
-		thickness: "",
-		bags: "",
-	});
-	const [description, setDescription] = useState("");
 	const [notes, setNotes] = useState("");
 	const [photos, setPhotos] = useState<File[]>([]);
-	const values =
-		amounts.work === work ? amounts : { work, thickness: "", bags: "" };
-	const rules = work ? amountRules(work) : null;
-	const fields = { ...values, date, description, notes };
+	const fields = { works, date, notes };
 	const text =
-		worker && floor && result?.area && work && validateFields(fields, work)
-			? caption({ worker, site: name }, floor, work, fields, result.area)
+		worker && floor && result?.area && validateFields(fields)
+			? caption({ worker, site: name }, floor, fields, result.area)
 			: "";
+	function update(entry: WorkEntry) {
+		onChange(works.map((item) => (item.work === entry.work ? entry : item)));
+	}
 	return (
 		<>
 			<section className="wr-card">
-				{work === "Papilddarbi" && (
-					<WorkDescription value={description} onChange={setDescription} />
-				)}
 				<button
 					className="wr-zone"
 					type="button"
@@ -330,23 +323,44 @@ export function ReportBody({
 						onChange={(event) => setDate(event.target.value)}
 					/>
 				</label>
-				{rules && (
-					<div key={work} className="wr-pair">
-						<AmountInput
-							rule={rules.thickness}
-							value={values.thickness}
-							onChange={(thickness) => setAmounts({ ...values, thickness })}
-						/>
-						<AmountInput
-							rule={rules.bags}
-							value={values.bags}
-							onChange={(bags) => setAmounts({ ...values, bags })}
-						/>
-					</div>
-				)}
-				{work && date && date > today() && (
+				{date && date > today() && (
 					<p role="alert">Izvēlieties šodienu vai agrāku datumu.</p>
 				)}
+				{works.map((entry) => {
+					const rules = amountRules(entry.work, works);
+					return (
+						<fieldset
+							className="wr-materials"
+							key={entry.work}
+							aria-label={entry.work}
+						>
+							{works.length > 1 && (
+								<div className="wr-work-heading">
+									<strong>{entry.work}</strong>
+									{result?.area && <span>{lv(result.area)} m²</span>}
+								</div>
+							)}
+							{entry.work === "Papilddarbi" && (
+								<WorkDescription
+									value={entry.description ?? ""}
+									onChange={(description) => update({ ...entry, description })}
+								/>
+							)}
+							<div className="wr-pair">
+								<AmountInput
+									rule={rules.thickness}
+									value={entry.thickness}
+									onChange={(thickness) => update({ ...entry, thickness })}
+								/>
+								<AmountInput
+									rule={rules.material}
+									value={entry.material}
+									onChange={(material) => update({ ...entry, material })}
+								/>
+							</div>
+						</fieldset>
+					);
+				})}
 				<details>
 					<summary>Piezīmes un foto</summary>
 					<textarea
