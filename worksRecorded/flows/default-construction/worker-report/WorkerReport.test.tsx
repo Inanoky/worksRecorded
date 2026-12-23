@@ -209,7 +209,7 @@ it("prepares on-device, retains work after cancelling, and only shares the curre
 	expect(share).toHaveBeenCalledWith({
 		files: [drawing],
 		text: expect.stringMatching(
-			/Anna Testa.*Šmerļa iela 3 · 2. stāvs.*Estrich · .* m².*65 mm.*Cements · 12 maisi/s,
+			/^\*Šmerļa iela 3\*\n2\. stāvs\nAnna Testa · .*Estrich · .* m².*65 mm.*Cements · 12 maisi/s,
 		),
 	});
 	await waitFor(() =>
@@ -228,9 +228,9 @@ it("prepares on-device, retains work after cancelling, and only shares the curre
 	await screen.findByText("Apskatīt atskaiti");
 	Object.assign(navigator, { canShare: () => false });
 	click("Kopīgot WhatsApp");
-	expect(
-		(screen.getByLabelText("Ziņa") as HTMLTextAreaElement).value,
-	).toContain("Līme · 7 maisi");
+	const copyText = (screen.getByLabelText("Ziņa") as HTMLTextAreaElement).value;
+	expect(copyText).toMatch(/^\*Šmerļa iela 3\*\n2\. stāvs\nAnna Testa · /);
+	expect(copyText).toContain("Līme · 7 maisi");
 	expect(screen.getByText("Lejupielādēt attēlu")).toHaveAttribute(
 		"download",
 		"report.jpg",
