@@ -88,20 +88,20 @@ it("keeps pinch and pan in drawing coordinates", () => {
 	expect(viewPoint(floor, view, p).y).toBeCloseTo(to.y);
 	expect(planPoint(floor, view, to).x).toBeCloseTo(p.x);
 });
-it("labels messages as tests and includes actual area and the selected work material", () => {
+it("starts the caption with the project and keeps the plan, worker and work details", () => {
 	const message = caption(sample, floor, "ThermoWhite", fields, 42.01);
 	expect(TEST_GROUP).toBe("Limeni API test");
-	for (const value of [
-		"TESTS",
-		"Testa darbinieks",
-		"21.01.2026",
-		"Projekts · 2. stāvs",
-		"ThermoWhite · 42,01 m²",
+	expect(message.split("\n")).toEqual([
+		"*Projekts*",
+		"2. stāvs",
+		"Testa darbinieks · 21.01.2026",
+		"",
+		"*ThermoWhite · 42,01 m²*",
+		"Biezums 65 mm",
 		"Līme · 48 maisi",
+		"",
 		"Darbs pabeigts.",
-	])
-		expect(message).toContain(value);
-	expect(message).not.toContain("Cements");
+	]);
 });
 it("accepts local decimal input and rejects future reports", () => {
 	expect(validateFields({ ...fields, thickness: "63,5", bags: "0,5" })).toBe(

@@ -101,9 +101,13 @@ export class ReportClient {
 	private expiry = 0;
 	private constructor(
 		private token: string,
-		readonly scope: string,
+		private cacheKey: string,
 	) {}
+	get scope() {
+		return this.cacheKey;
+	}
 	static async open(token: string) {
+		if (!token) return new ReportClient("", "");
 		if (!/^[\w-]{43}$/.test(token))
 			throw Error("Noskenējiet jauno atskaites QR kodu.");
 		const digest = await crypto.subtle.digest(
@@ -120,11 +124,11 @@ export class ReportClient {
 	}
 	private async request(params: Record<string, string>, signal?: AbortSignal) {
 		const res = await fetch(endpoint + new URLSearchParams(params), {
-			headers: { authorization: `Bearer ${this.token}` },
+			headers: this.token ? { authorization: `Bearer ${this.token}` } : {},
 			cache: "no-store",
 			mode: "same-origin",
 			redirect: "error",
-			credentials: "omit",
+			credentials: "same-origin",
 			signal,
 		});
 		if (res.status === 403) {
@@ -138,6 +142,11 @@ export class ReportClient {
 	}
 	clear() {
 		this.expiry = 0;
+		if (!this.scope) return;
+		try {
+			if (this.token && sessionStorage.getItem(sessionKey) === this.token)
+				sessionStorage.removeItem(sessionKey);
+		} catch {}
 		try {
 			for (const k of Object.keys(localStorage))
 				if (k.startsWith(this.scope)) localStorage.removeItem(k);
@@ -147,9 +156,14 @@ export class ReportClient {
 		} catch {}
 	}
 	async catalog(signal: AbortSignal): Promise<Catalog> {
-		const data: Catalog = await (
-			await this.request({ action: "load" }, signal)
-		).json();
+		const response = await this.request({ action: "load" }, signal);
+		const data: Catalog = await response.json();
+		if (!this.scope) {
+			const scope = response.headers.get("X-Report-Scope");
+			if (!scope || !/^[a-f0-9]{24}$/.test(scope))
+				throw new AccessError("Noskenējiet jauno atskaites QR kodu.");
+			this.cacheKey = prefix + scope;
+		}
 		this.expiry = data.until;
 		keep(this.scope, data, Math.min(data.until, Date.now() + 86400000));
 		return data;
