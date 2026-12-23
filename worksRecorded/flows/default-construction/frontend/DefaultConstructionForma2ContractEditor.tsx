@@ -22,6 +22,7 @@ import {
 } from "@/flows/default-construction/backend/forma2-analytics-actions";
 import type { Forma2ResultRow } from "@/flows/default-construction/lib/forma2-analytics";
 import { getForma2AnalyticsCopy } from "@/flows/default-construction/lib/forma2-analytics-copy";
+import { getSbStommeAdditionalWorkUnits } from "@/flows/sbstomme-construction/additional-work-units";
 import type { ManagerRole } from "@/flows/sbstomme-construction/permissions";
 import { useForma2Refresh } from "./forma2-client-refresh";
 
@@ -69,11 +70,13 @@ export function DefaultConstructionForma2ContractEditor({
 	row,
 	organizationLanguage,
 	diaryRole,
+	projectUnits = [],
 }: {
 	siteId: string;
 	row?: Forma2ResultRow;
 	organizationLanguage?: string | null;
 	diaryRole?: ManagerRole;
+	projectUnits?: readonly string[];
 }) {
 	const t = getForma2AnalyticsCopy(organizationLanguage);
 	const additional = !row || row.additionalWork === true;
@@ -82,6 +85,10 @@ export function DefaultConstructionForma2ContractEditor({
 		workCatalogChanged: additional,
 	});
 	const canSetPlan = diaryRole !== "foreman";
+	const unitLocked = additional && (row?.assignedRecords ?? 0) > 0;
+	const unitOptions = additional
+		? getSbStommeAdditionalWorkUnits(projectUnits, row?.unit)
+		: [];
 	const id = useId();
 	const requestId = useRef<string | null>(null);
 	const buttonLabel = row
@@ -96,6 +103,7 @@ export function DefaultConstructionForma2ContractEditor({
 	const [fields, setFields] = useState<ContractFields>(() =>
 		fieldsFromRow(row),
 	);
+	const selectedUnit = unitLocked && row ? row.unit : fields.unit;
 
 	const updateComponent = (
 		field: "plannedWorkCost" | "plannedMaterialCost" | "plannedMechanismCost",
@@ -139,7 +147,7 @@ export function DefaultConstructionForma2ContractEditor({
 			};
 			if (additional) {
 				if (!row) requestId.current ??= crypto.randomUUID();
-				await saveSbStommeForma2AdditionalWork({
+				const result = await saveSbStommeForma2AdditionalWork({
 					...contract,
 					...(row
 						? { positionId: row.id }
@@ -147,8 +155,18 @@ export function DefaultConstructionForma2ContractEditor({
 								requestId: requestId.current ?? undefined,
 							}),
 					name: fields.name,
-					unit: fields.unit,
+					unit: selectedUnit,
 				});
+				if ("notice" in result) {
+					const message =
+						result.notice === "unit-in-use"
+							? t.additionalWorkUnitLocked
+							: result.notice === "invalid-unit"
+								? t.additionalWorkInvalidUnit
+								: t.invalidContractValue;
+					toast.error(message);
+					return;
+				}
 			} else if (row) {
 				await updateDefaultConstructionForma2ContractPosition({
 					...contract,
@@ -250,19 +268,37 @@ export function DefaultConstructionForma2ContractEditor({
 								</div>
 								<div className="space-y-2 sm:col-span-2">
 									<Label htmlFor={`${id}-unit`}>{t.additionalWorkUnit}</Label>
-									<Input
+									<select
 										id={`${id}-unit`}
 										required
-										maxLength={40}
-										value={fields.unit}
-										disabled={saving}
+										className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50"
+										value={selectedUnit}
+										disabled={saving || unitLocked}
+										aria-describedby={
+											unitLocked ? `${id}-unit-locked` : undefined
+										}
 										onChange={(event) =>
 											setFields((current) => ({
 												...current,
 												unit: event.target.value,
 											}))
 										}
-									/>
+									>
+										<option value="">{t.additionalWorkSelectUnit}</option>
+										{unitOptions.map((unit) => (
+											<option key={unit} value={unit}>
+												{unit}
+											</option>
+										))}
+									</select>
+									{unitLocked && (
+										<p
+											id={`${id}-unit-locked`}
+											className="text-xs text-muted-foreground"
+										>
+											{t.additionalWorkUnitLocked}
+										</p>
+									)}
 								</div>
 							</>
 						)}

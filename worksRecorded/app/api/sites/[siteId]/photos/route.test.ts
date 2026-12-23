@@ -2,6 +2,7 @@
 import { GET } from "./route";
 
 const mockPhotoStore = { findMany: jest.fn(), count: jest.fn() };
+const mockReadWeeks = jest.fn();
 const mockPhotoContext = jest.fn();
 const mockOrgCheck = jest.fn();
 
@@ -13,6 +14,12 @@ jest.mock("@/server/actions/shared-actions", () => ({
 }));
 jest.mock("@/lib/photos/flow-photo-store", () => ({
   getSitePhotoContext: (...args: unknown[]) => mockPhotoContext(...args),
+}));
+jest.mock("@/lib/utils/db", () => ({
+  prisma: {
+    $transaction: (read: (tx: unknown) => unknown) =>
+      read({ photos: mockPhotoStore, $queryRaw: mockReadWeeks }),
+  },
 }));
 
 const site = { id: "myorg-project", organizationId: "myorg" };
@@ -97,6 +104,188 @@ it("returns the original worker name alongside each SB Stomme photo on the reque
   );
 });
 
+it("returns all five photos from a manager's web diary entry with the manager's name", async () => {
+  mockPhotoContext.mockResolvedValue({
+    flowModuleKey: "sbstomme-construction",
+    photoStore: mockPhotoStore,
+  });
+  const photos = Array.from({ length: 5 }, (_, index) => ({
+    ...photo,
+    id: `photo-${index + 1}`,
+    fileUrl: `https://utfs.io/f/work-${index + 1}.jpg`,
+    Date: new Date("2026-12-15T00:00:00.000Z"),
+    Comment: "Darbs pabeigts",
+    Location: "1. stāvs",
+  }));
+  mockPhotoStore.count.mockResolvedValue(5);
+  mockPhotoStore.findMany.mockResolvedValue(
+    photos.map((item) => ({
+      ...item,
+      Worker: null,
+      User: { firstName: "Anna", lastName: "Vadītāja" },
+      diaryRecord: null,
+    })),
+  );
+  const response = await GET(
+    new Request(`http://localhost/api/sites/${site.id}/photos?page=1`),
+    {
+      params: Promise.resolve({ siteId: site.id }),
+    },
+  );
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({
+    photos: photos.map((item) => ({
+      ...item,
+      Date: item.Date.toISOString(),
+      submittedBy: "Anna Vadītāja",
+    })),
+    totalCount: 5,
+  });
+});
+
+it("counts the complete SB Stomme gallery by ISO addition week and pages within the requested week", async () => {
+  mockPhotoContext.mockResolvedValue({
+    flowModuleKey: "sbstomme-construction",
+    photoStore: mockPhotoStore,
+  });
+  const weeks = [
+    { start: "2027-01-04", year: 2027, week: 1, count: 4 },
+    { start: "2026-12-14", year: 2026, week: 51, count: 34 },
+    { start: "2026-12-07", year: 2026, week: 50, count: 8 },
+  ];
+  mockReadWeeks.mockResolvedValue(weeks);
+  mockPhotoStore.findMany.mockResolvedValue([
+    {
+      ...photo,
+      Worker: null,
+      User: { firstName: "Anna", lastName: "Vadītāja" },
+      diaryRecord: null,
+    },
+  ]);
+  const response = await GET(
+    new Request(
+      `http://localhost/api/sites/${site.id}/photos?page=2&groupBy=week&week=2026-12-14`,
+    ),
+    {
+      params: Promise.resolve({ siteId: site.id }),
+    },
+  );
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({
+    photos: [{ ...photo, submittedBy: "Anna Vadītāja" }],
+    totalCount: 46,
+    weeks,
+    activeWeek: "2026-12-14",
+    page: 2,
+  });
+  expect(mockReadWeeks).toHaveBeenCalledTimes(1);
+  const [sql, ...parameters] = mockReadWeeks.mock.calls[0];
+  expect(sql.join(" ")).toContain('"createdAt"');
+  expect(parameters).toEqual(
+    expect.arrayContaining([site.id, site.organizationId]),
+  );
+  expect(mockPhotoStore.count).not.toHaveBeenCalled();
+  expect(mockPhotoStore.findMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      skip: 30,
+      take: 30,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      where: expect.objectContaining({
+        siteId: site.id,
+        createdAt: {
+          gte: new Date("2026-12-13T23:00:00Z"),
+          lt: new Date("2026-12-20T23:00:00Z"),
+        },
+      }),
+    }),
+  );
+});
+
+it("selects the newest available week after a week is removed, with a bounded page", async () => {
+  mockPhotoContext.mockResolvedValue({
+    flowModuleKey: "sbstomme-construction",
+    photoStore: mockPhotoStore,
+  });
+  mockReadWeeks.mockResolvedValue([
+    { start: "2026-12-28", year: 2026, week: 53, count: 2 },
+  ]);
+  mockPhotoStore.findMany.mockResolvedValue([]);
+  const response = await GET(
+    new Request(
+      `http://localhost/api/sites/${site.id}/photos?page=8&groupBy=week&week=2026-12-21`,
+    ),
+    {
+      params: Promise.resolve({ siteId: site.id }),
+    },
+  );
+  expect(await response.json()).toMatchObject({
+    activeWeek: "2026-12-28",
+    page: 1,
+    totalCount: 2,
+  });
+  expect(mockPhotoStore.findMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      skip: 0,
+      where: expect.objectContaining({
+        createdAt: {
+          gte: new Date("2026-12-27T23:00:00Z"),
+          lt: new Date("2027-01-03T23:00:00Z"),
+        },
+      }),
+    }),
+  );
+});
+
+it("keeps ISO week boundaries in Stockholm time across the daylight-saving change", async () => {
+  mockPhotoContext.mockResolvedValue({
+    flowModuleKey: "sbstomme-construction",
+    photoStore: mockPhotoStore,
+  });
+  mockReadWeeks.mockResolvedValue([
+    { start: "2026-03-23", year: 2026, week: 13, count: 1 },
+  ]);
+  mockPhotoStore.findMany.mockResolvedValue([]);
+  const response = await GET(
+    new Request(`http://localhost/api/sites/${site.id}/photos?groupBy=week`),
+    {
+      params: Promise.resolve({ siteId: site.id }),
+    },
+  );
+  expect(response.status).toBe(200);
+  expect(mockPhotoStore.findMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({
+        createdAt: {
+          gte: new Date("2026-03-22T23:00:00Z"),
+          lt: new Date("2026-03-29T22:00:00Z"),
+        },
+      }),
+    }),
+  );
+});
+
+it("returns an empty grouped gallery without fetching a photo page", async () => {
+  mockPhotoContext.mockResolvedValue({
+    flowModuleKey: "sbstomme-construction",
+    photoStore: mockPhotoStore,
+  });
+  mockReadWeeks.mockResolvedValue([]);
+  const response = await GET(
+    new Request(`http://localhost/api/sites/${site.id}/photos?groupBy=week`),
+    {
+      params: Promise.resolve({ siteId: site.id }),
+    },
+  );
+  expect(await response.json()).toEqual({
+    photos: [],
+    totalCount: 0,
+    weeks: [],
+    activeWeek: null,
+    page: 1,
+  });
+  expect(mockPhotoStore.findMany).not.toHaveBeenCalled();
+});
+
 it("keeps the existing gallery query and response for other project flows", async () => {
   mockPhotoContext.mockResolvedValue({
     flowModuleKey: "default-construction",
@@ -110,4 +299,5 @@ it("keeps the existing gallery query and response for other project flows", asyn
   expect(mockPhotoStore.findMany.mock.calls[0][0].select).not.toHaveProperty(
     "Worker",
   );
+  expect(mockReadWeeks).not.toHaveBeenCalled();
 });

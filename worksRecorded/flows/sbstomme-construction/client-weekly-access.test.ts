@@ -2,7 +2,10 @@
 
 import { prisma } from "@/lib/utils/db";
 import { requireUser } from "@/lib/utils/requireUser";
-import { withClientWeeklyAccess } from "./client-weekly-access";
+import {
+	withClientAdditionalAccess,
+	withClientWeeklyAccess,
+} from "./client-weekly-access";
 import { requireSbStommeDiaryAccess } from "./diary-access";
 
 jest.mock("@/lib/utils/db", () => ({ prisma: { $transaction: jest.fn() } }));
@@ -66,4 +69,27 @@ it("does not execute data or translation actions for an inaccessible project or 
 		{ status: 401 },
 	);
 	expect(operation).not.toHaveBeenCalled();
+});
+
+it("uses the same project access guard for additional work reports without writing business records", async () => {
+	jest
+		.mocked(requireSbStommeDiaryAccess)
+		.mockResolvedValue({ site: site as never, canManageTeam: true });
+	const operation = jest.fn(async () => "report");
+	await expect(withClientAdditionalAccess("site", operation)).resolves.toBe(
+		"report",
+	);
+	expect(requireSbStommeDiaryAccess).toHaveBeenCalledWith(
+		tx,
+		"site",
+		"manager",
+		expect.anything(),
+	);
+	jest
+		.mocked(requireSbStommeDiaryAccess)
+		.mockRejectedValue(new Error("Nav piekļuves projektam."));
+	await expect(
+		withClientAdditionalAccess("foreign", operation),
+	).rejects.toMatchObject({ status: 403 });
+	expect(operation).toHaveBeenCalledTimes(1);
 });

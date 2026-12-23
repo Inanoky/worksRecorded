@@ -4,12 +4,18 @@ import {
   readApprovedProjectActor,
 } from "@/flows/sbstomme-construction/access";
 import { readSbStommeDiary } from "@/flows/sbstomme-construction/diary-data";
+import {
+  authorizeSbStommeDiaryPhotoUpload,
+  signSbStommeDiaryPhotoUpload,
+} from "@/flows/sbstomme-construction/diary-photo-upload";
 import { readSbStommeOwnerAccess } from "@/flows/sbstomme-construction/owner-access";
+import { deleteWorkFormPhotos } from "@/flows/sbstomme-construction/work-form-photos";
 import { DEIVIDS_ORGANIZATION_ID } from "@/lib/client-flows/constants";
 import { getAuthorizedProjectSite } from "@/lib/projects/authorized-project-site";
 import { fetchSiteWeatherDay } from "@/lib/site-diary/site-day-weather";
 import {
   approveSbStommeDiaryEntry,
+  discardSbStommeDiaryPhotoUploads,
   getSbStommeDiary,
   getSbStommeDiaryEditor,
   getSbStommeDiaryHistory,
@@ -53,6 +59,7 @@ jest.mock("@/flows/sbstomme-construction/access", () => ({
 jest.mock("@/flows/sbstomme-construction/diary-data", () => ({
   readSbStommeDiary: jest.fn(),
 }));
+jest.mock("@/flows/sbstomme-construction/work-form-photos", () => ({ deleteWorkFormPhotos: jest.fn() }));
 jest.mock("@/flows/sbstomme-construction/owner-access", () => ({
   readSbStommeOwnerAccess: jest.fn(),
 }));
@@ -353,6 +360,42 @@ describe("SB Stomme darbu vadītāja žurnāls", () => {
     mockTx.sitediaryrecords.update.mockResolvedValue({ id: record.id });
   });
 
+  it("loads each Forma 2 work's remaining quantity in one project-scoped read, counting shared worker work once", async () => {
+    mockTx.sitediaryrecords.findMany.mockResolvedValue([
+      record,
+      { ...record, id: "second-worker-report", workerId: "second-worker" },
+      {
+        ...record,
+        id: "manager-report",
+        workerId: null,
+        userId: "viewer",
+        Amounts: 1,
+        evalMetadata: { sbStommeManagement: { ownWork: true, weather: null, position: { documentId: "doc", positionId: "p1" } } },
+      },
+    ]);
+    const form = await getSbStommeDiaryEditor("pilot");
+    expect(form.works).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: "forma2:p1", cap: 4, remaining: 1, unit: "gab" }),
+      expect.objectContaining({ id: "default:Objekta sagatavošana", cap: null }),
+    ]));
+    expect(mockTx.sitediaryrecords.findMany).toHaveBeenCalledTimes(1);
+    expect(mockTx.sitediaryrecords.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ siteId: "pilot", organizationId: DEIVIDS_ORGANIZATION_ID, archivedAt: null }),
+    }));
+  });
+
+  it("shows the available quantity for a Forma 2 edit after excluding the record being edited", async () => {
+    mockTx.sitediaryrecords.findMany.mockResolvedValue([]);
+    const form = await getSbStommeDiaryEditor("pilot", record.id);
+    expect(form.entry).toMatchObject({ workId: "current", forma2WorkId: "forma2:p1" });
+    expect(form.works).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: "forma2:p1", remaining: 4 }),
+    ]));
+    expect(mockTx.sitediaryrecords.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: { not: record.id } }),
+    }));
+  });
+
   it("approves a completed worker report by the authenticated foreman in the pilot project", async () => {
     const form = await getSbStommeDiaryEditor("pilot", record.id);
     if (!form.entry) throw new Error("Expected the submitted report");
@@ -461,6 +504,129 @@ describe("SB Stomme darbu vadītāja žurnāls", () => {
       );
     },
   );
+
+  describe("photos on a new diary entry", () => {
+    const scope = {
+      siteId: "pilot",
+      organizationId: DEIVIDS_ORGANIZATION_ID,
+      userId: "viewer",
+      requestId: entryInput.requestId,
+    };
+    const photoUrls = Array.from({ length: 5 }, (_, index) => `https://utfs.io/f/work-${index + 1}.jpg`);
+
+    beforeEach(() => {
+      jest.replaceProperty(process, "env", { ...process.env, UPLOADTHING_TOKEN: "diary-upload-test-token" });
+      mockTx.sitediaryrecords.findFirst.mockResolvedValue(null);
+    });
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it.each(["foreman", "project_manager"] as const)("persists five photos on one new %s record and its gallery attachments", async (role) => {
+      jest.mocked(approvedActor).mockResolvedValue({
+        organizationId: scope.organizationId,
+        actor: { role, siteId: scope.siteId, userId: scope.userId },
+      });
+      const uploadScope = await authorizeSbStommeDiaryPhotoUpload(mockTx as never, scope.userId, {
+        siteId: scope.siteId, requestId: scope.requestId,
+      });
+      expect(uploadScope).toEqual(scope);
+      const input = {
+        ...entryInput,
+        photoReceipts: photoUrls.map((url) => signSbStommeDiaryPhotoUpload(scope, url)),
+      };
+      await expect(saveSbStommeDiaryEntry(scope.siteId, input)).resolves.toEqual({ ok: true, id: scope.requestId });
+      expect(mockTx.sitediaryrecords.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({
+          id: scope.requestId, siteId: scope.siteId, organizationId: scope.organizationId,
+          userId: scope.userId, sbStommeApprovedAt: null, Photos: photoUrls,
+          photoAttachments: { create: photoUrls.map((url) => ({
+            siteId: scope.siteId, organizationId: scope.organizationId, userId: scope.userId,
+            Date: new Date(`${entryInput.date}T00:00:00.000Z`), Location: entryInput.location,
+            URL: url, fileUrl: url, mediaPurpose: "site_diary", Comment: entryInput.comments,
+          })) },
+        }),
+      }));
+      mockTx.sitediaryrecords.findFirst.mockResolvedValueOnce({ id: scope.requestId });
+      await expect(saveSbStommeDiaryEntry(scope.siteId, input)).resolves.toEqual({ ok: true, id: scope.requestId });
+      expect(mockTx.sitediaryrecords.create).toHaveBeenCalledTimes(1);
+    });
+
+    it("restricts upload authorization and the subsequent save to an approved project manager or foreman", async () => {
+      const uploadInput = { siteId: scope.siteId, requestId: scope.requestId };
+      jest.mocked(approvedActor).mockResolvedValueOnce(null).mockResolvedValueOnce({
+        organizationId: scope.organizationId,
+        actor: { role: "worker", siteId: scope.siteId, workerId: "worker" },
+      });
+      await expect(authorizeSbStommeDiaryPhotoUpload(mockTx as never, scope.userId, uploadInput)).resolves.toBeNull();
+      await expect(authorizeSbStommeDiaryPhotoUpload(mockTx as never, scope.userId, uploadInput)).resolves.toBeNull();
+      const input = { ...entryInput, photoReceipts: [signSbStommeDiaryPhotoUpload(scope, photoUrls[0])] };
+      jest.mocked(approvedActor).mockResolvedValueOnce(null);
+      await expect(saveSbStommeDiaryEntry(scope.siteId, input)).rejects.toThrow("Nav piekļuves");
+      expect(mockTx.sitediaryrecords.create).not.toHaveBeenCalled();
+    });
+
+    it("rejects six, repeated, expired, forged or differently scoped photo receipts and does not create a record", async () => {
+      const valid = signSbStommeDiaryPhotoUpload(scope, photoUrls[0]);
+      const clock = jest.spyOn(Date, "now").mockReturnValue(Date.now() - 48 * 60 * 60 * 1000);
+      const expired = signSbStommeDiaryPhotoUpload(scope, photoUrls[0]);
+      clock.mockRestore();
+      const invalid = [
+        [...photoUrls, "https://utfs.io/f/sixth"].map((url) => signSbStommeDiaryPhotoUpload(scope, url)),
+        [valid, valid],
+        [expired],
+        [photoUrls[0]],
+        [`x${valid}`],
+        [signSbStommeDiaryPhotoUpload({ ...scope, siteId: "other-site" }, photoUrls[0])],
+        [signSbStommeDiaryPhotoUpload({ ...scope, organizationId: "other-org" }, photoUrls[0])],
+        [signSbStommeDiaryPhotoUpload({ ...scope, userId: "another-user" }, photoUrls[0])],
+        [signSbStommeDiaryPhotoUpload({ ...scope, requestId: "b72d06ee-7538-4d01-a8bb-949f054526b9" }, photoUrls[0])],
+      ];
+      for (const photoReceipts of invalid) {
+        const input = { ...entryInput, photoReceipts };
+        await expect(saveSbStommeDiaryEntry(scope.siteId, input)).resolves.toMatchObject({ ok: false });
+      }
+      expect(mockTx.sitediaryrecords.create).not.toHaveBeenCalled();
+    });
+
+    it("keeps the existing quantity limit when a new entry includes uploaded photos", async () => {
+      const input = {
+        ...entryInput,
+        amount: "5",
+        photoReceipts: [signSbStommeDiaryPhotoUpload(scope, photoUrls[0])],
+      };
+      await expect(saveSbStommeDiaryEntry(scope.siteId, input)).resolves.toMatchObject({
+        ok: false,
+        message: expect.stringContaining("Atlikušais apjoms"),
+      });
+      expect(mockTx.sitediaryrecords.create).not.toHaveBeenCalled();
+    });
+
+    it("only cleans up signed uploads for the requesting manager's unsaved entry", async () => {
+      const receipt = signSbStommeDiaryPhotoUpload(scope, photoUrls[0], "uploaded-key");
+      await discardSbStommeDiaryPhotoUploads(scope.siteId, scope.requestId, [receipt]);
+      expect(deleteWorkFormPhotos).toHaveBeenCalledWith([{ key: "uploaded-key" }]);
+      expect(mockTx.sitediaryrecords.findFirst).toHaveBeenCalledWith({ where: { id: scope.requestId }, select: { id: true } });
+
+      mockTx.sitediaryrecords.findFirst.mockResolvedValueOnce({ id: scope.requestId });
+      await discardSbStommeDiaryPhotoUploads(scope.siteId, scope.requestId, [receipt]);
+      await discardSbStommeDiaryPhotoUploads(scope.siteId, scope.requestId, [signSbStommeDiaryPhotoUpload({ ...scope, userId: "another-user" }, photoUrls[1], "foreign-key")]);
+      expect(deleteWorkFormPhotos).toHaveBeenCalledTimes(1);
+    });
+
+    it("rejects new-entry photo receipts when editing an existing worker report", async () => {
+      mockTx.sitediaryrecords.findFirst.mockResolvedValue(record);
+      const form = await getSbStommeDiaryEditor(scope.siteId, record.id);
+      const input = {
+        ...entryInput,
+        entryId: record.id,
+        revision: form.entry?.revision,
+        requestId: form.requestId,
+        photoReceipts: [signSbStommeDiaryPhotoUpload({ ...scope, requestId: form.requestId }, photoUrls[0])],
+      };
+      await expect(saveSbStommeDiaryEntry(scope.siteId, input)).resolves.toMatchObject({ ok: false });
+      expect(mockTx.sitediaryrecords.update).not.toHaveBeenCalled();
+    });
+  });
 
   it("offers a manually added Forma 2 work to the foreman with its own quantity limit", async () => {
     mockTx.analytics.findUnique.mockResolvedValue({

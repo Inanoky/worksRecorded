@@ -12,15 +12,16 @@ type Access = Awaited<ReturnType<typeof requireSbStommeDiaryAccess>> & {
 	userId: string;
 };
 
-export async function withClientWeeklyAccess<T>(
+async function withClientReportAccess<T>(
 	siteId: string,
 	action: (tx: Prisma.TransactionClient, access: Access) => Promise<T>,
-	write = false,
+	route: string,
+	write: boolean,
 ) {
 	const user = await requireUser().catch(() => null);
 	if (!user?.id) throw new ClientWeeklyError(401, "Pieslēdzieties atkārtoti.");
 	const trace = createPerfTrace({
-		route: "/api/sites/[siteId]/sbstomme/reports/client-weekly",
+		route,
 		category: "api",
 		siteId,
 	});
@@ -67,6 +68,31 @@ export async function withClientWeeklyAccess<T>(
 		});
 		throw error;
 	}
+}
+
+export function withClientWeeklyAccess<T>(
+	siteId: string,
+	action: (tx: Prisma.TransactionClient, access: Access) => Promise<T>,
+	write = false,
+) {
+	return withClientReportAccess(
+		siteId,
+		action,
+		"/api/sites/[siteId]/sbstomme/reports/client-weekly",
+		write,
+	);
+}
+
+export function withClientAdditionalAccess<T>(
+	siteId: string,
+	action: (tx: Prisma.TransactionClient, access: Access) => Promise<T>,
+) {
+	return withClientReportAccess(
+		siteId,
+		action,
+		"/api/sites/[siteId]/sbstomme/reports/client-additional",
+		false,
+	);
 }
 
 export function clientWeeklyErrorResponse(error: unknown) {

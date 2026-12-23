@@ -7618,7 +7618,7 @@ export default function SiteDiaryCalendar({
           {/* GALLERY VIEW */}
           <TabsContent value="gallery" className="mt-0">
             <React.Suspense fallback={<Skeleton className="h-64 w-full" />}>
-              <FullPhotoGallery siteId={siteId ?? ""} preloadAll={!isZtcFlow && !constructionClientDiary} organizationLanguage={organizationLanguage} onMediaChanged={async () => { await refreshRowsWithBisSync({ skipSync: true }); }} />
+              <FullPhotoGallery siteId={siteId ?? ""} preloadAll={!isZtcFlow && !constructionClientDiary} allowWeekGrouping={sbStommeReview} organizationLanguage={organizationLanguage} onMediaChanged={async () => { await refreshRowsWithBisSync({ skipSync: true }); }} />
             </React.Suspense>
           </TabsContent>
         </Tabs>

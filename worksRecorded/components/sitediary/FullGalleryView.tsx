@@ -1,6 +1,6 @@
 "use client";
 
-import { ImageOff } from "lucide-react";
+import { ChevronDown, ChevronRight, ImageOff } from "lucide-react";
 import Image from "next/image";
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -20,7 +20,11 @@ import {
 } from "@/components/ui/pagination";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDiaryImagePreload } from "@/flows/default-construction/frontend/useDiaryImagePreload";
-import { normalizeOrganizationLanguage } from "@/lib/dashboard-i18n";
+import type { PhotoWeekGroup } from "@/flows/sbstomme-construction/photo-week-groups";
+import {
+	normalizeOrganizationLanguage,
+	type OrganizationLanguage,
+} from "@/lib/dashboard-i18n";
 import { deletePhotoById } from "@/lib/photos/delete-photo-client";
 import { photoSubmitterLabel } from "@/lib/photos/photo-submitter-label";
 import { cn } from "@/lib/utils/utils";
@@ -159,21 +163,85 @@ function GalleryPagination({
 	);
 }
 
+function GalleryWeekGroups({
+	weeks,
+	activeWeek,
+	language,
+	onSelect,
+	children,
+}: {
+	weeks: PhotoWeekGroup[];
+	activeWeek: string | null;
+	language: OrganizationLanguage;
+	onSelect: (start: string) => void;
+	children: React.ReactNode;
+}) {
+	if (!weeks.length) return <CardContent>{children}</CardContent>;
+	return (
+		<CardContent className="space-y-2">
+			{weeks.map((week) => {
+				const open = week.start === activeWeek;
+				const title =
+					language === "lv"
+						? `${week.year}. gada ${week.week}. nedēļa`
+						: `Week ${week.week}, ${week.year}`;
+				const countLabel =
+					language === "lv"
+						? `${week.count} foto`
+						: `${week.count} ${week.count === 1 ? "photo" : "photos"}`;
+				return (
+					<section key={week.start} className="rounded-lg border">
+						<h3>
+							<button
+								type="button"
+								aria-expanded={open}
+								className="flex w-full items-center gap-2 rounded-lg px-3 py-3 text-left text-sm font-medium hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-2"
+								onClick={() => onSelect(week.start)}
+							>
+								{open ? (
+									<ChevronDown className="size-4 shrink-0" aria-hidden="true" />
+								) : (
+									<ChevronRight
+										className="size-4 shrink-0"
+										aria-hidden="true"
+									/>
+								)}
+								<span>{title}</span>
+								<span className="ml-auto shrink-0 tabular-nums text-muted-foreground">
+									{countLabel}
+								</span>
+							</button>
+						</h3>
+						{open && <div className="px-3 pb-3">{children}</div>}
+					</section>
+				);
+			})}
+		</CardContent>
+	);
+}
+
 // --- Main Component: Exported Default Function ---
 type FullPhotoGalleryProps = {
 	siteId: string;
 	preloadAll?: boolean;
+	allowWeekGrouping?: boolean;
 	organizationLanguage?: string | null;
 	onMediaChanged?: () => void | Promise<void>;
 };
 
 export default function FullPhotoGallery(props: FullPhotoGalleryProps) {
-	return <SitePhotoGallery key={props.siteId} {...props} />;
+	return (
+		<SitePhotoGallery
+			key={`${props.siteId}:${Boolean(props.allowWeekGrouping)}`}
+			{...props}
+		/>
+	);
 }
 
 function SitePhotoGallery({
 	siteId,
 	preloadAll = false,
+	allowWeekGrouping = false,
 	organizationLanguage,
 	onMediaChanged,
 }: FullPhotoGalleryProps) {
@@ -190,6 +258,11 @@ function SitePhotoGallery({
 	// Pagination
 	const [currentPage, setCurrentPage] = useState(1);
 	const [totalPhotos, setTotalPhotos] = useState(0);
+	const [groupByWeek, setGroupByWeek] = useState(false);
+	const [requestedWeek, setRequestedWeek] = useState<string | null>(null);
+	const [activeWeek, setActiveWeek] = useState<string | null>(null);
+	const [weekCollapsed, setWeekCollapsed] = useState(false);
+	const [weeks, setWeeks] = useState<PhotoWeekGroup[]>([]);
 
 	// Modal
 	const [selectedPhotoIndex, setSelectedPhotoIndex] = useState<number | null>(
@@ -226,12 +299,26 @@ function SitePhotoGallery({
 	const imageRef = useRef<HTMLImageElement>(null);
 	const loadedFullSizeUrlsRef = useRef<Set<string>>(new Set());
 	const preloadRequestsRef = useRef<Map<string, Promise<boolean>>>(new Map());
-	const totalPages = Math.ceil(totalPhotos / PHOTOS_PER_PAGE);
+	const weekPhotoCount =
+		weeks.find((week) => week.start === activeWeek)?.count ?? 0;
+	const totalPages = Math.ceil(
+		(groupByWeek ? weekPhotoCount : totalPhotos) / PHOTOS_PER_PAGE,
+	);
+	const visiblePage = groupByWeek
+		? Math.min(currentPage, Math.max(1, totalPages))
+		: currentPage;
+	const displayedWeek = weekCollapsed
+		? null
+		: loading && requestedWeek
+			? requestedWeek
+			: activeWeek;
+	const pageVisible = !groupByWeek || displayedWeek !== null;
+	const preloadPage = preloadAll && !groupByWeek;
 	const { images: preloadedImages, loading: imagesLoading } =
 		useDiaryImagePreload(
 			photos.map((photo) => photo.fileUrl),
 			siteId,
-			preloadAll && !loading,
+			preloadPage && !loading,
 		);
 
 	const preloadFullSizePhoto = useCallback(
@@ -308,8 +395,13 @@ function SitePhotoGallery({
 			setLoadedThumbnailIds(new Set());
 			setFailedThumbnailIds(new Set());
 
+			const params = new URLSearchParams({ page: String(currentPage) });
+			if (groupByWeek) {
+				params.set("groupBy", "week");
+				if (requestedWeek) params.set("week", requestedWeek);
+			}
 			const response = await fetch(
-				`/api/sites/${encodeURIComponent(siteId)}/photos?page=${currentPage}`,
+				`/api/sites/${encodeURIComponent(siteId)}/photos?${params}`,
 				{ signal: controller.signal },
 			);
 			const result = await response.json();
@@ -320,6 +412,10 @@ function SitePhotoGallery({
 
 			setPhotos(result.photos as Photo[]);
 			setTotalPhotos(result.totalCount);
+			if (groupByWeek) {
+				setWeeks(result.weeks ?? []);
+				setActiveWeek(result.activeWeek ?? null);
+			}
 		} catch (err) {
 			if (controller.signal.aborted) return;
 			setError("Error loading photos. Please try again.");
@@ -327,7 +423,7 @@ function SitePhotoGallery({
 		} finally {
 			if (!controller.signal.aborted) setLoading(false);
 		}
-	}, [currentPage, siteId]);
+	}, [currentPage, groupByWeek, requestedWeek, siteId]);
 
 	// --- Effects ---
 
@@ -427,10 +523,41 @@ function SitePhotoGallery({
 	const goToPage = useCallback(
 		(page: number) => {
 			const safeTotalPages = Math.max(1, totalPages);
-			setCurrentPage(Math.max(1, Math.min(safeTotalPages, page)));
+			const next = Math.max(1, Math.min(safeTotalPages, page));
+			if (next === visiblePage) return;
+			if (groupByWeek && activeWeek) setRequestedWeek(activeWeek);
+			setLoading(true);
+			setCurrentPage(next);
 		},
-		[totalPages],
+		[activeWeek, groupByWeek, totalPages, visiblePage],
 	);
+
+	function toggleWeekGrouping() {
+		setGroupByWeek((current) => !current);
+		setRequestedWeek(null);
+		setActiveWeek(null);
+		setWeekCollapsed(false);
+		setWeeks([]);
+		setCurrentPage(1);
+		setLoading(true);
+	}
+
+	function selectWeek(start: string) {
+		if (displayedWeek === start) {
+			setWeekCollapsed(true);
+			setSelectedPhotoIds(new Set());
+			return;
+		}
+		setWeekCollapsed(false);
+		if (
+			(!loading && activeWeek === start) ||
+			(loading && requestedWeek === start)
+		)
+			return;
+		setRequestedWeek(start);
+		setCurrentPage(1);
+		setLoading(true);
+	}
 
 	// 4. Keyboard Navigation
 	useEffect(() => {
@@ -578,7 +705,9 @@ function SitePhotoGallery({
 				const remainingOnPage = photos.filter(
 					(photo) => !ids.includes(photo.id),
 				).length;
-				if (remainingOnPage === 0 && currentPage > 1) {
+				if (groupByWeek) {
+					await fetchPhotos();
+				} else if (remainingOnPage === 0 && currentPage > 1) {
 					setCurrentPage((page) => Math.max(1, page - 1));
 				} else {
 					await fetchPhotos();
@@ -590,7 +719,15 @@ function SitePhotoGallery({
 				setDeleting(false);
 			}
 		},
-		[currentPage, deleting, fetchPhotos, photos, onMediaChanged, siteId],
+		[
+			currentPage,
+			deleting,
+			fetchPhotos,
+			groupByWeek,
+			photos,
+			onMediaChanged,
+			siteId,
+		],
 	);
 
 	const selectAllCurrentPage = useCallback(() => {
@@ -606,7 +743,14 @@ function SitePhotoGallery({
 		return (
 			<div role="alert" className="space-y-2 p-4">
 				<p className="text-red-500">{error}</p>
-				<Button onClick={() => void fetchPhotos()}>Retry</Button>
+				<div className="flex flex-wrap gap-2">
+					<Button onClick={() => void fetchPhotos()}>Retry</Button>
+					{groupByWeek && (
+						<Button variant="outline" onClick={toggleWeekGrouping}>
+							{language === "lv" ? "Rādīt visus foto" : "Show all photos"}
+						</Button>
+					)}
+				</div>
 			</div>
 		);
 
@@ -631,18 +775,37 @@ function SitePhotoGallery({
 						<CardTitle>
 							Project Photo Gallery ({totalPhotos} Total Photos)
 						</CardTitle>
-						{photos.length > 0 ? (
+						{allowWeekGrouping || photos.length > 0 ? (
 							<div className="flex flex-wrap gap-2">
-								<Button
-									type="button"
-									variant="outline"
-									size="sm"
-									disabled={deleting}
-									onClick={selectAllCurrentPage}
-								>
-									Select page
-								</Button>
-								{selectedPhotoIds.size > 0 ? (
+								{allowWeekGrouping && (
+									<Button
+										type="button"
+										variant={groupByWeek ? "secondary" : "outline"}
+										size="sm"
+										aria-pressed={groupByWeek}
+										disabled={deleting}
+										title={
+											language === "lv"
+												? "Pēc foto pievienošanas datuma"
+												: "By photo addition date"
+										}
+										onClick={toggleWeekGrouping}
+									>
+										{language === "lv" ? "Grupēt pa nedēļām" : "Group by week"}
+									</Button>
+								)}
+								{photos.length > 0 && pageVisible && !loading && (
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										disabled={deleting}
+										onClick={selectAllCurrentPage}
+									>
+										Select page
+									</Button>
+								)}
+								{selectedPhotoIds.size > 0 && pageVisible && !loading ? (
 									<>
 										<Button
 											type="button"
@@ -668,7 +831,12 @@ function SitePhotoGallery({
 						) : null}
 					</div>
 				</CardHeader>
-				<CardContent>
+				<GalleryWeekGroups
+					weeks={groupByWeek ? weeks : []}
+					activeWeek={displayedWeek}
+					language={language}
+					onSelect={selectWeek}
+				>
 					{loading || imagesLoading ? (
 						<div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
 							{FULL_GALLERY_SKELETON_KEYS.map((skeletonKey) => (
@@ -688,7 +856,7 @@ function SitePhotoGallery({
 							{/* Pagination Controls (Above Grid) */}
 							<div className="mb-4 flex justify-center">
 								<GalleryPagination
-									currentPage={currentPage}
+									currentPage={visiblePage}
 									goToPage={goToPage}
 									totalPages={totalPages}
 								/>
@@ -740,9 +908,9 @@ function SitePhotoGallery({
 														fill
 														sizes="(min-width: 1024px) 16vw, (min-width: 640px) 33vw, 50vw"
 														unoptimized={
-															preloadAll || originalThumbnailIds.has(photo.id)
+															preloadPage || originalThumbnailIds.has(photo.id)
 														}
-														loading={preloadAll ? "eager" : "lazy"}
+														loading={preloadPage ? "eager" : "lazy"}
 														className={cn(
 															"object-cover",
 															!thumbnailLoaded && "opacity-0",
@@ -762,7 +930,7 @@ function SitePhotoGallery({
 														}}
 														onError={() => {
 															if (
-																!preloadAll &&
+																!preloadPage &&
 																!originalThumbnailIds.has(photo.id)
 															) {
 																setOriginalThumbnailIds(
@@ -802,14 +970,14 @@ function SitePhotoGallery({
 							{/* Pagination Controls (Below Grid) */}
 							<div className="mt-4 flex justify-center">
 								<GalleryPagination
-									currentPage={currentPage}
+									currentPage={visiblePage}
 									goToPage={goToPage}
 									totalPages={totalPages}
 								/>
 							</div>
 						</>
 					)}
-				</CardContent>
+				</GalleryWeekGroups>
 			</Card>
 
 			{/* Expanded View Modal with Zoom/Pan */}
@@ -1094,7 +1262,7 @@ function SitePhotoGallery({
 							</p>
 							<p className="text-xs mt-1">
 								Photo {selectedPhotoNumber} of {photos.length} (Page{" "}
-								{currentPage} of {totalPages})
+								{visiblePage} of {totalPages})
 							</p>
 						</div>
 					</div>,

@@ -17,6 +17,15 @@ import {
 	requireVisualAccess,
 } from "@/flows/default-construction/visual/store";
 import { validateWarehouseImportFiles } from "@/flows/default-construction/warehouse-import";
+import {
+	authorizeSbStommeDiaryPhotoUpload,
+	signSbStommeDiaryPhotoUpload,
+} from "@/flows/sbstomme-construction/diary-photo-upload";
+import {
+	SB_STOMME_DIARY_MAX_PHOTOS,
+	SB_STOMME_DIARY_PHOTO_MAX_MB,
+	sbStommeDiaryPhotoUploadInput,
+} from "@/flows/sbstomme-construction/diary-photo-upload-input";
 import { createTgemInvoiceCaseRecord } from "@/lib/tgem-invoice-approval/create-case";
 import {
 	completeTgemDraftFile,
@@ -84,6 +93,35 @@ export const ourFileRouter = {
 		.onUploadComplete(async ({ metadata, file }) =>
 			appendDiaryPhoto({ ...metadata, url: file.ufsUrl }),
 		),
+	sbStommeDiaryPhotoUploader: f(
+		{
+			image: {
+				maxFileSize: `${SB_STOMME_DIARY_PHOTO_MAX_MB}MB`,
+				maxFileCount: SB_STOMME_DIARY_MAX_PHOTOS,
+			},
+		},
+		{ awaitServerData: true },
+	)
+		.input(sbStommeDiaryPhotoUploadInput)
+		.middleware(async ({ input }) => {
+			const { getUser } = getKindeServerSession();
+			const user = await getUser();
+			if (!user) throw new UploadThingError("Unauthorized");
+			const scope = await authorizeSbStommeDiaryPhotoUpload(
+				prisma,
+				user.id,
+				input,
+			);
+			if (!scope)
+				throw new UploadThingError({
+					code: "FORBIDDEN",
+					message: "Nav piekļuves projektam.",
+				});
+			return scope;
+		})
+		.onUploadComplete(async ({ metadata, file }) => ({
+			receipt: signSbStommeDiaryPhotoUpload(metadata, file.ufsUrl, file.key),
+		})),
 	limeniVisualDrawingUploader: f({
 		pdf: { maxFileSize: "16MB", maxFileCount: 1 },
 	})

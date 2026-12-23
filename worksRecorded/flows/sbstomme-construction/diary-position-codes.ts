@@ -3,15 +3,17 @@ import {
 	getCurrentForma2WorkSelections,
 	readStoredState,
 } from "@/flows/default-construction/backend/forma2-data-read";
-import { resolveForma2PositionId } from "@/flows/default-construction/lib/forma2-analytics";
+import {
+	type DefaultConstructionForma2State,
+	resolveForma2PositionId,
+} from "@/flows/default-construction/lib/forma2-analytics";
 import { normalizeForma2WorkOptionKey } from "@/flows/default-construction/lib/forma2-work-options-manifest";
 import { type DiaryReviewMetadata, diaryMetadata } from "./diary-record";
 
-export async function readSbStommeDiaryPositionCodeLookup(
-	siteId: string,
+export function createSbStommeDiaryPositionLookup(
+	state: DefaultConstructionForma2State,
 	config: unknown,
 ) {
-	const state = await readStoredState(siteId);
 	const positions = new Map(
 		(state.document?.positions ?? [])
 			.filter((position) => position.kind === "work")
@@ -51,8 +53,18 @@ export async function readSbStommeDiaryPositionCodeLookup(
 			allocations.get(record.id),
 			positions,
 		);
-		return positionId
-			? positions.get(positionId)?.code || undefined
-			: undefined;
+		return positionId ? positions.get(positionId) : undefined;
 	};
+}
+
+export async function readSbStommeDiaryPositionCodeLookup(
+	siteId: string,
+	config: unknown,
+) {
+	const resolve = createSbStommeDiaryPositionLookup(
+		await readStoredState(siteId),
+		config,
+	);
+	return (record: { id: string; Works: string | null } & DiaryReviewMetadata) =>
+		resolve(record)?.code || undefined;
 }

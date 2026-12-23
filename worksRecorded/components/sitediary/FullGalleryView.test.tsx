@@ -70,6 +70,131 @@ function mockFetchResponse(photos = pageOnePhotos, totalCount = photos.length) {
 }
 
 describe("FullPhotoGallery", () => {
+	it("groups photos by addition week with project-wide counts and pagination inside the selected week", async () => {
+		const weeks = [
+			{ start: "2026-12-14", year: 2026, week: 51, count: 34 },
+			{ start: "2026-12-07", year: 2026, week: 50, count: 8 },
+		];
+		global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+			const url = new URL(String(input), "http://localhost");
+			if (url.searchParams.get("groupBy") !== "week")
+				return mockFetchResponse();
+			const activeWeek = url.searchParams.get("week") ?? weeks[0].start;
+			const page = Number(url.searchParams.get("page"));
+			const week = weeks.find((item) => item.start === activeWeek)!;
+			return {
+				ok: true,
+				json: async () => ({
+					photos: [
+						{
+							...pageOnePhotos[0],
+							id: `${activeWeek}-${page}`,
+							Comment: `Week ${week.week}, page ${page}`,
+						},
+					],
+					totalCount: 42,
+					weeks,
+					activeWeek,
+					page,
+				}),
+			} as Response;
+		});
+		render(
+			<FullPhotoGallery
+				siteId="myorg-project"
+				organizationLanguage="lv"
+				allowWeekGrouping
+			/>,
+		);
+		await screen.findByAltText("First photo");
+		fireEvent.click(screen.getByRole("button", { name: "Grupēt pa nedēļām" }));
+		const week51 = await screen.findByRole("button", {
+			name: /2026. gada 51. nedēļa/,
+		});
+		const week50 = screen.getByRole("button", {
+			name: /2026. gada 50. nedēļa/,
+		});
+		expect(within(week51).getByText("34 foto")).toBeVisible();
+		expect(within(week50).getByText("8 foto")).toBeVisible();
+		expect(week51).toHaveAttribute("aria-expanded", "true");
+		expect(week50).toHaveAttribute("aria-expanded", "false");
+		expect(await screen.findByAltText("Week 51, page 1")).toBeVisible();
+		const requests = jest.mocked(global.fetch).mock.calls.length;
+		fireEvent.click(week51);
+		expect(week51).toHaveAttribute("aria-expanded", "false");
+		expect(screen.queryByAltText("Week 51, page 1")).not.toBeInTheDocument();
+		fireEvent.click(week51);
+		expect(await screen.findByAltText("Week 51, page 1")).toBeVisible();
+		expect(global.fetch).toHaveBeenCalledTimes(requests);
+		fireEvent.click(screen.getAllByLabelText("Go to next page")[0]);
+		expect(await screen.findByAltText("Week 51, page 2")).toBeVisible();
+		expect(screen.getByText("34 foto")).toBeVisible();
+		fireEvent.click(week50);
+		expect(await screen.findByAltText("Week 50, page 1")).toBeVisible();
+		expect(
+			screen.getByRole("button", { name: /2026. gada 50. nedēļa/ }),
+		).toHaveAttribute("aria-expanded", "true");
+		expect(screen.queryByAltText("Week 51, page 2")).not.toBeInTheDocument();
+		expect(global.fetch).toHaveBeenLastCalledWith(
+			"/api/sites/myorg-project/photos?page=1&groupBy=week&week=2026-12-07",
+			expect.objectContaining({ signal: expect.any(AbortSignal) }),
+		);
+		fireEvent.click(screen.getByRole("button", { name: "Grupēt pa nedēļām" }));
+		expect(await screen.findByAltText("First photo")).toBeVisible();
+		expect(
+			screen.queryByRole("button", { name: /2026. gada 50. nedēļa/ }),
+		).not.toBeInTheDocument();
+	});
+
+	it("refreshes the week counts and opens the remaining week after deleting the last photo in a group", async () => {
+		const newest = { start: "2026-12-14", year: 2026, week: 51, count: 1 };
+		const older = { start: "2026-12-07", year: 2026, week: 50, count: 2 };
+		let removed = false;
+		mockDeletePhotoById.mockImplementation(async () => {
+			removed = true;
+			return { ok: true };
+		});
+		jest.spyOn(window, "confirm").mockReturnValue(true);
+		global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+			const url = new URL(String(input), "http://localhost");
+			if (url.searchParams.get("groupBy") !== "week")
+				return mockFetchResponse();
+			return {
+				ok: true,
+				json: async () => ({
+					photos: [removed ? pageOnePhotos[1] : pageOnePhotos[0]],
+					totalCount: removed ? 2 : 3,
+					weeks: removed ? [older] : [newest, older],
+					activeWeek: removed ? older.start : newest.start,
+					page: 1,
+				}),
+			} as Response;
+		});
+		render(
+			<FullPhotoGallery
+				siteId="myorg-project"
+				organizationLanguage="lv"
+				allowWeekGrouping
+			/>,
+		);
+		await screen.findByAltText("First photo");
+		fireEvent.click(screen.getByRole("button", { name: "Grupēt pa nedēļām" }));
+		expect(
+			await screen.findByRole("button", { name: /51. nedēļa/ }),
+		).toHaveAttribute("aria-expanded", "true");
+		fireEvent.click(await screen.findByAltText("First photo"));
+		fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+		expect(await screen.findByAltText("Second photo")).toBeVisible();
+		expect(
+			screen.queryByRole("button", { name: /51. nedēļa/ }),
+		).not.toBeInTheDocument();
+		expect(screen.getByRole("button", { name: /50. nedēļa/ })).toHaveAttribute(
+			"aria-expanded",
+			"true",
+		);
+		expect(screen.getByText("2 foto")).toBeVisible();
+	});
+
 	it("shows the SB Stomme submitter on each thumbnail and in the photo viewer", async () => {
 		const first = { ...pageOnePhotos[0], submittedBy: "Jānis Bērziņš" };
 		const second = { ...pageOnePhotos[1], submittedBy: "Anna Ozoliņa" };
@@ -77,6 +202,9 @@ describe("FullPhotoGallery", () => {
 			.mocked(global.fetch)
 			.mockResolvedValue(mockFetchResponse([first, second]));
 		render(<FullPhotoGallery siteId="myorg-project" />);
+		expect(
+			screen.queryByRole("button", { name: "Group by week" }),
+		).not.toBeInTheDocument();
 
 		expect(await screen.findByText(first.submittedBy)).toBeVisible();
 		expect(screen.getByText(second.submittedBy)).toBeVisible();

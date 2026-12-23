@@ -5,10 +5,15 @@ import {
   sbStommePhotoAuthorSelect,
   withSbStommePhotoAuthor,
 } from "@/flows/sbstomme-construction/photo-author";
+import {
+  readSbStommePhotoWeekGroups,
+  sbStommePhotoWeekRange,
+} from "@/flows/sbstomme-construction/photo-week-groups";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import { createPerfTrace } from "@/lib/observability/perf";
 import { getSitePhotoContext } from "@/lib/photos/flow-photo-store";
 import { siteDiaryPhotoPurposeWhere } from "@/lib/photos/media-purpose";
+import { prisma } from "@/lib/utils/db";
 import { orgCheck } from "@/server/actions/shared-actions";
 
 export const dynamic = "force-dynamic";
@@ -69,7 +74,11 @@ export async function GET(
     }
 
     const { searchParams } = new URL(request.url);
-    page = Math.max(1, Number(searchParams.get("page") ?? "1") || 1);
+    const requestedPage = Number(searchParams.get("page") ?? "1");
+    page =
+      Number.isSafeInteger(requestedPage) && requestedPage > 0
+        ? requestedPage
+        : 1;
     const skip = (page - 1) * PHOTOS_PER_PAGE;
     const { photoStore, flowModuleKey } = await getSitePhotoContext({
       siteId,
@@ -105,6 +114,71 @@ export async function GET(
       Comment: true,
       Location: true,
     } as const;
+
+    if (showAuthor && searchParams.get("groupBy") === "week") {
+      const requestedWeek = searchParams.get("week");
+      const result = await trace.measure("weeklyGallery", () =>
+        prisma.$transaction(
+          async (tx) => {
+            const weeks = await readSbStommePhotoWeekGroups(
+              tx,
+              siteId,
+              site.organizationId,
+            );
+            const count = weeks.reduce((sum, week) => sum + week.count, 0);
+            const active =
+              weeks.find((week) => week.start === requestedWeek) ?? weeks[0];
+            if (!active)
+              return {
+                photos: [],
+                totalCount: 0,
+                weeks,
+                activeWeek: null,
+                page: 1,
+              };
+            const groupPage = Math.min(
+              page,
+              Math.ceil(active.count / PHOTOS_PER_PAGE),
+            );
+            const records = await tx.photos.findMany({
+              where: {
+                ...where,
+                createdAt: sbStommePhotoWeekRange(active.start),
+              },
+              orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+              skip: (groupPage - 1) * PHOTOS_PER_PAGE,
+              take: PHOTOS_PER_PAGE,
+              select: { ...select, ...sbStommePhotoAuthorSelect },
+            });
+            return {
+              photos: records.map((photo) =>
+                withSbStommePhotoAuthor(photo, site),
+              ),
+              totalCount: count,
+              weeks,
+              activeWeek: active.start,
+              page: groupPage,
+            };
+          },
+          { isolationLevel: "RepeatableRead" },
+        ),
+      );
+      page = result.page;
+      returnedCount = result.photos.length;
+      totalCount = result.totalCount;
+      trace.end({
+        status: 200,
+        extra: {
+          userId,
+          page,
+          pageSize: PHOTOS_PER_PAGE,
+          returnedCount,
+          totalCount,
+          weeks: result.weeks.length,
+        },
+      });
+      return NextResponse.json(result);
+    }
 
     const [photos, countedPhotos] = await Promise.all([
       trace.measure("photosQuery", async () => {

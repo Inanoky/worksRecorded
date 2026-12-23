@@ -40,6 +40,10 @@ const COPY = {
 		additionalWorkTitle: "Add additional work",
 		additionalWorkName: "Work name",
 		additionalWorkUnit: "Unit of measurement",
+		additionalWorkSelectUnit: "Select a unit",
+		additionalWorkInvalidUnit: "Select a unit of measurement from the list.",
+		additionalWorkUnitLocked:
+			"This work already has linked records. Its unit of measurement can no longer be changed.",
 		additionalWorkBasicDescription: "Enter the work and its unit.",
 		additionalWorkDescription:
 			"Enter the work and its unit. Leave the planned quantity empty if it is still unknown.",
@@ -195,6 +199,10 @@ const COPY = {
 		additionalWorkTitle: "Pievienot papildu darbu",
 		additionalWorkName: "Darba nosaukums",
 		additionalWorkUnit: "Mērvienība",
+		additionalWorkSelectUnit: "Izvēlieties mērvienību",
+		additionalWorkInvalidUnit: "Izvēlieties mērvienību no saraksta.",
+		additionalWorkUnitLocked:
+			"Šim darbam jau ir piesaistīti ieraksti. Mērvienību vairs nevar mainīt.",
 		additionalWorkBasicDescription: "Norādiet darbu un mērvienību.",
 		additionalWorkDescription:
 			"Norādiet darbu un mērvienību. Plānoto apjomu var atstāt tukšu, ja tas vēl nav zināms.",

@@ -11,8 +11,7 @@ import {
 	type PDFPage,
 	rgb,
 } from "pdf-lib";
-import sharp from "sharp";
-import { isAllowedPhotoExportUrl } from "@/lib/photos/photo-export-zip";
+import { loadClientReportPhoto } from "./client-report-media";
 import {
 	type ClientReportLanguage,
 	type ClientReportPhoto,
@@ -82,7 +81,7 @@ export class WeeklyReportOverflowError extends ClientWeeklyError {
 export type ClientPdfPhoto = { date: string; jpeg: Uint8Array };
 
 let fontFiles: Promise<[Buffer, Buffer, Buffer]> | undefined;
-function assets() {
+export function loadClientPdfAssets() {
 	const root = process.cwd();
 	fontFiles ??= Promise.all([
 		readFile(
@@ -102,7 +101,12 @@ function assets() {
 	return fontFiles;
 }
 
-function wrap(text: string, font: PDFFont, size: number, maxWidth: number) {
+export function wrapClientPdfText(
+	text: string,
+	font: PDFFont,
+	size: number,
+	maxWidth: number,
+) {
 	const lines: string[] = [];
 	for (const paragraph of text.split(/\r?\n/)) {
 		let line = "";
@@ -137,8 +141,13 @@ function prepareRows(
 ) {
 	const leading = size * 1.24;
 	return values.map(([label, text]) => {
-		const labels = wrap(label, bold, size, firstColumn - 15);
-		const lines = wrap(text, regular, size, width - firstColumn - 15);
+		const labels = wrapClientPdfText(label, bold, size, firstColumn - 15);
+		const lines = wrapClientPdfText(
+			text,
+			regular,
+			size,
+			width - firstColumn - 15,
+		);
 		return {
 			label: labels,
 			value: lines,
@@ -282,7 +291,7 @@ export async function buildClientWeeklyPdf(args: {
 	if (photos.length > 2)
 		throw new Error("Nedēļas atskaitē atļauti līdz diviem foto.");
 	const t = messages[language];
-	const [regularBytes, boldBytes, logoBytes] = await assets();
+	const [regularBytes, boldBytes, logoBytes] = await loadClientPdfAssets();
 	const pdf = await PDFDocument.create();
 	pdf.registerFontkit(fontkit);
 	const [regular, bold, logo] = await Promise.all([
@@ -291,7 +300,7 @@ export async function buildClientWeeklyPdf(args: {
 		pdf.embedPng(logoBytes),
 	]);
 	const projectName = publicClientText(args.projectName) || t.project;
-	const projectLines = wrap(
+	const projectLines = wrapClientPdfText(
 		`${t.project}: ${projectName}`,
 		regular,
 		12,
@@ -406,51 +415,8 @@ export async function loadClientPdfPhotos(
 		throw new Error("Nedēļas atskaitē atļauti līdz diviem foto.");
 	return Promise.all(
 		photos.map(async (photo) => {
-			const url = new URL(photo.url);
-			if (
-				!isAllowedPhotoExportUrl(photo.url) ||
-				url.username ||
-				url.password ||
-				url.port
-			)
-				throw new Error("Foto nav pieejams.");
-			const response = await fetch(url, {
-				redirect: "error",
-				cache: "no-store",
-				signal: AbortSignal.timeout(12_000),
-			});
-			if (!response.ok || !response.body)
-				throw new Error("Neizdevās ielādēt izvēlēto foto.");
-			const reader = response.body.getReader();
-			const parts: Uint8Array[] = [];
-			let size = 0;
-			try {
-				while (true) {
-					const { done, value } = await reader.read();
-					if (done) break;
-					size += value.byteLength;
-					if (size > 10 * 1024 * 1024) {
-						await reader.cancel();
-						throw new Error("Foto ir pārāk liels.");
-					}
-					parts.push(value);
-				}
-			} finally {
-				reader.releaseLock();
-			}
-			const jpeg = await sharp(Buffer.concat(parts, size), {
-				limitInputPixels: 40_000_000,
-			})
-				.rotate()
-				.resize({
-					width: 1400,
-					height: 1000,
-					fit: "inside",
-					withoutEnlargement: true,
-				})
-				.jpeg({ quality: 82 })
-				.toBuffer();
-			return { date: photo.date, jpeg };
+			const { date, jpeg } = await loadClientReportPhoto(photo);
+			return { date, jpeg };
 		}),
 	);
 }

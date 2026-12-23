@@ -1,6 +1,5 @@
 import "server-only";
 
-import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import {
@@ -9,7 +8,7 @@ import {
 } from "@/flows/default-construction/lib/forma2-analytics";
 import { normalizeForma2QuantityUnit } from "@/flows/default-construction/lib/forma2-quantities";
 import { siteDiaryPhotoPurposeWhere } from "@/lib/photos/media-purpose";
-import { isAllowedPhotoExportUrl } from "@/lib/photos/photo-export-zip";
+import { clientReportPhoto } from "./client-report-media";
 import {
 	type ClientReportPhoto,
 	type ClientWeek,
@@ -50,22 +49,6 @@ type WeeklySite = {
 	name: string;
 	siteDiaryRecordsMap: unknown;
 };
-
-function clientPhoto(
-	url: string,
-	date: string,
-	label: string,
-): ClientReportPhoto | null {
-	if (!isAllowedPhotoExportUrl(url)) return null;
-	const address = new URL(url);
-	if (address.username || address.password || address.port) return null;
-	return {
-		key: createHash("sha256").update(url).digest("hex"),
-		url,
-		date,
-		label: publicClientText(label) || "Site photo",
-	};
-}
 
 function inWeek(date: string, week: ClientWeek) {
 	return date >= week.start && date <= week.through;
@@ -139,7 +122,7 @@ export function buildClientWeeklySource(args: {
 		nonconformities: [],
 	};
 	const addPhoto = (url: string, date: string, label: string) => {
-		const photo = clientPhoto(url, date, label);
+		const photo = clientReportPhoto(url, date, label);
 		if (photo && !photos.has(photo.key)) photos.set(photo.key, photo);
 	};
 

@@ -268,6 +268,7 @@ function DiaryPage({
                   siteId={siteId}
                   diaryRole={role}
                   organizationLanguage="lv"
+                  projectUnits={snapshot.tasks.map((task) => task.unit)}
                 />
               </Suspense>
             ) : undefined

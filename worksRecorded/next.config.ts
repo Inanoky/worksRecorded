@@ -32,6 +32,11 @@ const nextConfig: NextConfig = {
 			"./node_modules/pdfjs-dist/standard_fonts/LiberationSans-Bold.ttf",
 			"./public/sb-stomme-logo.png",
 		],
+		"/api/sites/*/sbstomme/reports/client-additional/export": [
+			"./node_modules/pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf",
+			"./node_modules/pdfjs-dist/standard_fonts/LiberationSans-Bold.ttf",
+			"./public/sb-stomme-logo.png",
+		],
 		"/api/sites/*/visual/section-drawing": [
 			"./assets/visual-sections/ar-701/*.png",
 			"./assets/visual-sections/hipokratu-newcom-1-3/*.png",

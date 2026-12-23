@@ -21,6 +21,15 @@ import { readSbStommeDiary } from "@/flows/sbstomme-construction/diary-data";
 import { appendDiaryEdit } from "@/flows/sbstomme-construction/diary-edit-history";
 import { readSbStommeRecordHistory } from "@/flows/sbstomme-construction/diary-history";
 import {
+  readSbStommeDiaryPhotoReceipts,
+  readSbStommeDiaryPhotoUploads,
+} from "@/flows/sbstomme-construction/diary-photo-upload";
+import {
+  SB_STOMME_DIARY_MAX_PHOTOS,
+  sbStommeDiaryPhotoReceipts,
+  sbStommeDiaryPhotoUploadInput,
+} from "@/flows/sbstomme-construction/diary-photo-upload-input";
+import {
   type DiaryPosition,
   diaryContentVersion,
   diaryEntryRevision,
@@ -36,6 +45,7 @@ import {
   getProjectWorkLocations,
   quantityFromPlanPercentage,
 } from "@/flows/sbstomme-construction/work-form";
+import { deleteWorkFormPhotos } from "@/flows/sbstomme-construction/work-form-photos";
 import { workerReportMetadata } from "@/flows/sbstomme-construction/work-form-report";
 import {
   fitsWorkQuantityBudget,
@@ -43,6 +53,7 @@ import {
   workQuantityUsage,
 } from "@/flows/sbstomme-construction/work-quantity-budget";
 import { createPerfTrace } from "@/lib/observability/perf";
+import { PHOTO_MEDIA_PURPOSE_SITE_DIARY } from "@/lib/photos/media-purpose";
 import {
   fetchSiteWeatherDay,
   type SiteDayWeatherHour,
@@ -182,9 +193,18 @@ const editSchema = z.object({
   unit: z.string().trim().max(40),
   comments: z.string().trim().max(4000),
   weather: z.string().trim().max(1000),
+  photoReceipts: sbStommeDiaryPhotoReceipts.default([]),
 });
 
 export type SbStommeDiaryInput = z.input<typeof editSchema>;
+
+type SbStommeDiarySaveResult =
+  | { ok: true; id: string }
+  | {
+      ok: false;
+      message: string;
+      workAvailability?: { workId: string; remaining: number };
+    };
 
 async function pilotManager(
   tx: Prisma.TransactionClient,
@@ -206,6 +226,7 @@ function failed(message: string) {
 
 const reportChanged =
   "Ieraksts ir mainījies. Atjaunojiet žurnālu un pārbaudiet datus vēlreiz.";
+const invalidPhotos = `Fotoattēlus nevar apstiprināt. Izvēlieties līdz ${SB_STOMME_DIARY_MAX_PHOTOS} fotoattēliem vēlreiz.`;
 
 type WorkChoice = {
   id: string;
@@ -215,6 +236,7 @@ type WorkChoice = {
   kind: "forma2" | "default";
   additionalWork?: boolean;
   cap: number | null;
+  remaining?: number | null;
   position: DiaryPosition | null;
 };
 
@@ -334,11 +356,43 @@ export async function getSbStommeDiaryEditor(siteId: string, entryId?: string) {
       ) {
         throw new Error("Ieraksts nav pieejams.");
       }
+      const documentId = options.works.find(
+        (work) => work.position && work.cap !== null,
+      )?.position?.documentId;
+      const usage = documentId
+        ? workQuantityUsage(
+            await readWorkQuantityReports(
+              tx,
+              { siteId, organizationId },
+              { excludingId: record?.id },
+            ),
+            documentId,
+          )
+        : null;
+      const works = options.works.map((work) =>
+        work.position && usage
+          ? {
+              ...work,
+              remaining:
+                usage.budgetFor(work.position.positionId, work.unit, work.cap)
+                  ?.remaining ?? null,
+            }
+          : work,
+      );
+      const { management, form } = diaryMetadata(record ?? {});
+      const currentPosition =
+        management?.position === undefined ? form : management.position;
+      const currentChoice =
+        currentPosition && works.find((work) =>
+          work.position?.documentId === currentPosition.documentId &&
+          work.position.positionId === currentPosition.positionId,
+        );
       const entry = record
         ? {
             date: record.Date?.toISOString().slice(0, 10) ?? plannerToday(),
             workId: "current",
             currentWork: record.Works ?? "",
+            ...(currentChoice ? { forma2WorkId: currentChoice.id } : {}),
             location: record.Location ?? "",
             minutes: Math.round((record.TimeInvolved ?? 0) * 60),
             amount: record.Amounts === null ? "" : String(record.Amounts),
@@ -350,6 +404,7 @@ export async function getSbStommeDiaryEditor(siteId: string, entryId?: string) {
         : null;
       return {
         ...options,
+        works,
         today: plannerToday(),
         requestId: randomUUID(),
         entry,
@@ -357,6 +412,34 @@ export async function getSbStommeDiaryEditor(siteId: string, entryId?: string) {
     },
     { isolationLevel: "RepeatableRead" },
   );
+}
+
+export async function discardSbStommeDiaryPhotoUploads(
+  siteId: string,
+  requestId: string,
+  receipts: string[],
+) {
+  const { id } = await requireUser();
+  const input = sbStommeDiaryPhotoUploadInput.safeParse({ siteId, requestId });
+  const selected = sbStommeDiaryPhotoReceipts.safeParse(receipts);
+  if (!input.success || !selected.success || !selected.data.length) return;
+  const unused = await prisma.$transaction(async (tx) => {
+    const { organizationId } = await pilotManager(tx, siteId, id);
+    const uploads = readSbStommeDiaryPhotoReceipts(selected.data, {
+      siteId,
+      organizationId,
+      userId: id,
+      requestId,
+    });
+    if (!uploads) return [];
+    const saved = await tx.sitediaryrecords.findFirst({
+      where: { id: requestId },
+      select: { id: true },
+    });
+    if (saved) return [];
+    return uploads.flatMap(({ key }) => key ? [{ key }] : []);
+  });
+  if (unused.length) await deleteWorkFormPhotos(unused);
 }
 
 function validAmount(amount: number | null, unit: string) {
@@ -370,11 +453,18 @@ function validAmount(amount: number | null, unit: string) {
 export async function saveSbStommeDiaryEntry(
   siteId: string,
   values: SbStommeDiaryInput,
-) {
+): Promise<SbStommeDiarySaveResult> {
   const { id, given_name, family_name } = await requireUser();
   const editorName = [given_name, family_name].filter(Boolean).join(" ").trim();
-  const input = editSchema.safeParse(values).data;
-  if (!input) return failed("Pārbaudiet darba datumu, ilgumu un apjomu.");
+  const parsed = editSchema.safeParse(values);
+  if (!parsed.success) {
+    return failed(
+      parsed.error.issues.some(({ path }) => path[0] === "photoReceipts")
+        ? invalidPhotos
+        : "Pārbaudiet darba datumu, ilgumu un apjomu.",
+    );
+  }
+  const input = parsed.data;
 
   return prisma.$transaction(
     async (tx) => {
@@ -415,6 +505,15 @@ export async function saveSbStommeDiaryEntry(
         });
         if (saved) return { ok: true as const, id: saved.id };
       }
+
+      const photoUrls = readSbStommeDiaryPhotoUploads(input.photoReceipts, {
+        siteId,
+        organizationId,
+        userId: id,
+        requestId,
+      });
+      if (!photoUrls || (record && photoUrls.length))
+        return failed(invalidPhotos);
 
       const { works } = await diaryEditorOptions(tx, siteId, organizationId);
       const choice = works.find((work) => work.id === input.workId);
@@ -499,7 +598,10 @@ export async function saveSbStommeDiaryEntry(
           const remaining = new Intl.NumberFormat("lv-LV", {
             maximumFractionDigits: 6,
           }).format(budget.remaining);
-          return failed(`Atlikušais apjoms ${remaining} ${unit}.`);
+          return {
+            ...failed(`Atlikušais apjoms ${remaining} ${unit}.`),
+            workAvailability: { workId: contract.id, remaining: budget.remaining },
+          };
         }
       }
 
@@ -565,7 +667,24 @@ export async function saveSbStommeDiaryEntry(
             organizationId,
             userId: id,
             WorkersInvolved: input.minutes ? 1 : null,
-            Photos: [],
+            Photos: photoUrls,
+            ...(photoUrls.length
+              ? {
+                  photoAttachments: {
+                    create: photoUrls.map((url) => ({
+                      siteId,
+                      organizationId,
+                      userId: id,
+                      Date: date,
+                      Location: location,
+                      Comment: fields.Comments,
+                      URL: url,
+                      fileUrl: url,
+                      mediaPurpose: PHOTO_MEDIA_PURPOSE_SITE_DIARY,
+                    })),
+                  },
+                }
+              : {}),
           },
           select: { id: true },
         });

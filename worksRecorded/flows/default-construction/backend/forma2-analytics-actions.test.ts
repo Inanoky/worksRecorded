@@ -485,6 +485,7 @@ describe("Forma 2 diary quantity loaders", () => {
 				plannedTotalCost: 0,
 			};
 			const created = await saveSbStommeForma2AdditionalWork(input);
+			if ("notice" in created) throw new Error(created.notice);
 			expect(created.position).toMatchObject({
 				additionalWork: true,
 				manualAssignmentOnly: true,
@@ -765,7 +766,9 @@ describe("Forma 2 diary quantity loaders", () => {
 		jest
 			.mocked(prisma.$transaction)
 			.mockImplementationOnce(async (run) => run(prisma));
-		const { position: extra } = await saveSbStommeForma2AdditionalWork(input);
+		const created = await saveSbStommeForma2AdditionalWork(input);
+		if ("notice" in created) throw new Error(created.notice);
+		const extra = created.position;
 		const root = jest.mocked(prisma.analytics.upsert).mock.calls.at(-1)?.[0]
 			.update.currentWeekProgress as Record<string, unknown>;
 		expect(
@@ -799,6 +802,7 @@ describe("Forma 2 diary quantity loaders", () => {
 			name: "Precizēts darbs",
 			plannedQuantity: 12,
 		});
+		if ("notice" in edited) throw new Error(edited.notice);
 		expect(edited.position).toMatchObject({
 			id: extra.id,
 			code: extra.code,
@@ -843,9 +847,99 @@ describe("Forma 2 diary quantity loaders", () => {
 				positionId: extra.id,
 				unit: "gab",
 			}),
-		).rejects.toThrow("Mērvienību vairs nevar mainīt");
+		).resolves.toEqual({ notice: "unit-in-use" });
 		expect(prisma.analytics.upsert).toHaveBeenCalledTimes(2);
 	});
+
+	it("rejects an unknown or blank unit without writing an additional work", async () => {
+		jest.mocked(approvedActor).mockResolvedValueOnce({
+			actor: { role: "project_manager", siteId: "site", userId: "user" },
+			organizationId: "org",
+		});
+		jest.mocked(prisma.site.findFirst).mockResolvedValueOnce({
+			siteDiaryRecordsMap: {},
+		} as never);
+		jest
+			.mocked(prisma.$transaction)
+			.mockImplementationOnce(async (run) => run(prisma));
+		const input = {
+			siteId: "site",
+			requestId: "02f00dad-bdb1-44d1-b281-86e4c381553c",
+			name: "Papildu darbs",
+			plannedQuantity: null,
+			plannedWorkCost: 0,
+			plannedMaterialCost: 0,
+			plannedMechanismCost: 0,
+			plannedTotalCost: 0,
+		};
+		await expect(
+			saveSbStommeForma2AdditionalWork({ ...input, unit: "unknown unit" }),
+		).resolves.toEqual({ notice: "invalid-unit" });
+		await expect(
+			saveSbStommeForma2AdditionalWork({ ...input, unit: " " }),
+		).resolves.toEqual({ notice: "invalid-unit" });
+		expect(prisma.analytics.upsert).not.toHaveBeenCalled();
+		expect(prisma.site.update).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		{ unit: "elements", allowed: true },
+		{ unit: "tim", allowed: true },
+		{ unit: "m²", allowed: true },
+		{ unit: "unknown unit", allowed: false },
+	])(
+		"edits an unrecorded additional work with unit $unit",
+		async ({ unit, allowed }) => {
+			const extra: Forma2Position = {
+				...position,
+				id: "extra:existing",
+				code: "PD-1",
+				unit: "elements",
+				additionalWork: true,
+			};
+			jest.mocked(approvedActor).mockResolvedValueOnce({
+				actor: { role: "project_manager", siteId: "site", userId: "user" },
+				organizationId: "org",
+			});
+			jest.mocked(prisma.site.findFirst).mockResolvedValueOnce({
+				siteDiaryRecordsMap: {},
+			} as never);
+			jest.mocked(prisma.analytics.findUnique).mockResolvedValueOnce({
+				currentWeekProgress: {
+					[DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY]: {
+						document: {
+							id: "document",
+							positions: [{ ...position, unit: "tim" }, extra],
+						},
+						allocations: [],
+					},
+				},
+			} as never);
+			jest.mocked(prisma.sitediaryrecords.count).mockResolvedValue(0);
+			jest
+				.mocked(prisma.$transaction)
+				.mockImplementationOnce(async (run) => run(prisma));
+			const result = await saveSbStommeForma2AdditionalWork({
+				siteId: "site",
+				positionId: extra.id,
+				name: "Precizēts darbs",
+				unit,
+				plannedQuantity: 10,
+				plannedWorkCost: 100,
+				plannedMaterialCost: 0,
+				plannedMechanismCost: 0,
+				plannedTotalCost: 100,
+			});
+			if (allowed) {
+				expect(result).toMatchObject({ position: { id: extra.id, unit } });
+				expect(prisma.analytics.upsert).toHaveBeenCalledTimes(1);
+			} else {
+				expect(result).toEqual({ notice: "invalid-unit" });
+				expect(prisma.analytics.upsert).not.toHaveBeenCalled();
+				expect(prisma.site.update).not.toHaveBeenCalled();
+			}
+		},
+	);
 
 	it.each(["whatsapp", "legacy diary"] as const)(
 		"calculates quantities and configured labour costs for an extra position selected through %s",

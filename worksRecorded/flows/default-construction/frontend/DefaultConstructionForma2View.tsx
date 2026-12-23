@@ -404,6 +404,13 @@ function Forma2ResultsView({
 		);
 	}
 	const totals = calculateForma2MoneyTotals(rows);
+	const projectUnits = showAdditionalWorks
+		? [
+				...new Set(
+					rows.filter((row) => row.kind === "work").map((row) => row.unit),
+				),
+			]
+		: [];
 	const additionalWorksHeader = showAdditionalWorks ? (
 		<TableRow className="bg-muted/60">
 			<TableCell colSpan={13} className="whitespace-normal pl-4 font-semibold">
@@ -413,6 +420,7 @@ function Forma2ResultsView({
 						<DefaultConstructionForma2ContractEditor
 							siteId={siteId}
 							organizationLanguage={organizationLanguage}
+							projectUnits={projectUnits}
 						/>
 					)}
 				</div>
@@ -601,6 +609,7 @@ function Forma2ResultsView({
 													siteId={siteId}
 													row={row}
 													organizationLanguage={organizationLanguage}
+													projectUnits={projectUnits}
 												/>
 											) : null}
 										</div>

@@ -20,6 +20,13 @@ const SbStommeClientWeeklyReport = lazy(() =>
 		}),
 	),
 );
+const SbStommeClientAdditionalReport = lazy(() =>
+	import("./SbStommeClientAdditionalReport").then(
+		({ SbStommeClientAdditionalReport }) => ({
+			default: SbStommeClientAdditionalReport,
+		}),
+	),
+);
 
 export function SbStommeReports({
 	siteId,
@@ -42,6 +49,7 @@ export function SbStommeReports({
 }) {
 	const [active, setActive] = useState("internal");
 	const [clientOpened, setClientOpened] = useState(false);
+	const [additionalOpened, setAdditionalOpened] = useState(false);
 	const [month] = useState(
 		() =>
 			initialMonth ?? formatInTimeZone(new Date(), "Europe/Riga", "yyyy-MM"),
@@ -57,16 +65,23 @@ export function SbStommeReports({
 			onValueChange={(value) => {
 				setActive(value);
 				if (value === "client") setClientOpened(true);
+				if (value === "additional") setAdditionalOpened(true);
 			}}
 			className="mx-auto w-full max-w-6xl gap-0"
 		>
 			<div className="px-4 pt-5 sm:px-6">
-				<TabsList aria-label="Atskaišu sadaļas">
+				<TabsList
+					aria-label="Atskaišu sadaļas"
+					className="h-auto max-w-full flex-wrap justify-start gap-0.5"
+				>
 					<TabsTrigger value="internal" disabled={loadingShell}>
 						Iekšējās Excel
 					</TabsTrigger>
 					<TabsTrigger value="client" disabled={loadingShell}>
 						Klienta PDF
+					</TabsTrigger>
+					<TabsTrigger value="additional" disabled={loadingShell}>
+						Papildu darbi klientam
 					</TabsTrigger>
 				</TabsList>
 			</div>
@@ -122,6 +137,35 @@ export function SbStommeReports({
 							siteId={siteId}
 							projectName={projectName}
 							initialWeek={week}
+						/>
+					</Suspense>
+				)}
+			</TabsContent>
+			<TabsContent
+				value="additional"
+				forceMount
+				hidden={active !== "additional"}
+				className="data-[state=inactive]:hidden"
+			>
+				{additionalOpened && (
+					<Suspense
+						fallback={
+							<div className="space-y-4 px-4 py-6 sm:px-6">
+								<output className="text-sm text-muted-foreground">
+									Ielādē papildu darbu atskaiti…
+								</output>
+								<div
+									aria-hidden="true"
+									className="h-64 animate-pulse rounded-lg border bg-muted"
+								/>
+							</div>
+						}
+					>
+						<SbStommeClientAdditionalReport
+							siteId={siteId}
+							projectName={projectName}
+							initialWeek={week}
+							initialMonth={month}
 						/>
 					</Suspense>
 				)}

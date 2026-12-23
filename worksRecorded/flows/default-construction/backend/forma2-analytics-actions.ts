@@ -44,6 +44,7 @@ import {
 	readDefaultConstructionRecordedHours,
 } from "@/flows/default-construction/lib/site-diary-productivity-settings";
 import { approvedActor } from "@/flows/sbstomme-construction/access";
+import { isSbStommeAdditionalWorkUnit } from "@/flows/sbstomme-construction/additional-work-units";
 import { SB_STOMME_WORK_FORM_MAX_OPTIONS } from "@/flows/sbstomme-construction/work-form";
 import {
 	readSbStommeWorkPlans,
@@ -104,6 +105,10 @@ const additionalWorkInput = z.object({
 	plannedMechanismCost: z.number().finite(),
 	plannedTotalCost: z.number().finite(),
 });
+
+type AdditionalWorkSaveResult =
+	| { position: Forma2Position }
+	| { notice: "invalid-input" | "invalid-unit" | "unit-in-use" };
 
 function normalizeKind(value: unknown): Forma2PositionKind {
 	return value === "material" || value === "mechanism" ? value : "work";
@@ -284,13 +289,21 @@ function enforceSbStommeWorkLimit(positions: Forma2Position[]) {
 
 export async function saveSbStommeForma2AdditionalWork(
 	args: z.input<typeof additionalWorkInput>,
-) {
-	const input = additionalWorkInput.parse(args);
+): Promise<AdditionalWorkSaveResult> {
+	const parsed = additionalWorkInput.safeParse(args);
+	if (!parsed.success) {
+		return {
+			notice: parsed.error.issues.some((issue) => issue.path[0] === "unit")
+				? "invalid-unit"
+				: "invalid-input",
+		};
+	}
+	const input = parsed.data;
 	if (!input.positionId && !input.requestId)
 		throw new Error("Atveriet papildu darba formu vēlreiz.");
 	const { id: userId } = await requireUser();
-	const position = await prisma.$transaction(
-		async (tx) => {
+	const result = await prisma.$transaction(
+		async (tx): Promise<AdditionalWorkSaveResult> => {
 			const access = await approvedActor(tx, input.siteId, {
 				kind: "user",
 				id: userId,
@@ -334,7 +347,12 @@ export async function saveSbStommeForma2AdditionalWork(
 			const previous = positions.find(({ id }) => id === positionId);
 			if ((input.positionId || previous) && !previous?.additionalWork)
 				throw new Error("Papildu darbs nav atrasts.");
-			if (!input.positionId && previous) return previous;
+			if (!input.positionId && previous) return { position: previous };
+			const projectUnits = positions
+				.filter((position) => position.kind === "work")
+				.map((position) => position.unit);
+			if (!isSbStommeAdditionalWorkUnit(input.unit, projectUnits))
+				return { notice: "invalid-unit" };
 			const previousManifest =
 				getDefaultConstructionForma2WorkSyncManifest(config);
 			const previousEntry =
@@ -381,10 +399,7 @@ export async function saveSbStommeForma2AdditionalWork(
 							],
 						},
 					})) > 0;
-				if (used)
-					throw new Error(
-						"Šim darbam jau ir piesaistīti ieraksti. Mērvienību vairs nevar mainīt.",
-					);
+				if (used) return { notice: "unit-in-use" };
 			}
 
 			const number =
@@ -448,14 +463,15 @@ export async function saveSbStommeForma2AdditionalWork(
 				{ ...existing, document },
 				sync.config,
 			);
-			return work;
+			return { position: work };
 		},
 		{ isolationLevel: "Serializable" },
 	);
+	if ("notice" in result) return result;
 	revalidatePath(`/dashboard/sites/${input.siteId}/analytics`);
 	revalidatePath(`/dashboard/sites/${input.siteId}/dashboard`);
 	revalidatePath(`/dashboard/sites/${input.siteId}/siteDiary`);
-	return { position };
+	return result;
 }
 
 function createRuleAllocations(args: {

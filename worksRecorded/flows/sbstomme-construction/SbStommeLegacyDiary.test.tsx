@@ -22,6 +22,11 @@ import {
 } from "@/test/fixtures/site-diary-list";
 
 const mockRefreshRoute = jest.fn();
+const mockUploadPhotos = jest.fn();
+const mockDiscardPhotoUploads = jest.fn().mockResolvedValue(undefined);
+jest.mock("@/lib/utils/UploadthingsComponents", () => ({
+  createUpload: (...args: unknown[]) => mockUploadPhotos(...args),
+}));
 jest.mock("next/navigation", () => ({
   ...jest.requireActual("next/navigation"),
   useRouter: () => ({ refresh: mockRefreshRoute }),
@@ -40,6 +45,7 @@ jest.mock("xlsx", () => ({
 }));
 jest.mock("@/server/actions/sbstomme-diary", () => ({
   approveSbStommeDiaryEntry: jest.fn(),
+  discardSbStommeDiaryPhotoUploads: (...args: unknown[]) => mockDiscardPhotoUploads(...args),
   getSbStommeDiaryEditor: jest.fn(),
   getSbStommeDiaryHistory: jest.fn(),
   saveSbStommeDiaryEntry: jest.fn(),
@@ -47,6 +53,7 @@ jest.mock("@/server/actions/sbstomme-diary", () => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockUploadPhotos.mockReset();
   mockGetConfig.mockResolvedValue(constructionConfig);
   mockMedia.mockResolvedValue([]);
 });
@@ -368,6 +375,22 @@ it.each([
   "creates a diary entry from the day table as $role",
   async ({ role, workId, workName, unit }) => {
     const requestId = "02f00dad-bdb1-44d1-b281-86e4c381553c";
+    const files = Array.from({ length: 5 }, (_, index) =>
+      new File(["photo"], `darbs-${index + 1}.jpg`, { type: "image/jpeg" }),
+    );
+    const receipts = files.map((_, index) => `photo-receipt-${index + 1}`);
+    const photoUrls = files.map((file) => `https://utfs.io/f/${file.name}`);
+    let confirmUploads!: () => void;
+    const uploadsPending = new Promise<void>((resolve) => { confirmUploads = resolve; });
+    mockUploadPhotos.mockImplementationOnce(async (_endpoint, options) => {
+      options.onUploadProgress({ totalLoaded: files.reduce((total, file) => total + file.size, 0) * 0.6 });
+      return {
+        done: async (file: File) => {
+          await uploadsPending;
+          return { serverData: { receipt: receipts[files.indexOf(file)] } };
+        },
+      };
+    });
     const previousRows = role === "foreman"
       ? [{ id: "existing", Date: "2026-12-17T00:00:00Z", Works: "Esošs darbs" }]
       : [];
@@ -382,6 +405,7 @@ it.each([
         {
           id: "forma2:wall", name: "Paneļu montāža", label: "01 · Paneļu montāža",
           unit: "m2", kind: "forma2", cap: 10,
+          ...{ remaining: 3.75 },
           position: { documentId: "doc", positionId: "wall" },
         },
         {
@@ -414,6 +438,7 @@ it.each([
             Units: unit,
             Comments: "Vadītāja ieraksts",
             createdBy: "Jānis Vadītājs",
+            Photos: photoUrls,
             sbStommeReview: { status: "pending", revision: "created-revision" },
           },
         ],
@@ -445,11 +470,19 @@ it.each([
     fireEvent.change(work, { target: { value: "forma2:extra" } });
     expect(dialog.getByLabelText("Mērvienība")).toBeEnabled();
     expect(dialog.getByLabelText("Mērvienība")).toHaveValue("h");
+    expect(dialog.queryByText(/Atlikušais apjoms/)).not.toBeInTheDocument();
+    fireEvent.change(work, { target: { value: "forma2:wall" } });
+    expect(dialog.getByText(/Atlikušais apjoms.*3,75 m2/)).toBeVisible();
+    fireEvent.change(dialog.getByLabelText("Mērvienība"), { target: { value: "%" } });
+    expect(dialog.getByText(/Atlikušais apjoms.*3,75 m2/)).toBeVisible();
+    fireEvent.change(work, { target: { value: "default:Apsekošana" } });
+    expect(dialog.queryByText(/Atlikušais apjoms/)).not.toBeInTheDocument();
     fireEvent.change(work, { target: { value: workId } });
     expect(dialog.getByLabelText("Mērvienība")).toHaveValue(unit);
     fireEvent.change(work, { target: { value: "" } });
     expect(dialog.getByLabelText("Mērvienība")).toBeDisabled();
     expect(dialog.getByLabelText("Mērvienība")).toHaveValue("");
+    expect(dialog.queryByText(/Atlikušais apjoms/)).not.toBeInTheDocument();
     fireEvent.change(work, { target: { value: workId } });
     expect(dialog.getByLabelText("Mērvienība")).toBeEnabled();
     expect(dialog.getByLabelText("Mērvienība")).toHaveValue(unit);
@@ -459,6 +492,19 @@ it.each([
     fireEvent.change(dialog.getByLabelText("Apjoms"), { target: { value: "2" } });
     fireEvent.change(dialog.getByLabelText("Komentāri"), { target: { value: "Vadītāja ieraksts" } });
     fireEvent.change(dialog.getByLabelText("Laikapstākļi"), { target: { value: "−2 °C" } });
+    const photoInput = dialog.getByLabelText("Izvēlēties foto");
+    expect(photoInput).toHaveAttribute("multiple");
+    fireEvent.change(photoInput, { target: { files } });
+    expect(dialog.getByText("5/5")).toBeVisible();
+    for (const file of files) expect(dialog.getByText(file.name)).toBeVisible();
+    await waitFor(() => expect(dialog.getByRole("progressbar")).toHaveAttribute("value", "60"));
+    expect(dialog.getByRole("button", { name: "Saglabāt" })).toBeDisabled();
+    expect(dialog.getByRole("button", { name: "Atcelt" })).toBeDisabled();
+    expect(dialog.getByLabelText("Komentāri")).toBeEnabled();
+    expect(saveSbStommeDiaryEntry).not.toHaveBeenCalled();
+    await act(async () => confirmUploads());
+    expect(dialog.getByRole("button", { name: "Saglabāt" })).toBeEnabled();
+    expect(saveSbStommeDiaryEntry).not.toHaveBeenCalled();
     fireEvent.click(dialog.getByRole("button", { name: "Saglabāt" }));
 
     expect(getSbStommeDiaryEditor).toHaveBeenCalledWith("myorg-project", undefined);
@@ -468,8 +514,13 @@ it.each([
         requestId, entryId: undefined, revision: undefined,
         date: "2026-12-17", workId, location: "2. stāvs", minutes: 150,
         amount: "2", unit, comments: "Vadītāja ieraksts", weather: "−2 °C",
+        photoReceipts: receipts,
       },
     ));
+    expect(mockUploadPhotos).toHaveBeenCalledTimes(1);
+    expect(mockUploadPhotos).toHaveBeenCalledWith("sbStommeDiaryPhotoUploader", expect.objectContaining({
+      files, input: { siteId: "myorg-project", requestId },
+    }));
     const table = within(await screen.findByRole("table"));
     expect(await table.findByText("Vadītāja ieraksts")).toBeVisible();
     expect(table.getByText("Jānis Vadītājs")).toBeVisible();
@@ -482,7 +533,75 @@ it.each([
   },
 );
 
+it("keeps selected photos for retry and reuses confirmed uploads when saving the new entry fails", async () => {
+  const requestId = "02f00dad-bdb1-44d1-b281-86e4c381553c";
+  mockPage.mockResolvedValue({ rows: [], totalCount: 0, totalPages: 1, page: 1 });
+  jest.mocked(getSbStommeDiaryEditor).mockResolvedValueOnce({
+    works: [{
+      id: "forma2:wall", name: "Paneļu montāža", label: "01 · Paneļu montāža",
+      unit: "m2", kind: "forma2", cap: 10,
+      position: { documentId: "doc", positionId: "wall" },
+    }],
+    locations: [], today: "2026-12-17", requestId,
+    hasWeatherLocation: true, entry: null,
+  });
+  const files = Array.from({ length: 6 }, (_, index) =>
+    new File(["photo"], `test-${index + 1}.png`, { type: "image/png" }),
+  );
+  mockUploadPhotos
+    .mockResolvedValueOnce({
+      done: jest.fn().mockResolvedValueOnce({ serverData: { receipt: "first-receipt" } }).mockRejectedValueOnce(new Error("Upload interrupted")),
+    })
+    .mockResolvedValueOnce({
+      done: async () => ({ serverData: { receipt: "second-receipt" } }),
+    });
+  jest.mocked(saveSbStommeDiaryEntry)
+    .mockResolvedValueOnce({ ok: false, message: "Atlikušais apjoms 1 m2.", workAvailability: { workId: "forma2:wall", remaining: 1 } })
+    .mockResolvedValueOnce({ ok: true, id: requestId });
+
+  render(<SiteDiaryList siteId="myorg-photos" sbStommeReview sbStommeRole="foreman" bisEnabled={false} organizationLanguage="lv" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Jauns ieraksts" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Jauns darba ieraksts" }));
+  fireEvent.change(await dialog.findByLabelText("Darbs"), { target: { value: "forma2:wall" } });
+  const input = dialog.getByLabelText("Izvēlēties foto");
+  fireEvent.change(input, { target: { files } });
+  expect(dialog.getByRole("alert")).toHaveTextContent("5 fotoattēliem");
+  expect(dialog.getByText("0/5")).toBeVisible();
+  fireEvent.change(input, { target: { files: [new File(["text"], "invalid.txt", { type: "text/plain" })] } });
+  expect(dialog.getByRole("alert")).toHaveTextContent("attēlus");
+  const oversized = new File(["photo"], "large.jpg", { type: "image/jpeg" });
+  Object.defineProperty(oversized, "size", { value: 16 * 1024 * 1024 + 1 });
+  fireEvent.change(input, { target: { files: [oversized] } });
+  expect(dialog.getByRole("alert")).toHaveTextContent("16 MB");
+  fireEvent.change(input, { target: { files: files.slice(0, 2) } });
+  expect(dialog.getByText("2/5")).toBeVisible();
+  expect(await dialog.findByRole("alert")).toHaveTextContent("Neizdevās augšupielādēt");
+  expect(saveSbStommeDiaryEntry).not.toHaveBeenCalled();
+  expect(dialog.getByText(files[0].name)).toBeVisible();
+  expect(dialog.getByText(files[1].name)).toBeVisible();
+  expect(dialog.getByRole("button", { name: "Saglabāt" })).toBeDisabled();
+  fireEvent.change(input, { target: { files: files.slice(2) } });
+  expect(dialog.getByRole("alert")).toHaveTextContent("5 fotoattēliem");
+  expect(dialog.getByText("2/5")).toBeVisible();
+  fireEvent.click(dialog.getByRole("button", { name: "Mēģināt augšupielādēt vēlreiz" }));
+  await waitFor(() => expect(dialog.getByRole("button", { name: "Saglabāt" })).toBeEnabled());
+  fireEvent.click(dialog.getByRole("button", { name: "Saglabāt" }));
+  expect(await dialog.findByRole("alert")).toHaveTextContent("Atlikušais apjoms");
+  expect(dialog.getByText(/Atlikušais apjoms: 1 m2/)).toBeVisible();
+  expect(mockUploadPhotos).toHaveBeenLastCalledWith("sbStommeDiaryPhotoUploader", expect.objectContaining({
+    files: [files[1]], input: { siteId: "myorg-photos", requestId },
+  }));
+  fireEvent.click(dialog.getByRole("button", { name: "Saglabāt" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(mockUploadPhotos).toHaveBeenCalledTimes(2);
+  expect(saveSbStommeDiaryEntry).toHaveBeenCalledTimes(2);
+  expect(saveSbStommeDiaryEntry).toHaveBeenLastCalledWith("myorg-photos", expect.objectContaining({
+    requestId, photoReceipts: ["first-receipt", "second-receipt"],
+  }));
+});
+
 it("keeps a failed new entry open for correction and can cancel without refreshing the diary", async () => {
+  const requestId = "02f00dad-bdb1-44d1-b281-86e4c381553c";
   mockPage.mockResolvedValue({ rows: [], totalCount: 0, totalPages: 1, page: 1 });
   jest.mocked(getSbStommeDiaryEditor).mockResolvedValueOnce({
     works: [{
@@ -491,11 +610,14 @@ it("keeps a failed new entry open for correction and can cancel without refreshi
       position: { documentId: "doc", positionId: "wall" },
     }],
     locations: [], today: "2026-12-17",
-    requestId: "02f00dad-bdb1-44d1-b281-86e4c381553c",
+    requestId,
     hasWeatherLocation: true, entry: null,
   });
   jest.mocked(saveSbStommeDiaryEntry).mockResolvedValueOnce({
     ok: false, message: "Atlikušais apjoms 1 m2.",
+  });
+  mockUploadPhotos.mockResolvedValueOnce({
+    done: async (file: File) => ({ serverData: { receipt: `receipt-${file.name}` } }),
   });
   render(<SiteDiaryList siteId="myorg-project" sbStommeReview sbStommeRole="foreman" bisEnabled={false} organizationLanguage="lv" />);
   const create = await screen.findByRole("button", { name: "Jauns ieraksts" });
@@ -508,10 +630,33 @@ it("keeps a failed new entry open for correction and can cancel without refreshi
   fireEvent.click(dialog.getByRole("button", { name: "Saglabāt" }));
   expect(await dialog.findByRole("alert")).toHaveTextContent("Atlikušais apjoms 1 m2.");
   expect(dialog.getByLabelText("Apjoms")).toHaveValue("2");
+  const files = ["removed.jpg", "cancel.jpg"].map((name) => new File(["photo"], name, { type: "image/jpeg" }));
+  fireEvent.change(dialog.getByLabelText("Izvēlēties foto"), { target: { files } });
+  await waitFor(() => expect(dialog.getByRole("button", { name: "Saglabāt" })).toBeEnabled());
+  fireEvent.click(dialog.getByRole("button", { name: "Noņemt removed.jpg" }));
+  await waitFor(() => expect(mockDiscardPhotoUploads).toHaveBeenCalledWith("myorg-project", requestId, ["receipt-removed.jpg"]));
   fireEvent.click(dialog.getByRole("button", { name: "Atcelt" }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(mockDiscardPhotoUploads).toHaveBeenCalledWith("myorg-project", requestId, ["receipt-cancel.jpg"]);
   expect(mockPage).toHaveBeenCalledTimes(pageCalls);
   expect(saveSbStommeDiaryEntry).toHaveBeenCalledTimes(1);
+  expect(mockUploadPhotos).toHaveBeenCalledTimes(1);
+});
+
+it.each([true, false])("exposes weekly photo grouping in the project gallery only for SB Stomme: %s", async (sbStommeReview) => {
+  mockPage.mockResolvedValue({ rows: [], totalCount: 0, totalPages: 1, page: 1 });
+  const originalFetch = global.fetch;
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ photos: [], totalCount: 0 }) })) as never;
+  try {
+    render(<SiteDiaryList siteId={`gallery-scope-${sbStommeReview}`} sbStommeReview={sbStommeReview} bisEnabled={false} organizationLanguage="lv" />);
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: "Galerija" }), { button: 0, ctrlKey: false });
+    await screen.findByText("Project Photo Gallery (0 Total Photos)");
+    const grouping = screen.queryByRole("button", { name: "Grupēt pa nedēļām" });
+    if (sbStommeReview) expect(grouping).toBeVisible();
+    else expect(grouping).not.toBeInTheDocument();
+  } finally {
+    global.fetch = originalFetch;
+  }
 });
 
 it("gives SB Stomme diary actions room and shows the submitter in both layouts", async () => {
