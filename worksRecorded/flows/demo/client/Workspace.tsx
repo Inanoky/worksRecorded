@@ -24,10 +24,8 @@ import {
 	ProjectScope,
 } from "@/components/providers/ProjectProvider";
 import { SiteSchemaProvider } from "@/components/providers/SiteSchemaProvider";
-import { FimaSuiteLogo } from "@/components/sitediary/FimaSuiteLogo";
 import SiteDiary from "@/components/sitediary/SiteDiaryList";
 import { FrontendTable } from "@/components/timesheets/FrontendTable";
-import { Button } from "@/components/ui/button";
 import { DefaultConstructionForma2View } from "@/flows/default-construction/frontend/DefaultConstructionForma2View";
 import { DefaultConstructionSpendingPreview } from "@/flows/default-construction/frontend/DefaultConstructionSpendingPreview";
 import { DiarySaveProvider } from "@/flows/default-construction/frontend/DiarySaveProvider";
@@ -43,7 +41,9 @@ import {
 	DEMO_SITE_ID,
 } from "../constants";
 import { type DemoBisStatus, demoBisAvailable } from "./bis";
-import { navigate, useView, type ViewName } from "./navigation";
+import { ozoluDiaryLayout } from "./OzoluDiaryToolbar";
+import { OzoluLayout } from "./OzoluLayout";
+import { useView, type ViewName } from "./navigation";
 import { OzoluProjectSettings } from "./OzoluProjectSettings";
 import { OzoluWarehouse } from "./OzoluWarehouse";
 import { ozoluSpendingInput } from "./spending";
@@ -152,45 +152,7 @@ export default function OzoluWorkspace() {
 					projects={projects}
 					language="lv"
 				>
-					<header className="border-b bg-background px-4 py-3">
-						<a
-							href="/dashboard"
-							aria-label="WorksRecorded"
-							onClick={(event) => {
-								if (window.history.state?.ozoluFrom) {
-									event.preventDefault();
-									window.history.back();
-								}
-							}}
-						>
-							<FimaSuiteLogo enabled={false} />
-						</a>
-					</header>
-					<nav
-						className="flex flex-wrap items-center gap-1 border-b bg-background px-4 py-2"
-						aria-label="Projekta sadaļas"
-					>
-						<span className="mr-2 rounded-md border px-3 py-2 text-sm font-medium">
-							{DEMO_PROJECT_NAME}
-						</span>
-						{tabs.map(({ view, label, Icon }) => (
-							<Button
-								key={view}
-								variant="outline"
-								aria-current={active === view ? "page" : undefined}
-								className={
-									active === view
-										? "border-green-500 bg-green-50 text-green-700"
-										: ""
-								}
-								onClick={() => navigate(view)}
-							>
-								<Icon className="mr-2 size-4" />
-								{label}
-							</Button>
-						))}
-					</nav>
-					<main className="px-4 py-6">
+					<OzoluLayout title={projects[0].name} tabs={tabs}>
 						{tabs
 							.filter(({ view }) => view === active || openedViews.has(view))
 							.map(({ view, label }) => (
@@ -203,6 +165,7 @@ export default function OzoluWorkspace() {
 									<WorkspaceView active={active === view || view === "visual"}>
 										{view === "bis" || view === "diary" ? (
 											<SiteDiary
+												journalLayout={ozoluDiaryLayout}
 												siteId={DEMO_SITE_ID}
 												organizationLanguage="lv"
 												bisEnabled={view === "diary" && Boolean(bisScope)}
@@ -282,7 +245,7 @@ export default function OzoluWorkspace() {
 									</WorkspaceView>
 								</section>
 							))}
-					</main>
+					</OzoluLayout>
 					<Toaster richColors />
 				</DiarySaveProvider>
 			</ProjectScope>
