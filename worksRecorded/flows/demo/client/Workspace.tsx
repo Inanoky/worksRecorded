@@ -1,10 +1,12 @@
 "use client";
 import {
 	BookOpen,
+	Calculator,
 	ChartNoAxesCombined,
 	ChartSpline,
 	ClipboardList,
 	Clock3,
+	FolderOpen,
 	Layers,
 	Package,
 	Settings2,
@@ -41,9 +43,11 @@ import {
 	DEMO_SITE_ID,
 } from "../constants";
 import { type DemoBisStatus, demoBisAvailable } from "./bis";
-import { ozoluDiaryLayout } from "./OzoluDiaryToolbar";
-import { OzoluLayout } from "./OzoluLayout";
 import { useView, type ViewName } from "./navigation";
+import { OzoluContracts } from "./OzoluContracts";
+import { ozoluDiaryLayout } from "./OzoluDiaryToolbar";
+import { OzoluEstimate } from "./OzoluEstimate";
+import { OzoluLayout } from "./OzoluLayout";
 import { OzoluProjectSettings } from "./OzoluProjectSettings";
 import { OzoluWarehouse } from "./OzoluWarehouse";
 import { ozoluSpendingInput } from "./spending";
@@ -57,13 +61,15 @@ import {
 } from "./store";
 
 const tabs = [
+	{ view: "estimate", label: "Tāme", Icon: Calculator },
+	{ view: "contracts", label: "Līgumi", Icon: FolderOpen },
+	{ view: "forma2", label: "Budžets", Icon: ChartNoAxesCombined },
+	{ view: "visual", label: "Plānošana", Icon: Layers },
 	{ view: "bis", label: "BIS žurnāls", Icon: BookOpen },
 	{ view: "diary", label: "Būvdarbu žurnāls", Icon: ClipboardList },
-	{ view: "visual", label: "Izpildshēmas", Icon: Layers },
-	{ view: "forma2", label: "Forma 2", Icon: ChartNoAxesCombined },
 	{ view: "spending", label: "Finanšu analītika", Icon: ChartSpline },
 	{ view: "hours", label: "Darba laika uzskaites lapas", Icon: Clock3 },
-	{ view: "warehouse", label: "Noliktava", Icon: Package },
+	{ view: "warehouse", label: "Grāmatvedība", Icon: Package },
 	{ view: "settings", label: "Projekta iestatījumi", Icon: Settings2 },
 ] as const;
 const projects = [
@@ -163,6 +169,10 @@ export default function OzoluWorkspace() {
 									aria-label={label}
 								>
 									<WorkspaceView active={active === view || view === "visual"}>
+										{view === "estimate" && <OzoluEstimate />}
+										{view === "contracts" && (
+											<OzoluContracts active={active === view} />
+										)}
 										{view === "bis" || view === "diary" ? (
 											<SiteDiary
 												journalLayout={ozoluDiaryLayout}
@@ -200,6 +210,7 @@ export default function OzoluWorkspace() {
 										) : null}
 										{view === "visual" ? (
 											<VisualView
+												pageTitle="Plānošana"
 												siteId={DEMO_SITE_ID}
 												active={active === view}
 												overlayOpacityScale={0.24}
@@ -209,6 +220,7 @@ export default function OzoluWorkspace() {
 										{view === "forma2" ? (
 											<Forma2RefreshContext.Provider value={() => {}}>
 												<DefaultConstructionForma2View
+													pageTitle="Budžets"
 													siteId={DEMO_SITE_ID}
 													data={data.snapshot.forma2.data as any}
 													organizationLanguage="lv"

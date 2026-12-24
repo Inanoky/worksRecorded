@@ -1,7 +1,13 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { redirect } from "next/navigation";
 import { WorkspaceNavigationContext } from "@/components/projects/WorkspaceNavigation";
 import { createWorkspaceStore } from "@/components/projects/workspace-store";
+import {
+	DEMO_ORGANIZATION_ID,
+	DEMO_PROJECT_NAME,
+	DEMO_SITE_ID,
+} from "@/flows/demo/constants";
+import { loadDashboardRequestData } from "@/lib/dashboard/dashboard-request-data";
 import { requireUser } from "@/lib/utils/requireUser";
 import DashboardIndexPage from "./page";
 import SitesRoute from "./sites/page";
@@ -21,7 +27,7 @@ jest.mock("@/flows/sbstomme-construction/owner-access", () => ({
 		id === "project_manager" ? { organizationId: "owner-org" } : null,
 }));
 jest.mock("@/lib/dashboard/dashboard-request-data", () => ({
-	loadDashboardRequestData: async () => ({
+	loadDashboardRequestData: jest.fn(async () => ({
 		account: {
 			phone: "+37120000001",
 			userTour: { onboardingLanguageSelected: true },
@@ -32,7 +38,7 @@ jest.mock("@/lib/dashboard/dashboard-request-data", () => ({
 		flowModuleKey: "default-construction",
 		isSuperUser: false,
 		sites: [],
-	}),
+	})),
 }));
 
 it.each(["foreman", "project_manager"])(
@@ -69,3 +75,50 @@ it.each(["foreman", "project_manager"])(
 		expect(redirect).toHaveBeenLastCalledWith("/dashboard");
 	},
 );
+
+it("badges only Buvconsult projects and Ozolu in a mixed project list", async () => {
+	const organizationId = "b43abb39-2ab6-4df4-8b1e-6a010b7dec70";
+	const baseline = await loadDashboardRequestData("user");
+	if (!baseline.account) throw Error("missing user");
+	const defaults = {
+		imageUrl: null,
+		description: "",
+		siteDiaryRecordsMap: null,
+		bisCaseId: null,
+	};
+	jest.mocked(requireUser).mockResolvedValue({ id: "user" } as never);
+	jest.mocked(loadDashboardRequestData).mockResolvedValueOnce({
+		...baseline,
+		organizationId,
+		account: { ...baseline.account, organizationId },
+		sites: [
+			{ ...defaults, id: "bu-1", name: "Būvobjekts", organizationId },
+			{
+				...defaults,
+				id: DEMO_SITE_ID,
+				name: "Old project name",
+				organizationId: DEMO_ORGANIZATION_ID,
+			},
+			{ ...defaults, id: "other", name: "Other site", organizationId: "other" },
+		],
+	});
+	const content = await DashboardIndexPage({
+		searchParams: Promise.resolve({}),
+	});
+	const store = createWorkspaceStore("user", organizationId);
+	render(
+		<WorkspaceNavigationContext.Provider
+			value={{ store, navigate: () => false }}
+		>
+			{content}
+		</WorkspaceNavigationContext.Provider>,
+	);
+	render(store.getRoots()[0].content);
+	const stage = /^(Tāme|Būvniecība|Garantija)$/;
+	expect(screen.getAllByText(stage)).toHaveLength(2);
+	for (const name of ["Būvobjekts", DEMO_PROJECT_NAME]) {
+		const card = screen.getByText(name).closest('[data-slot="card"]');
+		if (!(card instanceof HTMLElement)) throw Error("missing project card");
+		expect(within(card).getByText(stage)).toBeVisible();
+	}
+});

@@ -144,11 +144,13 @@ const defaultLayerConfiguration: VisualLayerConfiguration = {
 };
 
 export default function VisualView({
+	pageTitle = "Izpildshēmas",
 	siteId,
 	active = true,
 	preload = false,
 	overlayOpacityScale,
 }: {
+	pageTitle?: string;
 	siteId: string;
 	active?: boolean;
 	preload?: boolean;
@@ -1243,7 +1245,7 @@ export default function VisualView({
 					</Button>
 				) : null}
 				<h3 className="hidden shrink-0 text-sm font-semibold xl:block">
-					Izpildshēmas
+					{pageTitle}
 				</h3>
 				<Select
 					value={location}

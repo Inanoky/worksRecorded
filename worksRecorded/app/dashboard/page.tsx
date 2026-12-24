@@ -4,6 +4,10 @@ import { FolderKanban, PlusCircle } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import {
+	BuvconsultStageBadge,
+	buvconsultProjectStage,
+} from "@/components/dashboard/BuvconsultStageBadge";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import { getJoyRideSteps } from "@/components/joyride/JoyRideSteps";
 import TourRunner from "@/components/joyride/TourRunner";
@@ -18,6 +22,7 @@ import {
 	CardTitle,
 } from "@/components/ui/card";
 import { LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
+import { DEMO_PROJECT_NAME, DEMO_SITE_ID } from "@/flows/demo/constants";
 import {
 	loadDashboardFlowModuleKey,
 	loadDashboardRequestData,
@@ -157,48 +162,67 @@ export default async function DashboardIndexPage({
 								</CardFooter>
 							</Card>
 						) : null}
-						{sites.map((item) => (
-							<Card
-								key={item.id}
-								className="pt-0 flex flex-col h-full min-h-[380px]"
-							>
-								<Image
-									src={item.imageUrl ?? DefaultImage}
-									alt={item.name}
-									className="rounded-t-lg object-cover w-full h-[200px]"
-									width={400}
-									height={200}
-								/>
-								<CardHeader>
-									<CardTitle className="truncate">{item.name}</CardTitle>
-									<CardDescription className="line-clamp-3">
-										{item.description}
-									</CardDescription>
-								</CardHeader>
-
-								<CardFooter data-tour="dashboard/page">
-									<OpenProjectButton
-										projectId={item.id}
-										projectName={item.name}
-										prefetchConstructionBootstrap={
-											flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION
-										}
-										constructionBootstrapClickOnly={
-											flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION &&
-											item.organizationId !== LIMENI_ORGANIZATION_ID &&
-											!(item.bisCaseId && isFimaDiary(item.siteDiaryRecordsMap))
-										}
-										href={
-											showAllInvoices
-												? `/dashboard/invoices?project=${encodeURIComponent(item.id)}`
-												: undefined
-										}
-										label={t.openProject}
-										loadingLabel={t.openingProject}
+						{sites.map((item) => {
+							const stage = buvconsultProjectStage(
+								selectedOrganizationId,
+								item,
+							);
+							const name =
+								stage && item.id === DEMO_SITE_ID
+									? DEMO_PROJECT_NAME
+									: item.name;
+							return (
+								<Card
+									key={item.id}
+									className={
+										stage
+											? "relative pt-0 flex flex-col h-full min-h-[380px]"
+											: "pt-0 flex flex-col h-full min-h-[380px]"
+									}
+								>
+									<Image
+										src={item.imageUrl ?? DefaultImage}
+										alt={name}
+										className="rounded-t-lg object-cover w-full h-[200px]"
+										width={400}
+										height={200}
 									/>
-								</CardFooter>
-							</Card>
-						))}
+									{stage && <BuvconsultStageBadge stage={stage} />}
+									<CardHeader>
+										<CardTitle className="truncate">{name}</CardTitle>
+										<CardDescription className="line-clamp-3">
+											{item.description}
+										</CardDescription>
+									</CardHeader>
+
+									<CardFooter data-tour="dashboard/page">
+										<OpenProjectButton
+											projectId={item.id}
+											projectName={name}
+											prefetchConstructionBootstrap={
+												flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION
+											}
+											constructionBootstrapClickOnly={
+												flowModuleKey ===
+													FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION &&
+												item.organizationId !== LIMENI_ORGANIZATION_ID &&
+												!(
+													item.bisCaseId &&
+													isFimaDiary(item.siteDiaryRecordsMap)
+												)
+											}
+											href={
+												showAllInvoices
+													? `/dashboard/invoices?project=${encodeURIComponent(item.id)}`
+													: undefined
+											}
+											label={t.openProject}
+											loadingLabel={t.openingProject}
+										/>
+									</CardFooter>
+								</Card>
+							);
+						})}
 					</div>
 				) : hideCreateProject ? (
 					<div className="flex flex-col items-center justify-center rounded-md border border-dashed p-8 text-center animate-in fade-in-50">

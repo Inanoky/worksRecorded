@@ -1,16 +1,20 @@
 import { useSyncExternalStore } from "react";
 import { DEMO_SITE_ID } from "../constants";
-export const viewNames = [
-	"bis",
-	"diary",
-	"visual",
-	"forma2",
-	"spending",
-	"hours",
-	"warehouse",
-	"settings",
-] as const;
-export type ViewName = (typeof viewNames)[number];
+
+const paths = {
+	estimate: "estimate",
+	contracts: "contracts",
+	bis: "dashboard",
+	diary: "siteDiary",
+	visual: "izpildshemas",
+	forma2: "analytics",
+	spending: "spending",
+	hours: "timesheets",
+	warehouse: "BIS",
+	settings: "settings",
+} as const;
+export type ViewName = keyof typeof paths;
+export const viewNames = Object.keys(paths) as ViewName[];
 const listeners = new Set<() => void>();
 export function currentView(): ViewName {
 	if (typeof window === "undefined") return "bis";
@@ -44,7 +48,7 @@ export function useView() {
 }
 export function usePathname() {
 	const view = useView();
-	return `/dashboard/sites/${DEMO_SITE_ID}/${{ bis: "dashboard", diary: "siteDiary", visual: "izpildshemas", forma2: "analytics", spending: "spending", hours: "timesheets", warehouse: "BIS", settings: "settings" }[view]}`;
+	return `/dashboard/sites/${DEMO_SITE_ID}/${paths[view]}`;
 }
 export function useParams() {
 	return { siteId: DEMO_SITE_ID, locale: "lv" };
@@ -58,21 +62,13 @@ export function useRouter() {
 			for (const listener of listeners) listener();
 		},
 		push(href: string) {
-			navigate(
-				href.includes("/settings")
-					? "settings"
-					: href.includes("izpildshemas")
-						? "visual"
-						: href.includes("/spending")
-							? "spending"
-							: href.includes("analytics")
-								? "forma2"
-								: href.includes("timesheets")
-									? "hours"
-									: href.endsWith("/BIS")
-										? "warehouse"
-										: "bis",
+			const { pathname, hash } = new URL(href, window.location.href);
+			const target = pathname.split("/").filter(Boolean).at(-1);
+			const view = viewNames.find(
+				(name) =>
+					target === paths[name] || (target === "demo" && hash === `#${name}`),
 			);
+			navigate(view ?? "bis");
 		},
 		replace(href: string) {
 			this.push(href);
