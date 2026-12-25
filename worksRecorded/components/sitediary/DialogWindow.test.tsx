@@ -8,8 +8,18 @@ jest.mock("@/components/joyride/TourRunner", () => ({
 }));
 jest.mock("@/components/sitediary/ImageGallery", () => ({
 	__esModule: true,
-	default: ({ preloadAll }: { preloadAll?: boolean }) => (
-		<div data-testid="dialog-image-gallery" data-preload-all={preloadAll} />
+	default: ({
+		preloadAll,
+		onMediaChanged,
+	}: {
+		preloadAll?: boolean;
+		onMediaChanged?: () => void;
+	}) => (
+		<div data-testid="dialog-image-gallery" data-preload-all={preloadAll}>
+			<button type="button" onClick={onMediaChanged}>
+				Test media change
+			</button>
+		</div>
 	),
 }));
 jest.mock("@/flows/ztc-production/frontend/ZtcDialogTable", () => ({
@@ -99,4 +109,23 @@ it("does not mount or preload default-construction media while records are activ
 		/>,
 	);
 	expect(screen.queryByTestId("dialog-image-gallery")).toBeNull();
+});
+
+it("forwards media changes from a day gallery to the retained project gallery", async () => {
+	const onMediaChanged = jest.fn();
+	render(
+		<DialogWindow
+			open
+			setOpen={jest.fn()}
+			date={new Date()}
+			siteId="site"
+			onSaved={jest.fn()}
+			initialTab="media"
+			onMediaChanged={onMediaChanged}
+		/>,
+	);
+	fireEvent.click(
+		await screen.findByRole("button", { name: "Test media change" }),
+	);
+	expect(onMediaChanged).toHaveBeenCalledTimes(1);
 });

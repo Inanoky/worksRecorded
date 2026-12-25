@@ -7,7 +7,7 @@ import {
 } from "@testing-library/react";
 import * as XLSX from "xlsx";
 import { getProjectNavLinks } from "@/components/dashboard/NavLinks";
-import type { ImportTool, InventoryTool } from "./model";
+import type { ImportTool, InventoryTool, ToolPerson } from "./model";
 import { SbStommeToolInventory } from "./SbStommeToolInventory";
 
 jest.mock("xlsx", () => ({
@@ -33,6 +33,11 @@ const baseTool: InventoryTool = {
 	warrantyUntil: null,
 	owner: "Hilti Fleet",
 	responsiblePerson: null,
+	responsiblePersonKey: null,
+	writtenOffAt: null,
+	writtenOffByName: null,
+	writeOffReason: null,
+	canWriteOff: false,
 	locationKind: "project",
 	locationSiteId: "project-a",
 	locationName: "Objekts A",
@@ -55,6 +60,7 @@ function json(value: unknown) {
 
 beforeEach(() => {
 	mockFetch.mockReset();
+	jest.mocked(XLSX.writeFile).mockClear();
 	global.fetch = mockFetch;
 });
 afterEach(() => {
@@ -309,4 +315,268 @@ it("renders a native acquisition date picker for an imported month and accepts a
 			body: expect.stringContaining('"purchaseDate":"2026-12-16"'),
 		}),
 	);
+});
+
+const people: ToolPerson[] = [
+	{
+		key: "worker:employee-a",
+		name: "Jānis Bērziņš",
+		kind: "worker",
+		siteIds: ["project-a"],
+	},
+	{
+		key: "user:manager-b",
+		name: "Marta Liepa",
+		kind: "manager",
+		siteIds: ["project-b"],
+	},
+];
+
+it("lists organization people, prioritizes the current project, and records an explicit responsible person selection", async () => {
+	const legacy = { ...baseTool, responsiblePerson: "Parauga atbildīgais" };
+	mockFetch
+		.mockResolvedValueOnce(
+			json({ projects, people, tools: [legacy, otherTool] }),
+		)
+		.mockResolvedValueOnce(json({ movements: [], assignments: [] }));
+	render(<SbStommeToolInventory siteId="project-a" projectName="Objekts A" />);
+	expect(await screen.findByText("Parauga atbildīgais")).toBeVisible();
+	expect(
+		screen.getByText("Jāpiesaista persona", { selector: "p" }),
+	).toBeVisible();
+	fireEvent.change(screen.getByLabelText("Atbildīgā persona"), {
+		target: { value: "unlinked" },
+	});
+	expect(screen.queryByRole("button", { name: "Lādētājs" })).toBeNull();
+	fireEvent.click(screen.getByRole("button", { name: "Urbis" }));
+	const dialog = screen.getByRole("dialog");
+	const select = within(dialog).getByLabelText("Atbildīgā persona");
+	expect(
+		within(select).getByRole("group", {
+			name: "Šī objekta darbinieki un vadītāji",
+		}),
+	).toHaveTextContent("Jānis Bērziņš");
+	expect(
+		within(select).getByRole("group", {
+			name: "Pārējie organizācijas darbinieki un vadītāji",
+		}),
+	).toHaveTextContent("Marta Liepa");
+	fireEvent.change(within(dialog).getByLabelText("Meklēt atbildīgo personu"), {
+		target: { value: "Marta" },
+	});
+	expect(
+		within(select).queryByRole("option", { name: /Jānis Bērziņš/ }),
+	).toBeNull();
+	fireEvent.change(select, { target: { value: "user:manager-b" } });
+	mockFetch
+		.mockResolvedValueOnce(json({ id: baseTool.id }))
+		.mockResolvedValueOnce(
+			json({
+				projects,
+				people,
+				tools: [
+					{
+						...legacy,
+						responsiblePersonKey: "user:manager-b",
+						responsiblePerson: "Marta Liepa",
+						revision: 2,
+					},
+					otherTool,
+				],
+			}),
+		);
+	fireEvent.click(within(dialog).getByRole("button", { name: "Saglabāt" }));
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(mockFetch).toHaveBeenCalledWith(
+		endpoint,
+		expect.objectContaining({
+			method: "PATCH",
+			body: expect.stringContaining('"responsiblePersonKey":"user:manager-b"'),
+		}),
+	);
+	fireEvent.change(screen.getByLabelText("Atbildīgā persona"), {
+		target: { value: "user:manager-b" },
+	});
+	expect(
+		await screen.findByText("Marta Liepa", { selector: "td" }),
+	).toBeVisible();
+});
+
+it("makes an explicit handover in the same batch transfer, using the destination project's people first", async () => {
+	mockFetch.mockResolvedValueOnce(
+		json({ projects, people, tools: [baseTool, otherTool] }),
+	);
+	render(<SbStommeToolInventory siteId="project-a" projectName="Objekts A" />);
+	await screen.findByRole("button", { name: "Urbis" });
+	fireEvent.click(
+		screen.getByRole("checkbox", {
+			name: "Atlasīt visus redzamos instrumentus",
+		}),
+	);
+	fireEvent.click(screen.getByRole("button", { name: "Pārvietot" }));
+	const dialog = screen.getByRole("dialog");
+	const select = within(dialog).getByLabelText("Atbildīgā persona");
+	expect(select).toHaveValue("__keep__");
+	fireEvent.change(within(dialog).getByLabelText("Galamērķis"), {
+		target: { value: "project:project-b" },
+	});
+	expect(
+		within(select).getByRole("group", {
+			name: "Šī objekta darbinieki un vadītāji",
+		}),
+	).toHaveTextContent("Marta Liepa");
+	fireEvent.change(select, { target: { value: "user:manager-b" } });
+	mockFetch
+		.mockResolvedValueOnce(json({ updated: 2, moved: 2 }))
+		.mockResolvedValueOnce(
+			json({
+				projects,
+				people,
+				tools: [baseTool, otherTool].map((tool) => ({
+					...tool,
+					locationKind: "project",
+					locationSiteId: "project-b",
+					locationName: "Objekts B",
+					responsiblePersonKey: "user:manager-b",
+					responsiblePerson: "Marta Liepa",
+				})),
+			}),
+		);
+	fireEvent.click(
+		within(dialog).getByRole("button", { name: "Pārvietot (2)" }),
+	);
+	expect(await screen.findByText("Pārvietoti instrumenti: 2.")).toBeVisible();
+	const request = JSON.parse(mockFetch.mock.calls[1][1].body);
+	expect(request.changes).toEqual({
+		location: {
+			locationKind: "project",
+			locationSiteId: "project-b",
+			locationName: null,
+		},
+		responsiblePersonKey: "user:manager-b",
+	});
+});
+
+it("requires a write-off reason, moves the tool to the archive and displays historical custody in read-only details", async () => {
+	const active = {
+		...baseTool,
+		canWriteOff: true,
+		responsiblePerson: "Jānis Bērziņš",
+		responsiblePersonKey: "worker:employee-a",
+	};
+	const archived = {
+		...active,
+		canWriteOff: false,
+		writtenOffAt: "2026-12-23T12:00:00Z",
+		writtenOffByName: "Vadītājs",
+		writeOffReason: "Bojāts",
+	};
+	const history = {
+		movements: [],
+		assignments: [
+			{
+				id: "history-1",
+				actorName: "Vadītājs",
+				fromPersonKey: null,
+				fromPersonName: null,
+				toPersonKey: "worker:employee-a",
+				toPersonName: "Jānis Bērziņš",
+				createdAt: "2026-12-22T09:00:00Z",
+			},
+		],
+	};
+	mockFetch
+		.mockResolvedValueOnce(
+			json({ projects, people, tools: [active, otherTool] }),
+		)
+		.mockResolvedValueOnce(json(history));
+	render(<SbStommeToolInventory siteId="project-a" projectName="Objekts A" />);
+	fireEvent.click(await screen.findByRole("button", { name: "Urbis" }));
+	let dialog = screen.getByRole("dialog");
+	expect(
+		await within(dialog).findByText("Nav norādīta → Jānis Bērziņš"),
+	).toBeVisible();
+	fireEvent.click(within(dialog).getByRole("button", { name: "Norakstīt" }));
+	dialog = screen.getByRole("dialog");
+	const confirm = within(dialog).getByRole("button", { name: "Norakstīt (1)" });
+	expect(confirm).toBeDisabled();
+	fireEvent.change(within(dialog).getByLabelText(/Norakstīšanas iemesls/), {
+		target: { value: "Bojāts" },
+	});
+	mockFetch
+		.mockResolvedValueOnce(json({ updated: 1, moved: 0 }))
+		.mockResolvedValueOnce(
+			json({ projects, people, tools: [archived, otherTool] }),
+		);
+	fireEvent.click(confirm);
+	expect(await screen.findByText("Norakstīti instrumenti: 1.")).toBeVisible();
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: "Urbis" })).toBeNull(),
+	);
+	expect(JSON.parse(mockFetch.mock.calls[2][1].body)).toEqual({
+		action: "writeoff",
+		tools: [{ id: baseTool.id, revision: 1 }],
+		reason: "Bojāts",
+	});
+	fireEvent.click(screen.getByRole("button", { name: "Norakstītie (1)" }));
+	expect(screen.getByRole("button", { name: "Urbis" })).toBeVisible();
+	expect(
+		screen.queryByRole("checkbox", {
+			name: "Atlasīt visus redzamos instrumentus",
+		}),
+	).toBeNull();
+	mockFetch.mockResolvedValueOnce(json(history));
+	fireEvent.click(screen.getByRole("button", { name: "Urbis" }));
+	dialog = screen.getByRole("dialog");
+	expect(within(dialog).getByText("Norakstīts instruments")).toBeVisible();
+	expect(within(dialog).getByText("Bojāts")).toBeVisible();
+	expect(within(dialog).queryByRole("button", { name: "Saglabāt" })).toBeNull();
+	expect(
+		within(dialog).queryByRole("button", { name: "Norakstīt" }),
+	).toBeNull();
+	expect(
+		await within(dialog).findByText("Nav norādīta → Jānis Bērziņš"),
+	).toBeVisible();
+});
+
+it("exports the assigned person's current name and archived write-off metadata in their respective views", async () => {
+	const active = {
+		...baseTool,
+		responsiblePersonKey: "worker:employee-a",
+		responsiblePerson: "Old name",
+	};
+	const retired = {
+		...otherTool,
+		writtenOffAt: "2026-12-23T12:00:00Z",
+		writtenOffByName: "Vadītājs",
+		writeOffReason: "Bojāts",
+	};
+	mockFetch.mockResolvedValueOnce(
+		json({ projects, people, tools: [active, retired] }),
+	);
+	render(<SbStommeToolInventory siteId="project-a" projectName="Objekts A" />);
+	expect(
+		await screen.findByText("Jānis Bērziņš", { selector: "td" }),
+	).toBeVisible();
+	fireEvent.click(screen.getByRole("button", { name: "Eksportēt Excel" }));
+	await waitFor(() => expect(XLSX.writeFile).toHaveBeenCalledTimes(1));
+	const activeWorkbook = jest.mocked(XLSX.writeFile).mock.calls[0][0];
+	expect(XLSX.utils.sheet_to_json(activeWorkbook.Sheets.Instrumenti)).toEqual([
+		expect.objectContaining({
+			"Instrumenta nosaukums": "Urbis",
+			"Atbildīgā persona": "Jānis Bērziņš",
+		}),
+	]);
+	fireEvent.click(screen.getByRole("button", { name: "Norakstītie (1)" }));
+	fireEvent.click(screen.getByRole("button", { name: "Eksportēt Excel" }));
+	await waitFor(() => expect(XLSX.writeFile).toHaveBeenCalledTimes(2));
+	const archiveWorkbook = jest.mocked(XLSX.writeFile).mock.calls[1][0];
+	expect(XLSX.utils.sheet_to_json(archiveWorkbook.Sheets.Instrumenti)).toEqual([
+		expect.objectContaining({
+			"Instrumenta nosaukums": "Lādētājs",
+			"Norakstīšanas datums": "2026-12-23",
+			Norakstīja: "Vadītājs",
+			"Norakstīšanas iemesls": "Bojāts",
+		}),
+	]);
 });

@@ -26,6 +26,7 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { InventoryPersonPicker } from "./InventoryPersonPicker";
 import {
 	type ImportTool,
 	type InventoryData,
@@ -36,11 +37,16 @@ import {
 	locationLabel,
 	normalizedText,
 	normalizeInventoryDate,
+	responsiblePersonLabel,
+	responsiblePersonStatus,
 	serialCounts,
 	type ToolBulkEdit,
 	type ToolEdit,
-	type ToolMovement,
+	type ToolHistory,
+	type ToolPerson,
 	type ToolProject,
+	type ToolWriteOff,
+	toolPersonOptionLabel,
 	toolWarnings,
 } from "./model";
 
@@ -69,6 +75,16 @@ async function inventoryJson<T>(url: string, init?: RequestInit): Promise<T> {
 
 function errorMessage(error: unknown) {
 	return error instanceof Error ? error.message : "Neizdevās izpildīt darbību.";
+}
+
+function assignmentHistoryName(
+	name: string | null,
+	key: string | null,
+	distinguish: boolean,
+) {
+	if (!name) return "Nav norādīta";
+	if (!distinguish || !key) return name;
+	return `${name} (${key.startsWith("worker:") ? "Darbinieks" : "Vadītājs"}, ID ${key.slice(-8)})`;
 }
 
 function LocationOptions({
@@ -103,6 +119,8 @@ function LocationOptions({
 function InventoryTable({
 	tools,
 	projects,
+	people,
+	archived,
 	onEdit,
 	counts,
 	selectedIds,
@@ -111,6 +129,8 @@ function InventoryTable({
 }: {
 	tools: InventoryTool[];
 	projects: ToolProject[];
+	people: ToolPerson[];
+	archived: boolean;
 	onEdit: (tool: InventoryTool) => void;
 	counts: Map<string, number>;
 	selectedIds: Set<string>;
@@ -123,20 +143,22 @@ function InventoryTable({
 			<table className="w-full text-left text-sm">
 				<thead className="border-b bg-muted/50 text-xs font-medium text-muted-foreground">
 					<tr>
-						<th scope="col" className="w-10 px-3 py-3">
-							<Checkbox
-								aria-label="Atlasīt visus redzamos instrumentus"
-								disabled={!tools.length}
-								checked={
-									selectedCount === 0
-										? false
-										: selectedCount === tools.length
-											? true
-											: "indeterminate"
-								}
-								onCheckedChange={(checked) => onSelectAll(checked === true)}
-							/>
-						</th>
+						{!archived && (
+							<th scope="col" className="w-10 px-3 py-3">
+								<Checkbox
+									aria-label="Atlasīt visus redzamos instrumentus"
+									disabled={!tools.length}
+									checked={
+										selectedCount === 0
+											? false
+											: selectedCount === tools.length
+												? true
+												: "indeterminate"
+									}
+									onCheckedChange={(checked) => onSelectAll(checked === true)}
+								/>
+							</th>
+						)}
 						{headers.map((header) => (
 							<th
 								key={header}
@@ -146,6 +168,14 @@ function InventoryTable({
 								{header}
 							</th>
 						))}
+						{archived && (
+							<th
+								scope="col"
+								className="px-3 py-3 whitespace-nowrap font-medium"
+							>
+								Norakstīts
+							</th>
+						)}
 						<th scope="col" className="px-3 py-3">
 							<span className="sr-only">Darbības</span>
 						</th>
@@ -154,21 +184,24 @@ function InventoryTable({
 				<tbody className="divide-y">
 					{tools.map((tool) => {
 						const warnings = toolWarnings(tool, counts);
+						const assignmentStatus = responsiblePersonStatus(tool, people);
 						return (
 							<tr
 								key={tool.id}
 								data-selected={selectedIds.has(tool.id)}
 								className="hover:bg-muted/30 data-[selected=true]:bg-primary/10"
 							>
-								<td className={cellClass}>
-									<Checkbox
-										aria-label={`Atlasīt ${tool.name}${tool.serialNumber ? ` (${tool.serialNumber})` : ""}`}
-										checked={selectedIds.has(tool.id)}
-										onCheckedChange={(checked) =>
-											onSelect(tool.id, checked === true)
-										}
-									/>
-								</td>
+								{!archived && (
+									<td className={cellClass}>
+										<Checkbox
+											aria-label={`Atlasīt ${tool.name}${tool.serialNumber ? ` (${tool.serialNumber})` : ""}`}
+											checked={selectedIds.has(tool.id)}
+											onCheckedChange={(checked) =>
+												onSelect(tool.id, checked === true)
+											}
+										/>
+									</td>
+								)}
 								<td className={`${cellClass} min-w-48 max-w-72`}>
 									<button
 										type="button"
@@ -222,8 +255,35 @@ function InventoryTable({
 									)}
 								</td>
 								<td className={`${cellClass} min-w-28`}>
-									{tool.responsiblePerson ?? "—"}
+									{(archived
+										? tool.responsiblePerson
+										: responsiblePersonLabel(tool, people)) ?? "—"}
+									{!archived && assignmentStatus === "unlinked" && (
+										<p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+											Jāpiesaista persona
+										</p>
+									)}
+									{!archived && assignmentStatus === "unavailable" && (
+										<p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+											Persona vairs nav pieejama
+										</p>
+									)}
 								</td>
+								{archived && (
+									<td className={`${cellClass} min-w-32`}>
+										<p className="font-medium">
+											{tool.writtenOffAt
+												? new Date(tool.writtenOffAt).toLocaleDateString(
+														"lv-LV",
+													)
+												: "—"}
+										</p>
+										<p className="text-xs text-muted-foreground">
+											{tool.writtenOffByName}
+										</p>
+										<p className="mt-1 text-xs">{tool.writeOffReason}</p>
+									</td>
+								)}
 								<td className={cellClass}>
 									<Button
 										type="button"
@@ -231,7 +291,7 @@ function InventoryTable({
 										size="sm"
 										onClick={() => onEdit(tool)}
 									>
-										Atvērt
+										{archived ? "Apskatīt" : "Atvērt"}
 									</Button>
 								</td>
 							</tr>
@@ -480,21 +540,26 @@ function ImportPanel({
 function ToolEditor({
 	tool,
 	projects,
+	people,
 	endpoint,
 	onClose,
 	onSaved,
+	onWriteOff,
 }: {
 	tool: InventoryTool | null;
 	projects: ToolProject[];
+	people: ToolPerson[];
 	endpoint: string;
 	onClose: () => void;
 	onSaved: () => void;
+	onWriteOff: (tool: InventoryTool) => void;
 }) {
 	const inputPrefix = useId();
 	const [fields, setFields] = useState<ToolEdit>(() =>
 		tool
 			? {
 					...tool,
+					responsiblePersonKey: undefined,
 					...(tool.locationKind === "project" && !tool.locationSiteId
 						? { locationKind: "unmapped" as const }
 						: {}),
@@ -508,23 +573,33 @@ function ToolEditor({
 					purchaseDate: null,
 					warrantyUntil: null,
 					responsiblePerson: null,
+					responsiblePersonKey: null,
 					locationKind: "unknown",
 					locationSiteId: null,
 					locationName: null,
 				},
 	);
-	const [history, setHistory] = useState<ToolMovement[] | null>(null);
+	const [history, setHistory] = useState<ToolHistory | null>(null);
 	const [historyError, setHistoryError] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
+	const writtenOff = Boolean(tool?.writtenOffAt);
+	const assignmentStatus = tool
+		? responsiblePersonStatus(tool, people)
+		: "unassigned";
 	useEffect(() => {
 		if (!tool) return;
 		const controller = new AbortController();
-		void inventoryJson<{ movements: ToolMovement[] }>(
+		void inventoryJson<ToolHistory>(
 			`${endpoint}?toolId=${encodeURIComponent(tool.id)}`,
 			{ signal: controller.signal },
 		)
-			.then((data) => setHistory(data.movements))
+			.then((data) =>
+				setHistory({
+					movements: data.movements,
+					assignments: data.assignments ?? [],
+				}),
+			)
 			.catch((error) => {
 				if (!controller.signal.aborted) setHistoryError(errorMessage(error));
 			});
@@ -533,6 +608,7 @@ function ToolEditor({
 
 	async function save(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
+		if (writtenOff) return;
 		setBusy(true);
 		setError("");
 		try {
@@ -556,7 +632,6 @@ function ToolEditor({
 		["serialNumber", "Sērijas nr."],
 		["owner", "Īpašnieks"],
 		["warrantyUntil", "Garantijas termiņš"],
-		["responsiblePerson", "Atbildīgā persona"],
 	] as const;
 	return (
 		<Dialog
@@ -577,7 +652,21 @@ function ToolEditor({
 					</DialogDescription>
 				</DialogHeader>
 				<form className="space-y-4" onSubmit={save}>
-					<fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2">
+					{writtenOff && (
+						<div className="rounded-lg border bg-muted/40 p-3 text-sm">
+							<p className="font-semibold">Norakstīts instruments</p>
+							<p className="mt-1 text-muted-foreground">
+								{tool?.writtenOffByName} ·{" "}
+								{tool?.writtenOffAt &&
+									new Date(tool.writtenOffAt).toLocaleString("lv-LV")}
+							</p>
+							<p className="mt-2">{tool?.writeOffReason}</p>
+						</div>
+					)}
+					<fieldset
+						disabled={busy || writtenOff}
+						className="grid gap-3 sm:grid-cols-2"
+					>
 						{textFields.map(([key, label]) => (
 							<label
 								key={key}
@@ -702,6 +791,47 @@ function ToolEditor({
 								/>
 							</label>
 						)}
+						{writtenOff ? (
+							<div className="space-y-1.5 text-sm">
+								<p className="font-medium">Atbildīgā persona</p>
+								<p>{tool?.responsiblePerson ?? "—"}</p>
+							</div>
+						) : (
+							<div className="space-y-1.5 sm:col-span-2">
+								<InventoryPersonPicker
+									people={people}
+									projects={projects}
+									projectId={fields.locationSiteId}
+									value={fields.responsiblePersonKey}
+									keepLabel={
+										tool
+											? `Saglabāt: ${responsiblePersonLabel(tool, people) ?? "Nav norādīta"}`
+											: undefined
+									}
+									onChange={(responsiblePersonKey) =>
+										setFields((current) => ({
+											...current,
+											responsiblePersonKey,
+										}))
+									}
+									disabled={busy}
+								/>
+								{fields.responsiblePersonKey === undefined &&
+									assignmentStatus === "unlinked" && (
+										<p className="text-xs text-muted-foreground">
+											Iepriekš norādīts vārds. Piesaistiet darbinieku no
+											organizācijas saraksta.
+										</p>
+									)}
+								{fields.responsiblePersonKey === undefined &&
+									assignmentStatus === "unavailable" && (
+										<p className="text-xs text-muted-foreground">
+											Pašreizējā persona vairs nav pieejama. Varat norādīt citu
+											personu.
+										</p>
+									)}
+							</div>
+						)}
 					</fieldset>
 					{tool?.sourceSheet && (
 						<p className="text-xs text-muted-foreground">
@@ -713,18 +843,31 @@ function ToolEditor({
 							{error}
 						</p>
 					)}
-					<div className="flex justify-end gap-2">
+					<div className="flex flex-wrap justify-end gap-2">
+						{tool?.canWriteOff && !writtenOff && (
+							<Button
+								type="button"
+								variant="outline"
+								className="mr-auto text-destructive"
+								disabled={busy}
+								onClick={() => onWriteOff(tool)}
+							>
+								Norakstīt
+							</Button>
+						)}
 						<Button
 							type="button"
 							variant="outline"
 							disabled={busy}
 							onClick={onClose}
 						>
-							Atcelt
+							{writtenOff ? "Aizvērt" : "Atcelt"}
 						</Button>
-						<Button disabled={busy} type="submit">
-							{busy ? "Saglabā…" : "Saglabāt"}
-						</Button>
+						{!writtenOff && (
+							<Button disabled={busy} type="submit">
+								{busy ? "Saglabā…" : "Saglabāt"}
+							</Button>
+						)}
 					</div>
 				</form>
 				{tool && (
@@ -736,13 +879,13 @@ function ToolEditor({
 							</p>
 						) : history === null ? (
 							<p className="text-sm text-muted-foreground">Ielādē vēsturi…</p>
-						) : !history.length ? (
+						) : !history.movements.length ? (
 							<p className="text-sm text-muted-foreground">
 								Pārvietojumu vēl nav.
 							</p>
 						) : (
 							<ul className="divide-y rounded-md border">
-								{history.map((movement) => (
+								{history.movements.map((movement) => (
 									<li key={movement.id} className="p-3 text-sm">
 										<p className="font-medium">
 											{movement.fromLocation
@@ -759,23 +902,71 @@ function ToolEditor({
 						)}
 					</section>
 				)}
+				{tool && (
+					<section className="space-y-2 border-t pt-4">
+						<h3 className="font-semibold">Atbildības vēsture</h3>
+						{historyError ? (
+							<p role="alert" className="text-sm text-destructive">
+								{historyError}
+							</p>
+						) : history === null ? (
+							<p className="text-sm text-muted-foreground">Ielādē vēsturi…</p>
+						) : !history.assignments.length ? (
+							<p className="text-sm text-muted-foreground">
+								Atbildības maiņu vēl nav.
+							</p>
+						) : (
+							<ul className="divide-y rounded-md border">
+								{history.assignments.map((entry) => {
+									const distinguish =
+										entry.fromPersonName === entry.toPersonName &&
+										entry.fromPersonKey !== entry.toPersonKey;
+									return (
+										<li key={entry.id} className="p-3 text-sm">
+											<p className="font-medium">
+												{assignmentHistoryName(
+													entry.fromPersonName,
+													entry.fromPersonKey,
+													distinguish,
+												)}{" "}
+												→{" "}
+												{assignmentHistoryName(
+													entry.toPersonName,
+													entry.toPersonKey,
+													distinguish,
+												)}
+											</p>
+											<p className="mt-1 text-xs text-muted-foreground">
+												{entry.actorName} ·{" "}
+												{new Date(entry.createdAt).toLocaleString("lv-LV")}
+											</p>
+										</li>
+									);
+								})}
+							</ul>
+						)}
+					</section>
+				)}
 			</DialogContent>
 		</Dialog>
 	);
 }
 
-type BulkAction = "move" | "owner" | "responsible";
+type BulkAction = "move" | "owner" | "responsible" | "writeoff";
 
 const bulkActionLabels = {
 	move: "Pārvietot instrumentus",
 	owner: "Mainīt īpašnieku",
 	responsible: "Mainīt atbildīgo personu",
+	writeoff: "Norakstīt instrumentus",
 };
 
 function BulkActionDialog({
 	action,
 	tools,
 	projects,
+	people,
+	currentSiteId,
 	endpoint,
 	onClose,
 	onSaved,
@@ -783,11 +974,16 @@ function BulkActionDialog({
 	action: BulkAction;
 	tools: InventoryTool[];
 	projects: ToolProject[];
+	people: ToolPerson[];
+	currentSiteId: string;
 	endpoint: string;
 	onClose: () => void;
 	onSaved: (result: { updated: number; moved: number }) => void;
 }) {
 	const [value, setValue] = useState("");
+	const [assignment, setAssignment] = useState<string | null | undefined>(
+		undefined,
+	);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
 	const locations = new Map<string, number>();
@@ -798,35 +994,55 @@ function BulkActionDialog({
 	const summary = [...locations]
 		.map(([name, count]) => `${name} (${count})`)
 		.join(" · ");
+	const personProjectId =
+		action === "move" && value.startsWith("project:")
+			? value.slice(8)
+			: action === "responsible" &&
+					tools.every(
+						(tool) => tool.locationSiteId === tools[0]?.locationSiteId,
+					)
+				? tools[0]?.locationSiteId
+				: currentSiteId;
+	const canSubmit =
+		action === "responsible" ? assignment !== undefined : Boolean(value.trim());
 
 	async function save(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
-		if (!value.trim()) return;
-		let changes: ToolBulkEdit["changes"];
-		if (action === "move") {
-			changes = {
-				location: value.startsWith("project:")
-					? {
-							locationKind: "project",
-							locationSiteId: value.slice(8),
-							locationName: null,
-						}
-					: {
-							locationKind: value as "warehouse" | "repair" | "unknown",
-							locationSiteId: null,
-							locationName: null,
-						},
-			};
-		} else if (action === "owner") {
-			changes = { owner: value === "__clear__" ? null : value };
+		if (!canSubmit) return;
+		const selection = tools.map(({ id, revision }) => ({ id, revision }));
+		let edit: ToolBulkEdit | ToolWriteOff;
+		if (action === "writeoff") {
+			edit = { action: "writeoff", tools: selection, reason: value.trim() };
 		} else {
-			changes = { responsiblePerson: value.trim() };
+			let changes: ToolBulkEdit["changes"];
+			if (action === "move") {
+				changes = {
+					location: value.startsWith("project:")
+						? {
+								locationKind: "project",
+								locationSiteId: value.slice(8),
+								locationName: null,
+							}
+						: {
+								locationKind: value as "warehouse" | "repair" | "unknown",
+								locationSiteId: null,
+								locationName: null,
+							},
+					...(assignment !== undefined
+						? { responsiblePersonKey: assignment }
+						: {}),
+				};
+			} else if (action === "owner") {
+				changes = { owner: value === "__clear__" ? null : value };
+			} else {
+				changes = { responsiblePersonKey: assignment };
+			}
+			edit = {
+				action: "bulk",
+				tools: selection,
+				changes,
+			};
 		}
-		const edit: ToolBulkEdit = {
-			action: "bulk",
-			tools: tools.map(({ id, revision }) => ({ id, revision })),
-			changes,
-		};
 		setBusy(true);
 		setError("");
 		try {
@@ -853,7 +1069,7 @@ function BulkActionDialog({
 				if (!open && !busy) onClose();
 			}}
 		>
-			<DialogContent>
+			<DialogContent className="max-h-[90vh] overflow-y-auto">
 				<DialogHeader>
 					<DialogTitle>{bulkActionLabels[action]}</DialogTitle>
 					<DialogDescription>
@@ -897,17 +1113,37 @@ function BulkActionDialog({
 							</select>
 						</label>
 					)}
-					{action === "responsible" && (
+					{(action === "responsible" || action === "move") && (
+						<InventoryPersonPicker
+							people={people}
+							projects={projects}
+							projectId={personProjectId}
+							value={assignment}
+							onChange={setAssignment}
+							keepLabel={
+								action === "move"
+									? "Saglabāt katra instrumenta pašreizējo atbildīgo"
+									: undefined
+							}
+							disabled={busy}
+						/>
+					)}
+					{action === "writeoff" && (
 						<label className="block space-y-1.5 text-sm font-medium">
-							Atbildīgā persona
-							<input
+							Norakstīšanas iemesls
+							<textarea
 								required
-								className={selectClass}
 								maxLength={500}
 								disabled={busy}
 								value={value}
 								onChange={(event) => setValue(event.target.value)}
+								className="min-h-24 w-full rounded-md border border-input bg-background p-3 text-sm"
+								placeholder="Norādiet norakstīšanas iemeslu…"
 							/>
+							<span className="block text-xs font-normal text-muted-foreground">
+								Instrumentu dati un vēsture būs pieejami norakstīto instrumentu
+								sadaļā.
+							</span>
 						</label>
 					)}
 					{error && (
@@ -924,10 +1160,14 @@ function BulkActionDialog({
 						>
 							Atcelt
 						</Button>
-						<Button type="submit" disabled={busy || !value.trim()}>
+						<Button
+							type="submit"
+							variant={action === "writeoff" ? "destructive" : "default"}
+							disabled={busy || !canSubmit}
+						>
 							{busy
 								? "Saglabā…"
-								: `${action === "move" ? "Pārvietot" : "Saglabāt"} (${tools.length})`}
+								: `${action === "move" ? "Pārvietot" : action === "writeoff" ? "Norakstīt" : "Saglabāt"} (${tools.length})`}
 						</Button>
 					</div>
 				</form>
@@ -951,6 +1191,8 @@ export function SbStommeToolInventory({
 	const [query, setQuery] = useState("");
 	const [location, setLocation] = useState("all");
 	const [owner, setOwner] = useState("all");
+	const [personFilter, setPersonFilter] = useState("all");
+	const [archived, setArchived] = useState(false);
 	const [onlyIncomplete, setOnlyIncomplete] = useState(false);
 	const [importOpen, setImportOpen] = useState(false);
 	const [editor, setEditor] = useState<{ tool: InventoryTool | null } | null>(
@@ -958,7 +1200,10 @@ export function SbStommeToolInventory({
 	);
 	const [exporting, setExporting] = useState(false);
 	const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-	const [bulkAction, setBulkAction] = useState<BulkAction | null>(null);
+	const [bulkAction, setBulkAction] = useState<{
+		action: BulkAction;
+		tools: InventoryTool[];
+	} | null>(null);
 	const reload = useCallback(
 		async (signal?: AbortSignal) => {
 			setError("");
@@ -976,29 +1221,42 @@ export function SbStommeToolInventory({
 		void reload(controller.signal);
 		return () => controller.abort();
 	}, [reload]);
-	const counts = useMemo(() => serialCounts(data?.tools ?? []), [data]);
+	const activeTools = useMemo(
+		() => (data?.tools ?? []).filter((tool) => !tool.writtenOffAt),
+		[data],
+	);
+	const archivedTools = useMemo(
+		() => (data?.tools ?? []).filter((tool) => tool.writtenOffAt),
+		[data],
+	);
+	const listTools = archived ? archivedTools : activeTools;
+	const counts = useMemo(() => serialCounts(listTools), [listTools]);
 	const owners = useMemo(
 		() =>
 			[
 				...new Set(
-					(data?.tools ?? []).flatMap((tool) =>
-						tool.owner ? [tool.owner] : [],
-					),
+					listTools.flatMap((tool) => (tool.owner ? [tool.owner] : [])),
 				),
 			].sort(),
-		[data],
+		[listTools],
 	);
 	const filtered = useMemo(() => {
 		const search = normalizedText(query);
-		return (data?.tools ?? []).filter((tool) => {
+		const people = data?.people ?? [];
+		return listTools.filter((tool) => {
+			const personStatus = responsiblePersonStatus(tool, people);
 			const words = [
 				tool.name,
 				tool.model,
 				tool.manufacturer,
 				tool.serialNumber,
 				tool.owner,
-				tool.responsiblePerson,
+				archived
+					? tool.responsiblePerson
+					: responsiblePersonLabel(tool, people),
 				locationLabel(tool, data?.projects ?? []),
+				tool.writeOffReason,
+				tool.writtenOffByName,
 			];
 			return (
 				(!search ||
@@ -1008,10 +1266,26 @@ export function SbStommeToolInventory({
 				(location === "all" || locationFilterKey(tool) === location) &&
 				(owner === "all" ||
 					(owner === "unassigned" ? !tool.owner : tool.owner === owner)) &&
-				(!onlyIncomplete || toolWarnings(tool, counts).length > 0)
+				(personFilter === "all" ||
+					personFilter === personStatus ||
+					personFilter === tool.responsiblePersonKey) &&
+				(!onlyIncomplete ||
+					toolWarnings(tool, counts).length > 0 ||
+					personStatus === "unlinked" ||
+					personStatus === "unavailable")
 			);
 		});
-	}, [data, query, location, owner, onlyIncomplete, counts]);
+	}, [
+		data,
+		listTools,
+		archived,
+		query,
+		location,
+		owner,
+		personFilter,
+		onlyIncomplete,
+		counts,
+	]);
 	const selectedTools = filtered.filter((tool) => selectedIds.has(tool.id));
 	function changeLocation(value: string) {
 		setLocation(value);
@@ -1030,8 +1304,16 @@ export function SbStommeToolInventory({
 		setExporting(true);
 		try {
 			const XLSX = await import("xlsx");
+			const exportHeaders = archived
+				? [
+						...headers,
+						"Norakstīšanas datums",
+						"Norakstīja",
+						"Norakstīšanas iemesls",
+					]
+				: headers;
 			const sheet = XLSX.utils.aoa_to_sheet([
-				headers,
+				exportHeaders,
 				...tools.map((tool) => [
 					tool.name,
 					tool.model,
@@ -1043,16 +1325,39 @@ export function SbStommeToolInventory({
 					tool.locationKind === "unknown"
 						? null
 						: locationLabel(tool, data?.projects ?? []),
-					tool.responsiblePerson,
+					archived
+						? tool.responsiblePerson
+						: responsiblePersonLabel(tool, data?.people ?? []),
+					...(archived
+						? [
+								tool.writtenOffAt?.slice(0, 10),
+								tool.writtenOffByName,
+								tool.writeOffReason,
+							]
+						: []),
 				]),
 			]);
-			sheet["!cols"] = [32, 18, 18, 24, 18, 18, 18, 28, 24].map((wch) => ({
+			sheet["!cols"] = [
+				32,
+				18,
+				18,
+				24,
+				18,
+				18,
+				18,
+				28,
+				24,
+				...(archived ? [18, 24, 32] : []),
+			].map((wch) => ({
 				wch,
 			}));
 			sheet["!autofilter"] = { ref: sheet["!ref"] ?? "A1:I1" };
 			const workbook = XLSX.utils.book_new();
 			XLSX.utils.book_append_sheet(workbook, sheet, "Instrumenti");
-			XLSX.writeFile(workbook, "instrumentu-saraksts.xlsx");
+			XLSX.writeFile(
+				workbook,
+				archived ? "norakstitie-instrumenti.xlsx" : "instrumentu-saraksts.xlsx",
+			);
 		} catch (error) {
 			setError(errorMessage(error));
 		} finally {
@@ -1085,13 +1390,16 @@ export function SbStommeToolInventory({
 					</Button>
 					<Button
 						variant="outline"
-						disabled={!data || importOpen}
+						disabled={!data || importOpen || archived}
 						onClick={() => setImportOpen(true)}
 					>
 						<FileSpreadsheet className="size-4" />
 						Importēt Excel
 					</Button>
-					<Button disabled={!data} onClick={() => setEditor({ tool: null })}>
+					<Button
+						disabled={!data || archived}
+						onClick={() => setEditor({ tool: null })}
+					>
 						<Plus className="size-4" />
 						Pievienot
 					</Button>
@@ -1118,27 +1426,27 @@ export function SbStommeToolInventory({
 					<div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
 						{[
 							{
-								label: "Kopā instrumentu",
-								value: data.tools.length,
+								label: "Aktīvi instrumenti",
+								value: activeTools.length,
 								filter: "all",
 							},
 							{
 								label: "Šajā objektā",
-								value: data.tools.filter(
+								value: activeTools.filter(
 									(tool) => tool.locationSiteId === siteId,
 								).length,
 								filter: `project:${siteId}`,
 							},
 							{
 								label: "Noliktavā",
-								value: data.tools.filter(
+								value: activeTools.filter(
 									(tool) => tool.locationKind === "warehouse",
 								).length,
 								filter: "warehouse",
 							},
 							{
 								label: "Remontā",
-								value: data.tools.filter(
+								value: activeTools.filter(
 									(tool) => tool.locationKind === "repair",
 								).length,
 								filter: "repair",
@@ -1147,9 +1455,12 @@ export function SbStommeToolInventory({
 							<button
 								key={item.filter}
 								type="button"
-								aria-pressed={location === item.filter}
-								onClick={() => changeLocation(item.filter)}
-								className={`rounded-lg border bg-card p-4 text-left transition-colors hover:bg-muted/30 ${location === item.filter ? "border-primary" : ""}`}
+								aria-pressed={!archived && location === item.filter}
+								onClick={() => {
+									setArchived(false);
+									changeLocation(item.filter);
+								}}
+								className={`rounded-lg border bg-card p-4 text-left transition-colors hover:bg-muted/30 ${!archived && location === item.filter ? "border-primary" : ""}`}
 							>
 								<p className="text-sm font-medium text-muted-foreground">
 									{item.label}
@@ -1160,6 +1471,35 @@ export function SbStommeToolInventory({
 							</button>
 						))}
 					</div>
+					<section
+						className="flex flex-wrap gap-2"
+						aria-label="Instrumentu statuss"
+					>
+						<Button
+							type="button"
+							variant={archived ? "outline" : "default"}
+							aria-pressed={!archived}
+							onClick={() => {
+								setArchived(false);
+								setSelectedIds(new Set());
+							}}
+						>
+							Aktīvie ({activeTools.length})
+						</Button>
+						<Button
+							type="button"
+							variant={archived ? "default" : "outline"}
+							aria-pressed={archived}
+							onClick={() => {
+								setArchived(true);
+								setImportOpen(false);
+								setSelectedIds(new Set());
+								setOnlyIncomplete(false);
+							}}
+						>
+							Norakstītie ({archivedTools.length})
+						</Button>
+					</section>
 					{importOpen && (
 						<ImportPanel
 							endpoint={endpoint}
@@ -1222,6 +1562,33 @@ export function SbStommeToolInventory({
 									<option value="unassigned">Nav norādīts</option>
 								</select>
 							</label>
+							<label className="min-w-40 max-w-64 space-y-1.5 text-sm font-medium">
+								Atbildīgā persona
+								<select
+									className={selectClass}
+									value={personFilter}
+									onChange={(event) => {
+										setPersonFilter(event.target.value);
+										setSelectedIds(new Set());
+									}}
+								>
+									<option value="all">Visas atbildīgās personas</option>
+									{(data.people ?? []).map((person) => (
+										<option key={person.key} value={person.key}>
+											{toolPersonOptionLabel(
+												person,
+												data.people ?? [],
+												data.projects,
+											)}
+										</option>
+									))}
+									<option value="unassigned">Nav atbildīgās personas</option>
+									<option value="unlinked">Jāpiesaista persona</option>
+									<option value="unavailable">
+										Persona vairs nav pieejama
+									</option>
+								</select>
+							</label>
 							<label className="flex h-9 items-center gap-2 text-sm font-medium">
 								<input
 									className="size-4 accent-primary"
@@ -1237,11 +1604,12 @@ export function SbStommeToolInventory({
 						</div>
 						<div className="flex items-center justify-between">
 							<p className="text-sm text-muted-foreground">
-								Rāda {filtered.length} no {data.tools.length} instrumentiem
+								Rāda {filtered.length} no {listTools.length} instrumentiem
 							</p>
 							{(query ||
 								location !== "all" ||
 								owner !== "all" ||
+								personFilter !== "all" ||
 								onlyIncomplete) && (
 								<Button
 									variant="ghost"
@@ -1250,6 +1618,7 @@ export function SbStommeToolInventory({
 										setQuery("");
 										setLocation("all");
 										setOwner("all");
+										setPersonFilter("all");
 										setOnlyIncomplete(false);
 										setSelectedIds(new Set());
 									}}
@@ -1258,7 +1627,7 @@ export function SbStommeToolInventory({
 								</Button>
 							)}
 						</div>
-						{selectedTools.length > 0 && (
+						{!archived && selectedTools.length > 0 && (
 							<section
 								className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary bg-card p-3 shadow-sm"
 								aria-label="Atlasīto instrumentu darbības"
@@ -1267,24 +1636,54 @@ export function SbStommeToolInventory({
 									Atlasīti {selectedTools.length} instrumenti
 								</p>
 								<div className="flex flex-wrap gap-2">
-									<Button size="sm" onClick={() => setBulkAction("move")}>
+									<Button
+										size="sm"
+										onClick={() =>
+											setBulkAction({ action: "move", tools: selectedTools })
+										}
+									>
 										<ArrowLeftRight className="size-4" />
 										Pārvietot
 									</Button>
 									<Button
 										variant="outline"
 										size="sm"
-										onClick={() => setBulkAction("owner")}
+										onClick={() =>
+											setBulkAction({ action: "owner", tools: selectedTools })
+										}
 									>
 										Mainīt īpašnieku
 									</Button>
 									<Button
 										variant="outline"
 										size="sm"
-										onClick={() => setBulkAction("responsible")}
+										onClick={() =>
+											setBulkAction({
+												action: "responsible",
+												tools: selectedTools,
+											})
+										}
 									>
 										Mainīt atbildīgo
 									</Button>
+									{selectedTools.some((tool) => tool.canWriteOff) && (
+										<Button
+											variant="outline"
+											size="sm"
+											className="text-destructive"
+											disabled={
+												!selectedTools.every((tool) => tool.canWriteOff)
+											}
+											onClick={() =>
+												setBulkAction({
+													action: "writeoff",
+													tools: selectedTools,
+												})
+											}
+										>
+											Norakstīt
+										</Button>
+									)}
 									<Button
 										variant="outline"
 										size="sm"
@@ -1304,7 +1703,7 @@ export function SbStommeToolInventory({
 								</div>
 							</section>
 						)}
-						{data.tools.length === 0 && !importOpen ? (
+						{!archived && activeTools.length === 0 && !importOpen ? (
 							<div className="flex flex-col items-center gap-3 rounded-lg border bg-card px-4 py-14 text-center">
 								<Wrench className="size-9 text-muted-foreground" />
 								<h2 className="text-lg font-semibold">
@@ -1323,6 +1722,8 @@ export function SbStommeToolInventory({
 							<InventoryTable
 								tools={filtered}
 								projects={data.projects}
+								people={data.people ?? []}
+								archived={archived}
 								onEdit={(tool) => setEditor({ tool })}
 								counts={counts}
 								selectedIds={selectedIds}
@@ -1337,18 +1738,22 @@ export function SbStommeToolInventory({
 					</section>
 					{bulkAction && (
 						<BulkActionDialog
-							action={bulkAction}
-							tools={selectedTools}
+							action={bulkAction.action}
+							tools={bulkAction.tools}
 							projects={data.projects}
+							people={data.people ?? []}
+							currentSiteId={siteId}
 							endpoint={endpoint}
 							onClose={() => setBulkAction(null)}
 							onSaved={(result) => {
 								setBulkAction(null);
 								setSelectedIds(new Set());
 								setNotice(
-									bulkAction === "move"
+									bulkAction.action === "move"
 										? `Pārvietoti instrumenti: ${result.moved}.`
-										: `Atjaunoti instrumenti: ${result.updated}.`,
+										: bulkAction.action === "writeoff"
+											? `Norakstīti instrumenti: ${result.updated}.`
+											: `Atjaunoti instrumenti: ${result.updated}.`,
 								);
 								void reload();
 							}}
@@ -1358,7 +1763,12 @@ export function SbStommeToolInventory({
 						<ToolEditor
 							tool={editor.tool}
 							projects={data.projects}
+							people={data.people ?? []}
 							endpoint={endpoint}
+							onWriteOff={(tool) => {
+								setEditor(null);
+								setBulkAction({ action: "writeoff", tools: [tool] });
+							}}
 							onClose={() => setEditor(null)}
 							onSaved={() => {
 								setEditor(null);

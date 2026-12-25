@@ -11,9 +11,12 @@ import {
 	type ToolEdit,
 	type ToolLocation,
 	type ToolProject,
+	type ToolWriteOff,
 	toolWarnings,
 } from "./model";
+import { readInventoryPeople } from "./people";
 import type { WorkbookTool } from "./workbook";
+import { canWriteOffTool, readToolWriteOffScope } from "./write-off-access";
 
 type Db = Prisma.TransactionClient;
 export type InventoryActor = {
@@ -49,24 +52,37 @@ const toolSelect = {
 	purchaseDate: true,
 	warrantyUntil: true,
 	responsiblePerson: true,
+	responsiblePersonKey: true,
 	locationKind: true,
 	locationSiteId: true,
 	locationName: true,
 	sourceSheet: true,
 	sourceRow: true,
 	revision: true,
+	writtenOffAt: true,
+	writtenOffByName: true,
+	writeOffReason: true,
 } satisfies Prisma.SbStommeToolSelect;
 
-export async function readInventory(db: Db, organizationId: string) {
-	const [projects, tools] = await Promise.all([
-		readInventoryProjects(db, organizationId),
+export async function readInventory(db: Db, actor: InventoryActor) {
+	const [projects, people, tools, writeOffScope] = await Promise.all([
+		readInventoryProjects(db, actor.organizationId),
+		readInventoryPeople(db, actor.organizationId),
 		db.sbStommeTool.findMany({
-			where: { organizationId },
+			where: { organizationId: actor.organizationId },
 			select: toolSelect,
 			orderBy: [{ name: "asc" }, { id: "asc" }],
 		}),
+		readToolWriteOffScope(db, actor.organizationId, actor.userId),
 	]);
-	return { projects, tools };
+	return {
+		projects,
+		people,
+		tools: tools.map((tool) => ({
+			...tool,
+			canWriteOff: canWriteOffTool(writeOffScope, tool),
+		})),
+	};
 }
 
 export async function previewInventory(
@@ -78,12 +94,12 @@ export async function previewInventory(
 		readInventoryProjects(db, actor.organizationId),
 		db.sbStommeTool.findMany({
 			where: { organizationId: actor.organizationId },
-			select: { sourceKey: true, serialNumber: true },
+			select: { sourceKey: true, serialNumber: true, writtenOffAt: true },
 		}),
 	]);
 	const existingKeys = new Set(existing.map(({ sourceKey }) => sourceKey));
 	const counts = serialCounts([
-		...existing,
+		...existing.filter((tool) => !tool.writtenOffAt),
 		...rows.filter(({ sourceKey }) => !existingKeys.has(sourceKey)),
 	]);
 	return rows.map(({ location, ...row }): ImportTool => {
@@ -134,6 +150,7 @@ export async function importInventory(
 			locationKind: true,
 			locationSiteId: true,
 			locationName: true,
+			responsiblePerson: true,
 		},
 	});
 	if (inserted.length) {
@@ -145,6 +162,17 @@ export async function importInventory(
 				toLocation: locationLabel(tool, projects),
 			})),
 		});
+		const assigned = inserted.filter((tool) => tool.responsiblePerson);
+		if (assigned.length) {
+			await db.sbStommeToolAssignment.createMany({
+				data: assigned.map((tool) =>
+					assignmentEvent(actor, tool.id, null, {
+						responsiblePersonKey: null,
+						responsiblePerson: tool.responsiblePerson,
+					}),
+				),
+			});
+		}
 	}
 	return { imported: inserted.length };
 }
@@ -188,20 +216,98 @@ function locationChanged(current: ToolLocation, next: ToolLocation) {
 	);
 }
 
+type AssignmentSnapshot = {
+	responsiblePersonKey: string | null;
+	responsiblePerson: string | null;
+};
+
+async function resolveAssignment(
+	db: Db,
+	actor: InventoryActor,
+	key: string | null,
+): Promise<AssignmentSnapshot> {
+	if (key === null)
+		return { responsiblePersonKey: null, responsiblePerson: null };
+	const person = (await readInventoryPeople(db, actor.organizationId)).find(
+		(candidate) => candidate.key === key,
+	);
+	if (!person)
+		throw new InventoryError(
+			400,
+			"Izvēlieties aktīvu organizācijas darbinieku vai vadītāju.",
+		);
+	return { responsiblePersonKey: person.key, responsiblePerson: person.name };
+}
+
+function assignmentChanged(
+	current: AssignmentSnapshot | null,
+	next: AssignmentSnapshot,
+) {
+	const previousKey = current?.responsiblePersonKey ?? null;
+	return (
+		previousKey !== next.responsiblePersonKey ||
+		(previousKey === null &&
+			(current?.responsiblePerson ?? null) !== next.responsiblePerson)
+	);
+}
+
+function assignmentEvent(
+	actor: InventoryActor,
+	toolId: string,
+	previous: AssignmentSnapshot | null,
+	next: AssignmentSnapshot,
+) {
+	return {
+		toolId,
+		actorId: actor.userId,
+		actorName: actor.name,
+		fromPersonKey: previous?.responsiblePersonKey ?? null,
+		fromPersonName: previous?.responsiblePerson ?? null,
+		toPersonKey: next.responsiblePersonKey,
+		toPersonName: next.responsiblePerson,
+	};
+}
+
+function batchConflict() {
+	return new InventoryError(
+		409,
+		"Instrumentu dati ir mainīti. Atjaunojiet sarakstu un atlasiet instrumentus vēlreiz.",
+	);
+}
+
+async function readSelectedActiveTools(
+	db: Db,
+	actor: InventoryActor,
+	tools: ToolBulkEdit["tools"],
+) {
+	const selection = new Map(tools.map(({ id, revision }) => [id, revision]));
+	const current = await db.sbStommeTool.findMany({
+		where: {
+			organizationId: actor.organizationId,
+			id: { in: [...selection.keys()] },
+		},
+		select: toolSelect,
+	});
+	if (current.length !== selection.size || selection.size !== tools.length)
+		throw new InventoryError(404, "Viens vai vairāki instrumenti nav atrasti.");
+	if (
+		current.some(
+			(tool) => tool.writtenOffAt || selection.get(tool.id) !== tool.revision,
+		)
+	)
+		throw batchConflict();
+	return current;
+}
+
 export async function saveInventoryTool(
 	db: Db,
 	actor: InventoryActor,
 	edit: ToolEdit,
 ) {
 	const projects = await readInventoryProjects(db, actor.organizationId);
-	const { id, revision, ...fields } = edit;
+	const { id, revision, responsiblePerson, responsiblePersonKey, ...fields } =
+		edit;
 	const location = checkedLocation(edit, projects);
-	const data = {
-		...fields,
-		...location,
-		owner: normalizedOwner(fields.owner),
-		purchaseDate: normalizeInventoryDate(fields.purchaseDate),
-	};
 	const current = id
 		? await db.sbStommeTool.findFirst({
 				where: { id, organizationId: actor.organizationId },
@@ -209,10 +315,37 @@ export async function saveInventoryTool(
 			})
 		: null;
 	if (id && !current) throw new InventoryError(404, "Instruments nav atrasts.");
+	if (current?.writtenOffAt)
+		throw new InventoryError(409, "Instruments ir norakstīts.");
+	if (
+		responsiblePersonKey === undefined &&
+		responsiblePerson !== (current?.responsiblePerson ?? null)
+	) {
+		throw new InventoryError(
+			400,
+			"Izvēlieties atbildīgo personu no organizācijas saraksta.",
+		);
+	}
+	const assignment =
+		responsiblePersonKey === undefined
+			? undefined
+			: await resolveAssignment(db, actor, responsiblePersonKey);
+	const data = {
+		...fields,
+		...location,
+		owner: normalizedOwner(fields.owner),
+		purchaseDate: normalizeInventoryDate(fields.purchaseDate),
+		...assignment,
+	};
 	let toolId: string;
 	if (current) {
 		const result = await db.sbStommeTool.updateMany({
-			where: { id: current.id, organizationId: actor.organizationId, revision },
+			where: {
+				id: current.id,
+				organizationId: actor.organizationId,
+				revision,
+				writtenOffAt: null,
+			},
 			data: { ...data, revision: { increment: 1 } },
 		});
 		if (!result.count)
@@ -239,6 +372,11 @@ export async function saveInventoryTool(
 			},
 		});
 	}
+	if (assignment && assignmentChanged(current, assignment)) {
+		await db.sbStommeToolAssignment.create({
+			data: assignmentEvent(actor, toolId, current, assignment),
+		});
+	}
 	return { id: toolId };
 }
 
@@ -255,46 +393,27 @@ export async function bulkEditInventory(
 		edit.changes.owner !== undefined
 			? normalizedOwner(edit.changes.owner)
 			: undefined;
-	const responsiblePerson = edit.changes.responsiblePerson;
-	const selection = new Map(
-		edit.tools.map(({ id, revision }) => [id, revision]),
-	);
-	const current = await db.sbStommeTool.findMany({
-		where: {
-			organizationId: actor.organizationId,
-			id: { in: [...selection.keys()] },
-		},
-		select: toolSelect,
-	});
-	if (
-		current.length !== selection.size ||
-		selection.size !== edit.tools.length
-	) {
-		throw new InventoryError(404, "Viens vai vairāki instrumenti nav atrasti.");
-	}
-	const conflict = () =>
-		new InventoryError(
-			409,
-			"Instrumentu dati ir mainīti. Atjaunojiet sarakstu un atlasiet instrumentus vēlreiz.",
-		);
-	if (current.some((tool) => selection.get(tool.id) !== tool.revision))
-		throw conflict();
+	const current = await readSelectedActiveTools(db, actor, edit.tools);
+	const assignment =
+		edit.changes.responsiblePersonKey === undefined
+			? undefined
+			: await resolveAssignment(db, actor, edit.changes.responsiblePersonKey);
 	const changed = current.filter(
 		(tool) =>
 			(location && locationChanged(tool, location)) ||
 			(owner !== undefined && tool.owner !== owner) ||
-			(responsiblePerson !== undefined &&
-				tool.responsiblePerson !== responsiblePerson),
+			(assignment && assignmentChanged(tool, assignment)),
 	);
 	if (!changed.length) return { updated: 0, moved: 0 };
 	const result = await db.sbStommeTool.updateMany({
 		where: {
 			organizationId: actor.organizationId,
+			writtenOffAt: null,
 			OR: changed.map(({ id, revision }) => ({ id, revision })),
 		},
-		data: { ...location, owner, responsiblePerson, revision: { increment: 1 } },
+		data: { ...location, owner, ...assignment, revision: { increment: 1 } },
 	});
-	if (result.count !== changed.length) throw conflict();
+	if (result.count !== changed.length) throw batchConflict();
 	const moved = location
 		? changed.filter((tool) => locationChanged(tool, location))
 		: [];
@@ -309,7 +428,52 @@ export async function bulkEditInventory(
 			})),
 		});
 	}
+	if (assignment) {
+		const assigned = changed.filter((tool) =>
+			assignmentChanged(tool, assignment),
+		);
+		if (assigned.length)
+			await db.sbStommeToolAssignment.createMany({
+				data: assigned.map((tool) =>
+					assignmentEvent(actor, tool.id, tool, assignment),
+				),
+			});
+	}
 	return { updated: changed.length, moved: moved.length };
+}
+
+export async function writeOffInventory(
+	db: Db,
+	actor: InventoryActor,
+	edit: ToolWriteOff,
+) {
+	const current = await readSelectedActiveTools(db, actor, edit.tools);
+	const scope = await readToolWriteOffScope(
+		db,
+		actor.organizationId,
+		actor.userId,
+	);
+	if (current.some((tool) => !canWriteOffTool(scope, tool)))
+		throw new InventoryError(
+			403,
+			"Nav tiesību norakstīt visus atlasītos instrumentus.",
+		);
+	const result = await db.sbStommeTool.updateMany({
+		where: {
+			organizationId: actor.organizationId,
+			writtenOffAt: null,
+			OR: current.map(({ id, revision }) => ({ id, revision })),
+		},
+		data: {
+			writtenOffAt: new Date(),
+			writtenOffByUserId: actor.userId,
+			writtenOffByName: actor.name,
+			writeOffReason: edit.reason,
+			revision: { increment: 1 },
+		},
+	});
+	if (result.count !== current.length) throw batchConflict();
+	return { updated: result.count, moved: 0 };
 }
 
 export async function readInventoryHistory(
@@ -330,8 +494,20 @@ export async function readInventoryHistory(
 					createdAt: true,
 				},
 			},
+			assignments: {
+				orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+				select: {
+					id: true,
+					actorName: true,
+					fromPersonKey: true,
+					fromPersonName: true,
+					toPersonKey: true,
+					toPersonName: true,
+					createdAt: true,
+				},
+			},
 		},
 	});
 	if (!tool) throw new InventoryError(404, "Instruments nav atrasts.");
-	return tool.movements;
+	return tool;
 }

@@ -821,10 +821,11 @@ export function SbStommeWorkAnalysis({
 		onShowEntries();
 	}
 
-	function refreshAfterChange() {
+	function refreshAfterChange(mediaChanged = false) {
 		cache.diary.invalidate(siteId);
 		cache.forma2.invalidate(siteId);
 		cache.reportPeople.invalidate(siteId);
+		if (mediaChanged) cache.gallery.invalidate(siteId);
 		reload();
 		onChanged();
 	}
@@ -936,7 +937,7 @@ export function SbStommeWorkAnalysis({
 						key={siteId}
 						siteId={siteId}
 						language={language}
-						onSaved={refreshAfterChange}
+						onSaved={() => refreshAfterChange(true)}
 					/>
 				)}
 			</div>
@@ -1091,7 +1092,7 @@ export function SbStommeWorkAnalysis({
 					canManageTeam={data.canManageTeam}
 					labelFor={labelFor}
 					onApproved={approved}
-					onSaved={refreshAfterChange}
+					onSaved={() => refreshAfterChange(true)}
 				/>
 			) : (
 				<div className="overflow-hidden rounded-lg border">

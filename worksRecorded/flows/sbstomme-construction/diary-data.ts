@@ -3,9 +3,18 @@ import type { Prisma } from "@prisma/client";
 import { normalizeDiaryPhotoUrls } from "@/flows/default-construction/lib/diary-photos";
 import {
   DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY,
+  type Forma2Document,
   normalizeDefaultConstructionForma2State,
 } from "@/flows/default-construction/lib/forma2-analytics";
-import { getForma2DiaryQuantity } from "@/flows/default-construction/lib/forma2-quantities";
+import {
+  getForma2DiaryQuantity,
+  normalizeForma2QuantityUnit,
+} from "@/flows/default-construction/lib/forma2-quantities";
+import {
+  getDefaultConstructionForma2WorkSyncManifest,
+  normalizeForma2WorkOptionKey,
+} from "@/flows/default-construction/lib/forma2-work-options-manifest";
+import { getDefaultConstructionProductivitySettings } from "@/flows/default-construction/lib/site-diary-productivity-settings";
 import type { DiaryEntry, DiarySnapshot, DiaryTask } from "./diary-analysis";
 import { readDiaryEditHistory } from "./diary-edit-history";
 import {
@@ -18,6 +27,7 @@ import {
 } from "./diary-record";
 import { sharedWorkerQuantities } from "./shared-work";
 import { workerReportEditedAt } from "./work-form-report";
+import { readSbStommeWorkPlans } from "./work-plan";
 import { workQuantityUsage } from "./work-quantity-budget";
 
 type DiaryRecordSource = {
@@ -48,6 +58,39 @@ function positive(value: unknown): number | null {
     : null;
 }
 
+function configuredNormsByPosition(
+  config: Record<string, unknown>,
+  document: Forma2Document | null,
+) {
+  const norms = new Map<string, number>();
+  const manifest = getDefaultConstructionForma2WorkSyncManifest(config);
+  if (!document || manifest?.documentId !== document.id) return norms;
+  const plans = readSbStommeWorkPlans(config);
+  if (Object.keys(plans).length === 0) return norms;
+
+  const unitsByWork = new Map(
+    getDefaultConstructionProductivitySettings(config).works.map((work) => [
+      normalizeForma2WorkOptionKey(work.work),
+      work.unit,
+    ]),
+  );
+  const positions = new Map(
+    document.positions.map((position) => [position.id, position]),
+  );
+  for (const entry of manifest.entries) {
+    const key = normalizeForma2WorkOptionKey(entry.work);
+    const norm = plans[key]?.laborNormHoursPerUnit;
+    const position = positions.get(entry.positionId);
+    if (norm == null || !position) continue;
+    const positionUnit = normalizeForma2QuantityUnit(position.unit);
+    const workUnit = normalizeForma2QuantityUnit(
+      unitsByWork.get(key) || entry.unit || "",
+    );
+    if (positionUnit && workUnit === positionUnit) norms.set(position.id, norm);
+  }
+  return norms;
+}
+
 export function buildSbStommeDiary(args: {
   projectName: string;
   siteDiaryRecordsMap: unknown;
@@ -57,7 +100,7 @@ export function buildSbStommeDiary(args: {
   const config = args.siteDiaryRecordsMap;
   const siteDiaryRecordsMap =
     config && typeof config === "object" && !Array.isArray(config)
-      ? config
+      ? (config as Record<string, unknown>)
       : {};
   const root = args.analytics as Record<string, unknown> | null;
   const state = normalizeDefaultConstructionForma2State(
@@ -65,6 +108,10 @@ export function buildSbStommeDiary(args: {
   );
   const usage =
     state.document && workQuantityUsage(args.records, state.document.id);
+  const configuredNorms = configuredNormsByPosition(
+    siteDiaryRecordsMap,
+    state.document,
+  );
   const tasks: DiaryTask[] = (state.document?.positions ?? [])
     .filter(
       (position) => position.kind === "work" && position.id && position.name,
@@ -75,7 +122,10 @@ export function buildSbStommeDiary(args: {
       name: position.name,
       unit: position.unit ?? "",
       plannedQuantity: positive(position.plannedQuantity),
-      hoursPerUnit: positive(position.laborNormHoursPerUnit),
+      hoursPerUnit:
+        positive(position.laborNormHoursPerUnit) ??
+        configuredNorms.get(position.id) ??
+        null,
       quantityBudget:
         usage?.budgetFor(
           position.id,

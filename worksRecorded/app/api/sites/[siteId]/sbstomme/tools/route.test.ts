@@ -9,7 +9,9 @@ import { GET, PATCH, POST } from "./route";
 
 const mockTx = {
 	flowAssignment: { findUnique: jest.fn() },
-	user: { findFirst: jest.fn() },
+	user: { findFirst: jest.fn(), findMany: jest.fn() },
+	workers: { findMany: jest.fn() },
+	sbStommeProjectMember: { findMany: jest.fn() },
 	site: { findMany: jest.fn() },
 	sbStommeTool: {
 		findMany: jest.fn(),
@@ -17,6 +19,7 @@ const mockTx = {
 		updateMany: jest.fn(),
 	},
 	sbStommeToolMovement: { createMany: jest.fn() },
+	sbStommeToolAssignment: { createMany: jest.fn() },
 };
 jest.mock("@/lib/utils/db", () => ({
 	prisma: {
@@ -101,7 +104,19 @@ beforeEach(() => {
 		firstName: "Testa",
 		lastName: "Vadītājs",
 	});
-	mockTx.site.findMany.mockResolvedValue([{ id: "site", name: "Objekts A" }]);
+	mockTx.site.findMany.mockImplementation(({ where }) =>
+		Promise.resolve(where.userId ? [] : [{ id: "site", name: "Objekts A" }]),
+	);
+	mockTx.user.findMany.mockResolvedValue([]);
+	mockTx.workers.findMany.mockResolvedValue([]);
+	mockTx.sbStommeProjectMember.findMany.mockResolvedValue([
+		{
+			siteId: "site",
+			role: "foreman",
+			approvedAt: new Date(),
+			approvedByUserId: "boss",
+		},
+	]);
 	mockTx.sbStommeTool.findMany.mockResolvedValue([]);
 });
 
@@ -111,6 +126,7 @@ it("exposes the organization inventory to an approved foreman", async () => {
 	expect(response.headers.get("Cache-Control")).toBe("private, no-store");
 	expect(await response.json()).toEqual({
 		projects: [{ id: "site", name: "Objekts A" }],
+		people: [],
 		tools: [],
 	});
 	expect(mockTx.sbStommeTool.findMany).toHaveBeenCalledWith(
@@ -216,7 +232,9 @@ it("runs a confirmed batch move in the authenticated organization and rejects re
 	expect(response.status).toBe(200);
 	expect(await response.json()).toEqual({ updated: 2, moved: 2 });
 	expect(mockTx.sbStommeTool.updateMany).toHaveBeenCalledWith(
-		expect.objectContaining({ where: { organizationId: "org", OR: tools } }),
+		expect.objectContaining({
+			where: { organizationId: "org", writtenOffAt: null, OR: tools },
+		}),
 	);
 	expect(mockTx.sbStommeToolMovement.createMany).toHaveBeenCalledWith(
 		expect.objectContaining({
@@ -227,6 +245,96 @@ it("runs a confirmed batch move in the authenticated organization and rejects re
 					toLocation: "Noliktava",
 				}),
 			),
+		}),
+	);
+});
+
+it("validates organization identity keys for custody changes and rejects arbitrary text", async () => {
+	const tools = bulkIds.map((id) => ({ id, revision: 1 }));
+	const request = {
+		action: "bulk",
+		tools,
+		changes: { responsiblePersonKey: "worker:employee" },
+	};
+	mockTx.sbStommeTool.findMany.mockResolvedValue(
+		tools.map((tool) => ({
+			...tool,
+			locationKind: "warehouse",
+			locationSiteId: null,
+			locationName: null,
+			responsiblePersonKey: null,
+			responsiblePerson: null,
+			writtenOffAt: null,
+		})),
+	);
+	expect(
+		(
+			await sendBulk({
+				...request,
+				changes: { responsiblePerson: "unlinked text" },
+			})
+		).status,
+	).toBe(400);
+	expect((await sendBulk(request)).status).toBe(400);
+	expect(mockTx.sbStommeTool.updateMany).not.toHaveBeenCalled();
+	mockTx.workers.findMany.mockResolvedValue([
+		{
+			id: "employee",
+			name: "Jānis",
+			surname: "Bērziņš",
+			Site: null,
+			sbStommeProjectMemberships: [],
+		},
+	]);
+	mockTx.sbStommeTool.updateMany.mockResolvedValue({ count: 2 });
+	expect((await sendBulk(request)).status).toBe(200);
+	expect(mockTx.sbStommeToolAssignment.createMany).toHaveBeenCalledWith({
+		data: tools.map(({ id }) =>
+			expect.objectContaining({
+				toolId: id,
+				toPersonKey: "worker:employee",
+				toPersonName: "Jānis Bērziņš",
+			}),
+		),
+	});
+});
+
+it("authorizes write-off against each tool's actual project and never the current navigation project", async () => {
+	const tools = bulkIds.map((id) => ({ id, revision: 1 }));
+	const request = { action: "writeoff", tools, reason: "Bojāti" };
+	mockTx.sbStommeTool.findMany.mockResolvedValue(
+		tools.map((tool, i) => ({
+			...tool,
+			locationKind: "project",
+			locationSiteId: i === 0 ? "site" : "other-site",
+			locationName: "Site",
+			writtenOffAt: null,
+		})),
+	);
+	expect((await sendBulk({ ...request, reason: " " })).status).toBe(400);
+	expect((await sendBulk(request)).status).toBe(403);
+	mockTx.sbStommeProjectMember.findMany.mockResolvedValue([
+		{
+			siteId: "site",
+			role: "project_manager",
+			approvedAt: new Date(),
+			approvedByUserId: "boss",
+		},
+	]);
+	expect((await sendBulk(request)).status).toBe(403);
+	expect(mockTx.sbStommeTool.updateMany).not.toHaveBeenCalled();
+	jest
+		.mocked(readSbStommeOwnerAccess)
+		.mockResolvedValue({ organizationId: "org" });
+	mockTx.sbStommeTool.updateMany.mockResolvedValue({ count: 2 });
+	expect((await sendBulk(request)).status).toBe(200);
+	expect(mockTx.sbStommeTool.updateMany).toHaveBeenCalledWith(
+		expect.objectContaining({
+			data: expect.objectContaining({
+				writtenOffAt: expect.any(Date),
+				writtenOffByUserId: "manager",
+				writeOffReason: "Bojāti",
+			}),
 		}),
 	);
 });

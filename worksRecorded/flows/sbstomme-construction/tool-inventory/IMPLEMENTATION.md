@@ -8,21 +8,28 @@ Ieviests tīmekļa panelī zem sadaļas **Instrumenti** blakus atskaitēm. Reģi
 - Priekšskatījumā redzamas nolasītās vērtības, avota rinda, nepilnīgie dati un atkārtotie sērijas numuri. Lietotājs izvēlas importējamās rindas un apstiprina importu.
 - Esošam objektam automātiski tiek piesaistīta precīzi un viennozīmīgi atbilstoša atrašanās vieta. Noliktava un remonts ir atsevišķas atrašanās vietas. Tukša atrašanās vieta paliek nenorādīta. Nepiesaistīts nosaukums ir saglabāts turpmākai pārbaudei.
 - Iegādes datums un garantijas termiņš tiek saglabāti kā teksts, lai varētu atšķirt pilnu datumu, mēnesi un nepilnīgu vērtību no Excel. Iegādes datumu var labot ar kalendāru. Ja Excel norādīts tikai mēnesis, kalendārs sākotnēji attēlo mēneša pirmo dienu un saglabā mēneša precizitāti līdz lietotājs norāda konkrētu dienu. Sērijas numurs tiek glabāts kā teksts. Identiskas Excel rindas vienā failā patur atsevišķus instrumentu identifikatorus. Atkārtoti importējot tās pašas rindas, esošie instrumenti netiek pārrakstīti vai dublēti. Ja jaunā failā dati par to pašu sērijas numuru atšķiras, priekšskatījumā redzams brīdinājums un lietotājs var rindu izslēgt.
-- Instrumentu var pievienot un rediģēt manuāli. Atbildīgās personas vārdu var norādīt kā tekstu. Pārvietojot instrumentu, sistēma saglabā lietotāju, iepriekšējo vietu, jauno vietu un laiku vienā datubāzes transakcijā ar instrumenta labojumu.
+- Instrumentu var pievienot un rediģēt manuāli. Excel norādītie atbildīgo personu vārdi tiek saglabāti pārbaudei un piesaistīšanai esošai personai. Pārvietojot instrumentu, sistēma saglabā lietotāju, iepriekšējo vietu, jauno vietu un laiku vienā datubāzes transakcijā ar instrumenta labojumu.
 - Sarakstā var atlasīt atsevišķus instrumentus vai visas filtrētās rindas. Atlasītos instrumentus var kopā pārvietot, mainīt īpašnieku vai atbildīgo personu, kā arī eksportēt uz Excel. Pārvietojot vairākus instrumentus, katra instrumenta pārvietojums tiek reģistrēts vienā transakcijā.
 - Darbu vadītājs ar piešķirtu SB Stomme tīmekļa piekļuvi un pilnvarots projekta/uzņēmuma vadītājs var strādāt ar organizācijas reģistru. Autorizācija tiek pārbaudīta serverī pie katra pieprasījuma.
 - Excel eksportā iekļauj aktīvās atlases instrumentus, piemēram, viena objekta Hilti Fleet instrumentus. Sarakstu un darbības saskarne sākotnēji ir latviešu valodā.
 
-Pirms ieviešanas produkcijā jāpiemēro migrācija `20261223120000_add_sbstomme_tool_inventory` un jāsaskaņo pareizais SB Stomme sākotnējā importa fails. Parauga datu imports produkcijā nav nepieciešams.
+Sākotnējā reģistra migrācija ir `20261223120000_add_sbstomme_tool_inventory`.
 
-## 2. Atbildība, norakstīšana un datu sakārtošana
+## 2. Atbildība un norakstīšana
 
-- Piesaistīt atbildīgo personu esošam organizācijas darbiniekam vai lietotājam, ļaujot saglabāt atbildības maiņu vēsturi.
-- Norakstīšanai ieviest atsevišķu darbību ar iemeslu, datumu un pilnvarotās personas identitāti. Norakstīti instrumenti paliek vēsturē. Pārbaudīt projekta vadītāja un uzņēmuma vadītāja pilnvaru apjomu attiecībā pret konkrēto instrumenta atrašanās vietu.
-- Precizēt atkārtota koriģētu Excel sarakstu importa un esošo ierakstu salīdzināšanas procesu.
-- Pēc nepieciešamības pievienot tīmekļa saskarnes angļu valodas tulkojumus.
+- Atbildīgo personu izvēlas no aktīvajiem organizācijas lietotājiem un organizācijas darbiniekiem. Objekta darbiniekiem un vadītājiem atlasē ir priekšroka. Personas identitāte ir `worker:<id>` vai `user:<id>`. Iepriekš norādītie vārdi paliek redzami līdz piesaistīšanai.
+- Atbildības maiņai glabā iepriekšējās un jaunās personas identifikatorus un vārdu, izpildītāju un datumu. Darbinieka dzēšana vai atvienošana no organizācijas saglabā vēsturi. Jauna piesaiste ir pieejama tikai aktuālajām organizācijas personām.
+- Pārvietojot vienu vai vairākus instrumentus, iepriekšējā atbildība saglabājas pēc noklusējuma. Pārvietošanas apstiprinājumā var arī norādīt jaunu atbildīgo personu vai noņemt atbildību. Atrašanās vieta un atbildība tiek mainīta vienā transakcijā.
+- Norakstīšanu apstiprina ar iemeslu. To var veikt instrumenta faktiskā objekta pilnvarots projekta vadītājs vai uzņēmuma vadītājs ar esošo SB Stomme organizācijas pārskata piekļuvi. Noliktavas, remonta un nepiesaistītas vietas instrumentus var norakstīt uzņēmuma vadītājs. Tiesības pārbauda katram instrumentam serverī.
+- Norakstītie instrumenti redzami atsevišķā sarakstā ar datumu, iemeslu, izpildītāju, atrašanās vietas un atbildības vēsturi. Aktīvā uzskaite, pārvietošana un labošana izmanto aktīvos instrumentus. Abus sarakstus var eksportēt.
 
-## 3. WhatsApp un QR identifikācija
+Šim posmam nepieciešama jaunā migrācija `20261223220000_add_sbstomme_tool_accountability`.
+
+## 3. Korektā Excel saraksta ieviešana
+
+Kad SB Stomme iesniedz korekto sākotnējo sarakstu, aizstāj identificētos 174 parauga ierakstus, saglabājot atsevišķi pievienotos īstos instrumentus. Pirms datu maiņas pārbauda parauga avota atslēgas, esošos instrumentus un iespējamos dublikātus. Precīzi vienādu avota rindu atkārtota ielāde jānodrošina arī tad, ja parauga versija ir saglabāta vēsturē. Šo pāreju sagatavo, kad ir pieejams korektais fails.
+
+## 4. WhatsApp un QR identifikācija
 
 - Pieņemt vairākus instrumentu etiķešu fotoattēlus, nolasīt sērijas numurus un meklēt atbilstības vienas organizācijas reģistrā.
 - Parādīt atrastos instrumentus, neskaidros numurus un izvēlēto galamērķi. Iespējot kļūdu labošanu un skaidru apstiprinājumu pirms pārvietošanas.

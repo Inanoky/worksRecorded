@@ -201,6 +201,94 @@ it("counts the complete SB Stomme gallery by ISO addition week and pages within 
   );
 });
 
+it("reads only the requested week's count and page when the client already has the week summaries", async () => {
+  mockPhotoContext.mockResolvedValue({
+    flowModuleKey: "sbstomme-construction",
+    photoStore: mockPhotoStore,
+  });
+  mockPhotoStore.count.mockResolvedValue(34);
+  mockPhotoStore.findMany.mockResolvedValue([
+    { ...photo, Worker: null, User: null, diaryRecord: null },
+  ]);
+  const response = await GET(
+    new Request(
+      `http://localhost/api/sites/${site.id}/photos?page=2&groupBy=week&week=2026-12-14&includeWeeks=0`,
+    ),
+    {
+      params: Promise.resolve({ siteId: site.id }),
+    },
+  );
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({
+    photos: [{ ...photo, submittedBy: null }],
+    weekCount: 34,
+    activeWeek: "2026-12-14",
+    page: 2,
+  });
+  expect(mockReadWeeks).not.toHaveBeenCalled();
+  const where = expect.objectContaining({
+    siteId: site.id,
+    OR: [{ organizationId: site.organizationId }, { organizationId: null }],
+    createdAt: {
+      gte: new Date("2026-12-13T23:00:00Z"),
+      lt: new Date("2026-12-20T23:00:00Z"),
+    },
+  });
+  expect(mockPhotoStore.count).toHaveBeenCalledWith({ where });
+  expect(mockPhotoStore.findMany).toHaveBeenCalledWith(
+    expect.objectContaining({ where, skip: 30, take: 30 }),
+  );
+});
+
+it("reports an empty requested week without loading a page or aggregating the other weeks", async () => {
+  mockPhotoContext.mockResolvedValue({
+    flowModuleKey: "sbstomme-construction",
+    photoStore: mockPhotoStore,
+  });
+  mockPhotoStore.count.mockResolvedValue(0);
+  const response = await GET(
+    new Request(
+      `http://localhost/api/sites/${site.id}/photos?groupBy=week&week=2026-12-14&includeWeeks=0`,
+    ),
+    {
+      params: Promise.resolve({ siteId: site.id }),
+    },
+  );
+  expect(await response.json()).toEqual({
+    photos: [],
+    weekCount: 0,
+    activeWeek: null,
+    page: 1,
+  });
+  expect(mockReadWeeks).not.toHaveBeenCalled();
+  expect(mockPhotoStore.findMany).not.toHaveBeenCalled();
+});
+
+it("falls back to the full overview when the requested week is not a valid Monday", async () => {
+  mockPhotoContext.mockResolvedValue({
+    flowModuleKey: "sbstomme-construction",
+    photoStore: mockPhotoStore,
+  });
+  mockReadWeeks.mockResolvedValue([
+    { start: "2026-12-14", year: 2026, week: 51, count: 1 },
+  ]);
+  mockPhotoStore.findMany.mockResolvedValue([]);
+  const response = await GET(
+    new Request(
+      `http://localhost/api/sites/${site.id}/photos?groupBy=week&week=2026-12-15&includeWeeks=0`,
+    ),
+    {
+      params: Promise.resolve({ siteId: site.id }),
+    },
+  );
+  expect(await response.json()).toMatchObject({
+    activeWeek: "2026-12-14",
+    totalCount: 1,
+  });
+  expect(mockReadWeeks).toHaveBeenCalledTimes(1);
+  expect(mockPhotoStore.count).not.toHaveBeenCalled();
+});
+
 it("selects the newest available week after a week is removed, with a bounded page", async () => {
   mockPhotoContext.mockResolvedValue({
     flowModuleKey: "sbstomme-construction",

@@ -26,6 +26,19 @@ const hourHeaders = [
 	"Atšķirība (%)",
 ];
 const hourWidths = [18, 14, 18, 24, 26, 36, 18];
+const hourNumberFormats = [
+	"0.00",
+	"0.00",
+	"0.00",
+	"0.00",
+	"0.00",
+	"+0.00;-0.00;0.00",
+	"+0.00%;-0.00%;0.00%",
+];
+const workerHeaders = ["Darbinieks", "Loma", ...hourHeaders];
+const workerWidths = [30, 18, ...hourWidths];
+const varianceExplanation =
+	"Normstundas = apstiprinātais apjoms × laika norma. Starpība = normstundas − faktiskās stundas ar normu. Pozitīva starpība ir ietaupījums, negatīva – pārtēriņš. Procentus rēķina pret normstundām.";
 
 function hours(minutes: number | null): number | null {
 	return minutes === null ? null : minutes / 60;
@@ -45,10 +58,7 @@ function hourCells(summary: Hours): Cell[] {
 
 function hourFormats(offset: number) {
 	return Object.fromEntries(
-		hourHeaders.map((_, index) => [
-			offset + index,
-			index === hourHeaders.length - 1 ? "0.00%" : "0.00",
-		]),
+		hourNumberFormats.map((format, index) => [offset + index, format]),
 	);
 }
 
@@ -209,9 +219,10 @@ function appendProjectSummary(
 			],
 			["Pozīcijas bez stundu budžeta", data.budget.unbudgetedPositions],
 			[
-				"Aprēķins",
-				"Izpildītā apjoma normstundas mīnus faktiskās stundas ar normu. Atšķirība (%) pret normstundām.",
+				"Budžeta aprēķins",
+				"Plānotais apjoms × laika norma. Kopsummā iekļautas pozīcijas ar norādītu apjomu un normu.",
 			],
+			["Aprēķins", varianceExplanation],
 		],
 		columns: ["Mēnesis", ...hourHeaders],
 		rows: [
@@ -226,6 +237,17 @@ function appendProjectSummary(
 	});
 }
 
+function workerSummaryRow(
+	person: ReportPerson,
+	facts: InternalReportFact[],
+): Cell[] {
+	return [
+		person.name,
+		person.kind === "manager" ? "Vadītājs" : "Darbinieks",
+		...hourCells(summarizeReportHours(facts)),
+	];
+}
+
 function appendWorkerSummary(
 	workbook: XLSX.WorkBook,
 	data: InternalReportData,
@@ -235,24 +257,55 @@ function appendWorkerSummary(
 	const byPerson = groupFacts(facts, (fact) => fact.personKey);
 	appendSheet(workbook, {
 		name: "Darbinieki",
+		metadata: [...metadata(data), ["Aprēķins", varianceExplanation]],
+		columns: workerHeaders,
+		rows: [
+			...people.map((person) =>
+				workerSummaryRow(person, byPerson.get(person.key) ?? []),
+			),
+			["Kopā", null, ...hourCells(summarizeReportHours(facts))],
+		],
+		widths: workerWidths,
+		formats: hourFormats(2),
+	});
+}
+
+function appendWorkerMonthlySummary(
+	workbook: XLSX.WorkBook,
+	data: InternalReportData,
+	months: string[],
+	people: ReportPerson[],
+	facts: InternalReportFact[],
+) {
+	const byMonth = groupFacts(
+		facts,
+		({ entry }) => entry.date?.slice(0, 7) ?? null,
+	);
+	const rows = months.flatMap((month) => {
+		const byPerson = groupFacts(
+			byMonth.get(month) ?? [],
+			(fact) => fact.personKey,
+		);
+		return people.map((person) => [
+			month,
+			...workerSummaryRow(person, byPerson.get(person.key) ?? []),
+		]);
+	});
+	appendSheet(workbook, {
+		name: "Darbinieki pa mēnešiem",
 		metadata: [
 			...metadata(data),
 			[
-				"Aprēķins",
-				"Pozitīva atšķirība ir ietaupījums, negatīva – pārtēriņš. Atšķirība (%) pret normstundām.",
+				"Mēneši",
+				"Sadalījums pa mēnešiem ar projekta darba ierakstiem atlasītajā periodā.",
 			],
+			["Aprēķins", varianceExplanation],
 		],
-		columns: ["Darbinieks", "Loma", ...hourHeaders],
-		rows: [
-			...people.map((person) => [
-				person.name,
-				person.kind === "manager" ? "Vadītājs" : "Darbinieks",
-				...hourCells(summarizeReportHours(byPerson.get(person.key) ?? [])),
-			]),
-			["Kopā", null, ...hourCells(summarizeReportHours(facts))],
-		],
-		widths: [30, 18, ...hourWidths],
-		formats: hourFormats(2),
+		columns: ["Mēnesis", ...workerHeaders],
+		rows,
+		widths: [14, ...workerWidths],
+		formats: hourFormats(3),
+		filter: true,
 	});
 }
 
@@ -415,7 +468,11 @@ export function buildInternalReportWorkbook(
 		for (const month of months)
 			appendTimesheet(workbook, data, month, people, facts);
 	if (sheets.has("project")) appendProjectSummary(workbook, data, months);
-	if (sheets.has("workers")) appendWorkerSummary(workbook, data, people, facts);
+	if (sheets.has("workers")) {
+		appendWorkerSummary(workbook, data, people, facts);
+		if (data.period.from.slice(0, 7) !== data.period.through.slice(0, 7))
+			appendWorkerMonthlySummary(workbook, data, months, people, facts);
+	}
 	if (sheets.has("daily")) appendDailyWorks(workbook, data, facts);
 	if (sheets.has("records")) appendRecords(workbook, data, facts);
 	return workbook;

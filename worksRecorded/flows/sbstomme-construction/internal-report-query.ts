@@ -9,12 +9,14 @@ export const internalReportSheets = [
 	{
 		id: "project",
 		name: "Projekta stundas un budžets",
-		description: "Stundu budžets un izpilde pa mēnešiem.",
+		description:
+			"Kopējais Forma 2 stundu budžets, mēneša faktiskās un normstundas, ietaupījums vai pārtēriņš.",
 	},
 	{
 		id: "workers",
 		name: "Darbinieku efektivitāte",
-		description: "Faktiskās stundas, norma un atšķirība stundās un procentos.",
+		description:
+			"Faktiskās stundas, normstundas un atšķirība (h un %) par izvēlēto periodu un pa mēnešiem.",
 	},
 	{
 		id: "daily",

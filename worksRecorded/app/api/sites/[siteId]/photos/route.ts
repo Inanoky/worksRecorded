@@ -6,6 +6,7 @@ import {
   withSbStommePhotoAuthor,
 } from "@/flows/sbstomme-construction/photo-author";
 import {
+  isSbStommePhotoWeekStart,
   readSbStommePhotoWeekGroups,
   sbStommePhotoWeekRange,
 } from "@/flows/sbstomme-construction/photo-week-groups";
@@ -103,7 +104,9 @@ export async function GET(
     };
     const query = {
       where,
-      orderBy: { Date: "desc" as const },
+      orderBy: showAuthor
+        ? [{ Date: "desc" as const }, { id: "desc" as const }]
+        : { Date: "desc" as const },
       skip,
       take: PHOTOS_PER_PAGE,
     };
@@ -117,55 +120,66 @@ export async function GET(
 
     if (showAuthor && searchParams.get("groupBy") === "week") {
       const requestedWeek = searchParams.get("week");
+      const pageOnly =
+        searchParams.get("includeWeeks") === "0" &&
+        isSbStommePhotoWeekStart(requestedWeek);
       const result = await trace.measure("weeklyGallery", () =>
         prisma.$transaction(
           async (tx) => {
-            const weeks = await readSbStommePhotoWeekGroups(
-              tx,
-              siteId,
-              site.organizationId,
-            );
-            const count = weeks.reduce((sum, week) => sum + week.count, 0);
+            const weeks = pageOnly
+              ? undefined
+              : await readSbStommePhotoWeekGroups(
+                  tx,
+                  siteId,
+                  site.organizationId,
+                );
+            const count =
+              weeks?.reduce((sum, week) => sum + week.count, 0) ?? 0;
             const active =
-              weeks.find((week) => week.start === requestedWeek) ?? weeks[0];
-            if (!active)
+              weeks?.find((week) => week.start === requestedWeek) ?? weeks?.[0];
+            const weekStart = pageOnly ? requestedWeek : active?.start;
+            if (!weekStart)
               return {
                 photos: [],
                 totalCount: 0,
-                weeks,
+                weeks: weeks ?? [],
                 activeWeek: null,
                 page: 1,
               };
+            const weekWhere = {
+              ...where,
+              createdAt: sbStommePhotoWeekRange(weekStart),
+            };
+            const weekCount = pageOnly
+              ? await tx.photos.count({ where: weekWhere })
+              : (active?.count ?? 0);
+            if (!weekCount)
+              return { photos: [], weekCount: 0, activeWeek: null, page: 1 };
             const groupPage = Math.min(
               page,
-              Math.ceil(active.count / PHOTOS_PER_PAGE),
+              Math.ceil(weekCount / PHOTOS_PER_PAGE),
             );
             const records = await tx.photos.findMany({
-              where: {
-                ...where,
-                createdAt: sbStommePhotoWeekRange(active.start),
-              },
+              where: weekWhere,
               orderBy: [{ createdAt: "desc" }, { id: "desc" }],
               skip: (groupPage - 1) * PHOTOS_PER_PAGE,
               take: PHOTOS_PER_PAGE,
               select: { ...select, ...sbStommePhotoAuthorSelect },
             });
-            return {
-              photos: records.map((photo) =>
-                withSbStommePhotoAuthor(photo, site),
-              ),
-              totalCount: count,
-              weeks,
-              activeWeek: active.start,
-              page: groupPage,
-            };
+            const photos = records.map((photo) =>
+              withSbStommePhotoAuthor(photo, site),
+            );
+            const result = { photos, activeWeek: weekStart, page: groupPage };
+            return pageOnly
+              ? { ...result, weekCount }
+              : { ...result, totalCount: count, weeks };
           },
           { isolationLevel: "RepeatableRead" },
         ),
       );
       page = result.page;
       returnedCount = result.photos.length;
-      totalCount = result.totalCount;
+      totalCount = result.totalCount ?? result.weekCount ?? 0;
       trace.end({
         status: 200,
         extra: {
@@ -174,7 +188,7 @@ export async function GET(
           pageSize: PHOTOS_PER_PAGE,
           returnedCount,
           totalCount,
-          weeks: result.weeks.length,
+          weeks: result.weeks?.length,
         },
       });
       return NextResponse.json(result);

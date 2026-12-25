@@ -11,10 +11,13 @@ import {
 import type { getDefaultConstructionForma2Results } from "@/flows/default-construction/backend/forma2-analytics-actions";
 import { FORMA2_CHANGED } from "@/flows/default-construction/frontend/forma2-client-refresh";
 import { DIARY_RECORD_UPDATED } from "@/flows/default-construction/lib/diary-record-updated-event";
+import type { GalleryPage } from "@/lib/photos/gallery-page";
+import { DIARY_PHOTO_DELETED } from "@/lib/photos/photo-deleted-event";
 import type { getSbStommeDiary } from "@/server/actions/sbstomme-diary";
 import type { getSbStommeInspectionPage } from "@/server/actions/sbstomme-inspections";
 import type { ReportPerson } from "./internal-report-query";
 import type { ManagerRole } from "./permissions";
+import type { PhotoWeekGroup } from "./photo-week-groups";
 import type { WorkDiaryAnalysisSnapshot } from "./work-diary-analysis";
 
 const freshFor = 30_000;
@@ -46,11 +49,43 @@ function createProjectCache<T>(limit = projectLimit) {
     const entry = entries.get(entryKey(siteId, viewKey));
     return entry?.role === role ? entry : undefined;
   };
+  const isFresh = (entry: Entry) =>
+    !entry.stale && Date.now() - entry.savedAt < freshFor;
+  const touch = (key: string, entry: Entry) => {
+    entries.delete(key);
+    entries.set(key, entry);
+    if (entries.size > limit) {
+      const oldest = entries.keys().next().value;
+      if (oldest !== undefined) entries.delete(oldest);
+    }
+  };
 
   return {
     read(siteId: string, role?: ManagerRole, viewKey?: string) {
       const entry = find(siteId, role, viewKey);
       if (entry && Date.now() - entry.savedAt < retainFor) return entry.value;
+    },
+    readFresh(siteId: string, role?: ManagerRole, viewKey?: string) {
+      const entry = find(siteId, role, viewKey);
+      if (entry && isFresh(entry)) return entry.value;
+    },
+    store(
+      siteId: string,
+      role: ManagerRole | undefined,
+      value: T,
+      viewKey?: string,
+      preserveFresh = false,
+    ) {
+      const previous = find(siteId, role, viewKey);
+      if (preserveFresh && previous && (previous.request || isFresh(previous)))
+        return;
+      touch(entryKey(siteId, viewKey), {
+        siteId,
+        role,
+        value,
+        savedAt: Date.now(),
+        stale: false,
+      });
     },
     load(
       siteId: string,
@@ -66,16 +101,10 @@ function createProjectCache<T>(limit = projectLimit) {
         savedAt: 0,
         stale: true,
       };
-      entries.delete(key);
-      entries.set(key, entry);
-      if (entries.size > limit) {
-        const oldest = entries.keys().next().value;
-        if (oldest !== undefined) entries.delete(oldest);
-      }
+      touch(key, entry);
 
       if (entry.request) return entry.request;
-      if (!force && !entry.stale && Date.now() - entry.savedAt < freshFor)
-        return Promise.resolve(entry.value);
+      if (!force && isFresh(entry)) return Promise.resolve(entry.value);
 
       const publish = () =>
         entries.get(key) === entry && entry.request === request;
@@ -115,6 +144,12 @@ function createProjectCache<T>(limit = projectLimit) {
       }
       for (const listener of invalidation) listener(siteId);
     },
+    clear(siteId: string, notify = true) {
+      for (const [key, entry] of entries) {
+        if (entry.siteId === siteId) entries.delete(key);
+      }
+      if (notify) for (const listener of invalidation) listener(siteId);
+    },
     patch(
       siteId: string,
       role: ManagerRole | undefined,
@@ -130,12 +165,28 @@ function createProjectCache<T>(limit = projectLimit) {
   };
 }
 
+function createGalleryCache() {
+  const pages = createProjectCache<GalleryPage>(projectLimit * 8);
+  const summaries = createProjectCache<PhotoWeekGroup[]>();
+  return {
+    pages,
+    summaries,
+    invalidate(siteId: string, notify = true) {
+      summaries.clear(siteId, false);
+      pages.clear(siteId, notify);
+    },
+  };
+}
+
+export type SbStommeGalleryCache = ReturnType<typeof createGalleryCache>;
+
 function createProjectCaches() {
   return {
     diary: createProjectCache<Awaited<ReturnType<typeof getSbStommeDiary>>>(),
     workAnalysis: createProjectCache<WorkDiaryAnalysisSnapshot>(),
     forma2: createProjectCache<SbStommeForma2Payload>(),
     reportPeople: createProjectCache<ReportPerson[]>(),
+    gallery: createGalleryCache(),
     inspections: createProjectCache<
       Awaited<ReturnType<typeof getSbStommeInspectionPage>>
     >(projectLimit * 5),
@@ -159,14 +210,22 @@ export function SbStommeProjectCacheProvider({
       cache.diary.invalidate(siteId);
       cache.workAnalysis.invalidate(siteId);
       cache.forma2.invalidate(siteId);
-      if (event.type === DIARY_RECORD_UPDATED)
+      if (event.type === DIARY_RECORD_UPDATED) {
         cache.reportPeople.invalidate(siteId);
+        cache.gallery.invalidate(siteId);
+      }
+    };
+    const photoDeleted = (event: Event) => {
+      const siteId = (event as CustomEvent<{ siteId?: string }>).detail?.siteId;
+      if (siteId) cache.gallery.invalidate(siteId);
     };
     window.addEventListener(FORMA2_CHANGED, changed);
     window.addEventListener(DIARY_RECORD_UPDATED, changed);
+    window.addEventListener(DIARY_PHOTO_DELETED, photoDeleted);
     return () => {
       window.removeEventListener(FORMA2_CHANGED, changed);
       window.removeEventListener(DIARY_RECORD_UPDATED, changed);
+      window.removeEventListener(DIARY_PHOTO_DELETED, photoDeleted);
     };
   }, [cache]);
   return (

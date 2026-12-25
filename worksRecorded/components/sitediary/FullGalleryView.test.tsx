@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import * as React from "react";
 import FullPhotoGallery from "@/components/sitediary/FullGalleryView";
+import { SbStommeProjectCacheProvider } from "@/flows/sbstomme-construction/SbStommeProjectCache";
 
 const mockDeletePhotoById = jest.fn();
 
@@ -70,6 +71,143 @@ function mockFetchResponse(photos = pageOnePhotos, totalCount = photos.length) {
 }
 
 describe("FullPhotoGallery", () => {
+	it("shows SB Stomme thumbnails independently without downloading the originals first", async () => {
+		const preload = jest.spyOn(window, "Image");
+		const page = [
+			...pageOnePhotos,
+			...Array.from({ length: 27 }, (_, index) => ({
+				...pageOnePhotos[0],
+				id: `additional-${index}`,
+				fileUrl: `https://ut.test.ufs.sh/f/additional-${index}.jpg`,
+				Comment: `Additional photo ${index}`,
+			})),
+		];
+		jest
+			.mocked(global.fetch)
+			.mockResolvedValueOnce(mockFetchResponse(page, 12_000));
+		render(
+			<FullPhotoGallery siteId="myorg-project" allowWeekGrouping preloadAll />,
+		);
+		const first = await screen.findByAltText("First photo");
+		const second = screen.getByAltText("Second photo");
+		expect(preload).not.toHaveBeenCalled();
+		expect(global.fetch).toHaveBeenCalledTimes(1);
+		expect(
+			screen.getByText("Project Photo Gallery (12000 Total Photos)"),
+		).toBeVisible();
+		expect(first).toHaveAttribute("loading", "lazy");
+		expect(
+			screen.queryByTestId("full-gallery-skeleton"),
+		).not.toBeInTheDocument();
+		expect(
+			screen.getAllByTestId("full-gallery-thumbnail-skeleton"),
+		).toHaveLength(30);
+		fireEvent.load(first);
+		expect(first).not.toHaveClass("opacity-0");
+		expect(second).toHaveClass("opacity-0");
+		expect(
+			screen.getAllByTestId("full-gallery-thumbnail-skeleton"),
+		).toHaveLength(29);
+		fireEvent.click(first);
+		const viewer = within(screen.getByRole("dialog", { name: "Photo viewer" }));
+		fireEvent.load(viewer.getByAltText("First photo"));
+		expect(preload).not.toHaveBeenCalled();
+	});
+
+	it("reuses fresh page metadata after unmount and shows cached photos during one stale revalidation", async () => {
+		const at = new Date("2026-12-23T09:00:00Z").getTime();
+		const clock = jest.spyOn(Date, "now").mockReturnValue(at);
+		const view = (open: boolean, identity = "manager") => (
+			<SbStommeProjectCacheProvider key={identity}>
+				{open && <FullPhotoGallery siteId="myorg-project" allowWeekGrouping />}
+			</SbStommeProjectCacheProvider>
+		);
+		const app = render(view(true));
+		await screen.findByAltText("First photo");
+		app.rerender(view(false));
+		app.rerender(view(true));
+		expect(screen.getByAltText("First photo")).toBeVisible();
+		expect(global.fetch).toHaveBeenCalledTimes(1);
+		app.rerender(view(false));
+		clock.mockReturnValue(at + 31_000);
+		let release!: (response: Response) => void;
+		jest.mocked(global.fetch).mockReturnValueOnce(
+			new Promise((resolve) => {
+				release = resolve;
+			}),
+		);
+		app.rerender(view(true));
+		expect(screen.getByAltText("First photo")).toBeVisible();
+		await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2));
+		act(() => window.dispatchEvent(new Event("focus")));
+		expect(global.fetch).toHaveBeenCalledTimes(2);
+		await act(async () =>
+			release(
+				mockFetchResponse([
+					{ ...pageOnePhotos[0], Comment: "New gallery photo" },
+				]),
+			),
+		);
+		expect(await screen.findByAltText("New gallery photo")).toBeVisible();
+		app.rerender(view(true, "other-user"));
+		expect(screen.queryByAltText("New gallery photo")).not.toBeInTheDocument();
+		await screen.findByAltText("First photo");
+		expect(global.fetch).toHaveBeenCalledTimes(3);
+	});
+
+	it("reuses an in-flight metadata request when the gallery is reopened before it completes", async () => {
+		let release!: (response: Response) => void;
+		jest.mocked(global.fetch).mockReturnValueOnce(
+			new Promise((resolve) => {
+				release = resolve;
+			}),
+		);
+		const view = (open: boolean) => (
+			<SbStommeProjectCacheProvider>
+				{open && (
+					<FullPhotoGallery siteId="in-flight-project" allowWeekGrouping />
+				)}
+			</SbStommeProjectCacheProvider>
+		);
+		const app = render(view(true));
+		await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+		app.rerender(view(false));
+		app.rerender(view(true));
+		await act(async () => release(mockFetchResponse()));
+		expect(await screen.findByAltText("First photo")).toBeVisible();
+		expect(global.fetch).toHaveBeenCalledTimes(1);
+	});
+
+	it("clears cached gallery pages after project access is denied", async () => {
+		const at = new Date("2026-12-23T09:00:00Z").getTime();
+		const clock = jest.spyOn(Date, "now").mockReturnValue(at);
+		jest.spyOn(console, "error").mockImplementation(() => {});
+		const view = (open: boolean) => (
+			<SbStommeProjectCacheProvider>
+				{open && (
+					<FullPhotoGallery siteId="restricted-project" allowWeekGrouping />
+				)}
+			</SbStommeProjectCacheProvider>
+		);
+		const app = render(view(true));
+		await screen.findByAltText("First photo");
+		app.rerender(view(false));
+		clock.mockReturnValue(at + 31_000);
+		jest
+			.mocked(global.fetch)
+			.mockResolvedValueOnce({ ok: false, status: 404 } as Response);
+		app.rerender(view(true));
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Error loading photos",
+		);
+		expect(screen.queryByAltText("First photo")).not.toBeInTheDocument();
+		app.rerender(view(false));
+		app.rerender(view(true));
+		expect(screen.queryByAltText("First photo")).not.toBeInTheDocument();
+		await screen.findByAltText("First photo");
+		expect(global.fetch).toHaveBeenCalledTimes(3);
+	});
+
 	it("groups photos by addition week with project-wide counts and pagination inside the selected week", async () => {
 		const weeks = [
 			{ start: "2026-12-14", year: 2026, week: 51, count: 34 },
@@ -81,22 +219,26 @@ describe("FullPhotoGallery", () => {
 				return mockFetchResponse();
 			const activeWeek = url.searchParams.get("week") ?? weeks[0].start;
 			const page = Number(url.searchParams.get("page"));
-			const week = weeks.find((item) => item.start === activeWeek)!;
+			const week = weeks.find((item) => item.start === activeWeek);
+			if (!week) throw new Error("Unexpected gallery week");
+			const photos = [
+				{
+					...pageOnePhotos[0],
+					id: `${activeWeek}-${page}`,
+					Comment: `Week ${week.week}, page ${page}`,
+				},
+			];
 			return {
 				ok: true,
-				json: async () => ({
-					photos: [
-						{
-							...pageOnePhotos[0],
-							id: `${activeWeek}-${page}`,
-							Comment: `Week ${week.week}, page ${page}`,
-						},
-					],
-					totalCount: 42,
-					weeks,
-					activeWeek,
-					page,
-				}),
+				json: async () =>
+					url.searchParams.get("includeWeeks") === "0"
+						? {
+								photos,
+								weekCount: week.week === 50 ? 9 : week.count,
+								activeWeek,
+								page,
+							}
+						: { photos, totalCount: 42, weeks, activeWeek, page },
 			} as Response;
 		});
 		render(
@@ -135,15 +277,28 @@ describe("FullPhotoGallery", () => {
 			screen.getByRole("button", { name: /2026. gada 50. nedēļa/ }),
 		).toHaveAttribute("aria-expanded", "true");
 		expect(screen.queryByAltText("Week 51, page 2")).not.toBeInTheDocument();
+		expect(screen.getByText("9 foto")).toBeVisible();
+		expect(
+			screen.getByText("Project Photo Gallery (43 Total Photos)"),
+		).toBeVisible();
 		expect(global.fetch).toHaveBeenLastCalledWith(
-			"/api/sites/myorg-project/photos?page=1&groupBy=week&week=2026-12-07",
+			"/api/sites/myorg-project/photos?page=1&groupBy=week&week=2026-12-07&includeWeeks=0",
 			expect.objectContaining({ signal: expect.any(AbortSignal) }),
 		);
+		const loadedRequests = jest.mocked(global.fetch).mock.calls.length;
+		fireEvent.click(week51);
+		expect(await screen.findByAltText("Week 51, page 1")).toBeVisible();
+		expect(screen.getByText("9 foto")).toBeVisible();
+		expect(global.fetch).toHaveBeenCalledTimes(loadedRequests);
 		fireEvent.click(screen.getByRole("button", { name: "Grupēt pa nedēļām" }));
-		expect(await screen.findByAltText("First photo")).toBeVisible();
+		expect(screen.getByAltText("First photo")).toBeVisible();
+		expect(global.fetch).toHaveBeenCalledTimes(loadedRequests);
 		expect(
 			screen.queryByRole("button", { name: /2026. gada 50. nedēļa/ }),
 		).not.toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "Grupēt pa nedēļām" }));
+		expect(screen.getByAltText("Week 51, page 1")).toBeVisible();
+		expect(global.fetch).toHaveBeenCalledTimes(loadedRequests);
 	});
 
 	it("refreshes the week counts and opens the remaining week after deleting the last photo in a group", async () => {
@@ -158,7 +313,9 @@ describe("FullPhotoGallery", () => {
 		global.fetch = jest.fn(async (input: RequestInfo | URL) => {
 			const url = new URL(String(input), "http://localhost");
 			if (url.searchParams.get("groupBy") !== "week")
-				return mockFetchResponse();
+				return mockFetchResponse(
+					removed ? pageOnePhotos.slice(1) : pageOnePhotos,
+				);
 			return {
 				ok: true,
 				json: async () => ({
@@ -193,6 +350,66 @@ describe("FullPhotoGallery", () => {
 			"true",
 		);
 		expect(screen.getByText("2 foto")).toBeVisible();
+		fireEvent.click(screen.getByRole("button", { name: "Grupēt pa nedēļām" }));
+		expect(await screen.findByAltText("Second photo")).toBeVisible();
+		expect(screen.queryByAltText("First photo")).not.toBeInTheDocument();
+		expect(global.fetch).toHaveBeenCalledTimes(4);
+	});
+
+	it("refreshes the overview if a cached week has become empty on the server", async () => {
+		const newest = { start: "2026-12-14", year: 2026, week: 51, count: 1 };
+		const removedWeek = { start: "2026-12-07", year: 2026, week: 50, count: 2 };
+		let weekRemoved = false;
+		global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+			const url = new URL(String(input), "http://localhost");
+			if (url.searchParams.get("groupBy") !== "week")
+				return mockFetchResponse();
+			if (url.searchParams.get("includeWeeks") === "0") {
+				weekRemoved = true;
+				return {
+					ok: true,
+					json: async () => ({
+						photos: [],
+						weekCount: 0,
+						activeWeek: null,
+						page: 1,
+					}),
+				} as Response;
+			}
+			return {
+				ok: true,
+				json: async () => ({
+					photos: [pageOnePhotos[0]],
+					totalCount: weekRemoved ? 1 : 3,
+					weeks: weekRemoved ? [newest] : [newest, removedWeek],
+					activeWeek: newest.start,
+					page: 1,
+				}),
+			} as Response;
+		});
+		render(
+			<FullPhotoGallery
+				siteId="removed-week"
+				organizationLanguage="lv"
+				allowWeekGrouping
+			/>,
+		);
+		await screen.findByAltText("First photo");
+		fireEvent.click(screen.getByRole("button", { name: "Grupēt pa nedēļām" }));
+		fireEvent.click(await screen.findByRole("button", { name: /50. nedēļa/ }));
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("button", { name: /50. nedēļa/ }),
+			).not.toBeInTheDocument(),
+		);
+		expect(screen.getByRole("button", { name: /51. nedēļa/ })).toHaveAttribute(
+			"aria-expanded",
+			"true",
+		);
+		expect(
+			screen.getByText("Project Photo Gallery (1 Total Photos)"),
+		).toBeVisible();
+		expect(global.fetch).toHaveBeenCalledTimes(4);
 	});
 
 	it("shows the SB Stomme submitter on each thumbnail and in the photo viewer", async () => {

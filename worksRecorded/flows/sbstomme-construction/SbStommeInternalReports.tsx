@@ -414,6 +414,14 @@ export function SbStommeInternalReports({
 							Tabelē un efektivitātē summē apstiprinātās stundas. Stundas, kas
 							gaida apstiprinājumu, un stundas bez normas parādās atsevišķi.
 						</p>
+						{(sheets.includes("project") || sheets.includes("workers")) && (
+							<p className="text-xs text-muted-foreground">
+								Normstundas = apstiprinātais apjoms × Forma 2 laika norma.
+								Trūkstošu normu attiecīgajam darbam var norādīt sadaļā
+								Lokācijas/Darbi. Pozitīva starpība ir ietaupījums, negatīva –
+								pārtēriņš.
+							</p>
+						)}
 					</fieldset>
 				</div>
 				{error && (

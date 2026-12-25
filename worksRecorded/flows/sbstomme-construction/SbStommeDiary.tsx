@@ -299,6 +299,7 @@ function DiaryPage({
             setEditing(undefined);
             cache.forma2.invalidate(siteId);
             cache.reportPeople.invalidate(siteId);
+            cache.gallery.invalidate(siteId);
             reload();
           }}
         />

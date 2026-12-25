@@ -814,6 +814,11 @@ export default function SiteDiaryCalendar({
   const [viewMode, setViewMode] = React.useState<
     "calendar" | "list" | "gallery" | "entries" | "analysis"
   >("list");
+  const [visitedGallerySite, setVisitedGallerySite] = React.useState<string | null>(null);
+  const retainGallery = sbStommeReview && !!siteId && visitedGallerySite === siteId;
+  React.useEffect(() => {
+    if (sbStommeReview && siteId && viewMode === "gallery") setVisitedGallerySite(siteId);
+  }, [sbStommeReview, siteId, viewMode]);
   const [workAnalysisView, setWorkAnalysisView] = React.useState<"entries" | "analysis" | null>(null);
   const workAnalysisActive = sbStommeReview && (viewMode === "entries" || viewMode === "analysis");
   React.useEffect(() => {
@@ -2102,6 +2107,7 @@ export default function SiteDiaryCalendar({
             sbStommeCache.diary.invalidate(siteId);
             sbStommeCache.forma2.invalidate(siteId);
             sbStommeCache.workAnalysis.invalidate(siteId);
+            sbStommeCache.gallery.invalidate(siteId);
             setFilterOptionsRevision((revision) => revision + 1);
             void refreshRowsWithBisSync({ skipSync: true }).catch(() => {
               toast.error(language === "lv"
@@ -3810,6 +3816,7 @@ export default function SiteDiaryCalendar({
         { flowId: siteDiaryFlowId },
       );
       if (!siteId) return;
+      if (sbStommeReview) sbStommeCache.gallery.invalidate(siteId);
       await refreshRowsWithBisSync({ invalidateCache: isZtcSite });
       reloadFilledDays();
       toast.success(toastMessages.recordCopiedLocally);
@@ -3838,6 +3845,7 @@ export default function SiteDiaryCalendar({
         siteId,
         flowId: siteDiaryFlowId,
       });
+      if (sbStommeReview && siteId) sbStommeCache.gallery.invalidate(siteId);
       if (fimaRecordId === row.id) {
         setFimaRecordId(null);
         setFimaSelectedRow(null);
@@ -3899,6 +3907,7 @@ export default function SiteDiaryCalendar({
     try {
       setRecordsRefreshLoading(true);
       setError(null);
+      if (sbStommeReview) sbStommeCache.gallery.invalidate(siteId);
       if (onRefreshCachedProject) await onRefreshCachedProject();
       else await refreshRowsWithBisSync({ skipSync: true });
       if (sbStommeReview) setFilterOptionsRevision((revision) => revision + 1);
@@ -4601,6 +4610,7 @@ export default function SiteDiaryCalendar({
                       sbStommeCache.forma2.invalidate(siteId);
                       sbStommeCache.workAnalysis.invalidate(siteId);
                       sbStommeCache.reportPeople.invalidate(siteId);
+                      sbStommeCache.gallery.invalidate(siteId);
                       setFilterOptionsRevision((revision) => revision + 1);
                       void refreshRowsWithBisSync({ skipSync: true }).catch(() => {
                         toast.error(language === "lv"
@@ -7616,9 +7626,23 @@ export default function SiteDiaryCalendar({
           </TabsContent>
 
           {/* GALLERY VIEW */}
-          <TabsContent value="gallery" className="mt-0">
+          <TabsContent
+            value="gallery"
+            forceMount={retainGallery ? true : undefined}
+            hidden={viewMode !== "gallery"}
+            className="mt-0 data-[state=inactive]:hidden"
+          >
             <React.Suspense fallback={<Skeleton className="h-64 w-full" />}>
-              <FullPhotoGallery siteId={siteId ?? ""} preloadAll={!isZtcFlow && !constructionClientDiary} allowWeekGrouping={sbStommeReview} organizationLanguage={organizationLanguage} onMediaChanged={async () => { await refreshRowsWithBisSync({ skipSync: true }); }} />
+              <FullPhotoGallery
+                siteId={siteId ?? ""}
+                preloadAll={!sbStommeReview && !isZtcFlow && !constructionClientDiary}
+                allowWeekGrouping={sbStommeReview}
+                active={active && viewMode === "gallery"}
+                galleryCache={sbStommeReview ? sbStommeCache.gallery : undefined}
+                galleryRole={sbStommeRole}
+                organizationLanguage={organizationLanguage}
+                onMediaChanged={async () => { await refreshRowsWithBisSync({ skipSync: true }); }}
+              />
             </React.Suspense>
           </TabsContent>
         </Tabs>
@@ -7643,7 +7667,9 @@ export default function SiteDiaryCalendar({
               initialRates={isZtcSite ? ztc.defaultRates : null}
               focusedRecordId={dialogRecordId}
               initialTab={dialogInitialTab}
+              onMediaChanged={sbStommeReview && siteId ? () => sbStommeCache.gallery.invalidate(siteId) : undefined}
               onSaved={async (changes?: DiaryEditChanges) => {
+                if (sbStommeReview && siteId) sbStommeCache.gallery.invalidate(siteId);
                 if (isZtcSite) ztcWorkspace.resource?.invalidate();
                 if (batchEditing && changes) {
                   ++diaryRowsRequestRef.current;
@@ -8500,6 +8526,7 @@ export default function SiteDiaryCalendar({
               className="h-[70vh]"
               organizationLanguage={organizationLanguage}
               onMediaChanged={async () => {
+                if (sbStommeReview && siteId) sbStommeCache.gallery.invalidate(siteId);
                 await refreshRowsWithBisSync({ skipSync: true });
               }}
             />

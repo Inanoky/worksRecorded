@@ -87,6 +87,7 @@ function workerRow(
 
 function dataset(
 	period: ReportDateRange = reportDateRange(monthRequest.period),
+	siteDiaryRecordsMap: unknown = {},
 ) {
 	return buildInternalReportData({
 		projectName: "Barkaby",
@@ -96,7 +97,7 @@ function dataset(
 				allocations: [],
 			},
 		},
-		siteDiaryRecordsMap: {},
+		siteDiaryRecordsMap,
 		people: [{ key: "worker:idle", name: "Bez ierakstiem", kind: "worker" }],
 		period,
 		records: [
@@ -222,6 +223,78 @@ it("keeps missing norms blank and does not treat unmeasured hours as savings or 
 	});
 });
 
+function configuredNorms(documentId = "estimate", extraUnit = "gab") {
+	return {
+		Works: {
+			DropDownOptions: {
+				"1 Sienu montāža": "1 Sienu montāža",
+				"3 Papildu darbi": "3 Papildu darbi",
+			},
+		},
+		otherSettings: {
+			defaultConstructionForma2WorkSync: {
+				version: 1,
+				documentId,
+				entries: [
+					{ positionId: "walls", work: "1 Sienu montāža", unit: "m2" },
+					{ positionId: "extra", work: "3 Papildu darbi", unit: "gab" },
+				],
+			},
+			defaultConstructionProductivity: {
+				version: 4,
+				works: [
+					{ work: "1 Sienu montāža", unit: "m²", laborNormHoursPerUnit: 7 },
+					{
+						work: "3 Papildu darbi",
+						unit: extraUnit,
+						laborNormHoursPerUnit: 9,
+					},
+				],
+			},
+			sbStommeWorkPlans: {
+				"1 sienu montāža": { laborNormHoursPerUnit: 4, hourlyCost: null },
+				"3 papildu darbi": { laborNormHoursPerUnit: 3, hourlyCost: null },
+			},
+		},
+	};
+}
+
+it("uses an explicitly configured SB Stomme time norm for the matching Forma 2 position when the estimate has no norm", () => {
+	const data = dataset(undefined, configuredNorms());
+	expect(data.budget).toEqual({
+		plannedMinutes: 225 * 60,
+		unbudgetedPositions: 0,
+	});
+	expect(data.facts.find(({ entry }) => entry.id === "r1")?.normMinutes).toBe(
+		12 * 60,
+	);
+	expect(data.facts.find(({ entry }) => entry.id === "r5")?.normMinutes).toBe(
+		3 * 60,
+	);
+	expect(summarizeReportHours(data.facts)).toMatchObject({
+		approvedMinutes: 16 * 60,
+		comparableMinutes: 16 * 60,
+		normMinutes: 25 * 60,
+		unmeasuredMinutes: 0,
+		varianceMinutes: 9 * 60,
+		varianceRatio: 9 / 25,
+	});
+});
+
+it.each([
+	["wrong document", configuredNorms("replaced-estimate")],
+	["incompatible unit", configuredNorms("estimate", "m2")],
+])("does not borrow a planning norm from %s", (_reason, config) => {
+	const data = dataset(undefined, config);
+	expect(data.budget).toEqual({
+		plannedMinutes: 210 * 60,
+		unbudgetedPositions: 1,
+	});
+	expect(
+		data.facts.find(({ entry }) => entry.id === "r5")?.normMinutes,
+	).toBeNull();
+});
+
 it("creates the chosen Excel sheets, with all days of the month, individual hours and full-project totals", () => {
 	const data = dataset();
 	const workbook = buildInternalReportWorkbook(data, {
@@ -307,6 +380,130 @@ it("creates a separate timesheet for each reported month within a selected date 
 	expect(header).toContain("30");
 	expect(header).not.toContain("31");
 	expect(reportRow(november, "Anna Testa")[header.indexOf("30")]).toBe(8);
+});
+
+it("exports the full project budget, monthly project variance, and employee totals and monthly variance in one date-range workbook", () => {
+	const request: InternalReportRequest = {
+		period: { type: "range", from: "2026-11-30", through: "2026-12-31" },
+		sheets: ["project", "workers"],
+		people: ["worker:a"],
+	};
+	const workbook = buildInternalReportWorkbook(
+		dataset(reportDateRange(request.period)),
+		request,
+	);
+	const parsed = XLSX.read(
+		XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }),
+		{
+			type: "buffer",
+			cellNF: true,
+		},
+	);
+	const project = XLSX.utils.sheet_to_json<unknown[]>(parsed.Sheets.Projekts, {
+		header: 1,
+		defval: null,
+	});
+	expect(reportRow(project, "Forma 2 kopējais stundu budžets (h)")[1]).toBe(
+		210,
+	);
+	const projectHeader = reportRow(project, "Mēnesis");
+	const december = reportRow(project, "2026-12");
+	expect(december.slice(1)).toEqual([16, 1.5, 22, 14, 2, 8, 8 / 22]);
+	expect(reportRow(project, "2026-11").slice(1)).toEqual([8, 0, 8, 8, 0, 0, 0]);
+	expect(reportRow(project, "Kopā").slice(1)).toEqual([
+		24,
+		1.5,
+		30,
+		22,
+		2,
+		8,
+		8 / 30,
+	]);
+	expect(projectHeader).toContain("Atšķirība (%)");
+
+	const employees = XLSX.utils.sheet_to_json<unknown[]>(
+		parsed.Sheets.Darbinieki,
+		{
+			header: 1,
+			defval: null,
+		},
+	);
+	expect(reportRow(employees, "Anna Testa").slice(2)).toEqual([
+		19,
+		0,
+		22,
+		17,
+		2,
+		5,
+		5 / 22,
+	]);
+	expect(employees.some((row) => row[0] === "Jānis Testa")).toBe(false);
+
+	expect(parsed.SheetNames).toEqual([
+		"Projekts",
+		"Darbinieki",
+		"Darbinieki pa mēnešiem",
+	]);
+	const monthly = XLSX.utils.sheet_to_json<unknown[]>(
+		parsed.Sheets["Darbinieki pa mēnešiem"],
+		{
+			header: 1,
+			defval: null,
+		},
+	);
+	expect(reportRow(monthly, "Mēnesis").slice(0, 3)).toEqual([
+		"Mēnesis",
+		"Darbinieks",
+		"Loma",
+	]);
+	expect(reportRow(monthly, "2026-11")).toEqual([
+		"2026-11",
+		"Anna Testa",
+		"Darbinieks",
+		8,
+		0,
+		8,
+		8,
+		0,
+		0,
+		0,
+	]);
+	expect(reportRow(monthly, "2026-12")).toEqual([
+		"2026-12",
+		"Anna Testa",
+		"Darbinieks",
+		11,
+		0,
+		14,
+		9,
+		2,
+		5,
+		5 / 14,
+	]);
+	expect(monthly.some((row) => row[1] === "Jānis Testa")).toBe(false);
+});
+
+it("reports a negative hour and percentage variance for one worker on any selected day", () => {
+	const request: InternalReportRequest = {
+		period: { type: "range", from: "2026-12-16", through: "2026-12-16" },
+		sheets: ["project", "workers"],
+		people: ["worker:a"],
+	};
+	const workbook = buildInternalReportWorkbook(
+		dataset(reportDateRange(request.period)),
+		request,
+	);
+	const employees = XLSX.utils.sheet_to_json<unknown[]>(
+		workbook.Sheets.Darbinieki,
+		{
+			header: 1,
+			defval: null,
+		},
+	);
+	expect(reportRow(employees, "Anna Testa").slice(2)).toEqual([
+		3, 0, 2, 3, 0, -1, -0.5,
+	]);
+	expect(workbook.SheetNames).toEqual(["Projekts", "Darbinieki"]);
 });
 
 it("reads the authorized project's active diary rows for inclusive calendar dates, plus current and historical employee options", async () => {

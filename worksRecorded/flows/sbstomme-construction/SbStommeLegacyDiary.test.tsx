@@ -659,6 +659,29 @@ it.each([true, false])("exposes weekly photo grouping in the project gallery onl
   }
 });
 
+it("loads the SB Stomme gallery only on first opening and reuses it when returning from Days", async () => {
+  mockPage.mockResolvedValue({ rows: [], totalCount: 0, totalPages: 1, page: 1 });
+  const originalFetch = global.fetch;
+  const fetchGallery = jest.fn(async () => ({ ok: true, json: async () => ({ photos: [], totalCount: 0 }) }));
+  global.fetch = fetchGallery as never;
+  try {
+    render(<SiteDiaryList siteId="gallery-cache-project" sbStommeReview sbStommeRole="foreman" bisEnabled={false} organizationLanguage="lv" />);
+    const gallery = await screen.findByRole("tab", { name: "Galerija" });
+    expect(fetchGallery).not.toHaveBeenCalled();
+    fireEvent.mouseDown(gallery, { button: 0, ctrlKey: false });
+    await screen.findByText("No photos found for this site.");
+    expect(fetchGallery).toHaveBeenCalledTimes(1);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Dienas" }), { button: 0, ctrlKey: false });
+    fireEvent.mouseDown(gallery, { button: 0, ctrlKey: false });
+    expect(await screen.findByText("No photos found for this site.")).toBeVisible();
+    expect(fetchGallery).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Atjaunot ierakstus" }));
+    await waitFor(() => expect(fetchGallery).toHaveBeenCalledTimes(2));
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
 it("gives SB Stomme diary actions room and shows the submitter in both layouts", async () => {
   const report = {
     id: "whatsapp-report",

@@ -1314,6 +1314,7 @@ model SbStommeTool {
   purchaseDate      String?
   warrantyUntil     String?
   responsiblePerson String?
+  responsiblePersonKey String?
   locationKind      SbStommeToolLocation @default(unknown)
   locationSiteId    String?
   locationName      String?
@@ -1321,16 +1322,23 @@ model SbStommeTool {
   sourceSheet       String?
   sourceRow         Int?
   revision          Int @default(1)
+  writtenOffAt      DateTime?
+  writtenOffByUserId String?
+  writtenOffByName  String?
+  writeOffReason    String?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   locationSite Site? @relation(fields: [locationSiteId], references: [id], onDelete: SetNull)
   movements SbStommeToolMovement[]
+  assignments SbStommeToolAssignment[]
 
   @@unique([organizationId, sourceKey])
   @@index([organizationId, locationKind, locationSiteId])
   @@index([organizationId, serialNumber])
+  @@index([organizationId, responsiblePersonKey])
+  @@index([organizationId, writtenOffAt])
 }
 
 model SbStommeToolMovement {
@@ -1341,6 +1349,22 @@ model SbStommeToolMovement {
   fromLocation String?
   toLocation   String
   createdAt    DateTime @default(now())
+
+  tool SbStommeTool @relation(fields: [toolId], references: [id], onDelete: Cascade)
+
+  @@index([toolId, createdAt])
+}
+
+model SbStommeToolAssignment {
+  id              String @id @default(uuid())
+  toolId          String
+  actorId         String
+  actorName       String
+  fromPersonKey   String?
+  fromPersonName  String?
+  toPersonKey     String?
+  toPersonName    String?
+  createdAt       DateTime @default(now())
 
   tool SbStommeTool @relation(fields: [toolId], references: [id], onDelete: Cascade)
 

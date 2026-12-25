@@ -10,6 +10,13 @@ export const locationKinds = [
 export type LocationKind = (typeof locationKinds)[number];
 export type ToolProject = { id: string; name: string };
 
+export type ToolPerson = {
+	key: string;
+	name: string;
+	kind: "worker" | "manager";
+	siteIds: string[];
+};
+
 export type ToolLocation = {
 	locationKind: LocationKind;
 	locationSiteId: string | null;
@@ -33,6 +40,11 @@ export type InventoryTool = ToolFields &
 		revision: number;
 		sourceSheet: string | null;
 		sourceRow: number | null;
+		responsiblePersonKey: string | null;
+		writtenOffAt: string | null;
+		writtenOffByName: string | null;
+		writeOffReason: string | null;
+		canWriteOff: boolean;
 	};
 
 export type ImportTool = ToolFields &
@@ -52,8 +64,24 @@ export type ToolMovement = {
 	createdAt: string;
 };
 
+export type ToolAssignmentEvent = {
+	id: string;
+	actorName: string;
+	fromPersonKey: string | null;
+	fromPersonName: string | null;
+	toPersonKey: string | null;
+	toPersonName: string | null;
+	createdAt: string;
+};
+
+export type ToolHistory = {
+	movements: ToolMovement[];
+	assignments: ToolAssignmentEvent[];
+};
+
 export type InventoryData = {
 	projects: ToolProject[];
+	people: ToolPerson[];
 	tools: InventoryTool[];
 };
 
@@ -90,6 +118,52 @@ export function normalizedText(value: string) {
 		.trim()
 		.replace(/\s+/g, " ")
 		.toLocaleLowerCase("lv");
+}
+
+export function responsiblePersonLabel(
+	tool: Pick<InventoryTool, "responsiblePerson" | "responsiblePersonKey">,
+	people: ToolPerson[],
+) {
+	return (
+		people.find((person) => person.key === tool.responsiblePersonKey)?.name ??
+		tool.responsiblePerson
+	);
+}
+
+export function responsiblePersonStatus(
+	tool: Pick<InventoryTool, "responsiblePerson" | "responsiblePersonKey">,
+	people: ToolPerson[],
+) {
+	if (tool.responsiblePersonKey)
+		return people.some((person) => person.key === tool.responsiblePersonKey)
+			? "assigned"
+			: "unavailable";
+	return tool.responsiblePerson ? "unlinked" : "unassigned";
+}
+
+export function toolPersonOptionLabel(
+	person: ToolPerson,
+	people: ToolPerson[],
+	projects: ToolProject[],
+) {
+	const role = person.kind === "worker" ? "Darbinieks" : "Vadītājs";
+	const names = projects
+		.filter(({ id }) => person.siteIds.includes(id))
+		.map(({ name }) => name)
+		.join(", ");
+	const duplicate = people.some(
+		(other) =>
+			other.key !== person.key &&
+			normalizedText(other.name) === normalizedText(person.name),
+	);
+	return [
+		person.name,
+		role,
+		names,
+		duplicate ? `ID ${person.key.slice(-8)}` : "",
+	]
+		.filter(Boolean)
+		.join(" · ");
 }
 
 export function normalizedOwner(value: string | null) {
@@ -228,6 +302,11 @@ const optionalText = z
 	.max(500)
 	.nullable()
 	.transform((value) => value || null);
+const personKey = z
+	.string()
+	.regex(/^(worker|user):.+$/u)
+	.max(500)
+	.nullable();
 export const toolEditSchema = z
 	.object({
 		id: z.string().uuid().optional(),
@@ -240,6 +319,7 @@ export const toolEditSchema = z
 		purchaseDate: optionalText,
 		warrantyUntil: optionalText,
 		responsiblePerson: optionalText,
+		responsiblePersonKey: personKey.optional(),
 		locationKind: z.enum(locationKinds),
 		locationSiteId: z.string().min(1).nullable(),
 		locationName: optionalText,
@@ -254,29 +334,35 @@ const bulkLocationSchema = z.object({
 	locationName: optionalText,
 });
 
+const toolSelectionSchema = z
+	.array(
+		z.object({ id: z.string().uuid(), revision: z.number().int().positive() }),
+	)
+	.min(1)
+	.max(5000)
+	.refine((tools) => new Set(tools.map(({ id }) => id)).size === tools.length);
+
 export const toolBulkEditSchema = z.object({
 	action: z.literal("bulk"),
-	tools: z
-		.array(
-			z.object({
-				id: z.string().uuid(),
-				revision: z.number().int().positive(),
-			}),
-		)
-		.min(1)
-		.max(5000)
-		.refine(
-			(tools) => new Set(tools.map(({ id }) => id)).size === tools.length,
-		),
+	tools: toolSelectionSchema,
 	changes: z
 		.object({
 			location: bulkLocationSchema.optional(),
 			owner: optionalText.optional(),
-			responsiblePerson: optionalText.optional(),
+			responsiblePersonKey: personKey.optional(),
 		})
+		.strict()
 		.refine((value) =>
 			Object.values(value).some((field) => field !== undefined),
 		),
 });
 
 export type ToolBulkEdit = z.infer<typeof toolBulkEditSchema>;
+
+export const toolWriteOffSchema = z.object({
+	action: z.literal("writeoff"),
+	tools: toolSelectionSchema,
+	reason: z.string().trim().min(1).max(500),
+});
+
+export type ToolWriteOff = z.infer<typeof toolWriteOffSchema>;

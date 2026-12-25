@@ -10,10 +10,12 @@ import {
 	readInventory,
 	readInventoryHistory,
 	saveInventoryTool,
+	writeOffInventory,
 } from "@/flows/sbstomme-construction/tool-inventory/data";
 import {
 	toolBulkEditSchema,
 	toolEditSchema,
+	toolWriteOffSchema,
 } from "@/flows/sbstomme-construction/tool-inventory/model";
 import {
 	MAX_IMPORT_BYTES,
@@ -102,11 +104,9 @@ export async function GET(request: Request, context: Context) {
 		if (toolId) {
 			if (!z.string().uuid().safeParse(toolId).success)
 				throw new InventoryError(400, "Nederīgs instrumenta ID.");
-			return {
-				movements: await readInventoryHistory(db, actor.organizationId, toolId),
-			};
+			return readInventoryHistory(db, actor.organizationId, toolId);
 		}
-		return readInventory(db, actor.organizationId);
+		return readInventory(db, actor);
 	});
 }
 
@@ -167,6 +167,15 @@ export async function PATCH(request: Request, context: Context) {
 					"Pārbaudiet atlasītos instrumentus un darbību.",
 				);
 			return bulkEditInventory(db, actor, bulk.data);
+		}
+		if (input?.action === "writeoff") {
+			const writeOff = toolWriteOffSchema.safeParse(input);
+			if (!writeOff.success)
+				throw new InventoryError(
+					400,
+					"Atlasiet instrumentus un norādiet norakstīšanas iemeslu.",
+				);
+			return writeOffInventory(db, actor, writeOff.data);
 		}
 		const edit = toolEditSchema.safeParse(input);
 		if (!edit.success)

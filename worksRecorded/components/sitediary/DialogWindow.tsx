@@ -27,6 +27,7 @@ type DialogWindowProps = {
   date: any;
   siteId: any;
   onSaved: any;
+  onMediaChanged?: () => void | Promise<void>;
   organizationLanguage?: any;
   isZtcFlow?: boolean;
   preloadMedia?: boolean;
@@ -46,6 +47,7 @@ export default function DialogWindow({
   date,
   siteId,
   onSaved,
+  onMediaChanged,
   organizationLanguage,
   isZtcFlow = false,
   preloadMedia,
@@ -209,6 +211,7 @@ export default function DialogWindow({
                   date={date}
                   siteId={siteId}
                   organizationLanguage={organizationLanguage}
+                  onMediaChanged={onMediaChanged}
                   className="h-full"
                   scrollAreaClassName="h-full min-h-0"
                 />
