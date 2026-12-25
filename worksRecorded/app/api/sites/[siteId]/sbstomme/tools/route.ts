@@ -18,6 +18,12 @@ import {
 	toolWriteOffSchema,
 } from "@/flows/sbstomme-construction/tool-inventory/model";
 import {
+	canReviewToolTransfers,
+	decideTransferRequest,
+	listTransferRequests,
+} from "@/flows/sbstomme-construction/tool-inventory/transfer-data";
+import { transferDecisionSchema } from "@/flows/sbstomme-construction/tool-inventory/transfer-model";
+import {
 	MAX_IMPORT_BYTES,
 	MAX_IMPORT_ROWS,
 	readToolWorkbook,
@@ -32,7 +38,11 @@ type Context = { params: Promise<{ siteId: string }> };
 
 async function inventoryRequest<T>(
 	context: Context,
-	action: (db: Prisma.TransactionClient, actor: InventoryActor) => Promise<T>,
+	action: (
+		db: Prisma.TransactionClient,
+		actor: InventoryActor,
+		siteId: string,
+	) => Promise<T>,
 ) {
 	const { siteId } = await context.params;
 	const trace = createPerfTrace({
@@ -66,13 +76,17 @@ async function inventoryRequest<T>(
 				});
 				if (!actor)
 					throw new InventoryError(403, "Nav piekļuves instrumentu sarakstam.");
-				return action(db, {
-					organizationId: access.site.organizationId,
-					userId: user.id,
-					name:
-						[actor.firstName, actor.lastName].filter(Boolean).join(" ") ||
-						actor.email,
-				});
+				return action(
+					db,
+					{
+						organizationId: access.site.organizationId,
+						userId: user.id,
+						name:
+							[actor.firstName, actor.lastName].filter(Boolean).join(" ") ||
+							actor.email,
+					},
+					siteId,
+				);
 			},
 			{ timeout: 20_000, isolationLevel: "RepeatableRead" },
 		);
@@ -99,14 +113,20 @@ async function inventoryRequest<T>(
 }
 
 export async function GET(request: Request, context: Context) {
-	const toolId = new URL(request.url).searchParams.get("toolId");
-	return inventoryRequest(context, async (db, actor) => {
+	const search = new URL(request.url).searchParams;
+	const toolId = search.get("toolId");
+	return inventoryRequest(context, async (db, actor, siteId) => {
 		if (toolId) {
 			if (!z.string().uuid().safeParse(toolId).success)
 				throw new InventoryError(400, "Nederīgs instrumenta ID.");
 			return readInventoryHistory(db, actor.organizationId, toolId);
 		}
-		return readInventory(db, actor);
+		if (search.get("transferRequests") === "1")
+			return { requests: await listTransferRequests(db, actor, siteId) };
+		const inventory = await readInventory(db, actor);
+		return (await canReviewToolTransfers(db, actor, siteId))
+			? { ...inventory, transferRequestsEnabled: true }
+			: inventory;
 	});
 }
 
@@ -157,8 +177,14 @@ export async function POST(request: Request, context: Context) {
 }
 
 export async function PATCH(request: Request, context: Context) {
-	return inventoryRequest(context, async (db, actor) => {
+	return inventoryRequest(context, async (db, actor, siteId) => {
 		const input = await request.json().catch(() => null);
+		if (input?.action === "decide-transfer") {
+			const decision = transferDecisionSchema.safeParse(input);
+			if (!decision.success)
+				throw new InventoryError(400, "Nederīgs pārvietošanas lēmums.");
+			return decideTransferRequest(db, actor, siteId, decision.data);
+		}
 		if (input?.action === "bulk") {
 			const bulk = toolBulkEditSchema.safeParse(input);
 			if (!bulk.success)

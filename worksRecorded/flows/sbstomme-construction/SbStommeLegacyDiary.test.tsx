@@ -176,6 +176,97 @@ const inspectionDiaryRow = {
   sbStommeInspection: inspectionReport,
 };
 
+it("puts the two report types after all works and opens each register directly", async () => {
+  const deviation = {
+    id: "dev-1",
+    number: 7,
+    createdAt: new Date("2026-12-17T09:00:00Z"),
+    description: "Bojāta paneļa mala",
+    reportedBy: "Anna Testa",
+    projectAddress: null,
+    estimatedCost: null,
+    currency: "SEK",
+    resolvedAt: null,
+    proposedFix: null,
+    photos: [],
+    canResolve: true,
+  };
+  const rows = [
+    {
+      id: "work-record",
+      Date: inspectionReport.inspectionDate,
+      Works: "Betonēšana",
+    },
+    {
+      id: "deviation:dev-1",
+      Date: inspectionReport.inspectionDate,
+      Works: "Neatbilstības",
+      Comments: deviation.description,
+      sbStommeDeviation: deviation,
+    },
+    inspectionDiaryRow,
+  ];
+  mockConstructionFilterOptions.mockResolvedValueOnce({
+    works: [
+      "2.1 Paneļu montāža",
+      "Neatbilstības",
+      "Pieņemšanas kontrole",
+      "Uzkopšanas darbi",
+    ],
+    locations: [],
+  });
+  mockPage.mockImplementation(async (_siteId, { workFilter }) => {
+    const matches = workFilter === "__ALL__"
+      ? rows
+      : rows.filter((row) => row.Works === workFilter);
+    return { rows: matches, totalCount: matches.length, totalPages: 1, page: 1 };
+  });
+  render(
+    <SiteDiaryList
+      siteId="myorg-project"
+      showRecordIds
+      sbStommeReview
+      sbStommeRole="foreman"
+      bisEnabled={false}
+      organizationLanguage="lv"
+    />,
+  );
+
+  await screen.findByRole("table");
+  const workFilter = screen.getByRole("combobox", { name: "Filtrēt pēc darbiem" });
+  fireEvent.click(workFilter);
+  const choices = within(screen.getByRole("dialog"));
+  expect(choices.getAllByRole("button").map((button) => button.textContent)).toEqual([
+    "Visi darbi",
+    "Neatbilstības",
+    "Pieņemšanas kontrole",
+    "2.1 Paneļu montāža",
+    "Betonēšana",
+    "Uzkopšanas darbi",
+  ]);
+
+  fireEvent.click(choices.getByRole("button", { name: "Neatbilstības" }));
+  const deviations = within(await screen.findByRole("table"));
+  expect(await deviations.findByText("N-0007")).toBeVisible();
+  expect(deviations.queryByText("PK-0012")).not.toBeInTheDocument();
+  expect(screen.getByRole("combobox", { name: "Neatbilstību statuss" })).toBeVisible();
+
+  fireEvent.click(workFilter);
+  fireEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", { name: "Pieņemšanas kontrole" }),
+  );
+  const inspections = within(await screen.findByRole("table"));
+  expect(await inspections.findByText("PK-0012")).toBeVisible();
+  expect(inspections.queryByText("N-0007")).not.toBeInTheDocument();
+  expect(screen.getByRole("combobox", { name: "Pārbaudes statuss" })).toBeVisible();
+
+  fireEvent.click(workFilter);
+  fireEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", { name: "Visi darbi" }),
+  );
+  expect(await within(await screen.findByRole("table")).findByText("Betonēšana")).toBeVisible();
+});
+
 async function openInspectionDetails(trigger: HTMLElement) {
   fireEvent.keyDown(trigger, { key: "Enter" });
   const menu = within(await screen.findByRole("menu"));

@@ -22,6 +22,12 @@ import {
 	getInspectionFormConfig,
 	issueInspectionSession,
 } from "./inspection-session";
+import { pilotToolTransferSiteId } from "./tool-inventory/transfer-data";
+import {
+	exchangeToolTransfer,
+	toolTransferMenu,
+} from "./tool-inventory/transfer-endpoint";
+import { transferFlowRoutes } from "./tool-inventory/transfer-flow";
 import {
 	type WorkerLanguage,
 	workerLanguage,
@@ -176,6 +182,11 @@ async function menu(root: Session, config: Config, scope: MenuScope) {
 		),
 		localItem("list", { title: workerText(language, "myReports") }, reports),
 	];
+	if (projects.some(({ id }) => id === pilotToolTransferSiteId())) {
+		choices.push(
+			localItem("tools", { title: "Instrumenti" }, toolTransferMenu()),
+		);
+	}
 	if (getDeviationFormConfig()) {
 		choices.push(
 			localItem(
@@ -233,7 +244,9 @@ async function reportPage(scope: MenuScope, before?: number) {
 	};
 }
 
-async function exchangeDarbinieks(payload: FlowPayload): Promise<FlowResult> {
+export async function exchangeDarbinieks(
+	payload: FlowPayload,
+): Promise<FlowResult> {
 	if (payload.action === "ping") return { data: { status: "active" } };
 	if (typeof payload.data?.error === "string")
 		return { data: { acknowledged: true } };
@@ -268,6 +281,16 @@ async function exchangeDarbinieks(payload: FlowPayload): Promise<FlowResult> {
 		return rejected(language);
 
 	const choice = data.choice;
+	if (screen && Object.hasOwn(transferFlowRoutes, screen)) {
+		const project = projects.find(({ id }) => id === pilotToolTransferSiteId());
+		if (!project) return rejected(language);
+		return (
+			(await exchangeToolTransfer(
+				{ organizationId, workerId, project, nonce: root.nonce },
+				payload,
+			)) ?? rejected(language)
+		);
+	}
 	if (
 		screen === "DARBINIEKS" &&
 		(choice === "deviation" || choice === "inspection")

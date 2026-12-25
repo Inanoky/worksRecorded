@@ -49,6 +49,11 @@ import {
 	toolPersonOptionLabel,
 	toolWarnings,
 } from "./model";
+import {
+	type TransferDecision,
+	type TransferRequest,
+	transferStatusLabels,
+} from "./transfer-model";
 
 const selectClass =
 	"h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-xs";
@@ -896,6 +901,11 @@ function ToolEditor({
 											{movement.actorName} ·{" "}
 											{new Date(movement.createdAt).toLocaleString("lv-LV")}
 										</p>
+										{movement.transferRequest && (
+											<p className="text-xs text-muted-foreground">
+												Pieprasīja {movement.transferRequest.workerName}
+											</p>
+										)}
 									</li>
 								))}
 							</ul>
@@ -1176,6 +1186,161 @@ function BulkActionDialog({
 	);
 }
 
+function TransferRequestsDialog({
+	endpoint,
+	onClose,
+	onApproved,
+}: {
+	endpoint: string;
+	onClose: () => void;
+	onApproved: () => void;
+}) {
+	const [requests, setRequests] = useState<TransferRequest[] | null>(null);
+	const [error, setError] = useState("");
+	const [busy, setBusy] = useState(false);
+	const refresh = useCallback(
+		async (signal?: AbortSignal) => {
+			setError("");
+			try {
+				const result = await inventoryJson<{ requests: TransferRequest[] }>(
+					`${endpoint}?transferRequests=1`,
+					{ signal },
+				);
+				setRequests(result.requests);
+			} catch (error) {
+				if (!signal?.aborted) setError(errorMessage(error));
+			}
+		},
+		[endpoint],
+	);
+	useEffect(() => {
+		const controller = new AbortController();
+		void refresh(controller.signal);
+		return () => controller.abort();
+	}, [refresh]);
+
+	async function decide(
+		requestId: string,
+		decision: TransferDecision["decision"],
+	) {
+		setBusy(true);
+		setError("");
+		try {
+			await inventoryJson(endpoint, {
+				method: "PATCH",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					action: "decide-transfer",
+					requestId,
+					decision,
+				}),
+			});
+			if (decision === "approved") onApproved();
+			await refresh();
+		} catch (error) {
+			setError(errorMessage(error));
+		} finally {
+			setBusy(false);
+		}
+	}
+
+	return (
+		<Dialog
+			open
+			onOpenChange={(open) => {
+				if (!open && !busy) onClose();
+			}}
+		>
+			<DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl">
+				<DialogHeader>
+					<DialogTitle>Pārvietošanas pieprasījumi</DialogTitle>
+					<DialogDescription>
+						Pārskatiet darbinieku iesniegtos pārvietojumus.
+					</DialogDescription>
+				</DialogHeader>
+				{error && (
+					<p role="alert" className="text-sm text-destructive">
+						{error}
+					</p>
+				)}
+				{requests === null ? (
+					!error && (
+						<output className="text-sm text-muted-foreground">
+							Ielādē pieprasījumus…
+						</output>
+					)
+				) : !requests.length ? (
+					<p className="text-sm text-muted-foreground">Pieprasījumu vēl nav.</p>
+				) : (
+					<ul className="space-y-3">
+						{requests.map((request) => (
+							<li key={request.id} className="space-y-3 rounded-md border p-4">
+								<div className="flex flex-wrap justify-between gap-2">
+									<h3 className="font-medium">{request.destinationName}</h3>
+									<span className="text-sm">
+										{transferStatusLabels[request.status]}
+									</span>
+								</div>
+								<p className="text-sm text-muted-foreground">
+									{request.workerName}
+									{request.submittedAt &&
+										` · ${new Date(request.submittedAt).toLocaleString("lv-LV")}`}
+								</p>
+								<ul className="space-y-1 text-sm">
+									{request.items.map((item) => (
+										<li key={item.id}>
+											{item.name}
+											{item.serialNumber && ` · ${item.serialNumber}`} ·{" "}
+											{item.fromLocation}
+										</li>
+									))}
+								</ul>
+								{request.status === "pending" ? (
+									<div className="flex flex-wrap gap-2">
+										<Button
+											size="sm"
+											disabled={busy}
+											onClick={() => void decide(request.id, "approved")}
+										>
+											Apstiprināt pārvietošanu
+										</Button>
+										<Button
+											size="sm"
+											variant="outline"
+											disabled={busy}
+											onClick={() => void decide(request.id, "declined")}
+										>
+											Noraidīt
+										</Button>
+									</div>
+								) : (
+									request.decidedByName && (
+										<p className="text-sm text-muted-foreground">
+											{request.decidedByName}
+											{request.decidedAt &&
+												` · ${new Date(request.decidedAt).toLocaleString("lv-LV")}`}
+										</p>
+									)
+								)}
+							</li>
+						))}
+					</ul>
+				)}
+				<div>
+					<Button
+						size="sm"
+						variant="outline"
+						disabled={busy}
+						onClick={() => void refresh()}
+					>
+						Atjaunot
+					</Button>
+				</div>
+			</DialogContent>
+		</Dialog>
+	);
+}
+
 export function SbStommeToolInventory({
 	siteId,
 	projectName,
@@ -1195,6 +1360,7 @@ export function SbStommeToolInventory({
 	const [archived, setArchived] = useState(false);
 	const [onlyIncomplete, setOnlyIncomplete] = useState(false);
 	const [importOpen, setImportOpen] = useState(false);
+	const [transferRequestsOpen, setTransferRequestsOpen] = useState(false);
 	const [editor, setEditor] = useState<{ tool: InventoryTool | null } | null>(
 		null,
 	);
@@ -1380,6 +1546,15 @@ export function SbStommeToolInventory({
 					</p>
 				</div>
 				<div className="flex flex-wrap gap-2">
+					{data?.transferRequestsEnabled && (
+						<Button
+							variant="outline"
+							onClick={() => setTransferRequestsOpen(true)}
+						>
+							<ArrowLeftRight className="size-4" />
+							Pārvietošanas pieprasījumi
+						</Button>
+					)}
 					<Button
 						variant="outline"
 						disabled={!data || !filtered.length || exporting}
@@ -1405,6 +1580,13 @@ export function SbStommeToolInventory({
 					</Button>
 				</div>
 			</header>
+			{transferRequestsOpen && (
+				<TransferRequestsDialog
+					endpoint={endpoint}
+					onClose={() => setTransferRequestsOpen(false)}
+					onApproved={() => void reload()}
+				/>
+			)}
 			{error && (
 				<div
 					role="alert"

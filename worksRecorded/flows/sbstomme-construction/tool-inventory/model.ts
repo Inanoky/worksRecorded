@@ -62,6 +62,7 @@ export type ToolMovement = {
 	fromLocation: string | null;
 	toLocation: string;
 	createdAt: string;
+	transferRequest?: { workerName: string } | null;
 };
 
 export type ToolAssignmentEvent = {
@@ -83,6 +84,7 @@ export type InventoryData = {
 	projects: ToolProject[];
 	people: ToolPerson[];
 	tools: InventoryTool[];
+	transferRequestsEnabled?: boolean;
 };
 
 export const locationLabels: Record<LocationKind, string> = {

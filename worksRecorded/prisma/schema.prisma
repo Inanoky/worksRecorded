@@ -55,6 +55,7 @@ model Organization {
       whatsappBusinessNumbers WhatsAppBusinessNumber[]
       metaInboundMessages MetaInboundMessage[]
       sbStommeTools SbStommeTool[]
+      sbStommeToolTransferRequests SbStommeToolTransferRequest[]
 
       
 
@@ -1348,11 +1349,45 @@ model SbStommeToolMovement {
   actorName   String
   fromLocation String?
   toLocation   String
+  transferRequestId String?
   createdAt    DateTime @default(now())
 
   tool SbStommeTool @relation(fields: [toolId], references: [id], onDelete: Cascade)
+  transferRequest SbStommeToolTransferRequest? @relation(fields: [transferRequestId], references: [id], onDelete: SetNull)
 
   @@index([toolId, createdAt])
+  @@index([transferRequestId])
+}
+
+enum SbStommeToolTransferStatus {
+  draft
+  pending
+  approved
+  declined
+}
+
+model SbStommeToolTransferRequest {
+  id                 String @id @default(uuid())
+  organizationId     String
+  siteId             String
+  workerId           String
+  workerName         String
+  sessionNonce       String
+  status             SbStommeToolTransferStatus @default(draft)
+  items              Json
+  destinationKind    SbStommeToolLocation
+  destinationName    String
+  createdAt          DateTime @default(now())
+  submittedAt        DateTime?
+  decidedAt          DateTime?
+  decidedByUserId    String?
+  decidedByName      String?
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  movements SbStommeToolMovement[]
+
+  @@index([organizationId, siteId, status, submittedAt], map: "sb_tool_transfer_queue_idx")
+  @@index([organizationId, siteId, workerId, submittedAt], map: "sb_tool_transfer_worker_idx")
 }
 
 model SbStommeToolAssignment {

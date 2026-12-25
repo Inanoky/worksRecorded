@@ -384,6 +384,7 @@ export async function bulkEditInventory(
 	db: Db,
 	actor: InventoryActor,
 	edit: ToolBulkEdit,
+	source?: { transferRequestId: string },
 ) {
 	const projects = await readInventoryProjects(db, actor.organizationId);
 	const location = edit.changes.location
@@ -425,6 +426,7 @@ export async function bulkEditInventory(
 				actorName: actor.name,
 				fromLocation: locationLabel(tool, projects),
 				toLocation: locationLabel(location, projects),
+				...source,
 			})),
 		});
 	}
@@ -492,6 +494,7 @@ export async function readInventoryHistory(
 					fromLocation: true,
 					toLocation: true,
 					createdAt: true,
+					transferRequest: { select: { workerName: true } },
 				},
 			},
 			assignments: {

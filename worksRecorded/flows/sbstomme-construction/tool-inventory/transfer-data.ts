@@ -1,0 +1,341 @@
+import "server-only";
+import type { Prisma } from "@prisma/client";
+import { z } from "zod";
+import type { ApprovedWorkerProject } from "../access";
+import { readApprovedProjectActor } from "../access";
+import { readSbStommeOwnerAccess } from "../owner-access";
+import { bulkEditInventory, type InventoryActor, InventoryError } from "./data";
+import { locationLabel } from "./model";
+import {
+	type TransferDecision,
+	type TransferDestination,
+	transferDestinations,
+	transferItemSchema,
+} from "./transfer-model";
+
+type Db = Prisma.TransactionClient;
+type WorkerScope = {
+	organizationId: string;
+	workerId: string;
+	project: ApprovedWorkerProject;
+	nonce: string;
+};
+
+const toolFields = {
+	id: true,
+	revision: true,
+	name: true,
+	model: true,
+	serialNumber: true,
+	locationKind: true,
+	locationSiteId: true,
+	locationName: true,
+} satisfies Prisma.SbStommeToolSelect;
+
+const requestFields = {
+	id: true,
+	status: true,
+	items: true,
+	workerName: true,
+	destinationName: true,
+	submittedAt: true,
+	decidedAt: true,
+	decidedByName: true,
+} satisfies Prisma.SbStommeToolTransferRequestSelect;
+
+export function pilotToolTransferSiteId() {
+	return process.env.SBSTOMME_TOOL_TRANSFER_PILOT_SITE_ID?.trim() || null;
+}
+
+function visibleTools({ organizationId, project }: WorkerScope) {
+	return {
+		organizationId,
+		writtenOffAt: null,
+		OR: [
+			{ locationKind: "project", locationSiteId: project.id },
+			{ locationKind: { in: ["warehouse", "repair"] }, locationSiteId: null },
+		],
+	} satisfies Prisma.SbStommeToolWhereInput;
+}
+
+function workerRequests({ organizationId, workerId, project }: WorkerScope) {
+	return { organizationId, workerId, siteId: project.id };
+}
+
+function location(project: ApprovedWorkerProject, kind: TransferDestination) {
+	return {
+		locationKind: kind,
+		locationSiteId: kind === "project" ? project.id : null,
+		locationName: kind === "project" ? project.name : null,
+	};
+}
+
+export function searchTransferTools(db: Db, scope: WorkerScope, query: string) {
+	const term = query.replace(/[\\%_]/g, "\\$&");
+	return db.sbStommeTool.findMany({
+		where: {
+			AND: [
+				visibleTools(scope),
+				{
+					OR: [
+						{ name: { contains: term, mode: "insensitive" } },
+						{ serialNumber: { contains: term, mode: "insensitive" } },
+						{ model: { contains: term, mode: "insensitive" } },
+					],
+				},
+			],
+		},
+		select: toolFields,
+		orderBy: [{ name: "asc" }, { id: "asc" }],
+		take: 11,
+	});
+}
+
+const selectionSchema = z
+	.array(
+		z.object({ id: z.string().uuid(), revision: z.number().int().positive() }),
+	)
+	.min(1)
+	.max(10);
+const itemsSchema = z.array(transferItemSchema).min(1).max(10);
+
+function staleRequest() {
+	return new InventoryError(
+		409,
+		"Instrumentu dati ir mainīti. Meklējiet instrumentus vēlreiz.",
+	);
+}
+
+async function currentTransferTools(
+	db: Db,
+	scope: WorkerScope,
+	selected: z.infer<typeof selectionSchema>,
+) {
+	const revisions = new Map(selected.map(({ id, revision }) => [id, revision]));
+	const tools = await db.sbStommeTool.findMany({
+		where: { ...visibleTools(scope), id: { in: [...revisions.keys()] } },
+		select: toolFields,
+		orderBy: [{ name: "asc" }, { id: "asc" }],
+	});
+	if (
+		tools.length !== selected.length ||
+		tools.some(({ id, revision }) => revisions.get(id) !== revision)
+	)
+		throw staleRequest();
+	return tools;
+}
+
+export async function previewTransferRequest(
+	db: Db,
+	scope: WorkerScope,
+	selected: z.infer<typeof selectionSchema>,
+	destination: TransferDestination,
+) {
+	const [tools, worker] = await Promise.all([
+		currentTransferTools(db, scope, selectionSchema.parse(selected)),
+		db.workers.findFirst({
+			where: { id: scope.workerId, organizationId: scope.organizationId },
+			select: { name: true, surname: true },
+		}),
+	]);
+	if (!worker) throw new InventoryError(403, "Nav piekļuves instrumentiem.");
+	const items = tools.map(({ id, revision, name, serialNumber, ...tool }) => ({
+		id,
+		revision,
+		name,
+		serialNumber,
+		fromLocation: locationLabel(tool, [scope.project]),
+	}));
+	if (tools.some((tool) => tool.locationKind === destination))
+		throw new InventoryError(
+			400,
+			"Viens vai vairāki instrumenti jau ir izvēlētajā vietā.",
+		);
+	return db.sbStommeToolTransferRequest
+		.create({
+			data: {
+				...workerRequests(scope),
+				workerName:
+					[worker.name, worker.surname].filter(Boolean).join(" ") ||
+					"Darbinieks",
+				sessionNonce: scope.nonce,
+				items,
+				destinationKind: destination,
+				destinationName: locationLabel(location(scope.project, destination)),
+			},
+			select: { id: true, destinationName: true },
+		})
+		.then((request) => ({ ...request, items }));
+}
+
+export async function submitTransferRequest(
+	db: Db,
+	scope: WorkerScope,
+	id: string,
+) {
+	const where = { ...workerRequests(scope), id, sessionNonce: scope.nonce };
+	const draft = await db.sbStommeToolTransferRequest.findFirst({
+		where,
+		select: { status: true, items: true },
+	});
+	if (!draft)
+		throw new InventoryError(404, "Pārvietošanas pieprasījums nav atrasts.");
+	if (draft.status !== "draft") return draft.status;
+	await currentTransferTools(db, scope, itemsSchema.parse(draft.items));
+	const submitted = await db.sbStommeToolTransferRequest.updateMany({
+		where: { ...where, status: "draft" },
+		data: { status: "pending", submittedAt: new Date() },
+	});
+	if (!submitted.count) {
+		const latest = await db.sbStommeToolTransferRequest.findFirst({
+			where,
+			select: { status: true },
+		});
+		if (!latest || latest.status === "draft") throw staleRequest();
+		return latest.status;
+	}
+	return "pending";
+}
+
+export function listWorkerTransferRequests(db: Db, scope: WorkerScope) {
+	return db.sbStommeToolTransferRequest.findMany({
+		where: { ...workerRequests(scope), status: { not: "draft" } },
+		select: {
+			id: true,
+			destinationName: true,
+			status: true,
+			submittedAt: true,
+			items: true,
+		},
+		orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
+		take: 10,
+	});
+}
+
+export async function canReviewToolTransfers(
+	db: Db,
+	actor: InventoryActor,
+	siteId: string,
+) {
+	if (siteId !== pilotToolTransferSiteId()) return false;
+	const access = await readApprovedProjectActor(
+		db,
+		siteId,
+		actor.organizationId,
+		{
+			kind: "user",
+			id: actor.userId,
+		},
+	);
+	return (
+		Boolean(access && access.actor.role !== "worker") ||
+		Boolean(
+			await readSbStommeOwnerAccess(db, actor.userId, actor.organizationId),
+		)
+	);
+}
+
+async function requireReviewer(db: Db, actor: InventoryActor, siteId: string) {
+	if (!(await canReviewToolTransfers(db, actor, siteId)))
+		throw new InventoryError(
+			403,
+			"Nav tiesību apstiprināt pārvietošanas pieprasījumus.",
+		);
+}
+
+export async function listTransferRequests(
+	db: Db,
+	actor: InventoryActor,
+	siteId: string,
+) {
+	await requireReviewer(db, actor, siteId);
+	const where = { organizationId: actor.organizationId, siteId };
+	const [pending, recent] = await Promise.all([
+		db.sbStommeToolTransferRequest.findMany({
+			where: { ...where, status: "pending" },
+			select: requestFields,
+			orderBy: [{ submittedAt: "asc" }, { id: "asc" }],
+			take: 50,
+		}),
+		db.sbStommeToolTransferRequest.findMany({
+			where: { ...where, status: { in: ["approved", "declined"] } },
+			select: requestFields,
+			orderBy: [{ decidedAt: "desc" }, { id: "desc" }],
+			take: 10,
+		}),
+	]);
+	return [...pending, ...recent].map((request) => ({
+		...request,
+		items: itemsSchema.parse(request.items),
+	}));
+}
+
+export async function decideTransferRequest(
+	db: Db,
+	actor: InventoryActor,
+	siteId: string,
+	{ requestId, decision }: TransferDecision,
+) {
+	await requireReviewer(db, actor, siteId);
+	const where = { id: requestId, organizationId: actor.organizationId, siteId };
+	const request = await db.sbStommeToolTransferRequest.findFirst({
+		where: { ...where, status: { not: "draft" } },
+	});
+	if (!request)
+		throw new InventoryError(404, "Pārvietošanas pieprasījums nav atrasts.");
+	if (request.status === decision) return { status: decision };
+	if (request.status !== "pending")
+		throw new InventoryError(409, "Pieprasījums jau ir izskatīts.");
+	if (decision === "approved") {
+		const access = await readApprovedProjectActor(
+			db,
+			siteId,
+			actor.organizationId,
+			{
+				kind: "worker",
+				id: request.workerId,
+			},
+		);
+		if (!access || access.actor.role !== "worker")
+			throw new InventoryError(
+				409,
+				"Darbiniekam vairs nav piekļuves izmēģinājuma objektam.",
+			);
+	}
+
+	const updated = await db.sbStommeToolTransferRequest.updateMany({
+		where: { ...where, status: "pending" },
+		data: {
+			status: decision,
+			decidedAt: new Date(),
+			decidedByUserId: actor.userId,
+			decidedByName: actor.name,
+		},
+	});
+	if (!updated.count)
+		throw new InventoryError(409, "Pieprasījums jau ir izskatīts.");
+	if (decision === "approved") {
+		const destination = z
+			.enum(transferDestinations)
+			.parse(request.destinationKind);
+		await bulkEditInventory(
+			db,
+			actor,
+			{
+				action: "bulk",
+				tools: itemsSchema
+					.parse(request.items)
+					.map(({ id, revision }) => ({ id, revision })),
+				changes: {
+					location: {
+						locationKind: destination,
+						locationSiteId: destination === "project" ? siteId : null,
+						locationName: null,
+					},
+				},
+			},
+			{ transferRequestId: request.id },
+		);
+	}
+	return { status: decision };
+}

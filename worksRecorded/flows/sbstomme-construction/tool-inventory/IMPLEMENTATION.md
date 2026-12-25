@@ -29,7 +29,14 @@ Sākotnējā reģistra migrācija ir `20261223120000_add_sbstomme_tool_inventory
 
 Kad SB Stomme iesniedz korekto sākotnējo sarakstu, aizstāj identificētos 174 parauga ierakstus, saglabājot atsevišķi pievienotos īstos instrumentus. Pirms datu maiņas pārbauda parauga avota atslēgas, esošos instrumentus un iespējamos dublikātus. Precīzi vienādu avota rindu atkārtota ielāde jānodrošina arī tad, ja parauga versija ir saglabāta vēsturē. Šo pāreju sagatavo, kad ir pieejams korektais fails.
 
-## 4. WhatsApp un QR identifikācija
+## 4. WhatsApp pārvietošanas izmēģinājums
+
+- **Instrumenti** esošajā **Darbinieks** plūsmā ļauj darbiniekam meklēt un atlasīt līdz desmit instrumentiem, norādīt galamērķi, pārskatīt atlasi un iesniegt pieprasījumu. Sadaļā **Mani pieprasījumi** redzams izskatīšanas rezultāts.
+- Izmēģinājumā izmanto vienu objektu, noliktavu un remontu. Darbiniekam vajadzīga apstiprināta piekļuve izmēģinājuma objektam. Pilnvarots vadītājs pieprasījumus izskata šī objekta tīmekļa sadaļā **Instrumenti**.
+- Apstiprinot pieprasījumu, pārvietojums un apstiprinājums tiek saglabāti vienā transakcijā. Atbildīgā persona paliek piesaistīta. Pārvietošanas vēsturē parādās pieprasījuma iesniedzējs un vadītājs. Ja instrumenta dati mainīti kopš atlases, vadītājs pieprasījumu var noraidīt un darbinieks var iesniegt jaunu.
+- Izmēģinājumam nepieciešama migrācija `20261225110000_add_sbstomme_tool_transfer_requests` pēc instrumentu uzskaites un atbildības migrācijām. Pēc servera izvietošanas atjaunina **Darbinieks** plūsmas melnrakstu. `SBSTOMME_TOOL_TRANSFER_PILOT_SITE_ID` norāda izmēģinājuma objekta ID, kad melnraksts ir gatavs pārbaudei.
+
+## 5. Foto un QR identifikācija
 
 - Pieņemt vairākus instrumentu etiķešu fotoattēlus, nolasīt sērijas numurus un meklēt atbilstības vienas organizācijas reģistrā.
 - Parādīt atrastos instrumentus, neskaidros numurus un izvēlēto galamērķi. Iespējot kļūdu labošanu un skaidru apstiprinājumu pirms pārvietošanas.

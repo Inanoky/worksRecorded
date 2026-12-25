@@ -100,6 +100,63 @@ it("shows the organization list and filters by current project, owner and serial
 	expect(screen.getByRole("button", { name: "Urbis" })).toBeVisible();
 });
 
+it("reviews a worker transfer and reloads the inventory after approval", async () => {
+	const request = {
+		id: "c9ec7a5a-9ea1-4913-97ac-88c8d92c5ef3",
+		status: "pending",
+		workerName: "Testa Darbinieks",
+		destinationName: "Noliktava",
+		items: [{ ...baseTool, fromLocation: "Objekts A" }],
+		submittedAt: "2026-12-23T12:00:00Z",
+	};
+	const inventory = {
+		projects,
+		tools: [baseTool],
+		transferRequestsEnabled: true,
+	};
+	mockFetch.mockImplementation(async (url, init) => {
+		if (init?.method === "PATCH") return json({ status: "approved" });
+		if (url === `${endpoint}?transferRequests=1`) {
+			const approved = mockFetch.mock.calls.some(
+				([, options]) => options?.method === "PATCH",
+			);
+			return json({
+				requests: [approved ? { ...request, status: "approved" } : request],
+			});
+		}
+		return json(inventory);
+	});
+
+	render(<SbStommeToolInventory siteId="project-a" projectName="Objekts A" />);
+	fireEvent.click(
+		await screen.findByRole("button", { name: "Pārvietošanas pieprasījumi" }),
+	);
+	const dialog = await screen.findByRole("dialog");
+	expect(await within(dialog).findByText("Noliktava")).toBeVisible();
+	expect(within(dialog).getByText(/Testa Darbinieks/)).toBeVisible();
+	expect(within(dialog).getByText(/Urbis · 00123 · Objekts A/)).toBeVisible();
+	fireEvent.click(
+		within(dialog).getByRole("button", { name: "Apstiprināt pārvietošanu" }),
+	);
+	expect(await within(dialog).findByText("Apstiprināts")).toBeVisible();
+	expect(mockFetch).toHaveBeenCalledWith(
+		endpoint,
+		expect.objectContaining({
+			method: "PATCH",
+			body: JSON.stringify({
+				action: "decide-transfer",
+				requestId: request.id,
+				decision: "approved",
+			}),
+		}),
+	);
+	expect(
+		mockFetch.mock.calls.filter(
+			([url, init]) => url === endpoint && !init?.method,
+		),
+	).toHaveLength(2);
+});
+
 it("exports only the selected project's instruments and preserves serial numbers as text", async () => {
 	mockFetch.mockResolvedValueOnce(
 		json({ projects, tools: [baseTool, otherTool] }),

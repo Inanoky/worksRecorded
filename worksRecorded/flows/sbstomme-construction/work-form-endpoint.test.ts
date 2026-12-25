@@ -42,6 +42,13 @@ const mockTx = {
   sbStommeProjectMember: { findMany: jest.fn(), findFirst: jest.fn() },
   sbStommeInspection: { findFirst: jest.fn(), create: jest.fn() },
   sbStommeDeviation: { findFirst: jest.fn(), create: jest.fn() },
+  sbStommeTool: { findMany: jest.fn() },
+  sbStommeToolTransferRequest: {
+    create: jest.fn(),
+    findFirst: jest.fn(),
+    findMany: jest.fn(),
+    updateMany: jest.fn(),
+  },
   analytics: { findUnique: jest.fn() },
   sitediaryrecords: {
     findFirst: jest.fn(),
@@ -70,6 +77,8 @@ jest.mock("@/lib/utils/db", () => ({
     get sbStommeDeviation() {
       return mockTx.sbStommeDeviation;
     },
+    get sbStommeTool() { return mockTx.sbStommeTool; },
+    get sbStommeToolTransferRequest() { return mockTx.sbStommeToolTransferRequest; },
     get analytics() {
       return mockTx.analytics;
     },
@@ -124,6 +133,7 @@ beforeEach(() => {
     SBSTOMME_WHATSAPP_DEVIATION_FLOW_MODE: "draft",
     SBSTOMME_WHATSAPP_INSPECTION_FLOW_ID: "",
     SBSTOMME_WHATSAPP_INSPECTION_FLOW_MODE: "draft",
+    SBSTOMME_TOOL_TRANSFER_PILOT_SITE_ID: "",
     PRIVATE_KEY: Buffer.from(
       privateKey.export({ type: "pkcs8", format: "pem" }),
     ).toString("base64"),
@@ -2131,7 +2141,7 @@ describe("SB Stomme Darbinieks draft", () => {
     const sources = [flow, deviationFlow, inspectionFlow];
     const original = JSON.stringify(sources);
     const json = buildDarbinieksFlow();
-    expect(json.screens.map(s => s.id)).toHaveLength(18);
+    expect(json.screens.map(s => s.id)).toHaveLength(24);
     expect(new Set(json.screens.map(s => s.id))).toEqual(new Set(Object.keys(json.routing_model)));
     expect(json.routing_model.DARBINIEKS).toContain("MY_REPORTS");
     expect(json.routing_model.MY_REPORTS).toContain("REPORT_DETAILS");
@@ -2146,12 +2156,60 @@ describe("SB Stomme Darbinieks draft", () => {
         expect(screen.layout.children.at(-1)).toMatchObject({
           "on-click-action": { name: "complete", payload: {} },
         });
-      } else {
+      } else if (!screen.id.startsWith("TOOL_")) {
         expect(screen.data).toHaveProperty("branch_token");
         expect(JSON.stringify(screen.layout)).toContain("${data.branch_token}");
       }
     }
     expect(JSON.stringify(sources)).toBe(original);
+  });
+
+  it("uses the pilot menu to search, preview, submit, and read transfer status", async () => {
+    process.env.SBSTOMME_TOOL_TRANSFER_PILOT_SITE_ID = pilot.siteId;
+    const id = "755def8e-6bc8-4ba8-bccf-37d20848f00f";
+    const draftId = "c9ec7a5a-9ea1-4913-97ac-88c8d92c5ef3";
+    mockTx.sbStommeTool.findMany.mockResolvedValue([{
+      id, revision: 1, name: "Urbis", serialNumber: "0001",
+      locationKind: "warehouse", locationSiteId: null, locationName: null,
+    }]);
+    mockTx.sbStommeToolTransferRequest.create.mockResolvedValue({
+      id: draftId, destinationName: "Testa projekts",
+    });
+    const item = { id, revision: 1, name: "Urbis", serialNumber: "0001", fromLocation: "Noliktava" };
+    mockTx.sbStommeToolTransferRequest.findFirst
+      .mockResolvedValueOnce({ status: "draft", items: [item] })
+      .mockResolvedValueOnce({ status: "pending" });
+    mockTx.sbStommeToolTransferRequest.updateMany.mockResolvedValue({ count: 1 });
+    mockTx.sbStommeToolTransferRequest.findMany.mockResolvedValue([{
+      status: "approved", submittedAt: new Date("2026-12-23"),
+      destinationName: "Testa projekts", items: [item],
+    }]);
+    const { send, step } = await launch();
+    const menu = await send({ action: "INIT" });
+    expect(follow(menu.data.choices, "tools").screen).toBe("TOOL_MENU");
+    const search = await step("TOOL_MENU", { choice: "new-transfer" });
+    expect(search.screen).toBe("TOOL_SEARCH");
+    const selected = await step(search.screen, { choice: "search", query: "0001" });
+    checkFields(selected.screen, selected.data);
+    expect(selected.data.tools).toMatchObject([{ id: `${id}:1`, title: "Urbis" }]);
+    const review = await step(selected.screen, {
+      choice: "preview", tools: [selected.data.tools[0].id], destination: "project",
+    });
+    checkFields(review.screen, review.data);
+    expect(review.data.items).toContain("0001");
+    expect(mockTx.sbStommeToolTransferRequest.updateMany).not.toHaveBeenCalled();
+    const submit = () => step(review.screen, { choice: "submit", draft_id: draftId });
+    expect(await submit()).toMatchObject({
+      screen: "TOOL_SUBMITTED", data: { message: "Gaida apstiprinājumu" },
+    });
+    expect(await submit()).toMatchObject({ screen: "TOOL_SUBMITTED" });
+    expect(mockTx.sbStommeToolTransferRequest.updateMany).toHaveBeenCalledTimes(1);
+    expect(await step("TOOL_MENU", { choice: "transfer-history" })).toMatchObject({
+      screen: "TOOL_REQUESTS", data: { message: expect.stringContaining("Apstiprināts") },
+    });
+    mockProjects.mockResolvedValue([{ id: "another-site", name: "Cits objekts", language: "lv" }]);
+    await step("TOOL_REVIEW", { choice: "submit", draft_id: draftId }, 427);
+    expect(mockTx.sbStommeToolTransferRequest.updateMany).toHaveBeenCalledTimes(1);
   });
 
   it("replaces worker invitations for SB STOMME only, including existing chat buttons", async () => {

@@ -303,6 +303,10 @@ const WhatsAppIcon = ({ size = 22 }) => (
 );
 
 const SITE_DIARY_LIST_PAGE_SIZE = 75;
+const SB_STOMME_REPORT_WORK_TYPES: readonly string[] = [
+  deviationDiaryLabel,
+  inspectionDiaryLabel,
+];
 const EMPTY_ZTC_ROWS: DiaryRow[] = [];
 const EMPTY_ZTC_FILTER_OPTIONS = {
   projects: [], elements: [], works: [], workers: [],
@@ -2439,10 +2443,6 @@ export default function SiteDiaryCalendar({
   // Works filter options
   const pageWorksOptions = React.useMemo(() => {
     const set = new Set<string>();
-    if (sbStommeReview) {
-      set.add(deviationDiaryLabel);
-      set.add(inspectionDiaryLabel);
-    }
     if (!isZtcSite && planner.showAny) {
       planner.diaryRows.forEach((row) => { if (row.plan) set.add(row.plan.work); });
     }
@@ -2464,7 +2464,7 @@ export default function SiteDiaryCalendar({
       if (r.Works && String(r.Works).trim()) set.add(String(r.Works).trim());
     });
     return sortDefaultConstructionSiteDiaryWorks(Array.from(set));
-  }, [rows, isZtcSite, floorFilter, elementFilter, planner.showAny, planner.diaryRows, sbStommeReview]);
+  }, [rows, isZtcSite, floorFilter, elementFilter, planner.showAny, planner.diaryRows]);
 
   const worksOptions = React.useMemo(
     () => {
@@ -2478,8 +2478,13 @@ export default function SiteDiaryCalendar({
     [isZtcSite, fimaDiary, fimaFilterOptions, pageWorksOptions, multiSelectDiaryFilters, sbStommeReview, projectFilterOptions, workFilter, workFilters, ztcFilterOptions.works],
   );
   const groupedWorksOptions = React.useMemo(
-    () => groupDefaultConstructionSiteDiaryWorks(worksOptions, (work) => work),
-    [worksOptions],
+    () => groupDefaultConstructionSiteDiaryWorks(
+      sbStommeReview
+        ? worksOptions.filter((work) => !SB_STOMME_REPORT_WORK_TYPES.includes(work))
+        : worksOptions,
+      (work) => work,
+    ),
+    [worksOptions, sbStommeReview],
   );
 
   React.useEffect(() => {
@@ -4873,6 +4878,7 @@ export default function SiteDiaryCalendar({
                               value={workFilter}
                               onValueChange={(value) => { setWorkFilter(value); setListPage(1); }}
                               options={[
+                                ...SB_STOMME_REPORT_WORK_TYPES.map((value) => ({ value, label: value })),
                                 ...groupedWorksOptions.customWorks.map((value) => ({ value, label: value, group: t.customWorksGroup })),
                                 ...groupedWorksOptions.defaultWorks.map((value) => ({ value, label: value, group: t.defaultWorksGroup })),
                               ]}
