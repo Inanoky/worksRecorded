@@ -2,7 +2,7 @@
 
 import * as XLSX from "xlsx";
 import {
-	listApprovedSbStommeWorkerProjects,
+	listSbStommeWorkerProjects,
 	readApprovedProjectActor,
 } from "@/flows/sbstomme-construction/access";
 import { readSbStommeOwnerAccess } from "@/flows/sbstomme-construction/owner-access";
@@ -39,7 +39,7 @@ jest.mock("@/lib/projects/authorized-project-site", () => ({
 	getAuthorizedProjectSite: jest.fn(),
 }));
 jest.mock("@/flows/sbstomme-construction/access", () => ({
-	listApprovedSbStommeWorkerProjects: jest.fn(),
+	listSbStommeWorkerProjects: jest.fn(),
 	readApprovedProjectActor: jest.fn(),
 }));
 jest.mock("@/flows/sbstomme-construction/owner-access", () => ({
@@ -206,7 +206,7 @@ it.each([
 			actor: { role: "foreman", siteId: receiving.id, userId: "manager" },
 		});
 		jest
-			.mocked(listApprovedSbStommeWorkerProjects)
+			.mocked(listSbStommeWorkerProjects)
 			.mockResolvedValue(
 				scenario === "revoked access" ? [receiving] : [sending, receiving],
 			);

@@ -188,6 +188,7 @@ type WorkersUiMessages = {
   addWorker: string;
   addWorkerDescription: string;
   createWorkerAndSetProjectAssignment: string;
+  workerOrganizationAccess: string;
   totalWorkers: string;
   firstName: string;
   lastName: string;
@@ -1043,6 +1044,7 @@ const WORKERS_UI_MESSAGES: Record<OrganizationLanguage, WorkersUiMessages> = {
     addWorker: "Add worker",
     addWorkerDescription: "Create a new worker profile for this site.",
     createWorkerAndSetProjectAssignment: "Create worker and set project assignment.",
+    workerOrganizationAccess: "Workers can submit work reports for all projects in the organization.",
     totalWorkers: "Total workers",
     firstName: "First Name",
     lastName: "Last Name",
@@ -1084,6 +1086,7 @@ const WORKERS_UI_MESSAGES: Record<OrganizationLanguage, WorkersUiMessages> = {
     addWorker: "Pievienot darbinieku",
     addWorkerDescription: "Izveidojiet jaunu darbinieka profilu šim objektam.",
     createWorkerAndSetProjectAssignment: "Izveidojiet darbinieku un piesaistiet projektu.",
+    workerOrganizationAccess: "Darbinieki var iesniegt darba atskaites visos organizācijas projektos.",
     totalWorkers: "Kopā darbinieki",
     firstName: "Vārds",
     lastName: "Uzvārds",

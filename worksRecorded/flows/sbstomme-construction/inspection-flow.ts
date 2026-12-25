@@ -1,6 +1,7 @@
 import "server-only";
 import { createHmac } from "node:crypto";
 import { z } from "zod";
+import { organizationWorkerWhere } from "@/lib/flows/worker-organization-scope";
 import { prisma } from "@/lib/utils/db";
 import { hasValidMetaSignature } from "@/lib/utils/whatsapp-helpers/meta/flow-crypto";
 import {
@@ -180,7 +181,7 @@ async function persist(
 						? await db.workers.findFirst({
 								where: {
 									id: session.principal.id,
-									organizationId: session.organizationId,
+									...organizationWorkerWhere(session.organizationId),
 								},
 								select: { name: true, surname: true },
 							})

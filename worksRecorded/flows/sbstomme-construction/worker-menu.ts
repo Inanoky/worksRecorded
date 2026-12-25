@@ -2,7 +2,7 @@ import "server-only";
 import { prisma } from "@/lib/utils/db";
 import { sendMetaGraphMessage } from "@/lib/utils/whatsapp-helpers/meta/sender";
 import { getMetaReplyContext } from "@/lib/utils/whatsapp-helpers/shared/sender";
-import type { ApprovedWorkerProject, Principal } from "./access";
+import type { SbStommeWorkerProject, Principal } from "./access";
 import { darbinieksInvitation } from "./darbinieks-session";
 import { deviationText } from "./deviation-copy";
 import { getDeviationFormConfig } from "./deviation-form-config";
@@ -174,7 +174,7 @@ export function sendManagerInspectionMenu(recipient: string, text: string) {
 function sendWorkForm(
   recipient: string,
   scope: MenuScope,
-  edit?: { id: string; revision: string; project: ApprovedWorkerProject },
+  edit?: { id: string; revision: string; project: SbStommeWorkerProject },
 ) {
   const config = getWorkFormConfig();
   const project =

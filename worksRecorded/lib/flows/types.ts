@@ -46,6 +46,7 @@ export type FlowModuleDefinition = {
 		hideMemberPhoneSettings?: boolean;
 		hideMemberRoleSettings?: boolean;
 		showWorkerWhatsappLanguage?: boolean;
+		hideWorkerProjectAssignment?: boolean;
 		showPhotoExport?: boolean;
 		settingsTitleVariant?: "default" | "adminPanel";
 		hiddenProjectNavPaths?: string[];

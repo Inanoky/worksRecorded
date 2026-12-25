@@ -1,5 +1,6 @@
 const mockDb = {
 	site: { findMany: jest.fn(), findFirst: jest.fn() },
+	flowAssignment: { findUnique: jest.fn() },
 	workers: {
 		findMany: jest.fn(),
 		create: jest.fn(),
@@ -38,11 +39,48 @@ const workerScope = {
 beforeEach(() => {
 	jest.clearAllMocks();
 	jest.mocked(getOrganizationIdByUserId).mockResolvedValue(organizationId);
+	mockDb.flowAssignment.findUnique.mockResolvedValue(null);
 	mockDb.site.findMany.mockResolvedValue([]);
 	mockDb.site.findFirst.mockResolvedValue({ id: "project" });
 	mockDb.workers.findMany.mockResolvedValue([]);
 	mockDb.workers.create.mockResolvedValue({ id: "worker" });
 	mockDb.workers.updateMany.mockResolvedValue({ count: 1 });
+});
+
+it("creates and edits SB Stomme workers without retaining a default project assignment", async () => {
+	mockDb.flowAssignment.findUnique.mockResolvedValue({
+		organizationId,
+		flowModuleKey: "sbstomme-construction",
+		enabled: true,
+	});
+	await expect(createOrganizationWorker({
+		organizationId,
+		name: "Jānis",
+		siteId: "stale-project",
+	})).resolves.toMatchObject({ ok: true });
+	expect(mockDb.workers.create).toHaveBeenCalledWith(expect.objectContaining({
+		data: expect.objectContaining({ organizationId, siteId: null }),
+	}));
+	await expect(updateWorkerOrganizationSettings("worker", { whatsappLanguage: "en" }))
+		.resolves.toEqual({ ok: true });
+	expect(mockDb.workers.updateMany).toHaveBeenCalledWith({
+		where: { id: "worker", ...workerScope },
+		data: expect.objectContaining({ organizationId, siteId: null, whatsappLanguage: "en" }),
+	});
+	expect(mockDb.site.findFirst).not.toHaveBeenCalled();
+});
+
+it("keeps validating and storing project assignments for other organizations", async () => {
+	mockDb.site.findFirst.mockResolvedValueOnce(null);
+	await expect(updateWorkerOrganizationSettings("worker", { siteId: "foreign-project" }))
+		.resolves.toEqual({ ok: false });
+	expect(mockDb.workers.updateMany).not.toHaveBeenCalled();
+	await expect(updateWorkerOrganizationSettings("worker", { siteId: "project" }))
+		.resolves.toEqual({ ok: true });
+	expect(mockDb.workers.updateMany).toHaveBeenCalledWith({
+		where: { id: "worker", ...workerScope },
+		data: expect.objectContaining({ siteId: "project" }),
+	});
 });
 
 it("creates a worker with their communication language before any project is assigned", async () => {

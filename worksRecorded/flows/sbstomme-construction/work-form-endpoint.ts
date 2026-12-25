@@ -3,12 +3,13 @@ import { createHmac } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { fromZonedTime } from "date-fns-tz";
 import { rigaDate } from "@/flows/default-construction/lib/diary-intake";
+import { organizationWorkerWhere } from "@/lib/flows/worker-organization-scope";
 import { prisma } from "@/lib/utils/db";
 import { hasValidMetaSignature } from "@/lib/utils/whatsapp-helpers/meta/flow-crypto";
 import {
-  type ApprovedWorkerProject,
+  type SbStommeWorkerProject,
   approvedActor,
-  listApprovedSbStommeWorkerProjects,
+  listSbStommeWorkerProjects,
 } from "./access";
 import { summarizeDiaryChanges } from "./diary-change-display";
 import { diaryChanges, readDiaryEditHistory } from "./diary-edit-history";
@@ -197,7 +198,7 @@ function formFeedback(errorText?: string) {
 }
 
 export function renderProjectChoice(
-  projects: ApprovedWorkerProject[],
+  projects: SbStommeWorkerProject[],
   language: WorkerLanguage,
   error?: string,
 ) {
@@ -444,7 +445,7 @@ async function persistWorkReport(
   const history = readDiaryEditHistory(entry);
   if (changes.length) {
     const worker = await tx.workers.findFirst({
-      where: { id: key.workerId, organizationId: key.organizationId },
+      where: { id: key.workerId, ...organizationWorkerWhere(key.organizationId) },
       select: { name: true, surname: true },
     });
     const name = [worker?.name, worker?.surname].filter(Boolean).join(" ").trim();
@@ -675,7 +676,7 @@ export async function exchangeWorkForm(
       let session: WorkFormSession | null;
       if (opensProjectPicker || selectsProject) {
         const projects = (
-          await listApprovedSbStommeWorkerProjects(
+          await listSbStommeWorkerProjects(
             tx,
             root.organizationId,
             root.workerId,
@@ -684,7 +685,7 @@ export async function exchangeWorkForm(
         if (!projects.length) {
           const message = workerText(
             rootLanguage,
-            root.siteId === null ? "noApprovedProjects" : "accessRevoked",
+            root.siteId === null ? "noAvailableProjects" : "accessRevoked",
           );
           return opensProjectPicker
             ? invalidFlowToken(message)
@@ -704,7 +705,7 @@ export async function exchangeWorkForm(
           return renderProjectChoice(
             projects,
             rootLanguage,
-            workerText(rootLanguage, "projectNotApproved"),
+            workerText(rootLanguage, "projectUnavailable"),
           );
         session =
           root.siteId === null
@@ -720,7 +721,7 @@ export async function exchangeWorkForm(
       if (!session)
         return unavailable(
           rootLanguage,
-          workerText(rootLanguage, "projectNotApproved"),
+          workerText(rootLanguage, "projectUnavailable"),
         );
       const language = workerLanguage(session.language);
       const state = await checkReportSession(tx, session, isReviewConfirmation);

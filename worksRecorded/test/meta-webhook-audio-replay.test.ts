@@ -51,23 +51,27 @@ function installRouteMocks(args?: {
   mediaError?: Error;
   dedicatedNumber?: boolean;
   tgem?: boolean;
-  pilot?: "worker" | "foreman" | "pending";
+  pilot?: "worker" | "foreman" | "unassigned" | "removed";
   pilotHomeOutside?: boolean;
 }) {
   const handleSiteManagerRoute = args?.routeError
     ? jest.fn().mockRejectedValue(args.routeError)
     : jest.fn().mockResolvedValue(undefined);
   const handleWorkerRoute = jest.fn().mockResolvedValue(undefined);
+  const registeredWorker = args?.pilot === "worker" || args?.pilot === "unassigned";
 
   const claimedMessageIds = new Set<string>();
   const prisma = {
-    site: { findUnique: jest.fn().mockResolvedValue({ organizationId: DEIVIDS_ORGANIZATION_ID }) },
+    site: {
+      findUnique: jest.fn().mockResolvedValue({ organizationId: DEIVIDS_ORGANIZATION_ID }),
+      findMany: jest.fn().mockResolvedValue([{ id: "site-1", name: "MyOrg testa projekts" }]),
+    },
     flowAssignment: { findUnique: jest.fn().mockResolvedValue({
       organizationId: DEIVIDS_ORGANIZATION_ID,
       enabled: true, flowModuleKey: "sbstomme-construction", defaultConstructionProfile: "auto:site-1",
     }) },
     sbStommeProjectMember: {
-      findFirst: jest.fn().mockResolvedValue(args?.pilot === "pending" ? null : {
+      findFirst: jest.fn().mockResolvedValue(args?.pilot !== "foreman" ? null : {
         role: args?.pilot, approvedAt: new Date(), approvedByUserId: "manager",
       }),
       findMany: jest.fn().mockResolvedValue(args?.pilot === "worker" ? [
@@ -110,7 +114,7 @@ function installRouteMocks(args?: {
       deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     workers: {
-      findFirst: jest.fn().mockResolvedValue(null),
+      findFirst: jest.fn().mockResolvedValue(registeredWorker ? { whatsappLanguage: "lv" } : null),
     },
     $queryRaw: jest.fn(),
     $executeRaw: jest.fn().mockResolvedValue(1),
@@ -132,7 +136,7 @@ function installRouteMocks(args?: {
     },
     worker: args?.pilot && args.pilot !== "foreman" ? {
       id: "worker", organizationId: DEIVIDS_ORGANIZATION_ID,
-      siteId: args.pilotHomeOutside ? "other-site" : "site-1", phone: "37120000001",
+      siteId: args.pilot === "unassigned" ? null : args.pilotHomeOutside ? "other-site" : "site-1", phone: "37120000001",
     } : args?.ztcRole ? {
       id: "ztc-worker-1", organizationId: "ztc-org", siteId: "ztc-site",
       phone: "37120000001", name: "Test", surname: "Worker", role: args.ztcRole,
@@ -305,7 +309,7 @@ describe("Meta webhook audio replay", () => {
     expect(mocks.handleSiteManagerRoute).not.toHaveBeenCalled();
   });
 
-  it.each(["worker", "foreman", "pending"] as const)("isolates SB Stomme %s audio from diary agents and suppresses duplicate deliveries", async (pilot) => {
+  it.each(["worker", "foreman", "unassigned", "removed"] as const)("isolates SB Stomme %s audio from diary agents and suppresses duplicate deliveries", async (pilot) => {
     const mocks = installRouteMocks({ pilot });
     const { POST } = await import("@/app/api/webhook/meta/webhook/route");
     const request = { json: async () => siteManagerAudioFixture } as Request;
@@ -316,14 +320,16 @@ describe("Meta webhook audio replay", () => {
     expect(mocks.handleZtcWorkerRoute).not.toHaveBeenCalled();
     expect(mocks.handleTgemInvoiceWhatsappRoute).not.toHaveBeenCalled();
     const membership = mocks.prisma.sbStommeProjectMember;
-    expect(pilot === "foreman" ? membership.findFirst : membership.findMany).toHaveBeenCalledTimes(1);
+    expect(membership.findFirst).toHaveBeenCalledTimes(pilot === "foreman" ? 1 : 0);
+    expect(membership.findMany).not.toHaveBeenCalled();
+    expect(mocks.prisma.site.findMany).toHaveBeenCalledTimes(pilot === "worker" || pilot === "unassigned" ? 1 : 0);
     expect(mocks.sendMetaGraphMessage).toHaveBeenCalledTimes(1);
     expect(mocks.sendMetaGraphMessage.mock.calls[0][0].body.text.body).toContain(
-      pilot === "pending" ? "nav apstiprināta" : pilot === "foreman" ? "Darbu vadītājs" : "Darbinieks",
+      pilot === "removed" ? "nav pieejama" : pilot === "foreman" ? "Darbu vadītājs" : "Darbinieks",
     );
   });
 
-  it.each(["worker", "pending"] as const)(
+  it.each(["worker", "unassigned", "removed"] as const)(
     "replies to each signed SB Stomme message without a command (%s)",
     async (pilot) => {
       const secret = "test-meta-app-secret";
@@ -351,7 +357,7 @@ describe("Meta webhook audio replay", () => {
       expect((await POST(request)).status).toBe(200);
       expect(mocks.sendMetaGraphMessage).toHaveBeenCalledTimes(3);
       for (const [{ body }] of mocks.sendMetaGraphMessage.mock.calls) {
-        if (pilot === "worker") {
+        if (pilot !== "removed") {
           expect(body.interactive).toEqual({
             type: "button",
             body: { text: "Piekļuve apstiprināta. Ko vēlies darīt?" },
@@ -370,7 +376,7 @@ describe("Meta webhook audio replay", () => {
           });
         } else {
           expect(body.interactive).toBeUndefined();
-          expect(body.text.body).toContain("Piekļuve projektam nav apstiprināta.");
+          expect(body.text.body).toContain("Piekļuve projektam vairs nav pieejama.");
         }
       }
       expect(mocks.handleWorkerRoute).not.toHaveBeenCalled();
@@ -382,7 +388,8 @@ describe("Meta webhook audio replay", () => {
     ["worker", true, true, false],
     ["worker", true, true, true],
     ["worker", false, false, false],
-    ["pending", true, false, false],
+    ["unassigned", true, true, false],
+    ["removed", true, false, false],
   ] as const)("issues a distinct SB Stomme form only for signed launches in an assigned organization (%s / signed %s / expected %s / outside home %s)", async (pilot, signed, expected, pilotHomeOutside) => {
     const flowId = "3818887108273843";
     process.env.META_APP_SECRET = "test-meta-app-secret";
@@ -423,7 +430,8 @@ describe("Meta webhook audio replay", () => {
     ["worker", true, "list_reply", "button"],
     ["worker", true, "nfm_reply", "button"],
     ["worker", false, "button_reply", undefined],
-    ["pending", true, "button_reply", undefined],
+    ["unassigned", true, "button_reply", "button"],
+    ["removed", true, "button_reply", undefined],
     [undefined, true, "button_reply", undefined],
   ] as const)("routes signed SB Stomme menu replies only in the pilot (%s / %s / %s)", async (pilot, signed, replyType, expected) => {
     const secret = "test-meta-app-secret";

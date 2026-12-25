@@ -1,8 +1,8 @@
 import "server-only";
 import { prisma } from "@/lib/utils/db";
 import {
-	type ApprovedWorkerProject,
-	listApprovedSbStommeWorkerProjects,
+	type SbStommeWorkerProject,
+	listSbStommeWorkerProjects,
 } from "./access";
 import { legacyItems, localItem } from "./darbinieks-navigation";
 import { darbinieksReport, darbinieksReports } from "./darbinieks-reports";
@@ -43,7 +43,7 @@ import type { MenuScope } from "./worker-report-menu";
 type Config = NonNullable<ReturnType<typeof darbinieksConfig>>;
 type Session = NonNullable<ReturnType<typeof readWorkFormToken>>;
 type Edit = {
-	project: ApprovedWorkerProject;
+	project: SbStommeWorkerProject;
 	edit: { id: string; revision: string };
 };
 
@@ -263,20 +263,23 @@ export async function exchangeDarbinieks(
 		if (branch) return exchangeBranch(root, config, branch, payload);
 	}
 
-	const projects = await listApprovedSbStommeWorkerProjects(
+	const projects = await listSbStommeWorkerProjects(
 		prisma,
 		organizationId,
 		workerId,
 	);
 	if (!projects.length)
-		return rejected(language, workerText(language, "noApprovedProjects"));
+		return rejected(language, workerText(language, "noAvailableProjects"));
 	const scope = { organizationId, workerId, projects, language };
 	if (action === "INIT" || action === "BACK") return menu(root, config, scope);
 	if (action !== "data_exchange" || typeof data?.choice !== "string")
 		return rejected(language);
 
 	const choice = data.choice;
-	if (screen && Object.hasOwn(transferFlowRoutes, screen)) {
+	if (
+		screen &&
+		(Object.hasOwn(transferFlowRoutes, screen) || screen.startsWith("TOOL_PHOTO_"))
+	) {
 		return (
 			(await exchangeToolTransfer(
 				{ organizationId, workerId, projects, nonce: root.nonce },

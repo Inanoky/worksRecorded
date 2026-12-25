@@ -5,47 +5,20 @@ import { z } from "zod";
 import { approvedActor } from "@/flows/sbstomme-construction/access";
 import {
   canManageMember,
-  type ManagerRole,
   projectPermissions,
 } from "@/flows/sbstomme-construction/permissions";
 import { workerLanguage } from "@/flows/sbstomme-construction/whatsapp-language";
+import { organizationWorkerWhere } from "@/lib/flows/worker-organization-scope";
 import { prisma } from "@/lib/utils/db";
 import { requireUser } from "@/lib/utils/requireUser";
 
-const changeSchema = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("worker"),
-    id: z.string().min(1),
-    role: z.literal("worker").nullable(),
-  }),
-  z.object({
-    kind: z.literal("user"),
-    id: z.string().min(1),
-    role: z.enum(["foreman", "project_manager"]).nullable(),
-  }),
-]);
+const changeSchema = z.object({
+  kind: z.literal("user"),
+  id: z.string().min(1),
+  role: z.enum(["foreman", "project_manager"]).nullable(),
+});
 
 export type MemberChange = z.infer<typeof changeSchema>;
-
-function availableWorkers(
-  organizationId: string,
-  siteId: string,
-  role: ManagerRole,
-): Prisma.workersWhereInput {
-  return role === "project_manager"
-    ? { organizationId }
-    : {
-        organizationId,
-        OR: [
-          { siteId },
-          {
-            sbStommeProjectMemberships: {
-              some: { siteId, role: "worker", userId: null },
-            },
-          },
-        ],
-      };
-}
 
 async function manager(
   db: Prisma.TransactionClient,
@@ -72,7 +45,7 @@ export async function getSbStommeTeam(siteId: string) {
         select: { role: true, approvedAt: true },
       };
       const workers = await tx.workers.findMany({
-        where: availableWorkers(organizationId, siteId, actor.role),
+        where: organizationWorkerWhere(organizationId),
         orderBy: [{ surname: "asc" }, { name: "asc" }],
         select: {
           id: true,
@@ -81,12 +54,13 @@ export async function getSbStommeTeam(siteId: string) {
           phone: true,
           whatsappLanguage: true,
           sbStommeProjectMemberships: {
-            where: { siteId, userId: null, role: "worker" },
-            select: {
-              approvedAt: true,
-              approvedByUserId: true,
+            where: {
+              ...memberships.where,
+              userId: null,
+              role: "worker",
               canSubmitInspection: true,
             },
+            select: { id: true },
           },
         },
       });
@@ -114,23 +88,15 @@ export async function getSbStommeTeam(siteId: string) {
       return {
         actor,
         permissions: projectPermissions(actor),
-        workers: workers.map((worker) => {
-          const membership = worker.sbStommeProjectMemberships.at(0);
-          return {
-            id: worker.id,
-            name:
-              [worker.name, worker.surname].filter(Boolean).join(" ") ||
-              "Darbinieks",
-            phone: worker.phone,
-            approvedAt: membership?.approvedByUserId
-              ? membership.approvedAt
-              : null,
-            whatsappLanguage: workerLanguage(worker.whatsappLanguage),
-            canSubmitInspection: Boolean(
-              membership?.approvedAt && membership.approvedByUserId && membership.canSubmitInspection,
-            ),
-          };
-        }),
+        workers: workers.map((worker) => ({
+          id: worker.id,
+          name:
+            [worker.name, worker.surname].filter(Boolean).join(" ") ||
+            "Darbinieks",
+          phone: worker.phone,
+          whatsappLanguage: workerLanguage(worker.whatsappLanguage),
+          canSubmitInspection: worker.sbStommeProjectMemberships.length > 0,
+        })),
         users: users.map((user) => ({
           id: user.id,
           name:
@@ -151,30 +117,16 @@ export async function setSbStommeMember(siteId: string, input: MemberChange) {
   await prisma.$transaction(
     async (tx) => {
       const { organizationId, actor } = await manager(tx, siteId, user.id);
-      if (!canManageMember(actor, target))
+      if (!canManageMember(actor, target.id))
         throw new Error("Lomu nevar mainīt.");
-      const worker = target.kind === "worker";
-      const person = worker
-        ? await tx.workers.findFirst({
-            where: {
-              id: target.id,
-              ...availableWorkers(organizationId, siteId, actor.role),
-            },
-            select: { id: true, phone: true },
-          })
-        : await tx.user.findFirst({
-            where: { id: target.id, organizationId, status: "active" },
-            select: { id: true },
-          });
-      if (
-        !person ||
-        (worker && target.role && (!("phone" in person) || !person.phone))
-      ) {
+      const person = await tx.user.findFirst({
+        where: { id: target.id, organizationId, status: "active" },
+        select: { id: true },
+      });
+      if (!person) {
         throw new Error("Pārbaudiet projekta dalībnieka datus.");
       }
-      const identity = worker
-        ? { workerId: target.id, userId: null }
-        : { userId: target.id, workerId: null };
+      const identity = { userId: person.id, workerId: null };
       if (!target.role) {
         await tx.sbStommeProjectMember.updateMany({
           where: { siteId, ...identity },
@@ -188,9 +140,7 @@ export async function setSbStommeMember(siteId: string, input: MemberChange) {
         approvedByUserId: user.id,
       };
       await tx.sbStommeProjectMember.upsert({
-        where: worker
-          ? { siteId_workerId: { siteId, workerId: target.id } }
-          : { siteId_userId: { siteId, userId: target.id } },
+        where: { siteId_userId: { siteId, userId: person.id } },
         create: { siteId, ...identity, ...approval },
         update: { ...identity, ...approval },
       });

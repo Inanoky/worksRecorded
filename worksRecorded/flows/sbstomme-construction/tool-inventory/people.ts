@@ -1,5 +1,6 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
+import { organizationWorkerWhere } from "@/lib/flows/worker-organization-scope";
 import type { ToolPerson } from "./model";
 
 export async function readInventoryPeople(
@@ -13,21 +14,11 @@ export async function readInventoryPeople(
 	};
 	const [workers, users] = await Promise.all([
 		db.workers.findMany({
-			where: {
-				OR: [
-					{ organizationId },
-					{ organizationId: null, Site: { organizationId } },
-				],
-			},
+			where: organizationWorkerWhere(organizationId),
 			select: {
 				id: true,
 				name: true,
 				surname: true,
-				Site: { select: { id: true, organizationId: true } },
-				sbStommeProjectMemberships: {
-					where: { ...membershipWhere, role: "worker" },
-					select: { siteId: true },
-				},
 			},
 		}),
 		db.user.findMany({
@@ -57,14 +48,7 @@ export async function readInventoryPeople(
 						.filter(Boolean)
 						.join(" ") || `Darbinieks (${worker.id.slice(-8)})`,
 				kind: "worker",
-				siteIds: [
-					...new Set([
-						...(worker.Site && worker.Site.organizationId === organizationId
-							? [worker.Site.id]
-							: []),
-						...worker.sbStommeProjectMemberships.map(({ siteId }) => siteId),
-					]),
-				],
+				siteIds: [],
 			}),
 		),
 		...users.map(

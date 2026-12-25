@@ -32,13 +32,13 @@ Kad SB Stomme iesniedz korekto sākotnējo sarakstu, aizstāj identificētos 174
 ## 4. WhatsApp pārvietošanas pieprasījumi
 
 - **Instrumenti** esošajā **Darbinieks** plūsmā ļauj darbiniekam meklēt un atlasīt līdz desmit instrumentiem, norādīt galamērķi, pārskatīt atlasi un iesniegt pieprasījumu. Sadaļā **Mani pieprasījumi** redzams izskatīšanas rezultāts.
-- Darbinieks var meklēt instrumentus savos apstiprinātajos objektos, noliktavā un remontā. Pārvietojot uz objektu, pieprasījumu izskata galamērķa objekta vadītājs. Pārvietojot no objekta uz noliktavu vai remontu, pieprasījumu izskata izcelsmes objekta vadītājs. Pārvietojot starp noliktavu un remontu, darbinieks izvēlas, kurš no viņa apstiprinātajiem objektiem izskatīs pieprasījumu.
+- Darbinieks var meklēt instrumentus organizācijas objektos, noliktavā un remontā. Pārvietojot uz objektu, pieprasījumu izskata galamērķa objekta vadītājs. Pārvietojot no objekta uz noliktavu vai remontu, pieprasījumu izskata izcelsmes objekta vadītājs. Pārvietojot starp noliktavu un remontu, darbinieks izvēlas organizācijas objektu, kura vadītājs izskatīs pieprasījumu.
 - Apstiprinot pieprasījumu, pārvietojums un apstiprinājums tiek saglabāti vienā transakcijā. Pēc atbildīgās personas maiņas apstiprinājums saglabā jaunāko piesaisti. Atrašanās vietas vai identifikācijas maiņa prasa jaunu pārskatīšanu. Vecākiem pieprasījumiem pārbauda pieejamos pārvietojumu un atbildības ierakstus. Pārvietošanas vēsturē parādās pieprasījuma iesniedzējs un vadītājs.
-- Pārvietošanai nepieciešama migrācija `20261225110000_add_sbstomme_tool_transfer_requests` pēc instrumentu uzskaites un atbildības migrācijām. **Darbinieks** plūsma un tīmekļa apstiprināšana izmanto esošās objektu piekļuves tiesības.
+- Pārvietošanai nepieciešama migrācija `20261225110000_add_sbstomme_tool_transfer_requests` pēc instrumentu uzskaites un atbildības migrācijām. WhatsApp pieprasījumu var iesniegt organizācijas darbinieks, un tīmeklī to izskata atbildīgā objekta vadītājs.
 
 ## 5. Sērijas numuru nolasīšana no foto
 
-- Sadaļā **Fotografēt instrumentus** var pievienot līdz trim etiķešu fotoattēliem ar vienu sērijas numuru katrā. Numurus nolasa viena fona apstrāde. Ja rezultāti vēl gatavojas, tos var pārbaudīt apstrādes skatā vai vēlāk atvērt sadaļā **Foto rezultāti**.
+- Sadaļā **Fotografēt instrumentus** var pievienot līdz desmit etiķešu fotoattēliem ar vienu sērijas numuru katrā. Fona apstrāde nolasa līdz trim foto reizē un saglabā progresu. **Pārbaudīt rezultātus** atjaunina progresu tajā pašā skatā. Kad apstrāde pabeigta, tajā pašā skatā parādās instrumentu atlase un galamērķis.
 - Nolasīto numuru var labot un meklēt vēlreiz. Pārbaudē izmanto Excel importa datus instrumentu reģistrā un darbinieka aktuālās piekļuves tiesības. Labojums attiecas uz foto nolasījumu. Viennozīmīgas sakritības ir iepriekš atlasītas, vairākas sakritības izvēlas darbinieks.
 - Fotografēšana sagatavo atlasi esošajam pārvietošanas pieprasījumam. Darbinieks pārskata instrumentus un galamērķi, vadītājs apstiprina pārvietojumu tīmeklī.
 - Pirms izlaišanas piemēro migrāciju `20261225120000_add_sbstomme_tool_photo_batches` un ielādē atjaunināto **Darbinieks** plūsmas JSON, lai tas atbilstu jaunajiem servera ekrāniem.

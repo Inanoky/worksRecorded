@@ -1,9 +1,9 @@
-import { approvedActor, listApprovedSbStommeWorkerProjects } from "@/flows/sbstomme-construction/access";
+import { approvedActor, listSbStommeWorkerProjects } from "@/flows/sbstomme-construction/access";
 import { DEIVIDS_ORGANIZATION_ID } from "@/lib/client-flows/constants";
 
 const mockDb = {
   $transaction: jest.fn(),
-  site: { findUnique: jest.fn(), findFirst: jest.fn() },
+  site: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn() },
   flowAssignment: { findUnique: jest.fn() },
   sbStommeProjectMember: {
     findFirst: jest.fn(),
@@ -47,168 +47,89 @@ beforeEach(() => {
     role: "foreman",
     ...approval,
   });
-  mockDb.workers.findFirst.mockResolvedValue({ id: "w", phone: "123" });
+  mockDb.workers.findFirst.mockResolvedValue({ whatsappLanguage: "ru" });
+  mockDb.site.findMany.mockResolvedValue([]);
   mockDb.workers.findMany.mockResolvedValue([]);
 });
 
-it("checks active project membership and records who approved the worker", async () => {
-  await setSbStommeMember("site", worker);
-  expect(mockDb.sbStommeProjectMember.findFirst).toHaveBeenCalledWith(
-    expect.objectContaining({
-      select: { role: true, approvedAt: true, approvedByUserId: true },
-      where: {
-        userId: "actor",
-        workerId: null,
-        user: { organizationId: DEIVIDS_ORGANIZATION_ID, status: "active" },
-        siteId: "site",
-        site: { organizationId: DEIVIDS_ORGANIZATION_ID },
-      },
-    }),
-  );
-  expect(mockDb.workers.findFirst).toHaveBeenCalledWith(
-    expect.objectContaining({
-      where: {
-        id: "w",
-        organizationId: DEIVIDS_ORGANIZATION_ID,
-        OR: [
-          { siteId: "site" },
-          {
-            sbStommeProjectMemberships: {
-              some: { siteId: "site", role: "worker", userId: null },
-            },
-          },
-        ],
-      },
-    }),
-  );
-  expect(mockDb.sbStommeProjectMember.upsert).toHaveBeenCalledWith(
-    expect.objectContaining({
-      create: {
-        siteId: "site",
-        workerId: "w",
-        userId: null,
-        role: "worker",
-        approvedAt: expect.any(Date),
-        approvedByUserId: "actor",
-      },
-    }),
-  );
-});
-
-it("revokes without deleting the worker or unrelated project access", async () => {
-  await setSbStommeMember("site", { ...worker, role: null });
-  expect(mockDb.sbStommeProjectMember.updateMany).toHaveBeenCalledWith({
-    where: { siteId: "site", workerId: "w", userId: null },
-    data: { approvedAt: null, approvedByUserId: null },
+it("lists every project in the worker's active SB Stomme organization without project grants", async () => {
+  const db = mockDb as unknown as Parameters<typeof listSbStommeWorkerProjects>[0];
+  const projects = [
+    { id: "site", name: "Pirmais projekts" },
+    { id: "second", name: "Otrais projekts" },
+  ];
+  mockDb.site.findMany.mockResolvedValue(projects);
+  mockDb.sbStommeProjectMember.findMany.mockResolvedValue([]);
+  await expect(listSbStommeWorkerProjects(db, DEIVIDS_ORGANIZATION_ID, "w"))
+    .resolves.toEqual(projects.map((project) => ({ ...project, language: "ru" })));
+  expect(mockDb.site.findMany).toHaveBeenCalledWith({
+    where: { organizationId: DEIVIDS_ORGANIZATION_ID },
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+    select: { id: true, name: true },
   });
-});
-
-it("lets a project manager approve the same organization worker outside the old pilot", async () => {
-  mockDb.flowAssignment.findUnique.mockResolvedValue({
-    organizationId: DEIVIDS_ORGANIZATION_ID,
-    enabled: true,
-    flowModuleKey: "sbstomme-construction",
-    defaultConstructionProfile: "auto:site",
+  expect(mockDb.workers.findFirst).toHaveBeenCalledWith({
+    where: {
+      id: "w",
+      OR: [
+        { organizationId: DEIVIDS_ORGANIZATION_ID },
+        { organizationId: null, Site: { organizationId: DEIVIDS_ORGANIZATION_ID } },
+      ],
+    },
+    select: { whatsappLanguage: true },
   });
-  mockDb.sbStommeProjectMember.findFirst.mockResolvedValue({
-    role: "project_manager",
-    ...approval,
-  });
-  mockDb.workers.findFirst.mockResolvedValue({
-    id: "w",
-    siteId: "site",
-    phone: "123",
-  });
-  await setSbStommeMember("second", worker);
-  expect(mockDb.workers.findFirst).toHaveBeenCalledWith(
-    expect.objectContaining({
-      where: { id: "w", organizationId: DEIVIDS_ORGANIZATION_ID },
-    }),
-  );
-  expect(mockDb.sbStommeProjectMember.upsert).toHaveBeenCalledWith(
-    expect.objectContaining({
-      where: { siteId_workerId: { siteId: "second", workerId: "w" } },
-      create: expect.objectContaining({
-        approvedByUserId: "actor",
-        approvedAt: expect.any(Date),
-      }),
-    }),
-  );
-});
-
-it("uses the worker's organization-wide language across approved projects", async () => {
-  mockDb.flowAssignment.findUnique.mockResolvedValue({
-    organizationId: DEIVIDS_ORGANIZATION_ID,
-    enabled: true,
-    flowModuleKey: "sbstomme-construction",
-    defaultConstructionProfile: "auto:site,second",
-  });
-  const db = mockDb as unknown as Parameters<
-    typeof listApprovedSbStommeWorkerProjects
-  >[0];
-  await expect(
-    listApprovedSbStommeWorkerProjects(db, "another-org", "w"),
-  ).resolves.toEqual([]);
   expect(mockDb.sbStommeProjectMember.findMany).not.toHaveBeenCalled();
-  mockDb.sbStommeProjectMember.findMany.mockResolvedValue([
-    {
-      siteId: "second",
-      site: { name: "Otrais projekts" },
-      whatsappLanguage: "en",
-      worker: { whatsappLanguage: "ru" },
-    },
-    {
-      siteId: "site",
-      site: { name: "Pirmais projekts" },
-      whatsappLanguage: "lv",
-      worker: { whatsappLanguage: "ru" },
-    },
-  ]);
-  await expect(
-    listApprovedSbStommeWorkerProjects(db, DEIVIDS_ORGANIZATION_ID, "w"),
-  ).resolves.toEqual([
-    { id: "second", name: "Otrais projekts", language: "ru" },
-    { id: "site", name: "Pirmais projekts", language: "ru" },
-  ]);
-  expect(mockDb.sbStommeProjectMember.findMany).toHaveBeenCalledWith(
-    expect.objectContaining({
-      where: {
-        workerId: "w",
-        userId: null,
-        role: "worker",
-        worker: { organizationId: DEIVIDS_ORGANIZATION_ID },
-        site: { organizationId: DEIVIDS_ORGANIZATION_ID },
-        approvedAt: { not: null },
-        approvedByUserId: { not: null },
-      },
-      select: {
-        siteId: true,
-        site: { select: { name: true } },
-        worker: { select: { whatsappLanguage: true } },
-      },
-    }),
-  );
+  await expect(listSbStommeWorkerProjects(db, "another-org", "w")).resolves.toEqual([]);
+  mockDb.workers.findFirst.mockResolvedValueOnce(null);
+  await expect(listSbStommeWorkerProjects(db, DEIVIDS_ORGANIZATION_ID, "removed"))
+    .resolves.toEqual([]);
+  mockDb.flowAssignment.findUnique.mockResolvedValueOnce(null);
+  await expect(listSbStommeWorkerProjects(db, DEIVIDS_ORGANIZATION_ID, "w"))
+    .resolves.toEqual([]);
+  expect(mockDb.site.findMany).toHaveBeenCalledTimes(1);
 });
 
-it("reads the global worker language for Team and individual WhatsApp project authorization", async () => {
-  mockDb.workers.findMany.mockResolvedValue([{
-    id: "w", name: "Jānis", surname: "Testa", phone: "123",
-    whatsappLanguage: "en",
-    sbStommeProjectMemberships: [{ ...approval, whatsappLanguage: "ru" }],
-  }]);
-  expect((await getSbStommeTeam("site")).workers[0]).toMatchObject({
-    id: "w", whatsappLanguage: "en", approvedAt: approval.approvedAt,
-  });
-  mockDb.sbStommeProjectMember.findFirst.mockResolvedValue({
-    role: "worker", ...approval, whatsappLanguage: "lv",
-    worker: { whatsappLanguage: "en" },
-  });
+it("validates organization membership and the selected project again for worker submissions", async () => {
   const db = mockDb as unknown as Parameters<typeof approvedActor>[0];
   for (const siteId of ["site", "second"]) {
-    await expect(approvedActor(db, siteId, { kind: "worker", id: "w" }, DEIVIDS_ORGANIZATION_ID)).resolves.toMatchObject({
-      actor: { role: "worker", siteId, workerId: "w" }, language: "en",
+    await expect(approvedActor(db, siteId, worker, DEIVIDS_ORGANIZATION_ID)).resolves.toMatchObject({
+      actor: { role: "worker", siteId, workerId: "w" }, language: "ru",
     });
   }
+  await expect(approvedActor(db, "other", worker, DEIVIDS_ORGANIZATION_ID)).resolves.toBeNull();
+  mockDb.workers.findFirst.mockResolvedValueOnce(null);
+  await expect(approvedActor(db, "site", worker, DEIVIDS_ORGANIZATION_ID)).resolves.toBeNull();
+  expect(mockDb.sbStommeProjectMember.findFirst).not.toHaveBeenCalled();
+});
+
+it("lists the organization roster for a foreman and filters project grants to designated inspectors", async () => {
+  mockDb.workers.findMany.mockResolvedValue([
+    { id: "w", name: "Jānis", surname: "Testa", phone: "123", whatsappLanguage: "ru", sbStommeProjectMemberships: [] },
+    { id: "i", name: "Ieva", surname: "Testa", phone: "456", whatsappLanguage: "lv", sbStommeProjectMemberships: [{ id: "inspection-grant" }] },
+  ]);
+  await expect(getSbStommeTeam("site")).resolves.toMatchObject({
+    workers: [
+      { id: "w", whatsappLanguage: "ru", canSubmitInspection: false },
+      { id: "i", whatsappLanguage: "lv", canSubmitInspection: true },
+    ],
+  });
+  expect(mockDb.workers.findMany).toHaveBeenCalledWith(expect.objectContaining({
+    where: { OR: [
+      { organizationId: DEIVIDS_ORGANIZATION_ID },
+      { organizationId: null, Site: { organizationId: DEIVIDS_ORGANIZATION_ID } },
+    ] },
+    select: expect.objectContaining({ sbStommeProjectMemberships: {
+      where: {
+        siteId: "site", userId: null, role: "worker", canSubmitInspection: true,
+        approvedAt: { not: null }, approvedByUserId: { not: null },
+      },
+      select: { id: true },
+    } }),
+  }));
+});
+
+it("rejects obsolete worker project assignments before any mutation", async () => {
+  await expect(setSbStommeMember("site", worker as never)).rejects.toThrow();
+  await expect(setSbStommeMember("site", { ...worker, role: null } as never)).rejects.toThrow();
   expect(mockDb.sbStommeProjectMember.upsert).not.toHaveBeenCalled();
   expect(mockDb.sbStommeProjectMember.updateMany).not.toHaveBeenCalled();
 });
@@ -251,20 +172,11 @@ it("denies missing, revoked or worker memberships and out-of-scope sites", async
     .mockResolvedValueOnce(null)
     .mockResolvedValueOnce({ role: "worker" });
   await expect(getSbStommeTeam("site")).rejects.toThrow();
-  await expect(setSbStommeMember("site", worker)).rejects.toThrow();
+  await expect(setSbStommeMember("site", user)).rejects.toThrow();
   mockDb.flowAssignment.findUnique.mockResolvedValue(null);
-  await expect(setSbStommeMember("site", worker)).rejects.toThrow();
+  await expect(setSbStommeMember("site", user)).rejects.toThrow();
   expect(mockDb.sbStommeProjectMember.upsert).not.toHaveBeenCalled();
   expect(mockDb.workers.findMany).not.toHaveBeenCalled();
-});
-
-it("rejects foreign workers and forged roles before writing", async () => {
-  mockDb.workers.findFirst.mockResolvedValue(null);
-  await expect(setSbStommeMember("site", worker)).rejects.toThrow();
-  await expect(
-    setSbStommeMember("site", { ...worker, role: "project_manager" } as never),
-  ).rejects.toThrow();
-  expect(mockDb.sbStommeProjectMember.upsert).not.toHaveBeenCalled();
 });
 
 it("lets the active project owner of a newly assigned organization manage Team", async () => {

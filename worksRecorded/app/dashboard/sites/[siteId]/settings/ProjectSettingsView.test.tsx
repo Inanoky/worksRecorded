@@ -159,7 +159,7 @@ it.each([
 	["a", "foreman"],
 	["b", "project_manager"],
 ] as const)(
-	"shows and manages the team in the regular settings of project %s",
+	"shows the organization worker roster in the regular settings of project %s",
 	async (siteId, role) => {
 		jest.mocked(getWorkspaceAccess).mockResolvedValue(descriptor(siteId, role));
 		const actor = { siteId, role, userId: "manager" } as const;
@@ -171,7 +171,6 @@ it.each([
 					id: `worker-${siteId}`,
 					name: `Darbinieks ${siteId}`,
 					phone: "+37120000001",
-					approvedAt: null,
 					whatsappLanguage: "lv" as const,
 					canSubmitInspection: false,
 				},
@@ -191,23 +190,11 @@ it.each([
 				),
 			).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 		}
-		expect(await screen.findByText(`Darbinieks ${siteId}`)).toBeVisible();
+		expect(await screen.findByText(`Darbinieks ${siteId}`, { selector: "div" })).toBeVisible();
 		expect(getSbStommeTeam).toHaveBeenCalledWith(siteId);
-		jest.mocked(getSbStommeTeam).mockResolvedValueOnce({
-			...team,
-			workers: [{ ...team.workers[0], approvedAt: new Date() }],
-		});
-		fireEvent.click(screen.getByRole("button", { name: "Apstiprināt" }));
-		await waitFor(() =>
-			expect(setSbStommeMember).toHaveBeenCalledWith(siteId, {
-				kind: "worker",
-				id: `worker-${siteId}`,
-				role: "worker",
-			}),
-		);
-		expect(
-			await screen.findByRole("button", { name: "Atsaukt piekļuvi" }),
-		).toBeVisible();
+		expect(screen.queryByRole("button", { name: "Apstiprināt" })).not.toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Atsaukt piekļuvi" })).not.toBeInTheDocument();
+		expect(setSbStommeMember).not.toHaveBeenCalled();
 	},
 );
 
@@ -260,7 +247,7 @@ it("opens the Team section directly and uses the organization's language", async
 		expect(screen.getByRole("heading", { name: "Team" })).toBeVisible();
 		expect(
 			await screen.findByText(
-				"No workers have been assigned to this project yet.",
+				"There are no workers in this organization yet.",
 			),
 		).toBeVisible();
 		await waitFor(() =>

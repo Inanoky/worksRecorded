@@ -400,7 +400,7 @@ it("lists workers and active users from the whole organization with stable, dist
 			key: "worker:worker-a",
 			name: "Jānis",
 			kind: "worker",
-			siteIds: ["project-b"],
+			siteIds: [],
 		},
 	]);
 	expect(toolPersonOptionLabel(people[0], people, projects)).not.toBe(

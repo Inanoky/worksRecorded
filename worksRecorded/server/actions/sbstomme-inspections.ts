@@ -19,6 +19,7 @@ import {
 	registerPageSize,
 } from "@/flows/sbstomme-construction/register-query";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
+import { organizationWorkerWhere } from "@/lib/flows/worker-organization-scope";
 import { prisma } from "@/lib/utils/db";
 import { requireUser } from "@/lib/utils/requireUser";
 
@@ -53,7 +54,8 @@ export async function getSbStommeInspectionPage(
 						role: "worker",
 						siteId,
 						userId: null,
-						worker: { organizationId: scope.organizationId },
+						worker: organizationWorkerWhere(scope.organizationId),
+						canSubmitInspection: true,
 						approvedAt: { not: null },
 						approvedByUserId: { not: null },
 					},
@@ -130,32 +132,53 @@ export async function setSbStommeInspectionWorkers(
 				id: user.id,
 			});
 			if (!access || access.actor.role === "worker") notFound();
-			const candidates = {
+			const { organizationId } = access;
+			const workers = await db.workers.findMany({
+				where: { id: { in: workerIds }, ...organizationWorkerWhere(organizationId) },
+				select: { id: true, phone: true },
+			});
+			if (workers.length !== workerIds.length || workers.some(({ phone }) => !phone?.trim()))
+				throw new Error("Izvēlies organizācijas darbiniekus ar tālruņa numuru.");
+			const projectInspectors = {
 				siteId,
 				role: "worker" as const,
 				userId: null,
-				site: { organizationId: access.organizationId },
-				worker: { organizationId: access.organizationId },
+				site: { organizationId },
+				canSubmitInspection: true,
 			};
-			const approved = {
-				...candidates,
-				workerId: { in: workerIds },
-				approvedAt: { not: null },
-				approvedByUserId: { not: null },
-			};
-			if (
-				(await db.sbStommeProjectMember.count({ where: approved })) !==
-				workerIds.length
-			)
-				throw new Error("Izvēlies apstiprinātus projekta darbiniekus.");
+			const current = await db.sbStommeProjectMember.findMany({
+				where: {
+					...projectInspectors,
+					workerId: { in: workerIds },
+					approvedAt: { not: null },
+					approvedByUserId: { not: null },
+				},
+				select: { workerId: true },
+			});
 			await db.sbStommeProjectMember.updateMany({
-				where: { ...candidates, canSubmitInspection: true },
+				where: {
+					...projectInspectors,
+					...(workerIds.length > 0 ? { workerId: { notIn: workerIds } } : {}),
+				},
 				data: { canSubmitInspection: false },
 			});
-			await db.sbStommeProjectMember.updateMany({
-				where: approved,
-				data: { canSubmitInspection: true },
-			});
+			const approvedAt = new Date();
+			for (const workerId of workerIds) {
+				if (current.some((member) => member.workerId === workerId)) continue;
+				const data = {
+					workerId,
+					userId: null,
+					role: "worker" as const,
+					approvedAt,
+					approvedByUserId: user.id,
+					canSubmitInspection: true,
+				};
+				await db.sbStommeProjectMember.upsert({
+					where: { siteId_workerId: { siteId, workerId } },
+					create: { siteId, ...data },
+					update: data,
+				});
+			}
 		},
 		{ isolationLevel: "Serializable" },
 	);

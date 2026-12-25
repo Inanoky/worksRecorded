@@ -10,13 +10,14 @@ export const sbStommeConstructionFlowModule = {
   configurableAreas: [
     "Forma 2 darba laika analīze",
     "Projekta lomas",
-    "Darbinieku apstiprināšana",
+    "Pieņemšanas kontroles norīkojumi",
   ],
   ui: {
     showDashboardAiWidget: false,
     showSiteDiaryAiWidget: false,
     hideBisSettings: true,
     showWorkerWhatsappLanguage: true,
+    hideWorkerProjectAssignment: true,
     hiddenProjectNavPaths: [
       "acts",
       "izpildshemas",

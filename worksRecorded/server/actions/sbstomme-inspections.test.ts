@@ -27,7 +27,8 @@ jest.mock("@/lib/utils/db", () => {
 			findFirst: jest.fn(),
 			updateManyAndReturn: jest.fn(),
 		},
-		sbStommeProjectMember: { count: jest.fn(), updateMany: jest.fn() },
+		sbStommeProjectMember: { findMany: jest.fn(), updateMany: jest.fn(), upsert: jest.fn() },
+		workers: { findMany: jest.fn() },
 	};
 	return { prisma: { ...db, $transaction: jest.fn(async (run) => run(db)) } };
 });
@@ -160,22 +161,32 @@ it("prevents approving an inspection outside the manager's authorized project", 
 	expect(prisma.sbStommeInspection.updateManyAndReturn).not.toHaveBeenCalled();
 });
 
-it("keeps the assignment limit and approved-worker scope in team settings", async () => {
+it("assigns inspection access directly to organization workers and keeps the two-person limit", async () => {
 	const input = new FormData();
 	input.append("inspector", "worker-a");
 	input.append("inspector", "worker-b");
-	jest.mocked(prisma.sbStommeProjectMember.count).mockResolvedValue(2);
+	jest.mocked(prisma.workers.findMany).mockResolvedValue([
+		{ id: "worker-a", phone: "37120000001" },
+		{ id: "worker-b", phone: "37120000002" },
+	] as never);
+	jest.mocked(prisma.sbStommeProjectMember.findMany).mockResolvedValue([]);
 	await setSbStommeInspectionWorkers(siteId, input);
-	expect(prisma.sbStommeProjectMember.updateMany).toHaveBeenLastCalledWith({
+	expect(prisma.workers.findMany).toHaveBeenCalledWith({
 		where: expect.objectContaining({
-			siteId,
-			role: "worker",
-			workerId: { in: ["worker-a", "worker-b"] },
-			approvedAt: { not: null },
-			approvedByUserId: { not: null },
+			id: { in: ["worker-a", "worker-b"] },
+			OR: [{ organizationId }, { organizationId: null, Site: { organizationId } }],
 		}),
-		data: { canSubmitInspection: true },
+		select: { id: true, phone: true },
 	});
+	for (const workerId of ["worker-a", "worker-b"]) {
+		expect(prisma.sbStommeProjectMember.upsert).toHaveBeenCalledWith(expect.objectContaining({
+			where: { siteId_workerId: { siteId, workerId } },
+			create: expect.objectContaining({
+				siteId, workerId, userId: null, role: "worker", canSubmitInspection: true,
+				approvedAt: expect.any(Date), approvedByUserId: userId,
+			}),
+		}));
+	}
 	expect(revalidatePath).toHaveBeenCalledWith(
 		`/dashboard/sites/${siteId}/settings`,
 	);
@@ -183,5 +194,31 @@ it("keeps the assignment limit and approved-worker scope in team settings", asyn
 	await expect(setSbStommeInspectionWorkers(siteId, input)).rejects.toThrow(
 		"līdz diviem",
 	);
-	expect(prisma.sbStommeProjectMember.updateMany).toHaveBeenCalledTimes(2);
+	expect(prisma.sbStommeProjectMember.updateMany).toHaveBeenCalledTimes(1);
+});
+
+it("rejects an inspector outside the organization before changing assignments", async () => {
+	const input = new FormData();
+	input.append("inspector", "foreign-worker");
+	jest.mocked(prisma.workers.findMany).mockResolvedValueOnce([]);
+	await expect(setSbStommeInspectionWorkers(siteId, input)).rejects.toThrow();
+	expect(prisma.sbStommeProjectMember.updateMany).not.toHaveBeenCalled();
+	expect(prisma.sbStommeProjectMember.upsert).not.toHaveBeenCalled();
+});
+
+it("clears every inspection assignment for the selected project", async () => {
+	jest.mocked(prisma.workers.findMany).mockResolvedValueOnce([]);
+	jest.mocked(prisma.sbStommeProjectMember.findMany).mockResolvedValueOnce([]);
+	await setSbStommeInspectionWorkers(siteId, new FormData());
+	expect(prisma.sbStommeProjectMember.updateMany).toHaveBeenCalledWith({
+		where: {
+			siteId,
+			role: "worker",
+			userId: null,
+			site: { organizationId },
+			canSubmitInspection: true,
+		},
+		data: { canSubmitInspection: false },
+	});
+	expect(prisma.sbStommeProjectMember.upsert).not.toHaveBeenCalled();
 });

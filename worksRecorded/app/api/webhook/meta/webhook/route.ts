@@ -1142,7 +1142,7 @@ async function runResolvedWhatsappRoutingForMeta(args: {
 			routeOutcome = "sbstomme_worker";
 			await handleSbStommeWhatsapp({
 				principal: { kind: "worker", id: worker.id },
-				organizationId: worker.organizationId,
+				organizationId: workerFlowRuntime.organizationId ?? worker.organizationId,
 				siteId: worker.siteId,
 				recipient: resolved.replyTarget,
 				workerAction: args.workerAction,

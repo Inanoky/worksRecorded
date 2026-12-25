@@ -11,6 +11,7 @@ const mockPrisma = {
     findFirst: jest.fn(),
     findMany: jest.fn(),
   },
+  flowAssignment: { findMany: jest.fn() },
   sitediaryrecords: {
     findFirst: jest.fn(),
   },
@@ -45,6 +46,7 @@ function resetMocks() {
   mockPrisma.workers.findUnique.mockResolvedValue(null);
   mockPrisma.site.findFirst.mockResolvedValue(null);
   mockPrisma.site.findMany.mockResolvedValue([]);
+  mockPrisma.flowAssignment.findMany.mockResolvedValue([]);
   mockPrisma.sitediaryrecords.findFirst.mockResolvedValue(null);
   mockPrisma.whatsappReminderLog.create.mockResolvedValue({ id: "log-1" });
   mockPrisma.whatsappReminderLog.update.mockImplementation(async (_args) => ({
@@ -132,6 +134,46 @@ describe("whatsapp reminder engine", () => {
         }),
       }),
     );
+  });
+
+  it("checks each SB Stomme worker's own reports across the organization without a default site", async () => {
+    const organizationId = "sb-org";
+    const workers = ["reported", "still-due"].map((id) => ({
+      id,
+      organizationId,
+      siteId: null,
+      phone: "+37124885690",
+      timezone: "Europe/Riga",
+      reminderTime: new Date("1970-01-01T08:00:00.000Z"),
+      reminderText: "Lūdzu aizpildi dienas atskaiti",
+    }));
+    mockPrisma.workers.findMany.mockResolvedValue(workers);
+    mockPrisma.flowAssignment.findMany.mockResolvedValue([{ organizationId }]);
+    mockPrisma.site.findMany.mockResolvedValue([
+      { id: "first", organizationId },
+      { id: "second", organizationId },
+    ]);
+    mockPrisma.sitediaryrecords.findFirst.mockResolvedValueOnce({ id: "submitted-at-second" });
+
+    const result = await runScheduledWhatsappReminders({
+      now: new Date("2026-01-05T06:05:00.000Z"),
+    });
+
+    expect(result.results).toMatchObject([
+      { targetId: "reported", status: "skipped", reason: "diary_already_submitted" },
+      { targetId: "still-due", status: "sent" },
+    ]);
+    for (const { id } of workers) {
+      expect(mockPrisma.sitediaryrecords.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({
+          workerId: id,
+          siteId: { in: ["first", "second"] },
+          Site: { organizationId },
+        }),
+      }));
+    }
+    expect(mockPrisma.site.findMany).toHaveBeenCalledTimes(1);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 
   it("normalizes an invalid scheduled timezone and records the fallback", async () => {

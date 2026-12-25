@@ -1,9 +1,10 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
+import { organizationWorkerWhere } from "@/lib/flows/worker-organization-scope";
 import {
-	type ApprovedWorkerProject,
-	listApprovedSbStommeWorkerProjects,
+	type SbStommeWorkerProject,
+	listSbStommeWorkerProjects,
 	readApprovedProjectActor,
 } from "../access";
 import { readSbStommeOwnerAccess } from "../owner-access";
@@ -20,7 +21,7 @@ import {
 type Db = Prisma.TransactionClient;
 type ToolVisibility = {
 	organizationId: string;
-	projects: ApprovedWorkerProject[];
+	projects: SbStommeWorkerProject[];
 };
 export type WorkerTransferScope = ToolVisibility & {
 	workerId: string;
@@ -29,7 +30,7 @@ export type WorkerTransferScope = ToolVisibility & {
 
 export type TransferTarget = {
 	kind: TransferDestination;
-	project: ApprovedWorkerProject;
+	project: SbStommeWorkerProject;
 };
 
 const toolFields = {
@@ -281,7 +282,7 @@ export async function previewTransferRequest(
 			selection.map(({ id }) => id),
 		),
 		db.workers.findFirst({
-			where: { id: scope.workerId, organizationId: scope.organizationId },
+			where: { id: scope.workerId, ...organizationWorkerWhere(scope.organizationId) },
 			select: { name: true, surname: true },
 		}),
 	]);
@@ -448,7 +449,7 @@ export async function decideTransferRequest(
 		throw new InventoryError(409, "Pieprasījums jau ir izskatīts.");
 	let tools: z.infer<typeof selectionSchema> = [];
 	if (decision === "approved") {
-		const projects = await listApprovedSbStommeWorkerProjects(
+		const projects = await listSbStommeWorkerProjects(
 			db,
 			actor.organizationId,
 			request.workerId,

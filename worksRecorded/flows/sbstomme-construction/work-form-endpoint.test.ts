@@ -36,7 +36,8 @@ import flow from "./work-report.lv.json";
 import { readWorkerMenuAction } from "./worker-menu-actions";
 
 const mockTx = {
-  site: { findUnique: jest.fn(), findFirst: jest.fn() },
+  site: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn() },
+  flowAssignment: { findUnique: jest.fn() },
   workers: { findFirst: jest.fn() },
   user: { findFirst: jest.fn() },
   sbStommeProjectMember: { findMany: jest.fn(), findFirst: jest.fn() },
@@ -86,6 +87,9 @@ jest.mock("@/lib/utils/db", () => ({
     get workers() {
       return mockTx.workers;
     },
+    get flowAssignment() {
+      return mockTx.flowAssignment;
+    },
     get user() { return mockTx.user; },
     get sbStommeProjectMember() { return mockTx.sbStommeProjectMember; },
     get sbStommeInspection() { return mockTx.sbStommeInspection; },
@@ -106,7 +110,7 @@ jest.mock("@/lib/utils/db", () => ({
 
 jest.mock("./access", () => ({
   approvedActor: (...args: unknown[]) => mockAccess(...args),
-  listApprovedSbStommeWorkerProjects: (...args: unknown[]) =>
+  listSbStommeWorkerProjects: (...args: unknown[]) =>
     mockProjects(...args),
 }));
 
@@ -428,7 +432,7 @@ function captureDiary() {
 
 async function sendWorkerMessage(
   workerMessage: Parameters<typeof readWorkerMenuAction>[0],
-  workerScope = scope,
+  workerScope: Omit<typeof scope, "siteId"> & { siteId: string | null } = scope,
 ) {
   const send = jest.mocked(sendMetaGraphMessage);
   const before = send.mock.calls.length;
@@ -579,18 +583,17 @@ it("keeps an edit invitation on its own project at the entry screen", async () =
   expect(mockTx.analytics.findUnique).not.toHaveBeenCalled();
 });
 
-it("keeps MyOrg work and locations project-specific when one worker reports on the same day", async () => {
+it("lets an unassigned organization worker report in two MyOrg projects on the same day", async () => {
   const diary = captureDiary();
   const workerScope = {
     organizationId: DEIVIDS_ORGANIZATION_ID,
-    siteId: "home-project",
+    siteId: null,
     workerId: "myorg-worker",
   };
-  const approved = [
+  const projects = [
     {
       id: "pilot-a",
       name: "MyOrg A",
-      language: "lv",
       work: "Montāža",
       location: "A stāvs",
       unit: "m²",
@@ -600,7 +603,6 @@ it("keeps MyOrg work and locations project-specific when one worker reports on t
     {
       id: "pilot-b",
       name: "MyOrg B",
-      language: "en",
       work: "Kolonnas",
       location: "B zona",
       unit: "gab",
@@ -608,32 +610,34 @@ it("keeps MyOrg work and locations project-specific when one worker reports on t
       quantity: "4",
     },
   ];
-  let revoked: string | null = null;
-  mockProjects.mockImplementation(async () =>
-    approved
-      .filter(({ id }) => id !== revoked)
-      .map(({ id, name, language }) => ({ id, name, language })),
+  const actualAccess = jest.requireActual<typeof import("./access")>("./access");
+  mockProjects.mockImplementation(actualAccess.listSbStommeWorkerProjects);
+  mockAccess.mockImplementation(actualAccess.approvedActor);
+  mockTx.sbStommeProjectMember.findMany.mockResolvedValue([]);
+  mockTx.sbStommeProjectMember.findFirst.mockResolvedValue(null);
+  mockTx.flowAssignment.findUnique.mockImplementation(async ({ where }) =>
+    where.organizationId === workerScope.organizationId
+      ? { organizationId: where.organizationId, flowModuleKey: "sbstomme-construction", enabled: true }
+      : null,
   );
-  mockAccess.mockImplementation(
-    async (_tx, siteId, principal, organizationId) => {
-      const project = approved.find(({ id }) => id === siteId && id !== revoked);
-      if (
-        !project ||
-        organizationId !== workerScope.organizationId ||
-        principal.id !== workerScope.workerId
-      )
-        return null;
-      return {
-        organizationId,
-        actor: { role: "worker", siteId, workerId: principal.id },
-        language: project.language,
-      };
-    },
+  mockTx.workers.findFirst.mockImplementation(async ({ where }) =>
+    where.id === workerScope.workerId &&
+      (where.organizationId === workerScope.organizationId ||
+        where.OR?.some(({ organizationId }: { organizationId?: string }) => organizationId === workerScope.organizationId))
+      ? { whatsappLanguage: "lv" }
+      : null,
+  );
+  let movedProject: string | null = null;
+  mockTx.site.findMany.mockImplementation(async ({ where }) =>
+    where.organizationId === workerScope.organizationId
+      ? projects.filter(({ id }) => id !== movedProject)
+      : [{ id: "foreign", name: "Other company" }],
   );
   mockTx.site.findUnique.mockImplementation(async ({ where }) => {
-    const project = approved.find(({ id }) => id === where.id);
+    const project = projects.find(({ id }) => id === where.id);
     return (
       project && {
+        organizationId: project.id === movedProject ? "foreign-org" : workerScope.organizationId,
         name: project.name,
         siteDiaryRecordsMap: {},
         sitediarysettings: {
@@ -645,7 +649,7 @@ it("keeps MyOrg work and locations project-specific when one worker reports on t
     );
   });
   mockTx.analytics.findUnique.mockImplementation(async ({ where }) => {
-    const project = approved.find(({ id }) => id === where.siteId);
+    const project = projects.find(({ id }) => id === where.siteId);
     return (
       project && {
         currentWeekProgress: {
@@ -679,7 +683,7 @@ it("keeps MyOrg work and locations project-specific when one worker reports on t
     const chooser = await exchange({ action: "INIT" }, token);
     expect(chooser).toMatchObject({
       screen: "PROJECT_SELECT",
-      data: { projects: approved.map(({ id, name }) => ({ id, title: name })) },
+      data: { projects: projects.map(({ id, name }) => ({ id, title: name })) },
     });
     expect(chooser.data.init_values).toEqual({});
     expect(chooser.data).not.toHaveProperty("works");
@@ -691,7 +695,7 @@ it("keeps MyOrg work and locations project-specific when one worker reports on t
     {
       action: "data_exchange",
       screen: "PROJECT_SELECT",
-      data: { project_id: "foreign-or-unapproved" },
+      data: { project_id: "foreign" },
     },
     rootA,
   );
@@ -711,7 +715,7 @@ it("keeps MyOrg work and locations project-specific when one worker reports on t
     await exchange({ action: "BACK", screen: "PROJECT_SELECT" }, rootA),
   ).toMatchObject({
     screen: "PROJECT_SELECT",
-    data: { projects: approved.map(({ id, name }) => ({ id, title: name })) },
+    data: { projects: projects.map(({ id, name }) => ({ id, title: name })) },
   });
   const rootB = await openProjects();
   const formB = await exchange(
@@ -741,7 +745,7 @@ it("keeps MyOrg work and locations project-specific when one worker reports on t
   expect(formA.data.works[0].id).not.toBe(formB.data.works[0].id);
   const reportInput = (form: typeof formA, amount: string) => ({
     project_token: form.data.project_token,
-    work_date: approved[0].date,
+    work_date: projects[0].date,
     duration_choice: "120",
     work: form.data.works[0].id,
     location: form.data.locations[0].id,
@@ -749,8 +753,8 @@ it("keeps MyOrg work and locations project-specific when one worker reports on t
     count_quantity: amount,
     quantity_kind: "units",
   });
-  const valuesA = reportInput(formA, approved[0].quantity);
-  const valuesB = reportInput(formB, approved[1].quantity);
+  const valuesA = reportInput(formA, projects[0].quantity);
+  const valuesB = reportInput(formB, projects[1].quantity);
   expect(
     (
       await exchange(
@@ -759,19 +763,9 @@ it("keeps MyOrg work and locations project-specific when one worker reports on t
       )
     ).screen,
   ).toBe("REPORT_UNAVAILABLE");
-  const englishConfirmation = {
-    type: "button",
-    body: { text: "Thank you, your work report has been submitted." },
-    action: {
-      buttons: [
-        { type: "reply", reply: { id: "sbstomme:new", title: "Submit work" } },
-        { type: "reply", reply: { id: "sbstomme:list", title: "My reports" } },
-      ],
-    },
-  };
-  for (const [token, values, expectedMenu] of [
-    [rootA, valuesA, submittedMenu],
-    [rootB, valuesB, englishConfirmation],
+  for (const [token, values] of [
+    [rootA, valuesA],
+    [rootB, valuesB],
   ] as const) {
     const preview = await exchange(
       { action: "data_exchange", screen: "WORK_REPORT", data: values },
@@ -784,12 +778,12 @@ it("keeps MyOrg work and locations project-specific when one worker reports on t
       data: { ...values, confirmation: preview.data.confirmation },
     };
     if (token === rootB) {
-      revoked = "pilot-b";
+      movedProject = "pilot-b";
       expect(await exchange(confirmation, token)).toMatchObject({
         screen: "REPORT_UNAVAILABLE",
       });
       expect(diary).toHaveLength(1);
-      revoked = null;
+      movedProject = null;
     }
     const sentMessages = jest.mocked(sendMetaGraphMessage).mock.calls.length;
     const saved = await exchange(confirmation, token);
@@ -803,11 +797,11 @@ it("keeps MyOrg work and locations project-specific when one worker reports on t
         complete(token, saved.data.diary_number, saved.data.project_token),
         workerScope,
       ),
-    ).toEqual(expectedMenu);
+    ).toEqual(submittedMenu);
   }
 
   expect(diary).toMatchObject(
-    approved.map(({ id, work, date, quantity, location }) => ({
+    projects.map(({ id, work, date, quantity, location }) => ({
       siteId: id,
       organizationId: DEIVIDS_ORGANIZATION_ID,
       workerId: workerScope.workerId,
@@ -845,6 +839,8 @@ it("keeps MyOrg work and locations project-specific when one worker reports on t
     screen: "WORK_REPORT",
     data: { project: "MyOrg B", init_values: { count_quantity: 4 } },
   });
+  expect(mockTx.sbStommeProjectMember.findMany).not.toHaveBeenCalled();
+  expect(mockTx.sbStommeProjectMember.findFirst).not.toHaveBeenCalled();
 });
 
 const mainMenu = {
@@ -1850,7 +1846,7 @@ it("requires a fresh preview if the confirmed values differ", async () => {
   expect(mockTx.sitediaryrecords.create).not.toHaveBeenCalled();
 });
 
-it("cannot confirm after the pilot worker grant has been revoked", async () => {
+it("cannot confirm after the worker loses access to the organization", async () => {
   const { submit, confirm } = await startReport();
   const preview = await submit();
   mockAccess.mockResolvedValue(null);
@@ -2156,8 +2152,10 @@ describe("SB Stomme Darbinieks draft", () => {
     const sources = [flow, deviationFlow, inspectionFlow];
     const original = JSON.stringify(sources);
     const json = buildDarbinieksFlow();
-    expect(json.screens.map(s => s.id)).toHaveLength(29);
+    expect(json.screens.map(s => s.id)).toHaveLength(26);
     expect(new Set(json.screens.map(s => s.id))).toEqual(new Set(Object.keys(json.routing_model)));
+    expect(json.routing_model.TOOL_PHOTO_CAPTURE).toEqual(["TOOL_PHOTO_REVIEW"]);
+    expect(json.routing_model.TOOL_MENU).not.toContain("TOOL_PHOTO_BATCHES");
     expect(json.routing_model.DARBINIEKS).toContain("MY_REPORTS");
     expect(json.routing_model.MY_REPORTS).toContain("REPORT_DETAILS");
     expect(json.routing_model.REPORT_DETAILS).toContain("PROJECT_SELECT");
@@ -2214,25 +2212,31 @@ describe("SB Stomme Darbinieks draft", () => {
     const capture = await step("TOOL_MENU", { choice: "capture-photos" });
     checkFields(capture.screen, capture.data);
     const scan = () => step(capture.screen, {
-      choice: "scan-photos", capture_id: capture.data.capture_id, photos: [media],
+      choice: "scan-photo-transfer", capture_id: capture.data.capture_id, photos: [media],
     });
     const first = await scan();
     checkFields(first.screen, first.data);
-    expect(first).toMatchObject({ screen: "TOOL_PHOTO_RESULTS", data: {
-      batch_id: batchId, init_values: { serial_1: "55417" },
+    expect(first).toMatchObject({ screen: "TOOL_PHOTO_REVIEW", data: {
+      batch_id: batchId, photos: [{ id: "1", description: "55417" }],
     } });
-    expect(await scan()).toMatchObject({ screen: "TOOL_PHOTO_RESULTS" });
+    expect(await scan()).toMatchObject({ screen: "TOOL_PHOTO_REVIEW" });
     expect(mockStartToolPhotoWorkflow).toHaveBeenCalledTimes(1);
     expect(mockPhotoBatches.createMany).toHaveBeenCalledWith(
       expect.objectContaining({ skipDuplicates: true }),
     );
 
+    const editing = await step(first.screen, {
+      choice: "edit-photo-serial", batch_id: batchId,
+    });
+    expect(editing).toMatchObject({
+      screen: first.screen, data: { correcting: true, footer_choice: "save-photo-serial" },
+    });
     const select = await step(first.screen, {
-      choice: "check-photo-serials", batch_id: batchId, serial_1: "55411",
+      choice: "save-photo-serial", batch_id: batchId, correction_photo: "1", correction_serial: "55411",
     });
     checkFields(select.screen, select.data);
     expect(select).toMatchObject({
-      screen: "TOOL_PHOTO_SELECT", data: { init_values: { tool_1: `${toolId}:1` } },
+      screen: "TOOL_PHOTO_REVIEW", data: { init_values: { tool_1: `${toolId}:1` }, correcting: false },
     });
     expect(mockPhotoBatches.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ results: [{ serial: "55411", status: "read" }] }),
@@ -2242,18 +2246,61 @@ describe("SB Stomme Darbinieks draft", () => {
       tool, { ...tool, id: "c7331bb7-a5f1-426d-8ec6-f803121690fd" },
     ]);
     expect(await step(first.screen, {
-      choice: "check-photo-serials", batch_id: batchId, serial_1: "55411",
+      choice: "refresh-photo-transfer", batch_id: batchId,
     })).toMatchObject({
-      screen: "TOOL_PHOTO_SELECT", data: { init_values: { tool_1: "skip" } },
+      screen: "TOOL_PHOTO_REVIEW", data: { init_values: { tool_1: "skip" } },
     });
     const move = await step(select.screen, {
-      choice: "preview-photo-transfer", batch_id: batchId, tool_1: `${toolId}:1`, destination: "project",
+      choice: "review-photo-transfer", batch_id: batchId, tool_1: `${toolId}:1`, destination: "project",
     });
     expect(move).toMatchObject({ screen: "TOOL_REVIEW", data: { items: expect.stringContaining("55411") } });
     expect(mockStartToolPhotoWorkflow).toHaveBeenCalledTimes(1);
   });
 
-  it("reopens a pending scan without starting another run and checks ownership", async () => {
+  it("accepts ten photos and refreshes the same screen without another scan", async () => {
+    const id = "c9ec7a5a-9ea1-4913-97ac-88c8d92c5ef3";
+    const media = Array.from({ length: 10 }, (_, i) => ({
+      cdn_url: `https://mmg.whatsapp.net/test-label-${i}`,
+      encryption_metadata: {
+        encryption_key: "test", hmac_key: "test", iv: "test",
+        encrypted_hash: "test", plaintext_hash: `test-label-${i}`,
+      },
+    }));
+    const readings = Array.from({ length: 10 }, (_, i) => (
+      i < 3 ? { serial: null, status: "unreadable" } : { serial: null, status: "pending" }
+    ));
+    const batch = { id, photoCount: 10, results: readings, mediaExpiresAt: new Date(Date.now() + 60_000) };
+    mockPhotoBatches.findUniqueOrThrow.mockResolvedValue(batch);
+    mockPhotoBatches.findFirst.mockResolvedValue(batch);
+    mockPhotoBatches.updateMany.mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 1 }).mockResolvedValue({ count: 0 });
+    mockStartToolPhotoWorkflow.mockResolvedValue({});
+    const { step } = await launch();
+    const capture = await step("TOOL_MENU", { choice: "capture-photos" });
+    const intake = { choice: "scan-photo-transfer", capture_id: capture.data.capture_id };
+    expect(await step(capture.screen, { ...intake, photos: [...media, media[0]] })).toMatchObject({
+      screen: "TOOL_PHOTO_CAPTURE", data: { message: expect.stringContaining("1–10") },
+    });
+    expect(mockPhotoBatches.createMany).not.toHaveBeenCalled();
+    const pending = await step(capture.screen, { ...intake, photos: media });
+    checkFields(pending.screen, pending.data);
+    expect(pending).toMatchObject({
+      screen: "TOOL_PHOTO_REVIEW",
+      data: { message: expect.stringContaining("3 no 10"), footer_choice: "refresh-photo-transfer", can_correct: false },
+    });
+    expect(mockPhotoBatches.createMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ photoCount: 10 }) }),
+    );
+    const ready = readings.map(() => ({ serial: null, status: "unreadable" }));
+    mockPhotoBatches.findFirst.mockResolvedValue({ ...batch, results: ready });
+    expect(await step(pending.screen, { choice: "refresh-photo-transfer", batch_id: id })).toMatchObject({
+      screen: pending.screen, data: { can_correct: true, can_select: false, photos: expect.arrayContaining([{ id: "10", title: "Foto 10", description: "Numurs nav nolasīts" }]) },
+    });
+    expect(mockStartToolPhotoWorkflow).toHaveBeenCalledTimes(1);
+    mockPhotoBatches.findFirst.mockResolvedValue(null);
+    await step(pending.screen, { choice: "refresh-photo-transfer", batch_id: id }, 427);
+  });
+
+  it("keeps the existing draft's photo batches available during rollout", async () => {
     const id = "c9ec7a5a-9ea1-4913-97ac-88c8d92c5ef3";
     const batch = { id, photoCount: 1, results: null, mediaExpiresAt: new Date(Date.now() + 60_000) };
     mockPhotoBatches.findFirst.mockResolvedValue(batch);
@@ -2270,7 +2317,7 @@ describe("SB Stomme Darbinieks draft", () => {
     await step("TOOL_PHOTO_PENDING", { choice: "refresh-photo-batch", batch_id: id }, 427);
   });
 
-  it("lets a worker transfer tools between approved projects and rejects revoked or unknown destinations", async () => {
+  it("lets a worker transfer tools between organization projects and rejects unavailable destinations", async () => {
     const receiving = { id: "another-site", name: "Otrais objekts", language: "lv" };
     const sending = { id: pilot.siteId, name: "Testa projekts", language: "lv" };
     mockProjects.mockResolvedValue([sending, receiving]);
@@ -2375,7 +2422,7 @@ describe("SB Stomme Darbinieks draft", () => {
     });
   });
 
-  it("checks the tenant, expiry, project grants, branch and launch on every request", async () => {
+  it("checks the tenant, expiry, project access, branch and launch on every request", async () => {
     const a = await launch();
     const b = await launch();
     await a.send({ action: "INIT", flow_token: issueWorkFormToken({ ...scope, siteId: null }, pilotConfig) }, 427);
@@ -2431,9 +2478,9 @@ describe("SB Stomme Darbinieks draft", () => {
     expect(project.data).not.toHaveProperty("error_message");
     expect(follow(menu.data.choices, "deviation").data.projects).toEqual(project.data.projects);
     expect(follow(menu.data.choices, "inspection").data.projects).toEqual([{id: pilot.siteId, title: "Test"}]);
-    const denied = await step(project.screen, { branch_token, project_id: "unapproved" });
+    const denied = await step(project.screen, { branch_token, project_id: "other-organization" });
     checkFields(denied.screen, denied.data);
-    expect(denied.data.feedback_text).toContain("apstiprinātajiem");
+    expect(denied.data.feedback_text).toContain("savas organizācijas");
     expect(denied).toMatchObject({ screen: "PROJECT_SELECT", data: { branch_token, show_error: true } });
     const form = await step(project.screen, { branch_token, project_id: "second" });
     checkFields(form.screen, form.data);

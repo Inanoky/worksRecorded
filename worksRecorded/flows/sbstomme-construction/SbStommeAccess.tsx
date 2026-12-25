@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, HardHat, RefreshCw } from "lucide-react";
+import { HardHat, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useWorkspaceVisible } from "@/components/projects/WorkspaceActivity";
@@ -28,23 +28,19 @@ const messages = {
     loading: "Ielādē komandu…",
     workers: "Darbinieki · WhatsApp",
     workersHint:
-      "Pirms apstiprināšanas pārbaudiet tālruņa numuru. Darbiniekus pievieno un saziņas valodu izvēlas",
+      "Darbinieki var iesniegt atskaites visos organizācijas projektos. Darbiniekus pievieno un saziņas valodu izvēlas",
     organizationSettings: "organizācijas iestatījumos",
-    noWorkers: "Projektam vēl nav piesaistīts neviens darbinieks.",
+    noWorkers: "Organizācijā vēl nav darbinieku.",
     missingPhone: "Trūkst tālruņa numura",
-    approved: "Apstiprināts",
-    awaitingApproval: "Nav apstiprināts",
     whatsappLanguage: "WhatsApp valoda",
-    revoke: "Atsaukt piekļuvi",
-    approve: "Apstiprināt",
     inspection: "Pieņemšanas kontrole",
     inspector: "darbinieks",
     noInspector: "Nav norīkots",
     assignInspectors: "Saglabāt norīkojumu",
-    inspectionHint: "Pieņemšanas kontrolei var norīkot līdz diviem apstiprinātiem darbiniekiem ar tālruņa numuru.",
+    inspectionHint: "Šī projekta pieņemšanas kontrolei var norīkot līdz diviem organizācijas darbiniekiem ar tālruņa numuru.",
     managers: "Vadītāji · tīmeklis",
     managersHint:
-      "Darbu vadītājs apstiprina darbiniekus. Projekta vadītājs arī piešķir vadītāju lomas.",
+      "Projekta vadītājs piešķir vadītāju lomas šim projektam.",
     you: "Jūs",
     projectRole: "Loma projektā",
     noAccess: "Bez piekļuves",
@@ -58,23 +54,19 @@ const messages = {
     saveError: "Could not save your changes. Refresh the list and try again.",
     loading: "Loading team…",
     workers: "Workers · WhatsApp",
-    workersHint: "Check the phone number before approving. Add workers and set their communication language in",
+    workersHint: "Workers can submit reports for all projects in the organization. Add workers and set their communication language in",
     organizationSettings: "organization settings",
-    noWorkers: "No workers have been assigned to this project yet.",
+    noWorkers: "There are no workers in this organization yet.",
     missingPhone: "Missing phone number",
-    approved: "Approved",
-    awaitingApproval: "Not approved",
     whatsappLanguage: "WhatsApp language",
-    revoke: "Revoke access",
-    approve: "Approve",
     inspection: "Acceptance checks",
     inspector: "worker",
     noInspector: "Not assigned",
     assignInspectors: "Save assignments",
-    inspectionHint: "Assign up to two approved workers with a phone number to acceptance checks.",
+    inspectionHint: "Assign up to two organization workers with a phone number to this project's acceptance checks.",
     managers: "Managers · Web",
     managersHint:
-      "Site managers approve workers. Project managers can also assign management roles.",
+      "Project managers can assign management roles for this project.",
     you: "You",
     projectRole: "Project role",
     noAccess: "No access",
@@ -108,7 +100,7 @@ function AccessRoster({
   const Title = inSettings ? "h2" : "h1";
   const GroupTitle = inSettings ? "h3" : "h2";
   const [team, setTeam] = useState<Team>();
-  const eligibleInspectors = team?.workers.filter(worker => worker.approvedAt && worker.phone) ?? [];
+  const eligibleInspectors = team?.workers.filter(worker => worker.phone?.trim()) ?? [];
   const assignedInspectors = eligibleInspectors.filter(worker => worker.canSubmitInspection);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -208,40 +200,12 @@ function AccessRoster({
                       {worker.phone || t.missingPhone}
                     </span>
                   </div>
-                  {worker.approvedAt ? (
-                    <span className="flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-300">
-                      <CheckCircle2 size={14} /> {t.approved}{" "}
-                      {worker.approvedAt.toLocaleDateString(
-                        language === "lv" ? "lv-LV" : "en-GB",
-                      )}
-                    </span>
-                  ) : (
-                    <span className="text-xs text-muted-foreground">
-                      {t.awaitingApproval}
-                    </span>
-                  )}
                   <div className="text-xs text-muted-foreground">
                     <span>{t.whatsappLanguage}</span>{" "}
                     <span className="font-medium text-foreground">
                       {workerLanguageLabels[worker.whatsappLanguage]}
                     </span>
                   </div>
-                  <Button
-                    size="sm"
-                    variant={worker.approvedAt ? "outline" : "default"}
-                    disabled={busy || (!worker.approvedAt && !worker.phone)}
-                    onClick={() =>
-                      change(() =>
-                        setSbStommeMember(siteId, {
-                          kind: "worker",
-                          id: worker.id,
-                          role: worker.approvedAt ? null : "worker",
-                        }),
-                      )
-                    }
-                  >
-                    {worker.approvedAt ? t.revoke : t.approve}
-                  </Button>
                 </li>
               ))}
             </ul>

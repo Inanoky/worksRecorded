@@ -2,9 +2,10 @@ import "server-only";
 import { createHmac } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
+import { organizationWorkerWhere } from "@/lib/flows/worker-organization-scope";
 import { prisma } from "@/lib/utils/db";
 import { hasValidMetaSignature } from "@/lib/utils/whatsapp-helpers/meta/flow-crypto";
-import { approvedActor, listApprovedSbStommeWorkerProjects } from "./access";
+import { approvedActor, listSbStommeWorkerProjects } from "./access";
 import {
 	deviationNumber,
 	deviationText,
@@ -101,7 +102,7 @@ async function projectDetails(
 			},
 		}),
 		db.workers.findFirst({
-			where: { id: session.workerId, organizationId: session.organizationId },
+			where: { id: session.workerId, ...organizationWorkerWhere(session.organizationId) },
 			select: { name: true, surname: true },
 		}),
 		db.analytics.findUnique({
@@ -391,7 +392,7 @@ export async function exchangeDeviation(
 	}
 	const language = workerLanguage(root.language);
 	if (payload.action === "INIT" || payload.screen === "DEVIATION_PROJECT") {
-		const projects = await listApprovedSbStommeWorkerProjects(
+		const projects = await listSbStommeWorkerProjects(
 			prisma,
 			root.organizationId,
 			root.workerId,

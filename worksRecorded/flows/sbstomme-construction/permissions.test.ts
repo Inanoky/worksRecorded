@@ -20,7 +20,7 @@ it("allows only own pending corrections for WhatsApp workers", () => {
   ).toBe(false);
   expect(canChangeEntry(worker, own, "delete")).toBe(false);
   expect(canChangeEntry(worker, own, "approve")).toBe(false);
-  expect(canManageMember(worker, { kind: "worker", id: "w" })).toBe(false);
+  expect(canManageMember(worker, "m")).toBe(false);
   expect(
     Object.values(projectPermissions(worker)).every((value) => !value),
   ).toBe(true);
@@ -37,15 +37,14 @@ it.each<ProjectActor>([foreman, manager])(
     expect(canChangeEntry(actor, { ...own, siteId: "other" }, "edit")).toBe(
       false,
     );
-    expect(canManageMember(actor, { kind: "worker", id: "w" })).toBe(true);
     expect(projectPermissions(actor).seeCosts).toBe(true);
   },
 );
 
 it("reserves manager grants and budget changes for project managers", () => {
-  expect(canManageMember(manager, { kind: "user", id: "f" })).toBe(true);
-  expect(canManageMember(manager, { kind: "user", id: "m" })).toBe(false);
-  expect(canManageMember(foreman, { kind: "user", id: "m" })).toBe(false);
+  expect(canManageMember(manager, "f")).toBe(true);
+  expect(canManageMember(manager, "m")).toBe(false);
+  expect(canManageMember(foreman, "m")).toBe(false);
   expect(projectPermissions(foreman).changeForma2).toBe(false);
   expect(projectPermissions(manager).changeForma2).toBe(true);
 });

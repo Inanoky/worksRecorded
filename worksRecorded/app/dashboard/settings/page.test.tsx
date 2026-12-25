@@ -194,12 +194,19 @@ it("preserves existing flow settings outside TGEM", async () => {
 	);
 });
 
-it("enables the worker WhatsApp language selector for organizations assigned SB Stomme", async () => {
+it("enables the WhatsApp language selector and hides project assignment for SB Stomme workers", async () => {
 	jest.mocked(getOrganizationIdByUserId).mockResolvedValue("myorg");
 	jest.mocked(resolveFlowModuleKeyForRuntime).mockResolvedValueOnce("sbstomme-construction");
-	jest.mocked(getFlowModuleUi).mockReturnValue({ showWorkerWhatsappLanguage: true });
+	jest.mocked(getFlowModuleUi).mockReturnValue({
+		showWorkerWhatsappLanguage: true,
+		hideWorkerProjectAssignment: true,
+	});
 	render(<OrganizationSettingsView data={await loadOrganizationSettings()} />);
-	expect(jest.mocked(WorkersSettingsTable).mock.calls[0][0]).toMatchObject({ showWhatsappLanguage: true });
+	expect(jest.mocked(WorkersSettingsTable).mock.calls[0][0]).toMatchObject({
+		showWhatsappLanguage: true,
+		hideProjectAssignment: true,
+	});
+	expect(getOrganizationWorkers).toHaveBeenCalledWith("myorg", false);
 });
 
 it("resolves the organization from the authenticated user rather than a client argument", async () => {
@@ -207,7 +214,7 @@ it("resolves the organization from the authenticated user rather than a client a
 	const data = await loadOrganizationSettings();
 	expect(getOrganizationIdByUserId).toHaveBeenCalledWith("viewer");
 	expect(data.orgId).toBe("assigned-org");
-	expect(getOrganizationWorkers).toHaveBeenCalledWith("assigned-org");
+	expect(getOrganizationWorkers).toHaveBeenCalledWith("assigned-org", true);
 });
 
 it("does not read settings without an assigned organization", async () => {

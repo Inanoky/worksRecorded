@@ -1,5 +1,6 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
+import { organizationWorkerWhere } from "@/lib/flows/worker-organization-scope";
 import { canAccessFlowConfigAdmin } from "@/lib/production-flow/config";
 import type { ProjectActor } from "./permissions";
 import { hasSbStommeAssignment } from "./scope";
@@ -7,50 +8,47 @@ import { type WorkerLanguage, workerLanguage } from "./whatsapp-language";
 
 export type Principal = { kind: "user" | "worker"; id: string };
 
-export type ApprovedWorkerProject = {
+export type SbStommeWorkerProject = {
   id: string;
   name: string;
   language: WorkerLanguage;
 };
 
-function workerGrant(organizationId: string, workerId: string) {
-  return {
-    userId: null,
-    workerId,
-    role: "worker" as const,
-    worker: { organizationId },
-  };
+type ProjectAccess = {
+  organizationId: string;
+  actor: ProjectActor;
+  language?: WorkerLanguage;
+};
+
+function readOrganizationWorker(
+  db: Prisma.TransactionClient,
+  organizationId: string,
+  workerId: string,
+) {
+  return db.workers.findFirst({
+    where: { id: workerId, ...organizationWorkerWhere(organizationId) },
+    select: { whatsappLanguage: true },
+  });
 }
 
-export async function listApprovedSbStommeWorkerProjects(
+export async function listSbStommeWorkerProjects(
   db: Prisma.TransactionClient,
   organizationId: string | null,
   workerId: string,
-): Promise<ApprovedWorkerProject[]> {
+): Promise<SbStommeWorkerProject[]> {
   if (!organizationId || !workerId) return [];
-  const assignment = await db.flowAssignment.findUnique({
+  const [assignment, worker] = await Promise.all([
+    db.flowAssignment.findUnique({ where: { organizationId } }),
+    readOrganizationWorker(db, organizationId, workerId),
+  ]);
+  if (!worker || !hasSbStommeAssignment(assignment, organizationId)) return [];
+  const sites = await db.site.findMany({
     where: { organizationId },
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+    select: { id: true, name: true },
   });
-  if (!hasSbStommeAssignment(assignment, organizationId)) return [];
-  const grants = await db.sbStommeProjectMember.findMany({
-    where: {
-      ...workerGrant(organizationId, workerId),
-      site: { organizationId },
-      approvedAt: { not: null },
-      approvedByUserId: { not: null },
-    },
-    orderBy: [{ site: { name: "asc" } }, { siteId: "asc" }],
-    select: {
-      siteId: true,
-      site: { select: { name: true } },
-      worker: { select: { whatsappLanguage: true } },
-    },
-  });
-  return grants.map(({ siteId, site, worker }) => ({
-    id: siteId,
-    name: site.name,
-    language: workerLanguage(worker?.whatsappLanguage),
-  }));
+  const language = workerLanguage(worker.whatsappLanguage);
+  return sites.map((site) => ({ ...site, language }));
 }
 
 export async function approvedActor(
@@ -58,7 +56,7 @@ export async function approvedActor(
   siteId: string,
   principal: Principal,
   expectedOrganizationId?: string,
-) {
+): Promise<ProjectAccess | null> {
   if (!siteId || !principal.id) return null;
   const site = await db.site.findUnique({
     where: { id: siteId },
@@ -75,6 +73,14 @@ export async function approvedActor(
     where: { organizationId },
   });
   if (!hasSbStommeAssignment(assignment, organizationId)) return null;
+  if (principal.kind === "worker") {
+    const worker = await readOrganizationWorker(db, organizationId, principal.id);
+    return worker ? {
+      organizationId,
+      actor: { role: "worker", siteId, workerId: principal.id },
+      language: workerLanguage(worker.whatsappLanguage),
+    } : null;
+  }
   return readApprovedProjectActor(db, siteId, organizationId, principal);
 }
 
@@ -83,34 +89,23 @@ export async function readApprovedProjectActor(
   siteId: string,
   organizationId: string,
   principal: Principal,
-) {
+): Promise<ProjectAccess | null> {
+  if (principal.kind !== "user") return null;
   const member = await db.sbStommeProjectMember.findFirst({
     where: {
       siteId,
       site: { organizationId },
-      ...(principal.kind === "user"
-        ? {
-            userId: principal.id,
-            workerId: null,
-            user: { organizationId, status: "active" },
-          }
-        : {
-            ...workerGrant(organizationId, principal.id),
-            approvedAt: { not: null },
-            approvedByUserId: { not: null },
-          }),
+      userId: principal.id,
+      workerId: null,
+      user: { organizationId, status: "active" },
     },
     select: {
       role: true,
       approvedAt: true,
       approvedByUserId: true,
-      ...(principal.kind === "worker"
-        ? { worker: { select: { whatsappLanguage: true } } }
-        : {}),
     },
   });
   if (!member) {
-    if (principal.kind !== "user") return null;
     const userId = principal.id;
     const managedSite = await db.site.findFirst({
       where: {
@@ -127,22 +122,10 @@ export async function readApprovedProjectActor(
       actor: { role: "project_manager" as const, siteId, userId },
     };
   }
-  if (
-    principal.kind === "user" &&
-    (!member.approvedAt || !member.approvedByUserId)
-  )
+  if (!member.approvedAt || !member.approvedByUserId || member.role === "worker")
     return null;
-  let actor: ProjectActor;
-  if (member.role === "worker" && principal.kind === "worker") {
-    actor = { role: member.role, siteId, workerId: principal.id };
-  } else if (member.role !== "worker" && principal.kind === "user") {
-    actor = { role: member.role, siteId, userId: principal.id };
-  } else return null;
   return {
     organizationId,
-    actor,
-    ...(actor.role === "worker"
-      ? { language: workerLanguage(member.worker?.whatsappLanguage) }
-      : {}),
+    actor: { role: member.role, siteId, userId: principal.id },
   };
 }

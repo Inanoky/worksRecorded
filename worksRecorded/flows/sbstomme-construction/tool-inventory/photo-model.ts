@@ -1,1 +1,2 @@
-export const photoBatchLimit = 3;
+export const photoBatchLimit = 10;
+export const photoChunkSize = 3;

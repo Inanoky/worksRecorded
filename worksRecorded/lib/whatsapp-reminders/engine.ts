@@ -33,6 +33,11 @@ type ReminderTarget = {
   lastSelectedSiteIdforWhatsapp?: string | null;
 };
 
+type WorkerReminderScope = {
+  workerId: string;
+  organizationId: string;
+};
+
 type ReminderLogBase = {
   targetType: WhatsappReminderTargetType;
   targetId: string;
@@ -341,6 +346,38 @@ async function getManualReminderTarget(
   };
 }
 
+async function getSbStommeReminderProjects(targets: ReminderTarget[]) {
+  const organizationIds = [...new Set(
+    targets.flatMap(({ targetType, organizationId }) =>
+      targetType === "worker" && organizationId ? [organizationId] : [],
+    ),
+  )];
+  const projectsByOrganization = new Map<string, string[]>();
+  if (!organizationIds.length) return projectsByOrganization;
+
+  const assignments = await prisma.flowAssignment.findMany({
+    where: {
+      organizationId: { in: organizationIds },
+      flowModuleKey: FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION,
+      enabled: true,
+    },
+    select: { organizationId: true },
+  });
+  if (!assignments.length) return projectsByOrganization;
+
+  for (const { organizationId } of assignments) {
+    projectsByOrganization.set(organizationId, []);
+  }
+  const sites = await prisma.site.findMany({
+    where: { organizationId: { in: [...projectsByOrganization.keys()] } },
+    select: { id: true, organizationId: true },
+  });
+  for (const { id, organizationId } of sites) {
+    if (organizationId) projectsByOrganization.get(organizationId)?.push(id);
+  }
+  return projectsByOrganization;
+}
+
 async function resolveTargetSiteIds(target: ReminderTarget) {
   if (!target.organizationId) return { siteIds: [], primarySiteId: target.siteId };
 
@@ -383,6 +420,7 @@ async function hasDiaryRecordForLocalDate(args: {
   siteIds: string[];
   localDate: string;
   timezone: string;
+  workerScope?: WorkerReminderScope;
 }) {
   if (!args.siteIds.length) return false;
 
@@ -390,6 +428,11 @@ async function hasDiaryRecordForLocalDate(args: {
   const existing = await prisma.sitediaryrecords.findFirst({
     where: {
       siteId: { in: args.siteIds },
+      ...(args.workerScope && {
+        workerId: args.workerScope.workerId,
+        Site: { organizationId: args.workerScope.organizationId },
+        OR: [{ organizationId: args.workerScope.organizationId }, { organizationId: null }],
+      }),
       archivedAt: null,
       Date: {
         gte: range.start,
@@ -409,6 +452,7 @@ async function sendAndUpdateLog(args: {
   text: string | null;
   skipDiaryCheck?: boolean;
   siteIds: string[];
+  workerScope?: WorkerReminderScope;
   now: Date;
 }) {
   if (!args.recipient) {
@@ -430,6 +474,7 @@ async function sendAndUpdateLog(args: {
       siteIds: args.siteIds,
       localDate: args.logBase.localDate,
       timezone: args.logBase.timezone,
+      workerScope: args.workerScope,
     });
 
     if (hasDiary) {
@@ -465,6 +510,7 @@ export async function runScheduledWhatsappReminders(args: {
   const now = args.now ?? new Date();
   const holidayCalendar = getReminderHolidayCalendar(args, now);
   const targets = await getScheduledReminderTargets();
+  const projectsByOrganization = await getSbStommeReminderProjects(targets);
   const results: Array<{
     targetType: WhatsappReminderTargetType;
     targetId: string;
@@ -488,7 +534,12 @@ export async function runScheduledWhatsappReminders(args: {
     }
 
     const recipient = normalizeInternationalPhoneForWhatsApp(target.phone);
-    const sites = await resolveTargetSiteIds(target);
+    const sbStommeSiteIds = target.targetType === "worker" && target.organizationId
+      ? projectsByOrganization.get(target.organizationId)
+      : undefined;
+    const sites = sbStommeSiteIds
+      ? { siteIds: sbStommeSiteIds, primarySiteId: null }
+      : await resolveTargetSiteIds(target);
     const logBase: ReminderLogBase = {
       targetType: target.targetType,
       targetId: target.id,
@@ -579,6 +630,9 @@ export async function runScheduledWhatsappReminders(args: {
       recipient,
       text: target.reminderText?.trim() || null,
       siteIds: sites.siteIds,
+      workerScope: sbStommeSiteIds && target.organizationId
+        ? { workerId: target.id, organizationId: target.organizationId }
+        : undefined,
       now,
     });
     results.push({

@@ -1,5 +1,6 @@
 const mockDb = {
 	flowAssignment: { findUnique: jest.fn() },
+	site: { findMany: jest.fn() },
 	sbStommeProjectMember: { findMany: jest.fn() },
 	workers: { findFirst: jest.fn() },
 };
@@ -43,27 +44,18 @@ beforeEach(() => {
 		enabled: true,
 		flowModuleKey: "sbstomme-construction",
 	});
+	mockDb.workers.findFirst.mockResolvedValue({ whatsappLanguage: "ru" });
 });
 
 it.each([true, false])(
-	"uses the same communication language from either approved project (unified menu available: %s)",
+	"uses the worker's communication language with or without a default site (unified menu available: %s)",
 	async (unifiedMenuAvailable) => {
 		mockDarbinieksMenu.mockResolvedValue(unifiedMenuAvailable);
-		mockDb.sbStommeProjectMember.findMany.mockResolvedValue([
-			{
-				siteId: "first",
-				site: { name: "Pirmais" },
-				whatsappLanguage: "lv",
-				worker: { whatsappLanguage: "ru" },
-			},
-			{
-				siteId: "second",
-				site: { name: "Otrais" },
-				whatsappLanguage: "en",
-				worker: { whatsappLanguage: "ru" },
-			},
+		mockDb.site.findMany.mockResolvedValue([
+			{ id: "first", name: "Pirmais" },
+			{ id: "second", name: "Otrais" },
 		]);
-		for (const siteId of ["first", "second"]) {
+		for (const siteId of [null, "first", "second"]) {
 			await handleSbStommeWhatsapp({ ...args, siteId });
 			expect(mockDarbinieksMenu).toHaveBeenLastCalledWith(args.recipient, {
 				organizationId,
@@ -85,13 +77,13 @@ it.each([true, false])(
 			}
 		}
 		if (unifiedMenuAvailable) expect(mockMenu).not.toHaveBeenCalled();
-		expect(mockDarbinieksMenu).toHaveBeenCalledTimes(2);
-		expect(mockDb.workers.findFirst).not.toHaveBeenCalled();
+		expect(mockDarbinieksMenu).toHaveBeenCalledTimes(3);
+		expect(mockDb.sbStommeProjectMember.findMany).not.toHaveBeenCalled();
 	},
 );
 
-it("uses the worker's selected language even before their first project is approved", async () => {
-	mockDb.sbStommeProjectMember.findMany.mockResolvedValue([]);
+it("uses the worker's selected language if their organization has no projects", async () => {
+	mockDb.site.findMany.mockResolvedValue([]);
 	mockDb.workers.findFirst.mockResolvedValue({ whatsappLanguage: "en" });
 	await handleSbStommeWhatsapp({ ...args, siteId: null });
 	expect(mockSend).toHaveBeenCalledWith(
@@ -99,7 +91,10 @@ it("uses the worker's selected language even before their first project is appro
 		workerText("en", "accessRevoked"),
 	);
 	expect(mockDb.workers.findFirst).toHaveBeenCalledWith({
-		where: { id: "worker", organizationId },
+		where: {
+			id: "worker",
+			OR: [{ organizationId }, { organizationId: null, Site: { organizationId } }],
+		},
 		select: { whatsappLanguage: true },
 	});
 	expect(mockMenu).not.toHaveBeenCalled();

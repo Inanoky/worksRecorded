@@ -1,9 +1,10 @@
 import { Prisma } from "@prisma/client";
 import { createHook } from "workflow";
 import {
-	type PhotoReading,
+	getPhotoReadings,
 	photoBatchInput,
 } from "@/flows/sbstomme-construction/tool-inventory/photo-data";
+import { photoChunkSize } from "@/flows/sbstomme-construction/tool-inventory/photo-model";
 import {
 	prepareToolPhoto,
 	recognizeToolSerials,
@@ -22,20 +23,26 @@ export async function readToolPhotoBatchStep(batchId: string) {
 			mediaExpiresAt: true,
 		},
 	});
-	if (!batch || batch.results !== null) return;
-
-	const results: PhotoReading[] = Array.from(
-		{ length: batch.photoCount },
-		() => ({
-			serial: null,
-			status: "failed",
-		}),
+	if (!batch) return false;
+	const results = getPhotoReadings(batch);
+	const pending = results.flatMap(({ status }, index) =>
+		status === "pending" ? [index] : [],
 	);
+	if (!pending.length) return false;
 	const parsed = photoBatchInput.safeParse(batch.media);
-	if (parsed.success && batch.mediaExpiresAt.getTime() > Date.now()) {
+	const media =
+		parsed.success &&
+		parsed.data.length === batch.photoCount &&
+		batch.mediaExpiresAt.getTime() > Date.now()
+			? parsed.data
+			: null;
+	const chunk = media ? pending.slice(0, photoChunkSize) : pending;
+	for (const index of chunk)
+		results[index] = { serial: null, status: "failed" };
+	if (media) {
 		const downloaded = await Promise.allSettled(
-			parsed.data.map((item, index) =>
-				downloadWorkFormPhoto(item, AbortSignal.timeout(4_000)).then(
+			chunk.map((index) =>
+				downloadWorkFormPhoto(media[index], AbortSignal.timeout(4_000)).then(
 					async ({ bytes }) => ({
 						bytes: await prepareToolPhoto(bytes),
 						photo: index + 1,
@@ -63,10 +70,17 @@ export async function readToolPhotoBatchStep(batchId: string) {
 			}
 		}
 	}
-	await prisma.sbStommeToolPhotoBatch.updateMany({
-		where: { id: batchId, results: { equals: Prisma.DbNull } },
-		data: { results, media: Prisma.DbNull },
+	const remaining = pending.length > chunk.length;
+	const saved = await prisma.sbStommeToolPhotoBatch.updateMany({
+		where: {
+			id: batchId,
+			results: { equals: batch.results ?? Prisma.DbNull },
+		},
+		data: { results, ...(remaining ? {} : { media: Prisma.DbNull }) },
 	});
+	if (!saved.count)
+		throw new Error("SB Stomme photo batch changed during recognition");
+	return remaining;
 }
 readToolPhotoBatchStep.maxRetries = 1;
 
@@ -74,5 +88,8 @@ export async function readToolPhotoBatchWorkflow(batchId: string) {
 	"use workflow";
 	using ownership = createHook({ token: `sbstomme-tool-photos:${batchId}` });
 	if (await ownership.getConflict()) return;
-	await readToolPhotoBatchStep(batchId);
+	let remaining = true;
+	while (remaining) {
+		remaining = await readToolPhotoBatchStep(batchId);
+	}
 }

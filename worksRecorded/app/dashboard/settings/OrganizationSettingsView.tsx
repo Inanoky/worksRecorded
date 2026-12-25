@@ -74,6 +74,7 @@ export function OrganizationSettingsView({
 					organizationLanguage={currentLanguage}
 					hideReminders={hideMemberReminderSettings}
 					showWhatsappLanguage={Boolean(flowUi.showWorkerWhatsappLanguage)}
+					hideProjectAssignment={Boolean(flowUi.hideWorkerProjectAssignment)}
 				/>
 			) : null}
 			{!hideMemberReminderSettings ? (

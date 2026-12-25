@@ -11,11 +11,11 @@ export const photoBatchInput = z
 	.min(1)
 	.max(photoBatchLimit);
 const mediaLifetimeMs = 10 * 60 * 1000;
-const dispatchLeaseMs = 45_000;
+const dispatchLeaseMs = 120_000;
 
 export const photoReadingSchema = z.object({
 	serial: z.string().max(80).nullable(),
-	status: z.enum(["read", "unreadable", "failed"]),
+	status: z.enum(["pending", "read", "unreadable", "failed"]),
 });
 export const photoReadingsSchema = z
 	.array(photoReadingSchema)
@@ -34,6 +34,18 @@ const batchFields = {
 export type PhotoBatch = Prisma.SbStommeToolPhotoBatchGetPayload<{
 	select: typeof batchFields;
 }>;
+
+export function getPhotoReadings(
+	batch: Pick<PhotoBatch, "results" | "photoCount">,
+): PhotoReading[] {
+	const parsed = photoReadingsSchema.safeParse(batch.results);
+	if (parsed.success && parsed.data.length === batch.photoCount)
+		return parsed.data;
+	return Array.from({ length: batch.photoCount }, () => ({
+		serial: null,
+		status: "pending",
+	}));
+}
 
 function owner(scope: WorkerTransferScope) {
 	return { organizationId: scope.organizationId, workerId: scope.workerId };
@@ -92,17 +104,33 @@ export function listPhotoBatches(scope: WorkerTransferScope) {
 	});
 }
 
-export function claimPhotoDispatch(scope: WorkerTransferScope, id: string) {
+export async function claimPhotoDispatch(
+	scope: WorkerTransferScope,
+	id: string,
+) {
 	const now = new Date();
-	return prisma.sbStommeToolPhotoBatch.updateMany({
+	const dispatchAfter = new Date(now.getTime() + dispatchLeaseMs);
+	const claim = await prisma.sbStommeToolPhotoBatch.updateMany({
 		where: {
 			...owner(scope),
 			id,
-			results: { equals: Prisma.DbNull },
+			media: { not: Prisma.DbNull },
 			mediaExpiresAt: { gt: now },
 			OR: [{ dispatchAfter: null }, { dispatchAfter: { lte: now } }],
 		},
-		data: { dispatchAfter: new Date(now.getTime() + dispatchLeaseMs) },
+		data: { dispatchAfter },
+	});
+	return claim.count ? dispatchAfter : null;
+}
+
+export function releasePhotoDispatch(
+	scope: WorkerTransferScope,
+	id: string,
+	dispatchAfter: Date,
+) {
+	return prisma.sbStommeToolPhotoBatch.updateMany({
+		where: { ...owner(scope), id, dispatchAfter },
+		data: { dispatchAfter: null },
 	});
 }
 

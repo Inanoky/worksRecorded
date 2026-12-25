@@ -2,13 +2,13 @@
 
 ## Darbinieks — SB STOMME darbinieku izvēlne
 
-Pirmais `INIT` pieprasījums ielādē izvēlni, apstiprinātos projektus un līdz astoņiem jaunākajiem darbinieka ierakstiem ar detaļām. Projektu sarakstu un šos ierakstus WhatsApp atver lokāli ar `navigate`. Vecākus ierakstus, izvēlētā projekta datus un labojumus ielādē no servera. Pirms labojuma un saglabāšanas serveris atkārtoti pārbauda piekļuvi un ieraksta versiju.
+Pirmais `INIT` pieprasījums ielādē izvēlni, organizācijas projektus un līdz astoņiem jaunākajiem darbinieka ierakstiem ar detaļām. Projektu sarakstu un šos ierakstus WhatsApp atver lokāli ar `navigate`. Vecākus ierakstus, izvēlētā projekta datus un labojumus ielādē no servera. Pirms labojuma un saglabāšanas serveris atkārtoti pārbauda piekļuvi un ieraksta versiju.
 
 Vienotās formas darba ekrāni vienmēr saņem `feedback_text`. To rāda tikai tad, ja `show_error` ir patiess. Pirms jaunā Meta JSON augšupielādes pārbauda, vai izvietotā galapunkta GET atbildē ir `preload` ar vērtību `8`. Atsevišķās darba formas datu lauki nemainās.
 
-**SB Stomme Darbinieks** (`1597839968819044`) ir noklusējuma WhatsApp forma apstiprinātiem SB STOMME darbiniekiem. Pēc ziņas **Sveiki**, **Izvēlne**, **Darbs** vai iepriekšējās čata pogas nospiešanas darbinieks saņem vienu uzaicinājumu ar virsrakstu **SB STOMME**, tekstu “Darba uzskaite” un pogu **Uzsākt**. Vadītāju un citu organizāciju maršrutēšana nemainās. Iepriekš atvērto formu saglabāšana un pabeigšanas atbildes joprojām darbojas.
+**SB Stomme Darbinieks** (`1597839968819044`) ir noklusējuma WhatsApp forma darbiniekiem organizācijās ar aktīvu SB Stomme plūsmu. Pēc ziņas **Sveiki**, **Izvēlne**, **Darbs** vai iepriekšējās čata pogas nospiešanas darbinieks saņem vienu uzaicinājumu ar virsrakstu **SB STOMME**, tekstu “Darba uzskaite” un pogu **Uzsākt**.
 
-[Formas apraksts](./darbinieks-flow.ts) apvieno trīs esošo formu ekrānus ar izvēlni, ierakstu sarakstu un detaļām. **Mani ieraksti** rāda pa astoņiem ierakstiem no darbinieka apstiprinātajiem projektiem. **Labot** pieejams līdz apstiprināšanai. **Pieņemšanas kontrole** ir pieejama norīkotiem darbiniekiem. Pārvietojoties un izmantojot WhatsApp atpakaļpogu, jaunas čata ziņas netiek sūtītas. Pēc formas noslēgšanas serveris izvēlni atkārtoti nesūta.
+[Formas apraksts](./darbinieks-flow.ts) apvieno trīs esošo formu ekrānus ar izvēlni, ierakstu sarakstu un detaļām. **Mani ieraksti** rāda pa astoņiem darbinieka paša ierakstiem no organizācijas projektiem. **Labot** pieejams līdz apstiprināšanai. **Pieņemšanas kontrole** ir pieejama norīkotiem darbiniekiem. Pārvietojoties un izmantojot WhatsApp atpakaļpogu, jaunas čata ziņas netiek sūtītas. Pēc formas noslēgšanas serveris izvēlni atkārtoti nesūta.
 
 Forma lieto `mode=draft`. **Saglabāšana raksta izvēlētā projekta datos arī melnraksta režīmā.** Pārbaudēm izmanto saskaņotu testa projektu. Pirms formas ID maiņas izveido un pārbauda attiecīgo melnrakstu. Ja `SBSTOMME_WHATSAPP_DARBINIEKS_FLOW_ID` nav definēts, izmanto iepriekš minēto ID. Tukša vērtība atjauno veco izvēlni un bloķē atvērtās vienotās formas sesijas. Ja nav Meta paraksta vai atslēgas konfigurācijas, vienotais uzaicinājums nav pieejams.
 
@@ -30,7 +30,7 @@ No Meta lejupielādētais `flow.json` strukturāli sakrita ar `origin/master` (`
 
 | Slānis | Esošā ieviešana |
 | --- | --- |
-| WorksRecorded plūsmas modulis | `sbstomme-construction`, ieslēgts organizācijai ar aktīvu `FlowAssignment`. Darbinieka piekļuvi katram projektam nosaka apstiprināta `SbStommeProjectMember` dalība. |
+| WorksRecorded plūsmas modulis | `sbstomme-construction`, ieslēgts organizācijai ar aktīvu `FlowAssignment`. Darbinieks var iesniegt atskaites visos savas organizācijas projektos. `SbStommeProjectMember` nosaka projekta vadītāju lomas un pieņemšanas kontroles norīkojumus. |
 | WhatsApp čats | `Sveiki` vai `Izvēlne` atver **Iesniegt darbu** un **Mani ieraksti**. `Darbs` atver formu tieši. Ierakstu saraksts, detaļas un labojuma poga izmanto čata ziņas. **Labot** atver to pašu Meta formu ar esošā ieraksta datiem. Vadītāja komanda `Projekts` izmanto kopīgo projektu izvēlni čatā. |
 | Meta formas ekrāni | `PROJECT_SELECT` → `WORK_REPORT` → `REPORT_PREVIEW` → `REPORT_SAVED`. `REPORT_UNAVAILABLE` rāda gadījumus, kad turpināt vairs nevar. |
 | Meta versijas | Flow JSON `7.3`, Data API `3.0`, nosūtīšanas `flow_message_version` ir `3`. Versijas attiecas uz atšķirīgiem līgumiem. |
@@ -68,7 +68,7 @@ Pēc projekta izvēles serveris ielādē darba pozīcijas un vietas šim projekt
 Vienas atskaites soļiem izmanto esošās formas ekrānus. Atsevišķam lietošanas gadījumam ar savu ievadi un saglabāšanas rezultātu paredz atsevišķu Meta Flow ID un izvēlnes darbību tajā pašā `sbstomme-construction` modulī. Esošais `SBSTOMME_WHATSAPP_FLOW_ID` un `getWorkFormConfig()` ir paredzēti tieši darba atskaitei.
 
 1. Fiksē palaišanas pogu vai komandu, lomu, projektu atlasi, ievades laukus, saglabājamo rezultātu un apstiprinājuma tekstu. WhatsApp valodu ņem no darbinieka profila organizācijas iestatījumos (`workers.whatsappLanguage`). Tā ir kopīga visiem darbinieka projektiem.
-2. Pievieno formas JSON, servera ekrānu datus, ievades validāciju un saglabāšanas apstrādi. Pievieno šai formai savu konfigurāciju un Meta formas ID. Parakstīto sesiju piesaista konkrētajai formai un apstiprinātajam lietotājam, un projekta dalību pārbauda vēlreiz pirms rakstīšanas.
+2. Pievieno formas JSON, servera ekrānu datus, ievades validāciju un saglabāšanas apstrādi. Pievieno šai formai savu konfigurāciju un Meta formas ID. Parakstīto sesiju piesaista konkrētajai formai un iesniedzējam. Pirms saglabāšanas pārbauda organizāciju un tiesības izvēlētajai darbībai.
 3. Izmanto esošo Meta ziņojumu tīmekļa āķi. Ja vairākām formām der viens datu galapunkts, kopīgais slānis pārbauda Meta parakstu, atšifrē pieprasījumu un izvēlas apstrādātāju pēc pārbaudītas formas sesijas. Atsevišķs formas datu URL ir piemērots, ja formai vajadzīga cita Meta konfigurācija vai neatkarīga palaišana. Izvēli izdara, kad zināms jaunās formas līgums.
 4. Pievieno izvēlnes darbību un pabeigšanas atbildi. `nfm_reply` maršrutēšanai izmanto pārbaudīto sesiju vai formas veida lauku pabeigšanas datos, jo Meta atbildē formas ID nav pieejams. Piesaista rezultātu pareizajam ierakstam un no pilno ziņojumu žurnāliem izslēdz jaunās formas sesiju un iesnieguma datus. Saglabāšana un apstiprinājuma ziņa iztur atkārtotu piegādi. [Meta formas atbildes tīmekļa āķis](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/flowswebhooks#flowresponse)
 5. Pārbauda jauno formu un esošo darba atskaiti. Izvieto ar saderīgu servera versiju pirms Meta JSON, kas izmanto jauno līgumu. Melnrakstā pārbauda īstu testa tālruni, pareizo projektu, sagaidīto ierakstu un atbildi čatā. Ja uzdevumā ir fotoattēli, iekļauj reāla fotoattēla saglabāšanu. Pēc katras aktivizācijas pārbauda produkcijas domēnu un Meta statusu.
@@ -91,13 +91,13 @@ npx jest --watchman=false --runInBand \
   test/meta-webhook-audio-replay.test.ts
 ```
 
-Ar katru jauno formu pārbauda paredzētās un neatļautās lomas, projekta maiņu, atsauktu dalību, nederīgu vai beigušos sesiju un vienas darbības atkārtojumu. Esošajai darba atskaitei saglabā pārbaudi par viena un vairāku projektu izvēli, atkārtotu iesniegšanu, neapstiprināta ieraksta labošanu, jau apstiprināta ieraksta bloķēšanu, Forma 2 atlikumu un fotoattēliem.
+Ar katru jauno formu pārbauda lomas, organizācijas robežas, projekta maiņu, nederīgu vai beigušos sesiju un vienas darbības atkārtojumu. Esošajai darba atskaitei saglabā pārbaudi par viena un vairāku projektu izvēli, atkārtotu iesniegšanu, neapstiprināta ieraksta labošanu, jau apstiprināta ieraksta bloķēšanu, Forma 2 atlikumu un fotoattēliem.
 
 Ja galapunkts atgriež `432`, pārbauda Meta lietotnes un `META_APP_SECRET` atbilstību. `421` norāda uz atšifrēšanas kļūdu. Pārbauda sūtītāja publisko atslēgu un servera privāto atslēgu. `427` formas atvēršanā norāda uz sesijas vai piekļuves noraidījumu. Ja `ping` izdodas, bet iesniegšana neizdodas, pārbauda `INIT` un `data_exchange` ar testa darbinieku un pārliecinās par servera un Meta JSON versiju saderību. [Meta galapunkta kļūdu kodi](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/reference/error-codes#endpoint_error_codes)
 
 ## Pieņemšanas kontrole
 
-Meta melnraksts **SB Stomme Acceptance Inspection** (`1158519997022016`) izmanto [inspection-flow.json](./inspection-flow.json). Projekta sadaļā **Pieņemšanas kontrole** vadītājs norīko līdz diviem apstiprinātiem darbiniekiem, pārskata iesniegumus un eksportē apstiprinātās kontroles XLSX formātā par izvēlēto nedēļu no pirmdienas līdz svētdienai.
+Meta melnraksts **SB Stomme Acceptance Inspection** (`1158519997022016`) izmanto [inspection-flow.json](./inspection-flow.json). Sadaļā **Projekta iestatījumi → Komanda** vadītājs norīko līdz diviem organizācijas darbiniekiem ar tālruņa numuru. Žurnālā vadītājs pārskata iesniegumus un eksportē apstiprinātās kontroles XLSX formātā par izvēlēto nedēļu no pirmdienas līdz svētdienai.
 
 Pirms pilota palaišanas jāpiemēro migrācija `20261217190000_add_sbstomme_inspections` un jāizvieto servera kods. Piesaisti melnrakstu tikai pēc sekmīgas galapunkta veselības pārbaudes. Pēc piesaistes izvieto ar `SBSTOMME_WHATSAPP_INSPECTION_FLOW_ID=1158519997022016` un `SBSTOMME_WHATSAPP_INSPECTION_FLOW_MODE=draft`.
 

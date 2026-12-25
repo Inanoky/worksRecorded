@@ -1,9 +1,9 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
 import {
-	type ApprovedWorkerProject,
+	type SbStommeWorkerProject,
 	approvedActor,
-	listApprovedSbStommeWorkerProjects,
+	listSbStommeWorkerProjects,
 	type Principal,
 } from "./access";
 
@@ -12,7 +12,7 @@ export async function listInspectionProjects(
 	organizationId: string,
 	workerId: string,
 ) {
-	const projects = await listApprovedSbStommeWorkerProjects(
+	const projects = await listSbStommeWorkerProjects(
 		db,
 		organizationId,
 		workerId,
@@ -23,7 +23,7 @@ export async function listInspectionProjects(
 export async function filterInspectionProjects(
 	db: Prisma.TransactionClient,
 	workerId: string,
-	projects: ApprovedWorkerProject[],
+	projects: SbStommeWorkerProject[],
 ) {
 	if (!projects.length) return [];
 	const assigned = await db.sbStommeProjectMember.findMany({

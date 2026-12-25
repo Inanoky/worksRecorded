@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { Prisma } from "@prisma/client";
+import { organizationWorkerWhere } from "@/lib/flows/worker-organization-scope";
 import {
 	approvedWorkQuantity,
 	attributedWorkQuantity,
@@ -171,22 +172,7 @@ export async function readReportPeople(
 		db.workers.findMany({
 			where: {
 				OR: [
-					{
-						organizationId,
-						OR: [
-							{ siteId },
-							{
-								sbStommeProjectMemberships: {
-									some: {
-										siteId,
-										role: "worker",
-										approvedAt: { not: null },
-										approvedByUserId: { not: null },
-									},
-								},
-							},
-						],
-					},
+					organizationWorkerWhere(organizationId),
 					{ sitediaryrecords: { some: records } },
 				],
 			},

@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/utils/db";
-import type { ApprovedWorkerProject } from "./access";
+import type { SbStommeWorkerProject } from "./access";
 import { localItem, pageItem } from "./darbinieks-navigation";
 import { summarizeDiaryChanges } from "./diary-change-display";
 import { readDiaryEditHistory } from "./diary-edit-history";
@@ -139,7 +139,7 @@ export async function darbinieksReport(
 function canEdit(
 	scope: MenuScope,
 	entry: WorkerReport,
-	project: ApprovedWorkerProject,
+	project: SbStommeWorkerProject,
 ) {
 	return canChangeEntry(
 		{ role: "worker", workerId: scope.workerId, siteId: project.id },
@@ -151,7 +151,7 @@ function canEdit(
 function reportDetails(
 	scope: MenuScope,
 	entry: WorkerReport,
-	project: ApprovedWorkerProject | undefined,
+	project: SbStommeWorkerProject | undefined,
 	editAttempt = false,
 ) {
 	const { language } = scope;

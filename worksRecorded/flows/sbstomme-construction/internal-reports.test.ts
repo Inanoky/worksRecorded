@@ -544,7 +544,12 @@ it("reads the authorized project's active diary rows for inclusive calendar date
 		expect.objectContaining({
 			where: expect.objectContaining({
 				OR: expect.arrayContaining([
-					expect.objectContaining({ organizationId: "org" }),
+					{
+						OR: [
+							{ organizationId: "org" },
+							{ organizationId: null, Site: { organizationId: "org" } },
+						],
+					},
 					{
 						sitediaryrecords: {
 							some: {

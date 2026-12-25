@@ -1,6 +1,5 @@
 "use server";
 
-import type { Prisma } from "@prisma/client";
 import { Resend } from "resend";
 import { z } from "zod";
 import { InvitationEmail } from "@/components/email/InvitationEmail";
@@ -9,10 +8,12 @@ import {
   enableDefaultConstructionQuantityProfile,
   hasDefaultConstructionQuantityProfile,
 } from "@/flows/default-construction/lib/quantity-plan-actual";
+import { hasSbStommeAssignment } from "@/flows/sbstomme-construction/scope";
 import {
   type WorkerLanguage,
   workerLanguageSchema,
 } from "@/flows/sbstomme-construction/whatsapp-language";
+import { organizationWorkerWhere } from "@/lib/flows/worker-organization-scope";
 import { isZtcProductionFlowRuntime } from "@/lib/production-flow/runtime-server";
 import { prisma } from "@/lib/utils/db";
 import { requireUser } from "@/lib/utils/requireUser";
@@ -281,38 +282,34 @@ async function workerSettingsOrganization() {
   return getOrganizationIdByUserId((await requireUser()).id);
 }
 
-function organizationWorkerWhere(
-  organizationId: string,
-): Prisma.workersWhereInput {
-  return {
-    OR: [
-      { organizationId },
-      { organizationId: null, Site: { organizationId } },
-    ],
-  };
-}
-
-async function isWorkerSettingsSite(
+async function workerProjectFields(
   organizationId: string,
   siteId?: string | null,
 ) {
-  if (!siteId) return true;
-  return Boolean(
-    await prisma.site.findFirst({
+  const assignment = await prisma.flowAssignment.findUnique({
+    where: { organizationId },
+  });
+  if (hasSbStommeAssignment(assignment, organizationId)) {
+    return { organizationId, siteId: null };
+  }
+  if (siteId) {
+    const site = await prisma.site.findFirst({
       where: { id: siteId, organizationId },
       select: { id: true },
-    }),
-  );
+    });
+    if (!site) return null;
+  }
+  return { siteId };
 }
 
-export async function getOrganizationWorkers(orgId: string) {
+export async function getOrganizationWorkers(orgId: string, includeProjects = true) {
   if (!orgId || (await workerSettingsOrganization()) !== orgId)
     throw new Error("Nav piekļuves organizācijas darbiniekiem.");
-  const projects = await prisma.site.findMany({
+  const projects = includeProjects ? await prisma.site.findMany({
     where: { organizationId: orgId },
     select: { id: true, name: true },
     orderBy: { name: "asc" },
-  });
+  }) : [];
 
   const workers = await prisma.workers.findMany({
     where: organizationWorkerWhere(orgId),
@@ -351,17 +348,14 @@ export async function updateWorkerOrganizationSettings(
 ) {
   const organizationId = await workerSettingsOrganization();
   const language = workerLanguageSchema.optional().safeParse(data.whatsappLanguage);
-  if (
-    !organizationId ||
-    !language.success ||
-    !(await isWorkerSettingsSite(organizationId, data.siteId))
-  )
-    return { ok: false };
+  if (!organizationId || !language.success) return { ok: false };
+  const projectFields = await workerProjectFields(organizationId, data.siteId);
+  if (!projectFields) return { ok: false };
 
   const result = await prisma.workers.updateMany({
     where: { id: workerId, ...organizationWorkerWhere(organizationId) },
     data: {
-      siteId: data.siteId,
+      ...projectFields,
       name: data.name,
       surname: data.surname,
       role: data.role,
@@ -391,15 +385,16 @@ export async function createOrganizationWorker(data: {
   if (
     !organizationId ||
     organizationId !== data.organizationId ||
-    !language.success ||
-    !(await isWorkerSettingsSite(organizationId, data.siteId))
+    !language.success
   )
     return { ok: false };
+  const projectFields = await workerProjectFields(organizationId, data.siteId);
+  if (!projectFields) return { ok: false };
 
   const created = await prisma.workers.create({
     data: {
       organizationId,
-      siteId: data.siteId ?? null,
+      siteId: projectFields.siteId ?? null,
       name: data.name.trim(),
       surname: data.surname?.trim() || null,
       phone: data.phone?.trim() || null,

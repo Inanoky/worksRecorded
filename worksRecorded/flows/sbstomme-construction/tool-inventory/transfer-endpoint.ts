@@ -36,7 +36,6 @@ export function toolTransferMenu() {
 			title: "Instrumenti",
 			choices: [
 				pageItem("capture-photos", "Fotografēt instrumentus"),
-				pageItem("photo-batches", "Foto rezultāti"),
 				pageItem("new-transfer", "Meklēt instrumentus"),
 				pageItem("transfer-history", "Mani pieprasījumi"),
 			],

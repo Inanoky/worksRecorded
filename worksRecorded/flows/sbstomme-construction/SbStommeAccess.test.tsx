@@ -1,5 +1,4 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useEffect } from "react";
 import { WorkspaceView } from "@/components/projects/WorkspaceActivity";
 import {
   getSbStommeTeam,
@@ -8,10 +7,6 @@ import {
 import { setSbStommeInspectionWorkers } from "@/server/actions/sbstomme-inspections";
 import { projectPermissions } from "./permissions";
 import { SbStommeAccess } from "./SbStommeAccess";
-import {
-  SbStommeProjectCacheProvider,
-  useSbStommeProjectCache,
-} from "./SbStommeProjectCache";
 
 jest.mock("@/server/actions/sbstomme-access", () => ({
   getSbStommeTeam: jest.fn(),
@@ -34,7 +29,6 @@ const team = {
       id: "worker",
       name: "Jānis",
       phone: "+37120000001",
-      approvedAt: null,
       whatsappLanguage: "lv" as const,
       canSubmitInspection: false,
     },
@@ -56,7 +50,7 @@ beforeEach(() => {
 });
 
 it("assigns acceptance inspection workers in the project's team settings", async () => {
-  const worker = { ...team.workers[0], approvedAt: new Date() };
+  const worker = team.workers[0];
   jest.mocked(getSbStommeTeam).mockResolvedValue({ ...team, workers: [worker] });
   jest.mocked(setSbStommeInspectionWorkers).mockImplementationOnce(async () => {
     jest.mocked(getSbStommeTeam).mockResolvedValue({ ...team, workers: [{ ...worker, canSubmitInspection: true }] });
@@ -84,7 +78,7 @@ it("loads the roster when the retained settings view is opened and refreshes it 
       <SbStommeAccess siteId="pilot" inSettings />
     </WorkspaceView>,
   );
-  expect(await screen.findByText("Jānis")).toBeVisible();
+  expect(await screen.findByText("Jānis", { selector: "div" })).toBeVisible();
   expect(getSbStommeTeam).toHaveBeenCalledTimes(1);
   view.rerender(
     <WorkspaceView active={false}>
@@ -99,53 +93,19 @@ it("loads the roster when the retained settings view is opened and refreshes it 
   );
   expect(
     await screen.findByText(
-      "Projektam vēl nav piesaistīts neviens darbinieks.",
+      "Organizācijā vēl nav darbinieku.",
     ),
   ).toBeVisible();
   expect(screen.queryByText("Jānis")).not.toBeInTheDocument();
   expect(getSbStommeTeam).toHaveBeenCalledTimes(2);
 });
 
-it("approves a worker, reloads the roster and allows revocation", async () => {
-  const invalidated = jest.fn();
-  const reportPeopleInvalidated = jest.fn();
-  function ObserveProjectCaches() {
-    const { inspections, reportPeople } = useSbStommeProjectCache();
-    useEffect(() => inspections.subscribe(invalidated), [inspections]);
-    useEffect(
-      () => reportPeople.subscribe(reportPeopleInvalidated),
-      [reportPeople],
-    );
-    return null;
-  }
-  render(
-    <SbStommeProjectCacheProvider>
-      <ObserveProjectCaches />
-      <SbStommeAccess siteId="pilot" />
-    </SbStommeProjectCacheProvider>,
-  );
-  const button = await screen.findByRole("button", { name: "Apstiprināt" });
-  jest.mocked(getSbStommeTeam).mockResolvedValueOnce({
-    ...team,
-    workers: [{ ...team.workers[0], approvedAt: new Date() }],
-  });
-  fireEvent.click(button);
-  expect(setSbStommeMember).toHaveBeenCalledWith("pilot", {
-    kind: "worker",
-    id: "worker",
-    role: "worker",
-  });
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Atsaukt piekļuvi" }),
-  );
-  expect(setSbStommeMember).toHaveBeenLastCalledWith("pilot", {
-    kind: "worker",
-    id: "worker",
-    role: null,
-  });
-  await screen.findByRole("button", { name: "Apstiprināt" });
-  expect(invalidated.mock.calls).toEqual([["pilot"], ["pilot"]]);
-  expect(reportPeopleInvalidated.mock.calls).toEqual([["pilot"], ["pilot"]]);
+it("shows the worker's organization-wide access without ordinary project approvals", async () => {
+  render(<SbStommeAccess siteId="pilot" />);
+  expect(await screen.findByText(/visos organizācijas projektos/i)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Apstiprināt" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Atsaukt piekļuvi" })).not.toBeInTheDocument();
+  expect(setSbStommeMember).not.toHaveBeenCalled();
 });
 
 it("protects the current manager and clears the roster on loss of access", async () => {
@@ -178,7 +138,5 @@ it("shows the organization-wide WhatsApp language without a project language edi
   expect(screen.queryByRole("combobox", { name: /WhatsApp valoda/ })).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: "organizācijas iestatījumos" })).toHaveAttribute("href", "/dashboard/settings");
   expect(setSbStommeMember).not.toHaveBeenCalled();
-  expect(
-    await screen.findByRole("button", { name: "Apstiprināt" }),
-  ).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Apstiprināt" })).not.toBeInTheDocument();
 });

@@ -38,17 +38,9 @@ function footer(
 }
 
 export const transferFlowRoutes = {
-	TOOL_MENU: [
-		"TOOL_PHOTO_CAPTURE",
-		"TOOL_PHOTO_BATCHES",
-		"TOOL_SEARCH",
-		"TOOL_REQUESTS",
-	],
-	TOOL_PHOTO_CAPTURE: ["TOOL_PHOTO_PENDING", "TOOL_PHOTO_RESULTS"],
-	TOOL_PHOTO_BATCHES: ["TOOL_PHOTO_PENDING", "TOOL_PHOTO_RESULTS"],
-	TOOL_PHOTO_PENDING: ["TOOL_PHOTO_RESULTS"],
-	TOOL_PHOTO_RESULTS: ["TOOL_PHOTO_SELECT"],
-	TOOL_PHOTO_SELECT: ["TOOL_REVIEW"],
+	TOOL_MENU: ["TOOL_PHOTO_CAPTURE", "TOOL_SEARCH", "TOOL_REQUESTS"],
+	TOOL_PHOTO_CAPTURE: ["TOOL_PHOTO_REVIEW"],
+	TOOL_PHOTO_REVIEW: ["TOOL_REVIEW"],
 	TOOL_SEARCH: ["TOOL_SELECT"],
 	TOOL_SELECT: ["TOOL_REVIEW"],
 	TOOL_REVIEW: ["TOOL_SUBMITTED"],
@@ -62,22 +54,23 @@ const showPhotos = Object.fromEntries(
 );
 const batchIdExample = "d7d2c026-15cc-46de-aebf-0d7b99bca56a";
 
-function initValues(prefix: string, example: string, remaining = "") {
-	return {
-		type: "object",
-		properties: Object.fromEntries(
-			photoSlots.map((i) => [`${prefix}_${i}`, { type: "string" }]),
-		),
-		__example__: Object.fromEntries(
-			photoSlots.map((i) => [`${prefix}_${i}`, i === 1 ? example : remaining]),
-		),
-	};
-}
+const photoForm = {
+	destination: `\${form.destination}`,
+	...Object.fromEntries(
+		photoSlots.map((i) => [`tool_${i}`, `\${form.tool_${i}}`]),
+	),
+};
 
-function photoFormPayload(prefix: string) {
-	return Object.fromEntries(
-		photoSlots.map((i) => [`${prefix}_${i}`, `\${form.${prefix}_${i}}`]),
-	);
+function editLink(text: string, choice: string, visible: string) {
+	return {
+		type: "EmbeddedLink",
+		text,
+		visible,
+		"on-click-action": {
+			name: "data_exchange",
+			payload: { choice, batch_id: `\${data.batch_id}`, ...photoForm },
+		},
+	};
 }
 
 const photoScreens = [
@@ -110,10 +103,10 @@ const photoScreens = [
 						},
 						{
 							type: "TextCaption",
-							text: "Sērijas numuru nolasīšana var aizņemt dažas sekundes.",
+							text: "Varat pievienot līdz 10 foto. Vairāku foto apstrāde var aizņemt ilgāku laiku.",
 						},
 						footer("Nolasīt sērijas numurus", {
-							choice: "scan-photos",
+							choice: "scan-photo-transfer",
 							capture_id: `\${data.capture_id}`,
 							photos: `\${form.photos}`,
 						}),
@@ -123,108 +116,19 @@ const photoScreens = [
 		},
 	},
 	{
-		id: "TOOL_PHOTO_BATCHES",
-		title: "Foto rezultāti",
-		data: {
-			batches: options({
-				id: batchIdExample,
-				title: "25.12.2026 10:00",
-				description: "2 foto · Rezultāti",
-			}),
-			has_batches: boolField(true),
-			message: textField("Izvēlieties foto kopu."),
-		},
-		layout: {
-			type: "SingleColumnLayout",
-			children: [
-				{
-					type: "Form",
-					name: "batches",
-					children: [
-						{ type: "TextBody", text: `\${data.message}` },
-						{
-							type: "Dropdown",
-							name: "batch_id",
-							label: "Foto kopa",
-							"data-source": `\${data.batches}`,
-							visible: `\${data.has_batches}`,
-						},
-						footer(
-							"Atvērt",
-							{ choice: "open-photo-batch", batch_id: `\${form.batch_id}` },
-							`\${data.has_batches}`,
-						),
-					],
-				},
-			],
-		},
-	},
-	{
-		id: "TOOL_PHOTO_PENDING",
-		title: "Apstrādē",
-		data: { batch_id: textField(batchIdExample) },
-		layout: {
-			type: "SingleColumnLayout",
-			children: [
-				{ type: "TextSubheading", text: "Vēl nolasām sērijas numurus." },
-				{
-					type: "TextBody",
-					text: "Foto ir saņemti. Rezultātus vēlāk varat atvērt sadaļā Instrumenti → Foto rezultāti.",
-				},
-				footer("Pārbaudīt rezultātus", {
-					choice: "refresh-photo-batch",
-					batch_id: `\${data.batch_id}`,
-				}),
-			],
-		},
-	},
-	{
-		id: "TOOL_PHOTO_RESULTS",
-		title: "Nolasītie sērijas numuri",
+		id: "TOOL_PHOTO_REVIEW",
+		title: "Pārbaudīt instrumentus",
 		data: {
 			batch_id: textField(batchIdExample),
-			message: textField(
-				"Pārbaudiet numurus un meklējiet instrumentus sarakstā.",
-			),
-			...showPhotos,
-			init_values: initValues("serial", "55411"),
-		},
-		layout: {
-			type: "SingleColumnLayout",
-			children: [
-				{
-					type: "Form",
-					name: "readings",
-					"init-values": `\${data.init_values}`,
-					children: [
-						{ type: "TextBody", text: `\${data.message}` },
-						...photoSlots.map((i) => ({
-							type: "TextInput",
-							name: `serial_${i}`,
-							label: `Foto ${i} sērijas nr.`,
-							"input-type": "text",
-							"max-chars": 80,
-							required: false,
-							visible: `\${data.show_${i}}`,
-						})),
-						footer("Pārskatīt atlasi", {
-							choice: "check-photo-serials",
-							batch_id: `\${data.batch_id}`,
-							...photoFormPayload("serial"),
-						}),
-					],
-				},
-			],
-		},
-	},
-	{
-		id: "TOOL_PHOTO_SELECT",
-		title: "Pārbaudīt atbilstības",
-		data: {
-			batch_id: textField(batchIdExample),
-			message: textField("Foto 1 · 55411 · Atrasta viena atbilstība."),
+			message: textField("Pārbaudiet instrumentus un izvēlieties galamērķi."),
 			can_select: boolField(true),
+			can_correct: boolField(true),
+			correcting: boolField(false),
+			footer_enabled: boolField(true),
+			footer_label: textField("Pārskatīt pārvietošanu"),
+			footer_choice: textField("review-photo-transfer"),
 			destinations: options(project),
+			photos: options({ id: "1", title: "Foto 1", description: "1234" }),
 			...showPhotos,
 			...Object.fromEntries(
 				photoSlots.map((i) => [
@@ -232,7 +136,19 @@ const photoScreens = [
 					options({ id: "skip", title: "Izlaist foto", description: "" }, tool),
 				]),
 			),
-			init_values: initValues("tool", "tool:1", "skip"),
+			init_values: {
+				type: "object",
+				properties: Object.fromEntries(
+					[
+						...Object.keys(photoForm),
+						"correction_photo",
+						"correction_serial",
+					].map((key) => [key, { type: "string" }]),
+				),
+				__example__: Object.fromEntries(
+					photoSlots.map((i) => [`tool_${i}`, i === 1 ? tool.id : "skip"]),
+				),
+			},
 		},
 		layout: {
 			type: "SingleColumnLayout",
@@ -243,6 +159,31 @@ const photoScreens = [
 					"init-values": `\${data.init_values}`,
 					children: [
 						{ type: "TextBody", text: `\${data.message}` },
+						editLink(
+							"Labot sērijas numuru",
+							"edit-photo-serial",
+							`\${data.can_correct}`,
+						),
+						{
+							type: "Dropdown",
+							name: "correction_photo",
+							label: "Foto",
+							"data-source": `\${data.photos}`,
+							visible: `\${data.correcting}`,
+						},
+						{
+							type: "TextInput",
+							name: "correction_serial",
+							label: "Sērijas numurs",
+							"input-type": "text",
+							"max-chars": 80,
+							visible: `\${data.correcting}`,
+						},
+						editLink(
+							"Atcelt labošanu",
+							"cancel-photo-edit",
+							`\${data.correcting}`,
+						),
 						...photoSlots.map((i) => ({
 							type: "Dropdown",
 							name: `tool_${i}`,
@@ -258,14 +199,15 @@ const photoScreens = [
 							visible: `\${data.can_select}`,
 						},
 						footer(
-							"Pārskatīt",
+							`\${data.footer_label}`,
 							{
-								choice: "preview-photo-transfer",
+								choice: `\${data.footer_choice}`,
 								batch_id: `\${data.batch_id}`,
-								destination: `\${form.destination}`,
-								...photoFormPayload("tool"),
+								correction_photo: `\${form.correction_photo}`,
+								correction_serial: `\${form.correction_serial}`,
+								...photoForm,
 							},
-							`\${data.can_select}`,
+							`\${data.footer_enabled}`,
 						),
 					],
 				},

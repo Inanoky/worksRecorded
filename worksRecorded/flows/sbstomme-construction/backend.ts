@@ -1,10 +1,11 @@
 import "server-only";
+import { organizationWorkerWhere } from "@/lib/flows/worker-organization-scope";
 import { prisma } from "@/lib/utils/db";
 import { handleProjectSelector } from "@/lib/utils/whatsapp-helpers/shared/projectSelector";
 import { sendMessage } from "@/lib/utils/whatsapp-helpers/shared/sender";
 import {
   approvedActor,
-  listApprovedSbStommeWorkerProjects,
+  listSbStommeWorkerProjects,
   type Principal,
 } from "./access";
 import { deviationNumber, deviationText } from "./deviation-copy";
@@ -160,7 +161,7 @@ export async function handleSbStommeWhatsapp(args: {
   }
   const projects =
     principal.kind === "worker"
-      ? await listApprovedSbStommeWorkerProjects(
+      ? await listSbStommeWorkerProjects(
           prisma,
           organizationId,
           principal.id,
@@ -221,7 +222,7 @@ export async function handleSbStommeWhatsapp(args: {
   if (principal.kind === "worker") {
     const profile = !projects.length && organizationId
       ? await prisma.workers.findFirst({
-          where: { id: principal.id, organizationId },
+          where: { id: principal.id, ...organizationWorkerWhere(organizationId) },
           select: { whatsappLanguage: true },
         })
       : null;

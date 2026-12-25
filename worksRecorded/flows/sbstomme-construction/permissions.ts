@@ -13,11 +13,9 @@ export const roleNames = {
 
 export function canManageMember(
   actor: ProjectActor,
-  target: { kind: "worker" | "user"; id: string },
+  targetUserId: string,
 ) {
-  if (actor.role === "worker") return false;
-  if (target.kind === "worker") return true;
-  return actor.role === "project_manager" && target.id !== actor.userId;
+  return actor.role === "project_manager" && targetUserId !== actor.userId;
 }
 
 export function projectPermissions(actor: ProjectActor) {
@@ -27,7 +25,6 @@ export function projectPermissions(actor: ProjectActor) {
     approveWork: manager,
     seeCosts: manager,
     changeForma2: actor.role === "project_manager",
-    approveWorker: manager,
   };
 }
 

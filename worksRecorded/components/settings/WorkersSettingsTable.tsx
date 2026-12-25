@@ -55,6 +55,7 @@ type Props = {
   organizationLanguage?: string | null;
   hideReminders?: boolean;
   showWhatsappLanguage?: boolean;
+  hideProjectAssignment?: boolean;
 };
 
 type WorkerFormState = {
@@ -166,6 +167,7 @@ export function WorkersSettingsTable({
   organizationLanguage,
   hideReminders = false,
   showWhatsappLanguage = false,
+  hideProjectAssignment = false,
 }: Props) {
   const refreshSettings = useRefreshSettings();
   const language = normalizeOrganizationLanguage(organizationLanguage);
@@ -233,7 +235,12 @@ export function WorkersSettingsTable({
       return messages.reminderTextTooLong;
     }
 
-    if (worker.siteId !== "none" && worker.siteId && !projects.some((project) => project.id === worker.siteId)) {
+    if (
+      !hideProjectAssignment &&
+      worker.siteId !== "none" &&
+      worker.siteId &&
+      !projects.some((project) => project.id === worker.siteId)
+    ) {
       return messages.invalidProject;
     }
 
@@ -274,7 +281,7 @@ export function WorkersSettingsTable({
         role: newWorker.role === "worker" ? null : newWorker.role,
         phone: newWorker.phone ? `${newWorker.countryCode}${normalizePhonePart(newWorker.phone)}` : null,
         ...(showWhatsappLanguage ? { whatsappLanguage: newWorker.whatsappLanguage } : {}),
-        siteId: newWorker.siteId === "none" ? null : newWorker.siteId,
+        ...(!hideProjectAssignment ? { siteId: newWorker.siteId === "none" ? null : newWorker.siteId } : {}),
       });
 
     if (res.ok) {
@@ -311,7 +318,7 @@ export function WorkersSettingsTable({
         role: editWorker.role === "worker" ? null : editWorker.role,
         phone: editWorker.phone ? `${editWorker.countryCode}${normalizePhonePart(editWorker.phone)}` : null,
         ...(showWhatsappLanguage ? { whatsappLanguage: editWorker.whatsappLanguage } : {}),
-        siteId: editWorker.siteId === "none" ? null : editWorker.siteId,
+        ...(!hideProjectAssignment ? { siteId: editWorker.siteId === "none" ? null : editWorker.siteId } : {}),
         ...(!hideReminders
           ? {
               reminderTime: editWorker.reminderTime ? new Date(`1970-01-01T${editWorker.reminderTime}:00.000Z`) : null,
@@ -370,7 +377,9 @@ export function WorkersSettingsTable({
           <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
             <DialogHeader>
               <DialogTitle>{t.addWorker}</DialogTitle>
-              <DialogDescription>{t.createWorkerAndSetProjectAssignment}</DialogDescription>
+              <DialogDescription>
+                {hideProjectAssignment ? t.workerOrganizationAccess : t.createWorkerAndSetProjectAssignment}
+              </DialogDescription>
             </DialogHeader>
             <form onSubmit={handleAddSubmit} className="space-y-3">
               <div className="space-y-1">
@@ -416,18 +425,20 @@ export function WorkersSettingsTable({
                   disabled={pending}
                 />
               )}
-              <div className="space-y-1">
-                <Label>{t.project}</Label>
-                <Select value={newWorker.siteId} onValueChange={(v) => setNewWorker((p) => ({ ...p, siteId: v }))}>
-                  <SelectTrigger><SelectValue placeholder={t.project} /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">{t.noProject}</SelectItem>
-                    {projects.map((project) => (
-                      <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              {!hideProjectAssignment && (
+                <div className="space-y-1">
+                  <Label>{t.project}</Label>
+                  <Select value={newWorker.siteId} onValueChange={(v) => setNewWorker((p) => ({ ...p, siteId: v }))}>
+                    <SelectTrigger><SelectValue placeholder={t.project} /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">{t.noProject}</SelectItem>
+                      {projects.map((project) => (
+                        <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
               <div className="flex justify-end gap-2">
                 <Button type="button" variant="ghost" onClick={() => setAddOpen(false)} disabled={pending}>{t.cancel}</Button>
                 <Button type="submit" disabled={pending}>{pending ? "..." : t.addWorker}</Button>
@@ -445,7 +456,7 @@ export function WorkersSettingsTable({
               <TableHead>{t.role}</TableHead>
               <TableHead>{t.phone}</TableHead>
               {showWhatsappLanguage && <TableHead>{t.whatsappLanguage}</TableHead>}
-              <TableHead>{t.project}</TableHead>
+              {!hideProjectAssignment && <TableHead>{t.project}</TableHead>}
               {!hideReminders ? (
                 <>
                   <TableHead>{t.reminderTime}</TableHead>
@@ -465,7 +476,7 @@ export function WorkersSettingsTable({
                 {showWhatsappLanguage && (
                   <TableCell>{workerLanguageLabels[workerLanguage(worker.whatsappLanguage)]}</TableCell>
                 )}
-                <TableCell>{projects.find((p) => p.id === worker.siteId)?.name ?? t.noProject}</TableCell>
+                {!hideProjectAssignment && <TableCell>{projects.find((p) => p.id === worker.siteId)?.name ?? t.noProject}</TableCell>}
                 {!hideReminders ? (
                   <>
                     <TableCell>{toHHmm(worker.reminderTime) || "-"}</TableCell>
@@ -545,18 +556,20 @@ export function WorkersSettingsTable({
                 disabled={pending}
               />
             )}
-            <div className="space-y-1">
-              <Label>{t.project}</Label>
-              <Select value={editWorker.siteId} onValueChange={(v) => setEditWorker((p) => ({ ...p, siteId: v }))}>
-                <SelectTrigger><SelectValue placeholder={t.project} /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">{t.noProject}</SelectItem>
-                  {projects.map((project) => (
-                    <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            {!hideProjectAssignment && (
+              <div className="space-y-1">
+                <Label>{t.project}</Label>
+                <Select value={editWorker.siteId} onValueChange={(v) => setEditWorker((p) => ({ ...p, siteId: v }))}>
+                  <SelectTrigger><SelectValue placeholder={t.project} /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">{t.noProject}</SelectItem>
+                    {projects.map((project) => (
+                      <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
             {!hideReminders ? (
               <>
                 <div className="space-y-1">

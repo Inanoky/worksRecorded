@@ -50,13 +50,16 @@ it("chooses a worker's WhatsApp language when creating them in organization sett
 		<WorkersSettingsTable
 			orgId="myorg"
 			workers={[]}
-			projects={[]}
+			projects={[{ id: "barkaby", name: "Barkaby" }]}
 			organizationLanguage="lv"
 			showWhatsappLanguage
+			hideProjectAssignment
 		/>,
 	);
 	fireEvent.click(screen.getByRole("button", { name: "Pievienot darbinieku" }));
 	const dialog = within(screen.getByRole("dialog"));
+	expect(screen.queryByRole("columnheader", { name: "Projekts" })).not.toBeInTheDocument();
+	expect(dialog.queryByText("Projekts", { exact: true })).not.toBeInTheDocument();
 	fireEvent.change(dialog.getAllByRole("textbox")[0], {
 		target: { value: "Anna" },
 	});
@@ -77,16 +80,18 @@ it("chooses a worker's WhatsApp language when creating them in organization sett
 			}),
 		),
 	);
+	expect(jest.mocked(createOrganizationWorker).mock.calls[0][0]).not.toHaveProperty("siteId");
 });
 
 it("displays and edits the existing worker language in organization settings", async () => {
 	render(
 		<WorkersSettingsTable
 			orgId="myorg"
-			workers={[worker]}
-			projects={[]}
+			workers={[{ ...worker, siteId: "previous-project" }]}
+			projects={[{ id: "other-project", name: "HUS K" }]}
 			organizationLanguage="lv"
 			showWhatsappLanguage
+			hideProjectAssignment
 		/>,
 	);
 	const row = within(screen.getByRole("row", { name: /Jānis Bērziņš/ }));
@@ -94,6 +99,7 @@ it("displays and edits the existing worker language in organization settings", a
 	fireEvent.keyDown(row.getByRole("button"), { key: "Enter" });
 	fireEvent.click(await screen.findByRole("menuitem", { name: "Rediģēt" }));
 	const dialog = within(await screen.findByRole("dialog"));
+	expect(dialog.queryByText("Projekts", { exact: true })).not.toBeInTheDocument();
 	const language = dialog.getByLabelText("WhatsApp saziņas valoda");
 	expect(language).toHaveValue("ru");
 	fireEvent.change(language, { target: { value: "lv" } });
@@ -104,6 +110,7 @@ it("displays and edits the existing worker language in organization settings", a
 			expect.objectContaining({ whatsappLanguage: "lv" }),
 		),
 	);
+	expect(jest.mocked(updateWorkerOrganizationSettings).mock.calls[0][1]).not.toHaveProperty("siteId");
 });
 
 it("keeps the language selector scoped to flows using it", () => {
@@ -116,6 +123,7 @@ it("keeps the language selector scoped to flows using it", () => {
 		/>,
 	);
 	expect(screen.queryByText("Русский")).not.toBeInTheDocument();
+	expect(screen.getByRole("columnheader", { name: "Projekts" })).toBeVisible();
 	fireEvent.click(screen.getByRole("button", { name: "Pievienot darbinieku" }));
 	expect(
 		screen.queryByLabelText("WhatsApp saziņas valoda"),

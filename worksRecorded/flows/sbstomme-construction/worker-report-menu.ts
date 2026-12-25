@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/utils/db";
-import type { ApprovedWorkerProject } from "./access";
+import type { SbStommeWorkerProject } from "./access";
 import {
 	type WorkerLanguage,
 	workerLocale,
@@ -11,7 +11,7 @@ import { type WorkerReportScope, workerReportWhere } from "./work-form-report";
 export const pageSize = 8;
 export type MenuScope = Omit<WorkerReportScope, "siteId"> & {
 	language: WorkerLanguage;
-	projects: ApprovedWorkerProject[];
+	projects: SbStommeWorkerProject[];
 	canInspect?: boolean;
 };
 

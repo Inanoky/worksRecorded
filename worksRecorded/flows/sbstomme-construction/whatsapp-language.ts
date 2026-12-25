@@ -49,15 +49,15 @@ const translations = {
   ],
   projectLabel: ["Projekts", "Project", "Проект"],
   continueToWork: ["Turpināt", "Continue", "Продолжить"],
-  projectNotApproved: [
-    "Izvēlieties projektu no apstiprinātajiem projektiem.",
-    "Choose one of your approved projects.",
-    "Выберите один из одобренных проектов.",
+  projectUnavailable: [
+    "Izvēlieties kādu no savas organizācijas projektiem.",
+    "Choose a project from your organization.",
+    "Выберите проект своей организации.",
   ],
-  noApprovedProjects: [
-    "Jums nav apstiprinātu projektu. Sazinieties ar darbu vadītāju.",
-    "You have no approved projects. Contact your supervisor.",
-    "У вас нет одобренных проектов. Свяжитесь с руководителем.",
+  noAvailableProjects: [
+    "Jūsu organizācijā nav pieejamu projektu. Sazinieties ar darbu vadītāju.",
+    "There are no available projects in your organization. Contact your supervisor.",
+    "В вашей организации нет доступных проектов. Свяжитесь с руководителем.",
   ],
   accessApproved: [
     "Piekļuve apstiprināta.",
@@ -70,9 +70,9 @@ const translations = {
     "Доступ подтверждён. Роль: работник. Отправьте «Меню», чтобы открыть список действий.",
   ],
   accessRevoked: [
-    "Piekļuve projektam nav apstiprināta. Sazinieties ar darbu vadītāju.",
+    "Piekļuve projektam vairs nav pieejama. Sazinieties ar darbu vadītāju.",
     "You do not have access to this project. Contact your supervisor.",
-    "Доступ к проекту не подтверждён. Свяжитесь с руководителем работ.",
+    "Этот проект недоступен. Свяжитесь с руководителем работ.",
   ],
   actionFailed: [
     "Darbību neizdevās pabeigt.",
