@@ -8,6 +8,7 @@ import { useWorkspaceVisible, useWorkspaceProtection, useWorkspaceManaged } from
 import { LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
 import type { LimeniProjectSnapshot } from "@/flows/default-construction/visual/project-snapshot-store";
 import { DiaryFilterCard } from "./DiaryFilterCard";
+import type { DiaryLayout } from "./DiaryToolbarProps";
 import { DiaryActiveFilters, type DiaryActiveFilter } from "./DiaryActiveFilters";
 import { SearchableFilterSelect } from "./SearchableDiaryFilterSelect";
 import { FimaDiaryFilters } from "./FimaDiaryFilters";
@@ -105,6 +106,7 @@ import { OriginalSourceContent } from "@/components/sitediary/OriginalSourceCont
 import { SiteDiaryOptionsManager } from "@/components/sitediary/SiteDiaryOptionsManager";
 import {
   PlannerControls,
+  WeeklyPdfExport,
   useConstructionPlanner,
 } from "@/flows/default-construction/planner/ConstructionPlanner";
 import { DayPlanToggle, MobilePlan, PlanColumnCell, PlanColumnHead, PlanOnlyRow, PlanTableColumns, planStatusLabels, planTone } from "@/flows/default-construction/planner/DayPlan";
@@ -721,6 +723,7 @@ function diaryRowMatchesKeyword(row: DiaryRow, keyword: string) {
 }
 
 export default function SiteDiaryCalendar({
+  journalLayout,
   siteId,
   bisEnabled = true,
   constructionBisTools = false,
@@ -749,6 +752,7 @@ export default function SiteDiaryCalendar({
   onFimaSync,
   workPositionCodes,
 }: {
+  journalLayout?: DiaryLayout;
   siteId: string | null;
   bisEnabled?: boolean;
   constructionBisTools?: boolean;
@@ -811,6 +815,9 @@ export default function SiteDiaryCalendar({
   );
 
   // 👇 add "gallery" to view mode
+  const Toolbar = journalLayout?.Toolbar;
+  const DayActions = journalLayout?.DayActions;
+  const [filtersOpen, setFiltersOpen] = React.useState(false);
   const [viewMode, setViewMode] = React.useState<
     "calendar" | "list" | "gallery" | "entries" | "analysis"
   >("list");
@@ -4306,6 +4313,89 @@ export default function SiteDiaryCalendar({
     </Button>
   );
 
+  const registerButton = (
+    !isZtcSite ? (
+      <button
+        type="button"
+        onClick={() =>
+          window.open("https://wa.me/37127445304", "_blank")
+        }
+        className={Toolbar
+          ? "inline-flex h-9 items-center justify-center gap-2 rounded-md bg-emerald-700 px-3 text-sm font-medium text-white hover:bg-emerald-800"
+          : "inline-flex items-center justify-center gap-2 rounded-md border border-green-100 bg-white px-3 py-1.5 text-sm font-medium text-green-600 shadow-sm transition hover:bg-green-50 hover:text-green-700"}
+        data-tour="calendar"
+      >
+        <WhatsAppIcon />
+        <span className="hidden sm:inline">
+          {Toolbar ? "Reģistrēt WhatsApp" : t.recordViaWhatsApp}
+        </span>
+        <span className="sm:hidden">
+          {t.recordViaWhatsAppShort}
+        </span>
+      </button>
+    ) : null
+  );
+  const excelAction = (
+    !workAnalysisActive && <Button
+      variant="outline"
+      onClick={exportToExcel}
+      disabled={Boolean(excelExportLoading)}
+    >
+      {excelExportLoading === "siteDiary" ? (
+        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+      ) : null}
+      {t.exportToExcel}
+    </Button>
+  );
+  const diaryTools = (
+    !isZtcSite && siteId ? (
+      <>
+        <DiaryFeedbackBrain key={siteId} siteId={siteId} organizationLanguage={organizationLanguage} />
+        <PlannerControls
+          planner={planner}
+          includeWeeklyExport={!Toolbar}
+          organizationLanguage={organizationLanguage}
+          onCatalogChanged={() => { setOptionsRevision((revision) => revision + 1); if (sbStommeReview) sbStommeCache.workAnalysis.invalidate(siteId); void onFimaSync?.(); }}
+          onShow={() => setViewMode("list")}
+        />
+        <SiteDiaryOptionsManager
+          siteId={siteId}
+          organizationLanguage={organizationLanguage}
+          sbStommePlanning={sbStommeReview}
+          onSaved={() => { setOptionsRevision((revision) => revision + 1); if (sbStommeReview) sbStommeCache.workAnalysis.invalidate(siteId); void onFimaSync?.(); }}
+        />
+      </>
+    ) : null
+  );
+  const syncStatus = (
+    constructionBisEnabled && bisBackgroundSyncCount > 0 ? (
+      <output className="flex items-center gap-2 text-xs text-muted-foreground">
+        <Loader2 aria-hidden="true" className="h-3 w-3 animate-spin" />
+        BIS saglabāts · sinhronizē žurnālu…
+      </output>
+    ) : null
+  );
+  const refreshActions = (
+    <>
+      {fimaDiary ? <FimaActsRefreshButton siteId={siteId} onRefreshed={backgroundRefresh} /> : null}
+      {bisUiEnabled ? (
+        <Button
+          variant="outline"
+          onClick={handleSyncBisRecords}
+          disabled={bisSyncLoading}
+        >
+          <RefreshCw
+            className={cn(
+              "mr-2 h-4 w-4",
+              bisSyncLoading ? "animate-spin" : "",
+            )}
+          />
+          {bisSyncLoading ? t.refreshing : t.refreshBisSync}
+        </Button>
+      ) : !workAnalysisActive && !sbStommeDailyView ? refreshRecordsButton : null}
+    </>
+  );
+
   return (
     <TooltipProvider>
       <DiaryPhotoUploadProvider>
@@ -4324,17 +4414,54 @@ export default function SiteDiaryCalendar({
         data-performance-ready={
           hasLoadedRowsOnce && !imagesPreloading ? "project-diary" : undefined
         }
-        className={cn("w-full mx-auto px-2 sm:px-4 py-4", fimaDiary && "select-text")}
-        style={{ maxWidth: fimaDiary ? "none" : `${screenWidth}rem`, minWidth: 0 }}
+        className={cn("w-full mx-auto px-2 sm:px-4 py-4", fimaDiary && "select-text", Toolbar && "pt-0")}
+        style={{ maxWidth: Toolbar || fimaDiary ? "none" : `${screenWidth}rem`, minWidth: 0 }}
       >
         <Tabs
+          className={Toolbar ? "gap-0" : undefined}
           value={viewMode}
           onValueChange={(v) => {
             if (v === "entries" || v === "analysis") setWorkAnalysisView(v);
             setViewMode(v as typeof viewMode);
           }}
         >
-          {/* Header with toggle */}
+          {Toolbar ? (
+            <>
+              <Toolbar
+                title={fimaDiary ? "BIS žurnāls" : t.title}
+                view={viewMode === "calendar" || viewMode === "gallery" ? viewMode : "list"}
+                onViewChange={setViewMode}
+                search={{ inputRef: keywordInputRef, value: keywordFilter, onChange: handleKeywordInputChange }}
+                filters={{
+                  open: filtersOpen,
+                  toggle: () => setFiltersOpen((open) => !open),
+                  clear: clearFilters,
+                  from: dateFrom,
+                  to: dateTo,
+                  work: workFilter,
+                  location: floorFilter,
+                  removeFrom: () => setDateFrom(null),
+                  removeTo: () => setDateTo(null),
+                  removeWork: () => setWorkFilter("__ALL__"),
+                  removeLocation: () => setFloorFilter("__ALL__"),
+                  bis: fimaDiary ? fimaFilters : undefined,
+                  setBis: setFimaFilters,
+                }}
+                register={registerButton}
+                exports={<>
+                  {excelAction}
+                  {planner.siteId && <WeeklyPdfExport siteId={planner.siteId} organizationLanguage={organizationLanguage} />}
+                </>}
+                tools={<>
+                  {diaryTools}
+                  {beginHours.enabled && siteId ? <BeginHoursImport key={siteId} siteId={siteId} onSaved={beginHours.reload} /> : null}
+                </>}
+                refresh={refreshActions}
+              />
+              {beginHours.error ? <span role="alert" className="text-sm text-destructive">{beginHours.error}</span> : null}
+              {syncStatus}
+            </>
+          ) : (
           <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1">
               <h2 className="text-xl sm:text-2xl font-semibold tracking-tight">
@@ -4359,52 +4486,9 @@ export default function SiteDiaryCalendar({
               <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
                 {beginHours.enabled && siteId ? <BeginHoursImport key={siteId} siteId={siteId} onSaved={beginHours.reload} /> : null}
                 {beginHours.error ? <span role="alert" className="text-sm text-destructive">{beginHours.error}</span> : null}
-                {!isZtcSite ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      window.open("https://wa.me/37127445304", "_blank")
-                    }
-                    className="inline-flex items-center justify-center gap-2 rounded-md border border-green-100 bg-white px-3 py-1.5 text-sm font-medium text-green-600 shadow-sm transition hover:bg-green-50 hover:text-green-700"
-                    data-tour="calendar"
-                  >
-                    <WhatsAppIcon />
-                    <span className="hidden sm:inline">
-                      {t.recordViaWhatsApp}
-                    </span>
-                    <span className="sm:hidden">
-                      {t.recordViaWhatsAppShort}
-                    </span>
-                  </button>
-                ) : null}
-
-                {!workAnalysisActive && <Button
-                  variant="outline"
-                  onClick={exportToExcel}
-                  disabled={Boolean(excelExportLoading)}
-                >
-                  {excelExportLoading === "siteDiary" ? (
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  ) : null}
-                  {t.exportToExcel}
-                </Button>}
-                {!isZtcSite && siteId ? (
-                  <>
-                    <DiaryFeedbackBrain key={siteId} siteId={siteId} organizationLanguage={organizationLanguage} />
-                    <PlannerControls
-                      planner={planner}
-                      organizationLanguage={organizationLanguage}
-                      onCatalogChanged={() => { setOptionsRevision((revision) => revision + 1); if (sbStommeReview) sbStommeCache.workAnalysis.invalidate(siteId); void onFimaSync?.(); }}
-                      onShow={() => setViewMode("list")}
-                    />
-                    <SiteDiaryOptionsManager
-                      siteId={siteId}
-                      organizationLanguage={organizationLanguage}
-                      sbStommePlanning={sbStommeReview}
-                      onSaved={() => { setOptionsRevision((revision) => revision + 1); if (sbStommeReview) sbStommeCache.workAnalysis.invalidate(siteId); void onFimaSync?.(); }}
-                    />
-                  </>
-                ) : null}
+                {registerButton}
+                {excelAction}
+                {diaryTools}
                 {isZtcSite ? (
                   <>
                     <Button variant="outline" onClick={ztc.openRateDialog}>
@@ -4442,31 +4526,12 @@ export default function SiteDiaryCalendar({
                     </Button>
                   </>
                 ) : null}
-                {fimaDiary ? <FimaActsRefreshButton siteId={siteId} onRefreshed={backgroundRefresh} /> : null}
-                {constructionBisEnabled && bisBackgroundSyncCount > 0 ? (
-                  <output className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <Loader2 aria-hidden="true" className="h-3 w-3 animate-spin" />
-                    BIS saglabāts · sinhronizē žurnālu…
-                  </output>
-                ) : null}
-                {bisUiEnabled ? (
-                  <Button
-                    variant="outline"
-                    onClick={handleSyncBisRecords}
-                    disabled={bisSyncLoading}
-                  >
-                    <RefreshCw
-                      className={cn(
-                        "mr-2 h-4 w-4",
-                        bisSyncLoading ? "animate-spin" : "",
-                      )}
-                    />
-                    {bisSyncLoading ? t.refreshing : t.refreshBisSync}
-                  </Button>
-                ) : !workAnalysisActive && !sbStommeDailyView ? refreshRecordsButton : null}
+                {syncStatus}
+                {refreshActions}
               </div>
             </div>
           </div>
+          )}
 
           {sbStommeReview && siteId && workAnalysisView && (
             <TabsContent value={workAnalysisView} forceMount hidden={!workAnalysisActive} className={cn("mt-0", !workAnalysisActive && "hidden")}>
@@ -4623,9 +4688,11 @@ export default function SiteDiaryCalendar({
               </div>
             )}
             {/* {t.filters} */}
-            <DiaryFilterCard sticky={fimaDiary} className={cn("mb-4", sbStommeReview ? "rounded-lg border-border bg-card py-0 shadow-none" : "border-muted bg-muted/30")}>
+            {(!Toolbar || filtersOpen || selectedRecordIds.size > 0) && (
+            <DiaryFilterCard sticky={fimaDiary && !Toolbar} className={Toolbar ? "mb-3 gap-0 bg-muted/20 py-0 shadow-none" : cn("mb-4", sbStommeReview ? "rounded-lg border-border bg-card py-0 shadow-none" : "border-muted bg-muted/30")}>
               <CardContent className="px-3 py-3 sm:px-4">
-                <div role={sbStommeReview ? "region" : undefined} aria-label={sbStommeReview ? (language === "lv" ? "Žurnāla filtri" : "Diary filters") : undefined} className={cn("flex flex-col gap-3", !sbStommeReview && "md:flex-row md:items-center md:gap-4")}>
+                <div role={sbStommeReview ? "region" : undefined} aria-label={sbStommeReview ? (language === "lv" ? "Žurnāla filtri" : "Diary filters") : undefined} className={Toolbar ? "flex flex-wrap items-center gap-2" : cn("flex flex-col gap-3", !sbStommeReview && "md:flex-row md:items-center md:gap-4")}>
+                  {(!Toolbar || filtersOpen) && (<>
                   <div className={cn("inline-flex items-center gap-2 text-sm font-medium text-muted-foreground", sbStommeReview && "flex-wrap text-foreground")}>
                     <Filter className="h-4 w-4" />
                     {t.filters}
@@ -4952,6 +5019,7 @@ export default function SiteDiaryCalendar({
                       </>
                     )}
 
+                    {!Toolbar && (
                     <div className={sbStommeReview ? "grid w-64 min-w-0 max-w-full flex-none gap-1" : "contents"}>
                       {sbStommeReview && <span className={dailyFilterLabelClass}>{dailyKeywordLabel}</span>}
                       <div className={cn("relative w-full", !sbStommeReview && "sm:w-[240px]")}>
@@ -4966,10 +5034,12 @@ export default function SiteDiaryCalendar({
                         />
                       </div>
                     </div>
+                    )}
                     {fimaDiary ? <FimaDiaryFilters value={fimaFilters} onChange={setFimaFilters} /> : null}
                   </div>
 
                   {sbStommeReview && <DiaryActiveFilters items={activeDailyFilters} label={language === "lv" ? "Aktīvie filtri" : "Active filters"} removeLabel={language === "lv" ? "Noņemt filtru" : "Remove filter"} />}
+                  </>)}
                   <div className="flex flex-wrap items-center gap-2">
                     {keywordMatchedDayGroups.length > 0 ? (
                       <div className="inline-flex items-center gap-2 rounded-md border px-2 py-1 text-xs sm:text-sm">
@@ -4978,13 +5048,16 @@ export default function SiteDiaryCalendar({
                           onCheckedChange={(checked) =>
                             handleToggleSelectAllVisible(checked === true)
                           }
-                          aria-label="Select all visible records"
+                          aria-label={Toolbar ? "Atlasīt visus redzamos ierakstus" : "Select all visible records"}
                         />
-                        <span className="text-muted-foreground">
-                          {selectedVisibleCount}/{visibleRecordIds.length}
-                        </span>
+                        {Toolbar && !selectedRecordIds.size ? (
+                          <span className="text-muted-foreground">Atlasīt visus lapā</span>
+                        ) : (
+                          <span className="text-muted-foreground">{selectedVisibleCount}/{visibleRecordIds.length}</span>
+                        )}
                       </div>
                     ) : null}
+                    {(!Toolbar || filtersOpen) && (<>
                     {bisEnabled ? (
                       <button
                         type="button"
@@ -5017,6 +5090,7 @@ export default function SiteDiaryCalendar({
                     >
                       {t.clearFilters}
                     </Button>}
+                    </>)}
                     {loading && (
                       <div className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                         <Loader2 className="h-3 w-3 animate-spin" />
@@ -5025,7 +5099,7 @@ export default function SiteDiaryCalendar({
                     )}
                   </div>
                   {selectedRecordIds.size > 0 ? (
-                    <div className="mt-3 flex flex-col gap-2 border-t pt-3 lg:flex-row lg:items-center lg:justify-between">
+                    <div className={Toolbar ? "flex flex-1 flex-wrap items-center justify-between gap-2" : "mt-3 flex flex-col gap-2 border-t pt-3 lg:flex-row lg:items-center lg:justify-between"}>
                       {bisActCreation && constructionBisTools && bisUiEnabled && !isZtcSite && !fimaDiary && siteId ? (
                         <CreateBisAct
                           siteId={siteId}
@@ -5093,6 +5167,7 @@ export default function SiteDiaryCalendar({
                 </div>
               </CardContent>
             </DiaryFilterCard>
+            )}
 
             {/* Error / empty */}
             {error && (
@@ -5103,7 +5178,12 @@ export default function SiteDiaryCalendar({
               </Card>
             )}
 
-            {defaultConstructionSummary.panel}
+            {Toolbar ? (
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 [&>button]:mb-0 [&>button]:border-0 [&>button]:shadow-none [&>nav]:flex-1 [&>nav]:border-0 [&>nav]:px-0 [&>nav]:py-0 [&>nav]:text-xs [&>nav]:text-muted-foreground [&>nav_button]:border-0 [&>nav_button]:shadow-none [&>div]:w-full">
+                {defaultConstructionSummary.panel}
+                {!showInitialListSkeleton && renderListPagination()}
+              </div>
+            ) : defaultConstructionSummary.panel}
 
             {ztcSelectedScopeSummary ? (
               <div className="mb-4 rounded-md border bg-background px-3 py-3 shadow-sm sm:px-4">
@@ -5517,7 +5597,7 @@ export default function SiteDiaryCalendar({
               <SiteDiaryListSkeleton label={t.loadingRecords} />
             ) : (
               <>
-                <div className="mb-3">{renderListPagination()}</div>
+                {!Toolbar && <div className="mb-3">{renderListPagination()}</div>}
 
                 {showUpdatingListSkeleton ? (
                   <div className="mb-3">
@@ -5534,7 +5614,7 @@ export default function SiteDiaryCalendar({
                 )}
 
                 {/* List of days */}
-                <DayListContainer className={cn("rounded-md border bg-background", isZtcSite && "h-[60vh] sm:h-[70vh]")}>
+                <DayListContainer className={cn("rounded-md border bg-background", isZtcSite && "h-[60vh] sm:h-[70vh]", Toolbar && "border-0 [&>div]:p-0")}>
                   <div className="space-y-3 p-2 sm:p-3">
                     {keywordMatchedDayGroups.map((group) => {
                       const showDayPlan = !isZtcSite && planner.showDay(group.key);
@@ -5640,18 +5720,91 @@ export default function SiteDiaryCalendar({
                       const hasDisplayableMedia =
                         hasSiteDiaryDisplayableMedia(group);
 
+                      const dayPlanToggle = !isZtcSite ? (
+                        <DayPlanToggle date={group.key} checked={showDayPlan} onChange={(value) => planner.setShowDay(group.key, value)} />
+                      ) : null;
+                      const dayTools = (
+                        <>
+                          {hasDisplayableMedia ? (
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <Button
+                                  size="icon"
+                                  variant="ghost"
+                                  className="rounded-full"
+                                  onClick={() => openPhotos(group.date)}
+                                >
+                                  <Images className="h-5 w-5" />
+                                  {DayActions && t.viewPhotosForDay}
+                                </Button>
+                              </TooltipTrigger>
+                              <TooltipContent>
+                                <p>{t.viewPhotosForDay}</p>
+                              </TooltipContent>
+                            </Tooltip>
+                          ) : null}
+
+                          {!isZtcSite ? (
+                            <>
+                              {!isMediaOnlyGroup ? (
+                                <>
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <Button
+                                        size="icon"
+                                        variant="ghost"
+                                        className="rounded-full"
+                                        onClick={() =>
+                                          openWeather(group.date)
+                                        }
+                                      >
+                                        <CloudSun className="h-5 w-5" />
+                                        {DayActions && t.viewWeatherForDay}
+                                      </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent>
+                                      <p>{t.viewWeatherForDay}</p>
+                                    </TooltipContent>
+                                  </Tooltip>
+
+                                  <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    disabled={isPdfLoading}
+                                    onClick={() =>
+                                      handleDownloadPdf(
+                                        group.key,
+                                        group.date,
+                                      )
+                                    }
+                                  >
+                                    {isPdfLoading ? (
+                                      <>
+                                        <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                                        {t.generating}
+                                      </>
+                                    ) : (
+                                      t.pdfReport
+                                    )}
+                                  </Button>
+                                </>
+                              ) : null}
+                            </>
+                          ) : null}
+                        </>
+                      );
                       return (
                         <Card
                           key={group.key}
                           data-tour={dataTour}
-                          className="border-border/80 shadow-sm transition-shadow hover:shadow-md"
+                          className={Toolbar ? "gap-0 rounded-none border-x-0 border-t-0 py-0 shadow-none" : "border-border/80 shadow-sm transition-shadow hover:shadow-md"}
                         >
-                          <CardHeader className="flex flex-col gap-2 py-3 px-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
-                            <div className="space-y-1">
+                          <CardHeader className={Toolbar ? "flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-0 py-2" : "flex flex-col gap-2 py-3 px-3 sm:flex-row sm:items-center sm:justify-between sm:px-4"}>
+                            <div className={Toolbar ? "flex flex-wrap items-center gap-x-5 gap-y-1" : "space-y-1"}>
                               <CardTitle className="text-base font-semibold sm:text-lg">
                                 {dayLabel(group.date)}
                               </CardTitle>
-                              {!isZtcSite ? <DayPlanToggle date={group.key} checked={showDayPlan} onChange={(value) => planner.setShowDay(group.key, value)} /> : null}
+                              {!DayActions && dayPlanToggle}
                               <div className="flex flex-wrap gap-2 text-xs text-muted-foreground sm:text-sm">
                                 <span>
                                   {totalTasks}{" "}
@@ -5697,83 +5850,27 @@ export default function SiteDiaryCalendar({
                               </div>
                             </div>
 
-                            <div className="flex items-center gap-2">
-                              {hasDisplayableMedia ? (
-                                <Tooltip>
-                                  <TooltipTrigger asChild>
-                                    <Button
-                                      size="icon"
-                                      variant="ghost"
-                                      className="rounded-full"
-                                      onClick={() => openPhotos(group.date)}
-                                    >
-                                      <Images className="h-5 w-5" />
-                                    </Button>
-                                  </TooltipTrigger>
-                                  <TooltipContent>
-                                    <p>{t.viewPhotosForDay}</p>
-                                  </TooltipContent>
-                                </Tooltip>
-                              ) : null}
-
-                              {!isZtcSite ? (
-                                <>
-                                  {!isMediaOnlyGroup ? (
-                                    <>
-                                      <Tooltip>
-                                        <TooltipTrigger asChild>
-                                          <Button
-                                            size="icon"
-                                            variant="ghost"
-                                            className="rounded-full"
-                                            onClick={() =>
-                                              openWeather(group.date)
-                                            }
-                                          >
-                                            <CloudSun className="h-5 w-5" />
-                                          </Button>
-                                        </TooltipTrigger>
-                                        <TooltipContent>
-                                          <p>{t.viewWeatherForDay}</p>
-                                        </TooltipContent>
-                                      </Tooltip>
-
-                                      <Button
-                                        size="sm"
-                                        variant="secondary"
-                                        disabled={isPdfLoading}
-                                        onClick={() =>
-                                          handleDownloadPdf(
-                                            group.key,
-                                            group.date,
-                                          )
-                                        }
-                                      >
-                                        {isPdfLoading ? (
-                                          <>
-                                            <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                                            {t.generating}
-                                          </>
-                                        ) : (
-                                          t.pdfReport
-                                        )}
-                                      </Button>
-                                    </>
-                                  ) : null}
-                                </>
-                              ) : null}
+                            <div className={cn("flex items-center gap-2", DayActions && "ml-auto")}>
+                              {!DayActions && dayTools}
 
                               <Button
                                 size="sm"
-                                variant="outline"
+                                variant={DayActions ? "ghost" : "outline"}
+                                className={DayActions ? "text-emerald-700 dark:text-emerald-400" : undefined}
                                 onClick={() => openDayDialog(group.date)}
                               >
                                 {t.openDiary}
                               </Button>
+                              {DayActions && (
+                                <DayActions label={`Dienas darbības, ${dayLabel(group.date)}`}>
+                                  {dayPlanToggle}
+                                  {dayTools}
+                                </DayActions>
+                              )}
                             </div>
                           </CardHeader>
 
-                          <CardContent className="px-2 pb-3 sm:px-4">
+                          <CardContent className={Toolbar ? "px-0 pb-3" : "px-2 pb-3 sm:px-4"}>
                             {isMediaOnlyGroup ? (
                               <div className="rounded-md border border-dashed bg-muted/30 px-3 py-4 text-sm text-muted-foreground">
                                 {t.photosOnlyEmptyRows}

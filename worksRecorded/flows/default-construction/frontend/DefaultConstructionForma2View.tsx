@@ -779,6 +779,7 @@ function Forma2ResultsView({
 }
 
 export function DefaultConstructionForma2View({
+	pageTitle,
 	siteId,
 	data,
 	organizationLanguage,
@@ -789,6 +790,7 @@ export function DefaultConstructionForma2View({
 	showAdditionalWorks = false,
 	nonconformitiesSection,
 }: {
+	pageTitle?: string;
 	siteId: string;
 	data: Forma2Results;
 	organizationLanguage: string | null;
@@ -856,7 +858,7 @@ export function DefaultConstructionForma2View({
 		<Forma2ClientCostsContext.Provider value={data.clientCosts ?? null}>
 			<div className="space-y-6">
 				<div>
-					<h1 className="text-2xl font-semibold tracking-tight">{t.title}</h1>
+					<h1 className="text-2xl font-semibold tracking-tight">{pageTitle ?? t.title}</h1>
 					<p className="mt-1 text-sm text-muted-foreground">{t.description}</p>
 				</div>
 

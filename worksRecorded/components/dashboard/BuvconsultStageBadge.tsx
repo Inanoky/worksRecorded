@@ -1,0 +1,50 @@
+import { Calculator, HardHat, ShieldCheck } from "lucide-react";
+import { DEMO_ORGANIZATION_ID, DEMO_SITE_ID } from "@/flows/demo/constants";
+
+const buvconsultId = "b43abb39-2ab6-4df4-8b1e-6a010b7dec70";
+const stages = [
+	{
+		label: "Tāme",
+		Icon: Calculator,
+		color: "bg-amber-50 text-amber-900 ring-amber-200",
+	},
+	{
+		label: "Būvniecība",
+		Icon: HardHat,
+		color: "bg-emerald-50 text-emerald-800 ring-emerald-200",
+	},
+	{
+		label: "Garantija",
+		Icon: ShieldCheck,
+		color: "bg-sky-50 text-sky-900 ring-sky-200",
+	},
+] as const;
+
+export function buvconsultProjectStage(
+	organizationId: string | null,
+	site: { id: string; organizationId: string | null },
+) {
+	if (organizationId !== buvconsultId) return null;
+	const ozolu =
+		site.id === DEMO_SITE_ID && site.organizationId === DEMO_ORGANIZATION_ID;
+	if (!ozolu && site.organizationId !== buvconsultId) return null;
+	let seed = 2166136261;
+	for (const character of site.id)
+		seed = Math.imul(seed ^ character.charCodeAt(0), 16777619);
+	return stages[(seed >>> 0) % stages.length];
+}
+
+export function BuvconsultStageBadge({
+	stage,
+}: {
+	stage: (typeof stages)[number];
+}) {
+	return (
+		<span
+			className={`absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium shadow-sm ring-1 ring-inset ${stage.color}`}
+		>
+			<stage.Icon aria-hidden="true" className="size-3.5" />
+			{stage.label}
+		</span>
+	);
+}

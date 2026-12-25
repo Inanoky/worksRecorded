@@ -31,6 +31,8 @@ import {
 } from "./model";
 import { WeeklyPdfExport } from "./WeeklyPdfExport";
 
+export { WeeklyPdfExport };
+
 type Week = Awaited<ReturnType<typeof loadConstructionWeek>>;
 const EMPTY_DIARY_ROWS: Awaited<ReturnType<typeof loadConstructionDiaryPlans>> =
 	[];
@@ -216,11 +218,13 @@ function WeekPicker({
 }
 
 export function PlannerControls({
+	includeWeeklyExport = true,
 	planner,
 	organizationLanguage,
 	onCatalogChanged,
 	onShow,
 }: {
+	includeWeeklyExport?: boolean;
 	planner: Planner;
 	organizationLanguage?: string | null;
 	onCatalogChanged: () => void;
@@ -232,7 +236,7 @@ export function PlannerControls({
 			<Button variant="outline" onClick={() => planner.setOpen(true)}>
 				Plāns
 			</Button>
-			{planner.siteId ? (
+			{includeWeeklyExport && planner.siteId ? (
 				<WeeklyPdfExport
 					siteId={planner.siteId}
 					organizationLanguage={organizationLanguage}
