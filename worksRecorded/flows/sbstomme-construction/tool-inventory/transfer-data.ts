@@ -1,24 +1,35 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
-import type { ApprovedWorkerProject } from "../access";
-import { readApprovedProjectActor } from "../access";
+import {
+	type ApprovedWorkerProject,
+	listApprovedSbStommeWorkerProjects,
+	readApprovedProjectActor,
+} from "../access";
 import { readSbStommeOwnerAccess } from "../owner-access";
 import { bulkEditInventory, type InventoryActor, InventoryError } from "./data";
-import { locationLabel } from "./model";
+import { locationLabel, serialKey } from "./model";
 import {
 	type TransferDecision,
 	type TransferDestination,
+	type TransferItem,
 	transferDestinations,
 	transferItemSchema,
 } from "./transfer-model";
 
 type Db = Prisma.TransactionClient;
-type WorkerScope = {
+type ToolVisibility = {
 	organizationId: string;
+	projects: ApprovedWorkerProject[];
+};
+export type WorkerTransferScope = ToolVisibility & {
 	workerId: string;
-	project: ApprovedWorkerProject;
 	nonce: string;
+};
+
+export type TransferTarget = {
+	kind: TransferDestination;
+	project: ApprovedWorkerProject;
 };
 
 const toolFields = {
@@ -26,6 +37,7 @@ const toolFields = {
 	revision: true,
 	name: true,
 	model: true,
+	manufacturer: true,
 	serialNumber: true,
 	locationKind: true,
 	locationSiteId: true,
@@ -43,26 +55,33 @@ const requestFields = {
 	decidedByName: true,
 } satisfies Prisma.SbStommeToolTransferRequestSelect;
 
-export function pilotToolTransferSiteId() {
-	return process.env.SBSTOMME_TOOL_TRANSFER_PILOT_SITE_ID?.trim() || null;
-}
-
-function visibleTools({ organizationId, project }: WorkerScope) {
+function visibleTools({ organizationId, projects }: ToolVisibility) {
 	return {
 		organizationId,
 		writtenOffAt: null,
 		OR: [
-			{ locationKind: "project", locationSiteId: project.id },
+			{
+				locationKind: "project",
+				locationSiteId: { in: projects.map(({ id }) => id) },
+			},
 			{ locationKind: { in: ["warehouse", "repair"] }, locationSiteId: null },
 		],
 	} satisfies Prisma.SbStommeToolWhereInput;
 }
 
-function workerRequests({ organizationId, workerId, project }: WorkerScope) {
-	return { organizationId, workerId, siteId: project.id };
+function workerRequests({
+	organizationId,
+	workerId,
+	projects,
+}: WorkerTransferScope) {
+	return {
+		organizationId,
+		workerId,
+		siteId: { in: projects.map(({ id }) => id) },
+	};
 }
 
-function location(project: ApprovedWorkerProject, kind: TransferDestination) {
+function location({ project, kind }: TransferTarget) {
 	return {
 		locationKind: kind,
 		locationSiteId: kind === "project" ? project.id : null,
@@ -70,7 +89,11 @@ function location(project: ApprovedWorkerProject, kind: TransferDestination) {
 	};
 }
 
-export function searchTransferTools(db: Db, scope: WorkerScope, query: string) {
+export function searchTransferTools(
+	db: Db,
+	scope: WorkerTransferScope,
+	query: string,
+) {
 	const term = query.replace(/[\\%_]/g, "\\$&");
 	return db.sbStommeTool.findMany({
 		where: {
@@ -91,6 +114,29 @@ export function searchTransferTools(db: Db, scope: WorkerScope, query: string) {
 	});
 }
 
+export async function matchTransferSerials(
+	db: Db,
+	scope: WorkerTransferScope,
+	serials: (string | null)[],
+) {
+	const keys = serials.map(serialKey);
+	if (!keys.some(Boolean)) return keys.map(() => []);
+	const results = await db.sbStommeTool.findMany({
+		where: { ...visibleTools(scope), serialNumber: { not: null } },
+		select: toolFields,
+		orderBy: [{ name: "asc" }, { id: "asc" }],
+	});
+	const matches = new Map<string, typeof results>();
+	for (const result of results) {
+		const key = serialKey(result.serialNumber);
+		if (!key || !keys.includes(key)) continue;
+		const existing = matches.get(key) ?? [];
+		existing.push(result);
+		matches.set(key, existing);
+	}
+	return keys.map((key) => (key ? (matches.get(key) ?? []) : []));
+}
+
 const selectionSchema = z
 	.array(
 		z.object({ id: z.string().uuid(), revision: z.number().int().positive() }),
@@ -106,62 +152,172 @@ function staleRequest() {
 	);
 }
 
-async function currentTransferTools(
-	db: Db,
-	scope: WorkerScope,
-	selected: z.infer<typeof selectionSchema>,
-) {
-	const revisions = new Map(selected.map(({ id, revision }) => [id, revision]));
+async function readTransferTools(db: Db, scope: ToolVisibility, ids: string[]) {
 	const tools = await db.sbStommeTool.findMany({
-		where: { ...visibleTools(scope), id: { in: [...revisions.keys()] } },
+		where: { ...visibleTools(scope), id: { in: [...new Set(ids)] } },
 		select: toolFields,
 		orderBy: [{ name: "asc" }, { id: "asc" }],
 	});
-	if (
-		tools.length !== selected.length ||
-		tools.some(({ id, revision }) => revisions.get(id) !== revision)
-	)
-		throw staleRequest();
+	if (tools.length !== ids.length) throw staleRequest();
 	return tools;
+}
+
+async function currentRequestSelection(
+	db: Db,
+	scope: ToolVisibility,
+	items: TransferItem[],
+	requestCreatedAt: Date,
+) {
+	const tools = await readTransferTools(
+		db,
+		scope,
+		items.map(({ id }) => id),
+	);
+	const byId = new Map(items.map((item) => [item.id, item]));
+	const newerRevisions = new Map<string, number>();
+	const legacyChanges = new Map<string, number>();
+	for (const tool of tools) {
+		const item = byId.get(tool.id);
+		if (!item) throw staleRequest();
+		if (item.revision !== tool.revision)
+			newerRevisions.set(tool.id, tool.revision - item.revision);
+		const snapshot = item.snapshot;
+		if (!snapshot) {
+			if (item.revision !== tool.revision) {
+				if (
+					!item.serialNumber ||
+					!/[a-z0-9]/i.test(item.serialNumber) ||
+					item.name !== tool.name ||
+					item.serialNumber !== tool.serialNumber ||
+					item.fromLocation !== locationLabel(tool, scope.projects)
+				)
+					throw staleRequest();
+				legacyChanges.set(tool.id, tool.revision - item.revision);
+			}
+			continue;
+		}
+		if (
+			item.name !== tool.name ||
+			item.serialNumber !== tool.serialNumber ||
+			snapshot.model !== tool.model ||
+			snapshot.manufacturer !== tool.manufacturer ||
+			snapshot.locationKind !== tool.locationKind ||
+			snapshot.locationSiteId !== tool.locationSiteId
+		)
+			throw new InventoryError(
+				409,
+				"Instrumenta identifikācija vai atrašanās vieta ir mainīta. Pārskatiet instrumentu un iesniedziet jaunu pieprasījumu.",
+			);
+	}
+	if (newerRevisions.size) {
+		const createdAt = { gte: requestCreatedAt };
+		const [moves, assignments] = await Promise.all([
+			db.sbStommeToolMovement.findFirst({
+				where: { toolId: { in: [...newerRevisions.keys()] }, createdAt },
+				select: { id: true },
+			}),
+			legacyChanges.size
+				? db.sbStommeToolAssignment.groupBy({
+						by: ["toolId"],
+						where: { toolId: { in: [...legacyChanges.keys()] }, createdAt },
+						_count: { _all: true },
+					})
+				: [],
+		]);
+		if (moves) throw staleRequest();
+		if (
+			assignments.length !== legacyChanges.size ||
+			assignments.some(
+				({ toolId, _count }) => legacyChanges.get(toolId) !== _count._all,
+			)
+		)
+			throw new InventoryError(
+				409,
+				"Vecā pieprasījuma dati ir mainīti. Lūdziet darbiniekam iesniegt jaunu pieprasījumu.",
+			);
+	}
+	return tools.map(({ id, revision }) => ({ id, revision }));
+}
+
+function validateTransferTarget(
+	tools: Awaited<ReturnType<typeof readTransferTools>>,
+	{ project, kind }: TransferTarget,
+) {
+	if (
+		kind !== "project" &&
+		tools.some(
+			(tool) =>
+				tool.locationKind === "project" && tool.locationSiteId !== project.id,
+		)
+	)
+		throw new InventoryError(
+			400,
+			"Uz noliktavu vai remontu atlasiet viena objekta instrumentus un izvēlieties šo objektu apstiprināšanai.",
+		);
+	if (
+		tools.some(
+			(tool) =>
+				tool.locationKind === kind &&
+				(kind !== "project" || tool.locationSiteId === project.id),
+		)
+	)
+		throw new InventoryError(
+			400,
+			"Viens vai vairāki instrumenti jau ir izvēlētajā vietā.",
+		);
 }
 
 export async function previewTransferRequest(
 	db: Db,
-	scope: WorkerScope,
+	scope: WorkerTransferScope,
 	selected: z.infer<typeof selectionSchema>,
-	destination: TransferDestination,
+	target: TransferTarget,
 ) {
+	const selection = selectionSchema.parse(selected);
 	const [tools, worker] = await Promise.all([
-		currentTransferTools(db, scope, selectionSchema.parse(selected)),
+		readTransferTools(
+			db,
+			scope,
+			selection.map(({ id }) => id),
+		),
 		db.workers.findFirst({
 			where: { id: scope.workerId, organizationId: scope.organizationId },
 			select: { name: true, surname: true },
 		}),
 	]);
 	if (!worker) throw new InventoryError(403, "Nav piekļuves instrumentiem.");
+	const revisions = new Map(
+		selection.map(({ id, revision }) => [id, revision]),
+	);
+	if (tools.some(({ id, revision }) => revisions.get(id) !== revision))
+		throw staleRequest();
+	validateTransferTarget(tools, target);
 	const items = tools.map(({ id, revision, name, serialNumber, ...tool }) => ({
 		id,
 		revision,
 		name,
 		serialNumber,
-		fromLocation: locationLabel(tool, [scope.project]),
+		fromLocation: locationLabel(tool, scope.projects),
+		snapshot: {
+			model: tool.model,
+			manufacturer: tool.manufacturer,
+			locationKind: z.enum(transferDestinations).parse(tool.locationKind),
+			locationSiteId: tool.locationSiteId,
+		},
 	}));
-	if (tools.some((tool) => tool.locationKind === destination))
-		throw new InventoryError(
-			400,
-			"Viens vai vairāki instrumenti jau ir izvēlētajā vietā.",
-		);
 	return db.sbStommeToolTransferRequest
 		.create({
 			data: {
-				...workerRequests(scope),
+				organizationId: scope.organizationId,
+				workerId: scope.workerId,
+				siteId: target.project.id,
 				workerName:
 					[worker.name, worker.surname].filter(Boolean).join(" ") ||
 					"Darbinieks",
 				sessionNonce: scope.nonce,
 				items,
-				destinationKind: destination,
-				destinationName: locationLabel(location(scope.project, destination)),
+				destinationKind: target.kind,
+				destinationName: locationLabel(location(target)),
 			},
 			select: { id: true, destinationName: true },
 		})
@@ -170,18 +326,23 @@ export async function previewTransferRequest(
 
 export async function submitTransferRequest(
 	db: Db,
-	scope: WorkerScope,
+	scope: WorkerTransferScope,
 	id: string,
 ) {
 	const where = { ...workerRequests(scope), id, sessionNonce: scope.nonce };
 	const draft = await db.sbStommeToolTransferRequest.findFirst({
 		where,
-		select: { status: true, items: true },
+		select: { status: true, items: true, createdAt: true },
 	});
 	if (!draft)
 		throw new InventoryError(404, "Pārvietošanas pieprasījums nav atrasts.");
 	if (draft.status !== "draft") return draft.status;
-	await currentTransferTools(db, scope, itemsSchema.parse(draft.items));
+	await currentRequestSelection(
+		db,
+		scope,
+		itemsSchema.parse(draft.items),
+		draft.createdAt,
+	);
 	const submitted = await db.sbStommeToolTransferRequest.updateMany({
 		where: { ...where, status: "draft" },
 		data: { status: "pending", submittedAt: new Date() },
@@ -197,7 +358,7 @@ export async function submitTransferRequest(
 	return "pending";
 }
 
-export function listWorkerTransferRequests(db: Db, scope: WorkerScope) {
+export function listWorkerTransferRequests(db: Db, scope: WorkerTransferScope) {
 	return db.sbStommeToolTransferRequest.findMany({
 		where: { ...workerRequests(scope), status: { not: "draft" } },
 		select: {
@@ -217,7 +378,6 @@ export async function canReviewToolTransfers(
 	actor: InventoryActor,
 	siteId: string,
 ) {
-	if (siteId !== pilotToolTransferSiteId()) return false;
 	const access = await readApprovedProjectActor(
 		db,
 		siteId,
@@ -286,21 +446,24 @@ export async function decideTransferRequest(
 	if (request.status === decision) return { status: decision };
 	if (request.status !== "pending")
 		throw new InventoryError(409, "Pieprasījums jau ir izskatīts.");
+	let tools: z.infer<typeof selectionSchema> = [];
 	if (decision === "approved") {
-		const access = await readApprovedProjectActor(
+		const projects = await listApprovedSbStommeWorkerProjects(
 			db,
-			siteId,
 			actor.organizationId,
-			{
-				kind: "worker",
-				id: request.workerId,
-			},
+			request.workerId,
 		);
-		if (!access || access.actor.role !== "worker")
+		if (!projects.some((project) => project.id === siteId))
 			throw new InventoryError(
 				409,
-				"Darbiniekam vairs nav piekļuves izmēģinājuma objektam.",
+				"Darbiniekam vairs nav piekļuves šim objektam.",
 			);
+		tools = await currentRequestSelection(
+			db,
+			{ organizationId: actor.organizationId, projects },
+			itemsSchema.parse(request.items),
+			request.createdAt,
+		);
 	}
 
 	const updated = await db.sbStommeToolTransferRequest.updateMany({
@@ -323,9 +486,7 @@ export async function decideTransferRequest(
 			actor,
 			{
 				action: "bulk",
-				tools: itemsSchema
-					.parse(request.items)
-					.map(({ id, revision }) => ({ id, revision })),
+				tools,
 				changes: {
 					location: {
 						locationKind: destination,

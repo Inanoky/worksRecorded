@@ -9,6 +9,14 @@ export const transferItemSchema = z.object({
 	name: z.string(),
 	serialNumber: z.string().nullable(),
 	fromLocation: z.string(),
+	snapshot: z
+		.object({
+			model: z.string().nullable(),
+			manufacturer: z.string().nullable(),
+			locationKind: z.enum(transferDestinations),
+			locationSiteId: z.string().nullable(),
+		})
+		.optional(),
 });
 
 export type TransferItem = z.infer<typeof transferItemSchema>;

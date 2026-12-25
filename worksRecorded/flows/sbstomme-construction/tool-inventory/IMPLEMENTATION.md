@@ -29,16 +29,16 @@ Sākotnējā reģistra migrācija ir `20261223120000_add_sbstomme_tool_inventory
 
 Kad SB Stomme iesniedz korekto sākotnējo sarakstu, aizstāj identificētos 174 parauga ierakstus, saglabājot atsevišķi pievienotos īstos instrumentus. Pirms datu maiņas pārbauda parauga avota atslēgas, esošos instrumentus un iespējamos dublikātus. Precīzi vienādu avota rindu atkārtota ielāde jānodrošina arī tad, ja parauga versija ir saglabāta vēsturē. Šo pāreju sagatavo, kad ir pieejams korektais fails.
 
-## 4. WhatsApp pārvietošanas izmēģinājums
+## 4. WhatsApp pārvietošanas pieprasījumi
 
 - **Instrumenti** esošajā **Darbinieks** plūsmā ļauj darbiniekam meklēt un atlasīt līdz desmit instrumentiem, norādīt galamērķi, pārskatīt atlasi un iesniegt pieprasījumu. Sadaļā **Mani pieprasījumi** redzams izskatīšanas rezultāts.
-- Izmēģinājumā izmanto vienu objektu, noliktavu un remontu. Darbiniekam vajadzīga apstiprināta piekļuve izmēģinājuma objektam. Pilnvarots vadītājs pieprasījumus izskata šī objekta tīmekļa sadaļā **Instrumenti**.
-- Apstiprinot pieprasījumu, pārvietojums un apstiprinājums tiek saglabāti vienā transakcijā. Atbildīgā persona paliek piesaistīta. Pārvietošanas vēsturē parādās pieprasījuma iesniedzējs un vadītājs. Ja instrumenta dati mainīti kopš atlases, vadītājs pieprasījumu var noraidīt un darbinieks var iesniegt jaunu.
-- Izmēģinājumam nepieciešama migrācija `20261225110000_add_sbstomme_tool_transfer_requests` pēc instrumentu uzskaites un atbildības migrācijām. Pēc servera izvietošanas atjaunina **Darbinieks** plūsmas melnrakstu. `SBSTOMME_TOOL_TRANSFER_PILOT_SITE_ID` norāda izmēģinājuma objekta ID, kad melnraksts ir gatavs pārbaudei.
+- Darbinieks var meklēt instrumentus savos apstiprinātajos objektos, noliktavā un remontā. Pārvietojot uz objektu, pieprasījumu izskata galamērķa objekta vadītājs. Pārvietojot no objekta uz noliktavu vai remontu, pieprasījumu izskata izcelsmes objekta vadītājs. Pārvietojot starp noliktavu un remontu, darbinieks izvēlas, kurš no viņa apstiprinātajiem objektiem izskatīs pieprasījumu.
+- Apstiprinot pieprasījumu, pārvietojums un apstiprinājums tiek saglabāti vienā transakcijā. Pēc atbildīgās personas maiņas apstiprinājums saglabā jaunāko piesaisti. Atrašanās vietas vai identifikācijas maiņa prasa jaunu pārskatīšanu. Vecākiem pieprasījumiem pārbauda pieejamos pārvietojumu un atbildības ierakstus. Pārvietošanas vēsturē parādās pieprasījuma iesniedzējs un vadītājs.
+- Pārvietošanai nepieciešama migrācija `20261225110000_add_sbstomme_tool_transfer_requests` pēc instrumentu uzskaites un atbildības migrācijām. **Darbinieks** plūsma un tīmekļa apstiprināšana izmanto esošās objektu piekļuves tiesības.
 
-## 5. Foto un QR identifikācija
+## 5. Sērijas numuru nolasīšana no foto
 
-- Pieņemt vairākus instrumentu etiķešu fotoattēlus, nolasīt sērijas numurus un meklēt atbilstības vienas organizācijas reģistrā.
-- Parādīt atrastos instrumentus, neskaidros numurus un izvēlēto galamērķi. Iespējot kļūdu labošanu un skaidru apstiprinājumu pirms pārvietošanas.
-- Ļaut instrumentu identificēt ar unikālu QR uzlīmi vai manuāli, ja sērijas numurs ir bojāts vai atkārtojas.
-- Pārvietošanai izmantot to pašu autorizāciju un vēstures saglabāšanu kā tīmekļa reģistrā.
+- Sadaļā **Fotografēt instrumentus** var pievienot līdz trim etiķešu fotoattēliem ar vienu sērijas numuru katrā. Numurus nolasa viena fona apstrāde. Ja rezultāti vēl gatavojas, tos var pārbaudīt apstrādes skatā vai vēlāk atvērt sadaļā **Foto rezultāti**.
+- Nolasīto numuru var labot un meklēt vēlreiz. Pārbaudē izmanto Excel importa datus instrumentu reģistrā un darbinieka aktuālās piekļuves tiesības. Labojums attiecas uz foto nolasījumu. Viennozīmīgas sakritības ir iepriekš atlasītas, vairākas sakritības izvēlas darbinieks.
+- Fotografēšana sagatavo atlasi esošajam pārvietošanas pieprasījumam. Darbinieks pārskata instrumentus un galamērķi, vadītājs apstiprina pārvietojumu tīmeklī.
+- Pirms izlaišanas piemēro migrāciju `20261225120000_add_sbstomme_tool_photo_batches` un ielādē atjaunināto **Darbinieks** plūsmas JSON, lai tas atbilstu jaunajiem servera ekrāniem.

@@ -56,6 +56,7 @@ model Organization {
       metaInboundMessages MetaInboundMessage[]
       sbStommeTools SbStommeTool[]
       sbStommeToolTransferRequests SbStommeToolTransferRequest[]
+      sbStommeToolPhotoBatches SbStommeToolPhotoBatch[]
 
       
 
@@ -1404,6 +1405,26 @@ model SbStommeToolAssignment {
   tool SbStommeTool @relation(fields: [toolId], references: [id], onDelete: Cascade)
 
   @@index([toolId, createdAt])
+}
+
+model SbStommeToolPhotoBatch {
+  id              String   @id @default(uuid())
+  organizationId  String
+  workerId        String
+  captureId       String
+  fingerprint     String
+  photoCount      Int
+  media           Json?
+  results         Json?
+  mediaExpiresAt  DateTime
+  dispatchAfter   DateTime?
+  createdAt       DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, workerId, captureId, fingerprint], map: "sb_tool_photo_intake_key")
+  @@index([organizationId, workerId, createdAt], map: "sb_tool_photo_worker_idx")
+  @@index([organizationId, mediaExpiresAt], map: "sb_tool_photo_media_expiry_idx")
 }
 
 model WhatsAppIdentity {

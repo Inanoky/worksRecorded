@@ -22,7 +22,6 @@ import {
 	getInspectionFormConfig,
 	issueInspectionSession,
 } from "./inspection-session";
-import { pilotToolTransferSiteId } from "./tool-inventory/transfer-data";
 import {
 	exchangeToolTransfer,
 	toolTransferMenu,
@@ -181,12 +180,8 @@ async function menu(root: Session, config: Config, scope: MenuScope) {
 			},
 		),
 		localItem("list", { title: workerText(language, "myReports") }, reports),
+		localItem("tools", { title: "Instrumenti" }, toolTransferMenu()),
 	];
-	if (projects.some(({ id }) => id === pilotToolTransferSiteId())) {
-		choices.push(
-			localItem("tools", { title: "Instrumenti" }, toolTransferMenu()),
-		);
-	}
 	if (getDeviationFormConfig()) {
 		choices.push(
 			localItem(
@@ -282,11 +277,9 @@ export async function exchangeDarbinieks(
 
 	const choice = data.choice;
 	if (screen && Object.hasOwn(transferFlowRoutes, screen)) {
-		const project = projects.find(({ id }) => id === pilotToolTransferSiteId());
-		if (!project) return rejected(language);
 		return (
 			(await exchangeToolTransfer(
-				{ organizationId, workerId, project, nonce: root.nonce },
+				{ organizationId, workerId, projects, nonce: root.nonce },
 				payload,
 			)) ?? rejected(language)
 		);

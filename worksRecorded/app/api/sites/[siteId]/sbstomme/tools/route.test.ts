@@ -1,7 +1,10 @@
 /** @jest-environment node */
 
 import * as XLSX from "xlsx";
-import { readApprovedProjectActor } from "@/flows/sbstomme-construction/access";
+import {
+	listApprovedSbStommeWorkerProjects,
+	readApprovedProjectActor,
+} from "@/flows/sbstomme-construction/access";
 import { readSbStommeOwnerAccess } from "@/flows/sbstomme-construction/owner-access";
 import { getAuthorizedProjectSite } from "@/lib/projects/authorized-project-site";
 import { requireUser } from "@/lib/utils/requireUser";
@@ -18,8 +21,13 @@ const mockTx = {
 		createManyAndReturn: jest.fn(),
 		updateMany: jest.fn(),
 	},
-	sbStommeToolMovement: { createMany: jest.fn() },
-	sbStommeToolAssignment: { createMany: jest.fn() },
+	sbStommeToolMovement: { createMany: jest.fn(), findFirst: jest.fn() },
+	sbStommeToolAssignment: { createMany: jest.fn(), groupBy: jest.fn() },
+	sbStommeToolTransferRequest: {
+		findFirst: jest.fn(),
+		findMany: jest.fn(),
+		updateMany: jest.fn(),
+	},
 };
 jest.mock("@/lib/utils/db", () => ({
 	prisma: {
@@ -31,6 +39,7 @@ jest.mock("@/lib/projects/authorized-project-site", () => ({
 	getAuthorizedProjectSite: jest.fn(),
 }));
 jest.mock("@/flows/sbstomme-construction/access", () => ({
+	listApprovedSbStommeWorkerProjects: jest.fn(),
 	readApprovedProjectActor: jest.fn(),
 }));
 jest.mock("@/flows/sbstomme-construction/owner-access", () => ({
@@ -128,11 +137,162 @@ it("exposes the organization inventory to an approved foreman", async () => {
 		projects: [{ id: "site", name: "Objekts A" }],
 		people: [],
 		tools: [],
+		transferRequestsEnabled: true,
 	});
 	expect(mockTx.sbStommeTool.findMany).toHaveBeenCalledWith(
 		expect.objectContaining({ where: { organizationId: "org" } }),
 	);
 });
+
+it.each([
+	{ case: "normal", revision: 1, legacy: false, allowed: true, moved: false },
+	{
+		case: "revoked access",
+		revision: 1,
+		legacy: false,
+		allowed: false,
+		moved: false,
+	},
+	{
+		case: "responsible person changed",
+		revision: 2,
+		legacy: false,
+		allowed: true,
+		moved: false,
+	},
+	{
+		case: "responsible person changed on an older request",
+		revision: 2,
+		legacy: true,
+		allowed: true,
+		moved: false,
+	},
+	{
+		case: "instrument moved after submission",
+		revision: 2,
+		legacy: false,
+		allowed: false,
+		moved: true,
+	},
+])(
+	"checks a cross-project request at its receiving project when $case",
+	async ({ case: scenario, revision, legacy, allowed, moved }) => {
+		const requestId = "c9ec7a5a-9ea1-4913-97ac-88c8d92c5ef3";
+		const receiving = {
+			id: "receiving",
+			name: "Objekts B",
+			language: "lv",
+		} as const;
+		const sending = { id: site.id, name: site.name, language: "lv" } as const;
+		const tool = {
+			id: bulkIds[0],
+			revision,
+			name: "Urbis",
+			model: "TE-6",
+			manufacturer: "Hilti",
+			serialNumber: "123",
+			locationKind: "project",
+			locationSiteId: sending.id,
+			locationName: sending.name,
+			writtenOffAt: null,
+			responsiblePerson: "Jaunais atbildīgais",
+			responsiblePersonKey: "worker:new",
+		};
+		jest
+			.mocked(getAuthorizedProjectSite)
+			.mockResolvedValue({ ...site, ...receiving });
+		jest.mocked(readApprovedProjectActor).mockResolvedValue({
+			organizationId: "org",
+			actor: { role: "foreman", siteId: receiving.id, userId: "manager" },
+		});
+		jest
+			.mocked(listApprovedSbStommeWorkerProjects)
+			.mockResolvedValue(
+				scenario === "revoked access" ? [receiving] : [sending, receiving],
+			);
+		mockTx.site.findMany.mockResolvedValue([sending, receiving]);
+		mockTx.sbStommeToolTransferRequest.findFirst.mockResolvedValue({
+			id: requestId,
+			status: "pending",
+			workerId: "worker",
+			destinationKind: "project",
+			createdAt: new Date("2026-12-25T10:00:00Z"),
+			items: [
+				{
+					id: tool.id,
+					revision: 1,
+					name: tool.name,
+					serialNumber: tool.serialNumber,
+					fromLocation: sending.name,
+					...(legacy
+						? {}
+						: {
+								snapshot: {
+									model: tool.model,
+									manufacturer: tool.manufacturer,
+									locationKind: "project",
+									locationSiteId: sending.id,
+								},
+							}),
+				},
+			],
+		});
+		mockTx.sbStommeTool.findMany.mockResolvedValue(
+			scenario === "revoked access" ? [] : [tool],
+		);
+		mockTx.sbStommeToolMovement.findFirst.mockResolvedValue(
+			moved ? { id: "another-move" } : null,
+		);
+		mockTx.sbStommeToolAssignment.groupBy.mockResolvedValue([
+			{ toolId: tool.id, _count: { _all: 1 } },
+		]);
+		mockTx.sbStommeToolTransferRequest.updateMany.mockResolvedValue({
+			count: 1,
+		});
+		mockTx.sbStommeTool.updateMany.mockResolvedValue({ count: 1 });
+		const response = await PATCH(
+			new Request(url, {
+				method: "PATCH",
+				body: JSON.stringify({
+					action: "decide-transfer",
+					requestId,
+					decision: "approved",
+				}),
+			}),
+			{ params: Promise.resolve({ siteId: receiving.id }) },
+		);
+		expect(mockTx.sbStommeToolTransferRequest.findFirst).toHaveBeenCalledWith(
+			expect.objectContaining({
+				where: expect.objectContaining({ id: requestId, siteId: receiving.id }),
+			}),
+		);
+		expect(response.status).toBe(allowed ? 200 : 409);
+		if (!allowed) {
+			expect(
+				mockTx.sbStommeToolTransferRequest.updateMany,
+			).not.toHaveBeenCalled();
+			expect(mockTx.sbStommeTool.updateMany).not.toHaveBeenCalled();
+			return;
+		}
+		expect(mockTx.sbStommeTool.updateMany).toHaveBeenCalledWith(
+			expect.objectContaining({
+				where: expect.objectContaining({ OR: [{ id: tool.id, revision }] }),
+			}),
+		);
+		expect(
+			mockTx.sbStommeTool.updateMany.mock.calls[0][0].data,
+		).not.toHaveProperty("responsiblePersonKey");
+		expect(mockTx.sbStommeToolMovement.createMany).toHaveBeenCalledWith({
+			data: [
+				expect.objectContaining({
+					fromLocation: sending.name,
+					toLocation: receiving.name,
+					transferRequestId: requestId,
+				}),
+			],
+		});
+	},
+);
 
 it.each([
 	"worker",

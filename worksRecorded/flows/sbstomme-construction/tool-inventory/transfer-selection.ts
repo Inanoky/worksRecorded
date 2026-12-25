@@ -1,0 +1,83 @@
+import "server-only";
+import { z } from "zod";
+import { prisma } from "@/lib/utils/db";
+import { InventoryError } from "./data";
+import { locationLabels } from "./model";
+import {
+	previewTransferRequest,
+	type TransferTarget,
+	type WorkerTransferScope,
+} from "./transfer-data";
+import { transferDestinations } from "./transfer-model";
+
+export function clip(value: string, length: number) {
+	return value.length <= length ? value : `${value.slice(0, length - 1)}…`;
+}
+
+export function transferDestinationOptions(scope: WorkerTransferScope) {
+	const multiple = scope.projects.length > 1;
+	return scope.projects.flatMap((project) =>
+		transferDestinations.map((kind) => ({
+			id: multiple ? `${kind}:${project.id}` : kind,
+			title: clip(
+				kind === "project"
+					? project.name
+					: multiple
+						? `${locationLabels[kind]} · ${project.name}`
+						: locationLabels[kind],
+				30,
+			),
+			description: multiple
+				? clip(`Apstiprina objekts: ${project.name}`, 120)
+				: "",
+		})),
+	);
+}
+
+function resolveTarget(
+	scope: WorkerTransferScope,
+	value: string,
+): TransferTarget | null {
+	const separator = value.indexOf(":");
+	const kind = z
+		.enum(transferDestinations)
+		.safeParse(separator < 0 ? value : value.slice(0, separator));
+	const project =
+		separator < 0
+			? scope.projects.length === 1
+				? scope.projects[0]
+				: undefined
+			: scope.projects.find(({ id }) => id === value.slice(separator + 1));
+	return kind.success && project ? { kind: kind.data, project } : null;
+}
+
+export async function renderTransferPreview(
+	scope: WorkerTransferScope,
+	tools: { id: string; revision: number }[],
+	destination: string,
+) {
+	const target = resolveTarget(scope, destination);
+	if (!target)
+		throw new InventoryError(
+			400,
+			"Izvēlieties galamērķi no saviem apstiprinātajiem objektiem.",
+		);
+	const draft = await previewTransferRequest(prisma, scope, tools, target);
+	return {
+		screen: "TOOL_REVIEW",
+		data: {
+			draft_id: draft.id,
+			destination: clip(`Galamērķis: ${draft.destinationName}`, 80),
+			items: draft.items
+				.map(({ name, serialNumber, fromLocation }) =>
+					clip(
+						[name, serialNumber, fromLocation].filter(Boolean).join(" · "),
+						150,
+					),
+				)
+				.join("\n"),
+			message: `Pieprasījumu izskatīs objekta “${target.project.name}” vadītājs.`,
+			can_submit: true,
+		},
+	};
+}

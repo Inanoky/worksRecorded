@@ -61,6 +61,21 @@ const mockAccess = jest.fn();
 const mockProjects = jest.fn();
 const mockUploadPhotos = jest.fn();
 const mockDeletePhotos = jest.fn();
+const mockStartToolPhotoWorkflow = jest.fn();
+const mockPhotoBatches = {
+  createMany: jest.fn(),
+  findUniqueOrThrow: jest.fn(),
+  findFirst: jest.fn(),
+  findMany: jest.fn(),
+  updateMany: jest.fn(),
+};
+
+jest.mock("workflow/api", () => ({
+  start: (...args: unknown[]) => mockStartToolPhotoWorkflow(...args),
+}));
+jest.mock("@/workflows/sbstomme-tool-photos", () => ({
+  readToolPhotoBatchWorkflow: jest.fn(),
+}));
 
 jest.mock("@/lib/utils/db", () => ({
   prisma: {
@@ -78,6 +93,7 @@ jest.mock("@/lib/utils/db", () => ({
       return mockTx.sbStommeDeviation;
     },
     get sbStommeTool() { return mockTx.sbStommeTool; },
+    get sbStommeToolPhotoBatch() { return mockPhotoBatches; },
     get sbStommeToolTransferRequest() { return mockTx.sbStommeToolTransferRequest; },
     get analytics() {
       return mockTx.analytics;
@@ -133,7 +149,6 @@ beforeEach(() => {
     SBSTOMME_WHATSAPP_DEVIATION_FLOW_MODE: "draft",
     SBSTOMME_WHATSAPP_INSPECTION_FLOW_ID: "",
     SBSTOMME_WHATSAPP_INSPECTION_FLOW_MODE: "draft",
-    SBSTOMME_TOOL_TRANSFER_PILOT_SITE_ID: "",
     PRIVATE_KEY: Buffer.from(
       privateKey.export({ type: "pkcs8", format: "pem" }),
     ).toString("base64"),
@@ -2141,7 +2156,7 @@ describe("SB Stomme Darbinieks draft", () => {
     const sources = [flow, deviationFlow, inspectionFlow];
     const original = JSON.stringify(sources);
     const json = buildDarbinieksFlow();
-    expect(json.screens.map(s => s.id)).toHaveLength(24);
+    expect(json.screens.map(s => s.id)).toHaveLength(29);
     expect(new Set(json.screens.map(s => s.id))).toEqual(new Set(Object.keys(json.routing_model)));
     expect(json.routing_model.DARBINIEKS).toContain("MY_REPORTS");
     expect(json.routing_model.MY_REPORTS).toContain("REPORT_DETAILS");
@@ -2164,25 +2179,119 @@ describe("SB Stomme Darbinieks draft", () => {
     expect(JSON.stringify(sources)).toBe(original);
   });
 
-  it("uses the pilot menu to search, preview, submit, and read transfer status", async () => {
-    process.env.SBSTOMME_TOOL_TRANSFER_PILOT_SITE_ID = pilot.siteId;
+  it("recognizes a photo batch once and matches corrected scan text without editing inventory", async () => {
+    const batchId = "c9ec7a5a-9ea1-4913-97ac-88c8d92c5ef3";
+    const toolId = "755def8e-6bc8-4ba8-bccf-37d20848f00f";
+    const readings = [{ serial: "55417", status: "read" }];
+    const batch = {
+      id: batchId, photoCount: 1, results: readings,
+      mediaExpiresAt: new Date(Date.now() + 60_000),
+    };
+    const media = {
+      cdn_url: "https://mmg.whatsapp.net/test-label",
+      encryption_metadata: {
+        encryption_key: "test", hmac_key: "test", iv: "test",
+        encrypted_hash: "test", plaintext_hash: "test-label-1",
+      },
+    };
+    mockPhotoBatches.findUniqueOrThrow
+      .mockResolvedValueOnce({ ...batch, results: null })
+      .mockResolvedValueOnce(batch);
+    mockPhotoBatches.updateMany.mockResolvedValue({ count: 1 });
+    mockPhotoBatches.findFirst.mockResolvedValue(batch);
+    mockStartToolPhotoWorkflow.mockResolvedValue({});
+    const tool = {
+      id: toolId, revision: 1, name: "Slīpmašīna", serialNumber: "55411",
+      model: "AG 6D-22-125", manufacturer: "Hilti",
+      locationKind: "warehouse", locationSiteId: null, locationName: null,
+    };
+    mockTx.sbStommeTool.findMany.mockResolvedValue([tool]);
+    mockTx.sbStommeToolTransferRequest.create.mockResolvedValue({
+      id: "ce30dc14-e88d-461b-9c4e-e23cfa2163a0", destinationName: "Testa projekts",
+    });
+
+    const { step } = await launch();
+    const capture = await step("TOOL_MENU", { choice: "capture-photos" });
+    checkFields(capture.screen, capture.data);
+    const scan = () => step(capture.screen, {
+      choice: "scan-photos", capture_id: capture.data.capture_id, photos: [media],
+    });
+    const first = await scan();
+    checkFields(first.screen, first.data);
+    expect(first).toMatchObject({ screen: "TOOL_PHOTO_RESULTS", data: {
+      batch_id: batchId, init_values: { serial_1: "55417" },
+    } });
+    expect(await scan()).toMatchObject({ screen: "TOOL_PHOTO_RESULTS" });
+    expect(mockStartToolPhotoWorkflow).toHaveBeenCalledTimes(1);
+    expect(mockPhotoBatches.createMany).toHaveBeenCalledWith(
+      expect.objectContaining({ skipDuplicates: true }),
+    );
+
+    const select = await step(first.screen, {
+      choice: "check-photo-serials", batch_id: batchId, serial_1: "55411",
+    });
+    checkFields(select.screen, select.data);
+    expect(select).toMatchObject({
+      screen: "TOOL_PHOTO_SELECT", data: { init_values: { tool_1: `${toolId}:1` } },
+    });
+    expect(mockPhotoBatches.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ results: [{ serial: "55411", status: "read" }] }),
+    }));
+    mockPhotoBatches.findFirst.mockResolvedValue({ ...batch, results: [{ serial: "55411", status: "read" }] });
+    mockTx.sbStommeTool.findMany.mockResolvedValueOnce([
+      tool, { ...tool, id: "c7331bb7-a5f1-426d-8ec6-f803121690fd" },
+    ]);
+    expect(await step(first.screen, {
+      choice: "check-photo-serials", batch_id: batchId, serial_1: "55411",
+    })).toMatchObject({
+      screen: "TOOL_PHOTO_SELECT", data: { init_values: { tool_1: "skip" } },
+    });
+    const move = await step(select.screen, {
+      choice: "preview-photo-transfer", batch_id: batchId, tool_1: `${toolId}:1`, destination: "project",
+    });
+    expect(move).toMatchObject({ screen: "TOOL_REVIEW", data: { items: expect.stringContaining("55411") } });
+    expect(mockStartToolPhotoWorkflow).toHaveBeenCalledTimes(1);
+  });
+
+  it("reopens a pending scan without starting another run and checks ownership", async () => {
+    const id = "c9ec7a5a-9ea1-4913-97ac-88c8d92c5ef3";
+    const batch = { id, photoCount: 1, results: null, mediaExpiresAt: new Date(Date.now() + 60_000) };
+    mockPhotoBatches.findFirst.mockResolvedValue(batch);
+    mockPhotoBatches.updateMany.mockResolvedValue({ count: 0 });
+    const { step } = await launch();
+    expect(await step("TOOL_PHOTO_BATCHES", { choice: "open-photo-batch", batch_id: id })).toEqual({
+      screen: "TOOL_PHOTO_PENDING", data: { batch_id: id },
+    });
+    expect(mockStartToolPhotoWorkflow).not.toHaveBeenCalled();
+    expect(mockPhotoBatches.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id, organizationId: pilot.organizationId, workerId: pilot.workerId }),
+    }));
+    mockPhotoBatches.findFirst.mockResolvedValue(null);
+    await step("TOOL_PHOTO_PENDING", { choice: "refresh-photo-batch", batch_id: id }, 427);
+  });
+
+  it("lets a worker transfer tools between approved projects and rejects revoked or unknown destinations", async () => {
+    const receiving = { id: "another-site", name: "Otrais objekts", language: "lv" };
+    const sending = { id: pilot.siteId, name: "Testa projekts", language: "lv" };
+    mockProjects.mockResolvedValue([sending, receiving]);
     const id = "755def8e-6bc8-4ba8-bccf-37d20848f00f";
     const draftId = "c9ec7a5a-9ea1-4913-97ac-88c8d92c5ef3";
     mockTx.sbStommeTool.findMany.mockResolvedValue([{
       id, revision: 1, name: "Urbis", serialNumber: "0001",
-      locationKind: "warehouse", locationSiteId: null, locationName: null,
+      locationKind: "project", locationSiteId: sending.id, locationName: sending.name,
     }]);
     mockTx.sbStommeToolTransferRequest.create.mockResolvedValue({
-      id: draftId, destinationName: "Testa projekts",
+      id: draftId, destinationName: receiving.name,
     });
-    const item = { id, revision: 1, name: "Urbis", serialNumber: "0001", fromLocation: "Noliktava" };
+    const item = { id, revision: 1, name: "Urbis", serialNumber: "0001", fromLocation: sending.name };
     mockTx.sbStommeToolTransferRequest.findFirst
       .mockResolvedValueOnce({ status: "draft", items: [item] })
-      .mockResolvedValueOnce({ status: "pending" });
+      .mockResolvedValueOnce({ status: "pending" })
+      .mockResolvedValueOnce(null);
     mockTx.sbStommeToolTransferRequest.updateMany.mockResolvedValue({ count: 1 });
     mockTx.sbStommeToolTransferRequest.findMany.mockResolvedValue([{
       status: "approved", submittedAt: new Date("2026-12-23"),
-      destinationName: "Testa projekts", items: [item],
+      destinationName: receiving.name, items: [item],
     }]);
     const { send, step } = await launch();
     const menu = await send({ action: "INIT" });
@@ -2192,11 +2301,27 @@ describe("SB Stomme Darbinieks draft", () => {
     const selected = await step(search.screen, { choice: "search", query: "0001" });
     checkFields(selected.screen, selected.data);
     expect(selected.data.tools).toMatchObject([{ id: `${id}:1`, title: "Urbis" }]);
+    expect(selected.data.destinations).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: `project:${sending.id}` }),
+      expect.objectContaining({ id: `project:${receiving.id}` }),
+      expect.objectContaining({ id: `warehouse:${sending.id}` }),
+    ]));
+    expect(await step(selected.screen, {
+      choice: "preview", tools: [selected.data.tools[0].id], destination: "project:unapproved",
+    })).toMatchObject({ screen: "TOOL_SELECT" });
+    expect(await step(selected.screen, {
+      choice: "preview", tools: [selected.data.tools[0].id], destination: `warehouse:${receiving.id}`,
+    })).toMatchObject({ screen: "TOOL_SELECT" });
+    expect(mockTx.sbStommeToolTransferRequest.create).not.toHaveBeenCalled();
     const review = await step(selected.screen, {
-      choice: "preview", tools: [selected.data.tools[0].id], destination: "project",
+      choice: "preview", tools: [selected.data.tools[0].id], destination: `project:${receiving.id}`,
     });
     checkFields(review.screen, review.data);
     expect(review.data.items).toContain("0001");
+    expect(review.data.message).toContain(receiving.name);
+    expect(mockTx.sbStommeToolTransferRequest.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ siteId: receiving.id }) }),
+    );
     expect(mockTx.sbStommeToolTransferRequest.updateMany).not.toHaveBeenCalled();
     const submit = () => step(review.screen, { choice: "submit", draft_id: draftId });
     expect(await submit()).toMatchObject({
@@ -2207,8 +2332,11 @@ describe("SB Stomme Darbinieks draft", () => {
     expect(await step("TOOL_MENU", { choice: "transfer-history" })).toMatchObject({
       screen: "TOOL_REQUESTS", data: { message: expect.stringContaining("Apstiprināts") },
     });
-    mockProjects.mockResolvedValue([{ id: "another-site", name: "Cits objekts", language: "lv" }]);
-    await step("TOOL_REVIEW", { choice: "submit", draft_id: draftId }, 427);
+    mockProjects.mockResolvedValue([sending]);
+    expect(await submit()).toMatchObject({ screen: "TOOL_REVIEW", data: { can_submit: false } });
+    expect(mockTx.sbStommeToolTransferRequest.findFirst).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ siteId: { in: [sending.id] } }) }),
+    );
     expect(mockTx.sbStommeToolTransferRequest.updateMany).toHaveBeenCalledTimes(1);
   });
 
@@ -2277,11 +2405,11 @@ describe("SB Stomme Darbinieks draft", () => {
       expect(empty).toMatchObject({ screen: "REPORT_DETAILS", data: { title, choice: "new" } });
       expect(menu.data.items).toMatchObject([
         { id: "new" }, { id: "list", "main-content": { title } },
-        { id: "deviation" }, { id: "inspection" },
+        { id: "tools" }, { id: "deviation" }, { id: "inspection" },
       ]);
       mockTx.sbStommeProjectMember.findMany.mockResolvedValue([]);
       const restricted = await send({ action: "INIT" });
-      expect(restricted.data.choices).toHaveLength(3);
+      expect(restricted.data.choices).toHaveLength(4);
       expect(JSON.stringify(restricted.data.choices)).not.toContain("INSPECTION_PROJECT");
       await select("inspection", 427);
       expect(await select("list")).toMatchObject({ screen: "REPORT_DETAILS", data: { title, choice: "new" } });

@@ -1,29 +1,24 @@
 import "server-only";
 import { z } from "zod";
 import { prisma } from "@/lib/utils/db";
-import type { ApprovedWorkerProject } from "../access";
 import { pageItem } from "../darbinieks-navigation";
 import type { FlowPayload, FlowResult } from "../flow-envelope";
 import { InventoryError } from "./data";
-import { locationLabel, locationLabels } from "./model";
+import { locationLabel } from "./model";
+import { exchangeToolPhotos } from "./photo-endpoint";
 import {
 	listWorkerTransferRequests,
-	previewTransferRequest,
 	searchTransferTools,
 	submitTransferRequest,
+	type WorkerTransferScope,
 } from "./transfer-data";
-import {
-	transferDestinations,
-	transferItemSchema,
-	transferStatusLabels,
-} from "./transfer-model";
+import { transferItemSchema, transferStatusLabels } from "./transfer-model";
 
-type Scope = {
-	organizationId: string;
-	workerId: string;
-	project: ApprovedWorkerProject;
-	nonce: string;
-};
+import {
+	clip,
+	renderTransferPreview,
+	transferDestinationOptions,
+} from "./transfer-selection";
 
 const querySchema = z.string().trim().max(80).catch("");
 const selectionSchema = z.object({
@@ -31,7 +26,7 @@ const selectionSchema = z.object({
 		.array(z.string().regex(/^[\da-f-]{36}:[1-9]\d{0,8}$/i))
 		.min(1)
 		.max(10),
-	destination: z.enum(transferDestinations),
+	destination: z.string().min(1).max(200),
 });
 
 export function toolTransferMenu() {
@@ -40,18 +35,20 @@ export function toolTransferMenu() {
 		data: {
 			title: "Instrumenti",
 			choices: [
-				pageItem("new-transfer", "Pārvietot instrumentus"),
+				pageItem("capture-photos", "Fotografēt instrumentus"),
+				pageItem("photo-batches", "Foto rezultāti"),
+				pageItem("new-transfer", "Meklēt instrumentus"),
 				pageItem("transfer-history", "Mani pieprasījumi"),
 			],
 		},
 	};
 }
 
-function clip(value: string, length: number) {
-	return value.length <= length ? value : `${value.slice(0, length - 1)}…`;
-}
-
-async function selectTools(scope: Scope, query: string, error?: string) {
+async function selectTools(
+	scope: WorkerTransferScope,
+	query: string,
+	error?: string,
+) {
 	const results = await searchTransferTools(prisma, scope, query);
 	return {
 		screen: "TOOL_SELECT",
@@ -61,20 +58,13 @@ async function selectTools(scope: Scope, query: string, error?: string) {
 				id: `${tool.id}:${tool.revision}`,
 				title: clip(tool.name, 30),
 				description: clip(
-					[tool.model, tool.serialNumber, locationLabel(tool, [scope.project])]
+					[tool.model, tool.serialNumber, locationLabel(tool, scope.projects)]
 						.filter(Boolean)
 						.join(" · "),
 					120,
 				),
 			})),
-			destinations: transferDestinations.map((kind) => ({
-				id: kind,
-				title: clip(
-					kind === "project" ? scope.project.name : locationLabels[kind],
-					30,
-				),
-				description: "",
-			})),
+			destinations: transferDestinationOptions(scope),
 			message:
 				error ??
 				(results.length > 10
@@ -88,9 +78,16 @@ async function selectTools(scope: Scope, query: string, error?: string) {
 }
 
 export async function exchangeToolTransfer(
-	scope: Scope,
+	scope: WorkerTransferScope,
 	{ screen, data }: FlowPayload,
 ): Promise<FlowResult | null> {
+	if (
+		screen?.startsWith("TOOL_PHOTO_") ||
+		(screen === "TOOL_MENU" &&
+			(data?.choice === "capture-photos" || data?.choice === "photo-batches"))
+	) {
+		return exchangeToolPhotos(scope, { action: "data_exchange", screen, data });
+	}
 	if (screen === "TOOL_MENU" && data?.choice === "new-transfer")
 		return { screen: "TOOL_SEARCH", data: {} };
 	if (screen === "TOOL_MENU" && data?.choice === "transfer-history") {
@@ -125,29 +122,11 @@ export async function exchangeToolTransfer(
 		if (!selected.every(({ id }) => z.string().uuid().safeParse(id).success))
 			return selectTools(scope, query, "Atlasiet instrumentus vēlreiz.");
 		try {
-			const draft = await previewTransferRequest(
-				prisma,
+			return await renderTransferPreview(
 				scope,
 				selected,
 				input.data.destination,
 			);
-			return {
-				screen: "TOOL_REVIEW",
-				data: {
-					draft_id: draft.id,
-					destination: clip(`Galamērķis: ${draft.destinationName}`, 80),
-					items: draft.items
-						.map(({ name, serialNumber, fromLocation }) =>
-							clip(
-								[name, serialNumber, fromLocation].filter(Boolean).join(" · "),
-								150,
-							),
-						)
-						.join("\n"),
-					message: "Pieprasījumu izskatīs vadītājs.",
-					can_submit: true,
-				},
-			};
 		} catch (error) {
 			if (!(error instanceof InventoryError)) throw error;
 			return selectTools(scope, query, error.message);
