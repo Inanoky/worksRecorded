@@ -18,6 +18,7 @@ import {
 import { visualRecordInputSchema } from "@/flows/default-construction/visual/record-model";
 import { appendFimaEvent } from "@/lib/fima/diary-collaboration";
 import { DEMO_PROJECT_NAME, DEMO_SITE_ID } from "../constants";
+import { type ApprovalAction, configure, processApproval } from "./approvals";
 import {
 	demoBisPhotos,
 	demoBisRecordLink,
@@ -26,7 +27,8 @@ import {
 	hasDemoBisLink,
 	syncDemoBisRecords,
 } from "./bis";
-import { getData, type LocalData, saveLocal } from "./store";
+import { invoices } from "./deliveries";
+import { getData, type LocalData, saveApprovals, saveLocal } from "./store";
 import { warehouseLocalActions, warehouseRows } from "./warehouse";
 
 type LocalRecord = Record<string, any>;
@@ -322,6 +324,35 @@ function feedback(_siteId?: string, _cursor?: number, domain?: string) {
 	);
 }
 const handlers: Record<string, Handler> = {
+	saveTgemApprovalTemplate: (input: {
+		steps: Parameters<typeof configure>[1];
+	}) => saveApprovals((state) => configure(state, input.steps)),
+	saveTgemWorkflowManagers: (input: { userIds: string[] }) =>
+		saveApprovals((state) => {
+			state.setup.workflowManagerUserIds = input.userIds;
+		}),
+	submitTgemInvoiceForApproval: ({
+		invoiceCaseId,
+	}: {
+		invoiceCaseId: string;
+	}) =>
+		saveApprovals((state) => {
+			const line = invoices(getData().snapshot.forma2.data.clientCosts).find(
+				(v) => v.id === invoiceCaseId,
+			);
+			if (!line) throw Error("Rēķins nav atrasts.");
+			processApproval(state, { invoiceCaseId, decision: "submit" }, line.cents);
+		}),
+	decideTgemInvoiceApproval: (input: ApprovalAction) =>
+		saveApprovals((state) => processApproval(state, input)),
+	resetTgemInvoiceApprovalFlow: (input: {
+		invoiceCaseId: string;
+		expectedUpdatedAt: string;
+	}) =>
+		saveApprovals((state) =>
+			processApproval(state, { ...input, decision: "reset" }),
+		),
+
 	...warehouseLocalActions,
 	getConfig: () => getData().snapshot.config,
 	getConstructionDiarySnapshot: () => getData().snapshot.diary,

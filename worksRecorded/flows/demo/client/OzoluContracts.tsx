@@ -20,7 +20,9 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils/utils";
+import { ContractPanel } from "./ContractPanel";
 import { type ContractFile, contractFiles } from "./contract-files";
+import { DriveFolder } from "./DriveFolder";
 import { downloadFile } from "./offer";
 
 function sizeLabel(size: number) {
@@ -32,6 +34,8 @@ function sizeLabel(size: number) {
 export function OzoluContracts({ active }: { active: boolean }) {
 	const input = useRef<HTMLInputElement>(null);
 	const [files, setFiles] = useState<ContractFile[]>([]);
+	const [selected, setSelected] = useState<string | null>(null);
+	const doc = files.find((item) => item.id === selected);
 	const [search, setSearch] = useState("");
 	const [pending, setPending] = useState<ContractFile | null>(null);
 	const [busy, setBusy] = useState(true);
@@ -46,14 +50,18 @@ export function OzoluContracts({ active }: { active: boolean }) {
 			setError("");
 			try {
 				const result = await contractFiles(change);
-				if (id !== revision.current) return;
+				if (id !== revision.current) return false;
 				setFiles(result);
 				if (change && "add" in change) setSearch("");
-			} catch {
+				return true;
+			} catch (issue) {
 				if (id === revision.current)
 					setError(
-						"Neizdevās piekļūt dokumentiem. Pārbaudiet pārlūka krātuves atļaujas un brīvo vietu.",
+						issue instanceof Error && !(issue instanceof DOMException)
+							? issue.message
+							: "Neizdevās piekļūt dokumentiem. Pārbaudiet pārlūka krātuves atļaujas un brīvo vietu.",
 					);
+				return false;
 			} finally {
 				if (id === revision.current) setBusy(false);
 			}
@@ -79,9 +87,12 @@ export function OzoluContracts({ active }: { active: boolean }) {
 						Līgumi, pielikumi, vienošanās un citi juridiskie dokumenti.
 					</p>
 				</div>
-				<Button disabled={busy} onClick={() => input.current?.click()}>
-					<Upload /> Pievienot dokumentus
-				</Button>
+				<div className="flex flex-wrap gap-2">
+					<DriveFolder />
+					<Button disabled={busy} onClick={() => input.current?.click()}>
+						<Upload /> Pievienot dokumentus
+					</Button>
+				</div>
 				<input
 					ref={input}
 					hidden
@@ -154,24 +165,28 @@ export function OzoluContracts({ active }: { active: boolean }) {
 							key={file.id}
 							className="flex items-center gap-3 px-4 py-3 hover:bg-muted/30"
 						>
-							<FileText
-								className="size-5 shrink-0 text-muted-foreground"
-								aria-hidden="true"
-							/>
-							<div className="min-w-0 flex-1">
-								<button
-									type="button"
-									className="max-w-full truncate text-left text-sm font-medium hover:underline"
-									title={file.name}
-									onClick={() => downloadFile(file.name, file.blob)}
-								>
-									{file.name}
-								</button>
-								<p className="text-xs text-muted-foreground">
-									{new Date(file.date).toLocaleDateString("lv-LV")} ·{" "}
-									{sizeLabel(file.blob.size)}
-								</p>
-							</div>
+							<button
+								type="button"
+								className="flex min-w-0 flex-1 items-center gap-3 text-left hover:underline"
+								title={file.name}
+								onClick={() => setSelected(file.id)}
+							>
+								<FileText
+									className="size-5 shrink-0 text-muted-foreground"
+									aria-hidden="true"
+								/>
+								<span className="min-w-0 flex-1">
+									<span className="block truncate text-sm font-medium">
+										{file.name}
+									</span>
+									<span className="text-xs text-muted-foreground">
+										{new Date(file.date).toLocaleDateString("lv-LV")} ·{" "}
+										{sizeLabel(file.blob.size)} · v
+										{(file.history?.length ?? 0) + 1}
+										{file.signed?.length ? " · Pievienots paraksta fails" : ""}
+									</span>
+								</span>
+							</button>
 							<Button
 								size="icon"
 								variant="ghost"
@@ -210,6 +225,16 @@ export function OzoluContracts({ active }: { active: boolean }) {
 					zaudēti.
 				</div>
 			</Card>
+			{doc && active && (
+				<ContractPanel
+					key={doc.id}
+					doc={doc}
+					onClose={() => setSelected(null)}
+					busy={busy}
+					error={error}
+					onChange={refresh}
+				/>
+			)}
 			{pending && active && (
 				<Dialog
 					open
@@ -220,7 +245,8 @@ export function OzoluContracts({ active }: { active: boolean }) {
 					<DialogContent>
 						<DialogTitle>Dzēst dokumentu?</DialogTitle>
 						<DialogDescription className="break-all">
-							Fails “{pending.name}” tiks neatgriezeniski dzēsts no šī pārlūka.
+							Fails “{pending.name}” kopā ar visām versijām un pielikumiem tiks
+							neatgriezeniski dzēsts no šī pārlūka.
 						</DialogDescription>
 						<DialogFooter>
 							<Button variant="outline" onClick={() => setPending(null)}>

@@ -4,6 +4,8 @@ import { DEMO_SITE_ID } from "../constants";
 const paths = {
 	estimate: "estimate",
 	contracts: "contracts",
+	invoices: "invoices",
+	warranty: "warranty",
 	bis: "dashboard",
 	diary: "siteDiary",
 	visual: "izpildshemas",
@@ -18,12 +20,21 @@ export const viewNames = Object.keys(paths) as ViewName[];
 const listeners = new Set<() => void>();
 export function currentView(): ViewName {
 	if (typeof window === "undefined") return "bis";
-	const view = window.location.hash.slice(1);
+	const view = window.location.hash.slice(1).split("?")[0];
 	return viewNames.includes(view as ViewName) ? (view as ViewName) : "bis";
 }
-export function navigate(view: ViewName) {
-	window.history.pushState(null, "", `/demo#${view}`);
+export function navigate(view: ViewName, invoice?: string) {
+	const suffix = invoice ? `?invoice=${encodeURIComponent(invoice)}` : "";
+	window.history.pushState(null, "", `/demo#${view}${suffix}`);
 	for (const listener of listeners) listener();
+}
+export function useInvoiceId() {
+	return useSyncExternalStore(
+		subscribeNavigation,
+		() =>
+			new URLSearchParams(window.location.hash.split("?")[1]).get("invoice"),
+		() => null,
+	);
 }
 export async function loadOzoluClient() {}
 export function openOzoluProject() {

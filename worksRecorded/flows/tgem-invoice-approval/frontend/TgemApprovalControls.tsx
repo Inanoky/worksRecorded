@@ -208,7 +208,15 @@ export function TgemApprovalControls({
 	organizationLanguage,
 	onChanged,
 }: {
-	invoice: TgemDashboardInvoice;
+	invoice: Pick<
+		TgemDashboardInvoice,
+		| "id"
+		| "approvalSteps"
+		| "approvalRound"
+		| "updatedAt"
+		| "permissions"
+		| "status"
+	>;
 	currentUserId: string;
 	approvalSetup: TgemDashboardApprovalSetup | null;
 	organizationLanguage?: string | null;
@@ -283,6 +291,8 @@ export function TgemApprovalControls({
 			if ("errorCode" in result && result.error) {
 				setError(
 					result.errorCode === "approval_flow_approver_permission" &&
+						"approverNames" in result &&
+						"flowType" in result &&
 						Array.isArray(result.approverNames) &&
 						(result.flowType === "personal" || result.flowType === "project")
 						? copy.approverPermissionError(

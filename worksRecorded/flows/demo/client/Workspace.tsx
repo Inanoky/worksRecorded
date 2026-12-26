@@ -9,7 +9,9 @@ import {
 	FolderOpen,
 	Layers,
 	Package,
+	ReceiptText,
 	Settings2,
+	ShieldCheck,
 } from "lucide-react";
 import {
 	useCallback,
@@ -32,7 +34,6 @@ import { DefaultConstructionForma2View } from "@/flows/default-construction/fron
 import { DefaultConstructionSpendingPreview } from "@/flows/default-construction/frontend/DefaultConstructionSpendingPreview";
 import { DiarySaveProvider } from "@/flows/default-construction/frontend/DiarySaveProvider";
 import { Forma2RefreshContext } from "@/flows/default-construction/frontend/forma2-client-refresh";
-import VisualView from "@/flows/default-construction/visual/VisualView";
 import {
 	DEMO_BIS_PRODUCTION_ORIGIN,
 	isProductionDemoBisScope,
@@ -47,9 +48,12 @@ import { useView, type ViewName } from "./navigation";
 import { OzoluContracts } from "./OzoluContracts";
 import { ozoluDiaryLayout } from "./OzoluDiaryToolbar";
 import { OzoluEstimate } from "./OzoluEstimate";
+import { OzoluInvoices } from "./OzoluInvoices";
 import { OzoluLayout } from "./OzoluLayout";
+import { OzoluPlanning } from "./OzoluPlanning";
 import { OzoluProjectSettings } from "./OzoluProjectSettings";
 import { OzoluWarehouse } from "./OzoluWarehouse";
+import { OzoluWarranty } from "./OzoluWarranty";
 import { ozoluSpendingInput } from "./spending";
 import {
 	getData,
@@ -61,7 +65,7 @@ import {
 } from "./store";
 
 const tabs = [
-	{ view: "estimate", label: "Tāme", Icon: Calculator },
+	{ view: "estimate", label: "Pārdošana", Icon: Calculator },
 	{ view: "contracts", label: "Līgumi", Icon: FolderOpen },
 	{ view: "forma2", label: "Budžets", Icon: ChartNoAxesCombined },
 	{ view: "visual", label: "Plānošana", Icon: Layers },
@@ -69,7 +73,9 @@ const tabs = [
 	{ view: "diary", label: "Būvdarbu žurnāls", Icon: ClipboardList },
 	{ view: "spending", label: "Finanšu analītika", Icon: ChartSpline },
 	{ view: "hours", label: "Darba laika uzskaites lapas", Icon: Clock3 },
+	{ view: "invoices", label: "Rēķini", Icon: ReceiptText },
 	{ view: "warehouse", label: "Grāmatvedība", Icon: Package },
+	{ view: "warranty", label: "Garantija", Icon: ShieldCheck },
 	{ view: "settings", label: "Projekta iestatījumi", Icon: Settings2 },
 ] as const;
 const projects = [
@@ -209,13 +215,7 @@ export default function OzoluWorkspace() {
 											/>
 										) : null}
 										{view === "visual" ? (
-											<VisualView
-												pageTitle="Plānošana"
-												siteId={DEMO_SITE_ID}
-												active={active === view}
-												overlayOpacityScale={0.24}
-												preload
-											/>
+											<OzoluPlanning data={data} active={active === view} />
 										) : null}
 										{view === "forma2" ? (
 											<Forma2RefreshContext.Provider value={() => {}}>
@@ -248,6 +248,10 @@ export default function OzoluWorkspace() {
 												/>
 											</SiteSchemaProvider>
 										) : null}
+										{view === "invoices" && <OzoluInvoices data={data} />}
+										{view === "warranty" && (
+											<OzoluWarranty active={active === view} />
+										)}
 										{view === "settings" ? (
 											<OzoluProjectSettings onChange={refreshBisStatus} />
 										) : null}

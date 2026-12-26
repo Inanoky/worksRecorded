@@ -14,8 +14,10 @@ import {
 	DEMO_PROJECT_NAME,
 	DEMO_SITE_ID,
 } from "../constants";
+import { type ApprovalState, initialApprovals } from "./approvals";
 import { readDemoBisLink } from "./bis-links";
 import fixture from "./fixture.json";
+import { schedule, tasksOf } from "./schedule";
 import voiceMessages from "./voice-messages.json";
 
 type LocalRecord = Record<string, any>;
@@ -31,6 +33,8 @@ export type LocalData = {
 	warehouseFeedback?: LocalRecord;
 	materialRules?: Forma2MaterialRule[];
 	warehouseInvoiceImported?: boolean;
+	approvals: ApprovalState;
+	planLinks?: Record<string, string[]>;
 };
 const storageKey = "worksrecorded:ozolu:client:v4";
 const PHOTOS_PER_PAGE = 30;
@@ -56,10 +60,14 @@ const slabDrawing: VisualDrawing = {
 };
 const listeners = new Set<() => void>();
 const sampleVoiceByRecord: Readonly<Record<string, string>> = voiceMessages;
-let data = hydrate(structuredClone(fixture) as LocalData);
+let data = hydrate({
+	...structuredClone(fixture),
+	approvals: initialApprovals(),
+});
 let restored = false;
 const diaries = new Map<string, any>();
 function hydrate(value: LocalData) {
+	value.approvals ??= initialApprovals();
 	value.snapshot.forma2.data.siteName = DEMO_PROJECT_NAME;
 	if (!value.documents.some((document) => document.id === slabDrawing.id)) {
 		const { id, name, createdAt, state } = slabDrawing;
@@ -184,6 +192,15 @@ export function saveLocal(change: (draft: LocalData) => void) {
 	change(next);
 	next.snapshot.version = `local:${crypto.randomUUID()}`;
 	synchronize(next);
+	return persist(next);
+}
+export function saveApprovals(change: (state: ApprovalState) => void) {
+	const approvals = structuredClone(data.approvals);
+	change(approvals);
+	persist({ ...data, approvals });
+	return { success: true };
+}
+function persist(next: LocalData) {
 	const encoded = JSON.stringify(next);
 	localStorage.setItem(storageKey, encoded);
 	data = next;
@@ -191,6 +208,7 @@ export function saveLocal(change: (draft: LocalData) => void) {
 	return data;
 }
 function synchronize(next: LocalData) {
+	if (next.planLinks) schedule(tasksOf(next), next.planLinks);
 	const rows = next.snapshot.diary.rows as LocalRecord[];
 	const costs = next.snapshot.forma2.data.clientCosts;
 	costs.sources = costs.sources.filter(

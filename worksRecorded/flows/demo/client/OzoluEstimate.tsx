@@ -142,7 +142,7 @@ export function OzoluEstimate() {
 		<div className="mx-auto max-w-7xl space-y-5">
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<div className="flex items-center gap-3">
-					<h1 className="text-2xl font-semibold tracking-tight">Tāme</h1>
+					<h1 className="text-2xl font-semibold tracking-tight">Pārdošana</h1>
 					<span className="inline-flex items-center gap-1 rounded-full bg-emerald-600/10 px-2.5 py-1 text-xs font-medium text-emerald-800 dark:text-emerald-300">
 						<Check className="size-3.5" />
 						Apstiprināta

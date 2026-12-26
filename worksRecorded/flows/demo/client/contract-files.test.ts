@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import "fake-indexeddb/auto";
-import { contractFiles } from "./contract-files";
+import { contractFiles, revisions } from "./contract-files";
 import { money, total } from "./offer";
 
 test("the folder persists the documents, keeps duplicates separate and seeds samples only once", async () => {
@@ -23,4 +23,31 @@ test("the folder persists the documents, keeps duplicates separate and seeds sam
 	expect(remaining.some((f) => f.id === uploaded[1].id)).toBe(true);
 	for (const file of remaining) await contractFiles({ remove: file.id });
 	expect(await contractFiles()).toEqual([]);
+});
+
+test("each revision owns its signed files and restore creates a new revision", async () => {
+	const [first] = await contractFiles({ add: [new File(["one"], "a.txt")] });
+	const id = first.id;
+	await contractFiles({ id, version: 1, next: new File(["two"], "b.txt") });
+	await expect(
+		contractFiles({ id, version: 1, next: new File(["stale"], "c.txt") }),
+	).rejects.toThrow("mainījies");
+	await expect(
+		contractFiles({ id, version: 1, signed: new File(["bad"], "a.exe") }),
+	).rejects.toThrow("EDOC");
+	await contractFiles({
+		id,
+		version: 1,
+		signed: new File(["signed"], "a.edoc"),
+	});
+	await contractFiles({ id, version: 2, restore: 1 });
+	const stored = (await contractFiles()).find((d) => d.id === id);
+	if (!stored) throw Error("Missing contract");
+	const [one, two, three] = revisions(stored);
+	expect(await one.signed?.[0].blob.text()).toBe("signed");
+	expect(await two.blob.text()).toBe("two");
+	expect(await three.blob.text()).toBe("one");
+	expect(three.restoredFrom).toBe(1);
+	expect(two.signed).toBeUndefined();
+	expect(three.signed).toBeUndefined();
 });
