@@ -77,9 +77,11 @@ export function OrganizationSettingsView({
 					hideProjectAssignment={Boolean(flowUi.hideWorkerProjectAssignment)}
 				/>
 			) : null}
-			{!hideMemberReminderSettings ? (
+			{reminderLogs ? (
 				<WhatsappReminderLogsTable
-					logs={reminderLogs}
+					key={orgId}
+					orgId={orgId}
+					initialPage={reminderLogs}
 					organizationLanguage={currentLanguage}
 				/>
 			) : null}

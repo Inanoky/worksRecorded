@@ -38,7 +38,7 @@ Kad SB Stomme iesniedz korekto sākotnējo sarakstu, aizstāj identificētos 174
 
 ## 5. Sērijas numuru nolasīšana no foto
 
-- Sadaļā **Fotografēt instrumentus** var pievienot līdz desmit etiķešu fotoattēliem ar vienu sērijas numuru katrā. Fona apstrāde nolasa līdz trim foto reizē un saglabā progresu. **Pārbaudīt rezultātus** atjaunina progresu tajā pašā skatā. Kad apstrāde pabeigta, tajā pašā skatā parādās instrumentu atlase un galamērķis.
-- Nolasīto numuru var labot un meklēt vēlreiz. Pārbaudē izmanto Excel importa datus instrumentu reģistrā un darbinieka aktuālās piekļuves tiesības. Labojums attiecas uz foto nolasījumu. Viennozīmīgas sakritības ir iepriekš atlasītas, vairākas sakritības izvēlas darbinieks.
+- Sadaļā **Fotografēt instrumentus** var vienlaikus pievienot līdz desmit fotoattēliem ar vienu vai vairākiem salasāmiem sērijas numuriem katrā. Fona apstrāde nolasa līdz trim foto reizē un saglabā progresu. **Pārbaudīt rezultātus** atjaunina progresu tajā pašā skatā. Kad apstrāde pabeigta, tajā pašā skatā parādās instrumentu atlase un galamērķis.
+- Sērijas numuros atstarpes izņem pirms meklēšanas. Katru nolasīto numuru var labot un meklēt vēlreiz. Pārbaudē izmanto Excel importa datus instrumentu reģistrā un darbinieka aktuālās piekļuves tiesības. Viennozīmīgas sakritības ir iepriekš atlasītas, ja visi nolasījumi ietilpst vienā lapā. Vairākās lapās darbinieks izvēlas līdz desmit instrumentiem vienam pieprasījumam.
 - Fotografēšana sagatavo atlasi esošajam pārvietošanas pieprasījumam. Darbinieks pārskata instrumentus un galamērķi, vadītājs apstiprina pārvietojumu tīmeklī.
 - Pirms izlaišanas piemēro migrāciju `20261225120000_add_sbstomme_tool_photo_batches` un ielādē atjaunināto **Darbinieks** plūsmas JSON, lai tas atbilstu jaunajiem servera ekrāniem.

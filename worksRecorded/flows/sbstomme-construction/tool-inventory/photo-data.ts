@@ -4,7 +4,11 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/utils/db";
 import { workFormPhotoSchema } from "../work-form-photos";
-import { photoBatchLimit } from "./photo-model";
+import {
+	normalizePhotoSerials,
+	photoBatchLimit,
+	photoSerialLength,
+} from "./photo-model";
 import type { WorkerTransferScope } from "./transfer-data";
 export const photoBatchInput = z
 	.array(workFormPhotoSchema)
@@ -13,15 +17,15 @@ export const photoBatchInput = z
 const mediaLifetimeMs = 10 * 60 * 1000;
 const dispatchLeaseMs = 120_000;
 
-export const photoReadingSchema = z.object({
-	serial: z.string().max(80).nullable(),
+type PhotoStatus = "pending" | "read" | "unreadable" | "failed";
+export type PhotoReading = { serials: string[]; status: PhotoStatus };
+
+const storedReading = z.object({
+	serial: z.string().max(photoSerialLength).nullable().optional(),
+	serials: z.array(z.string().max(photoSerialLength)).optional(),
 	status: z.enum(["pending", "read", "unreadable", "failed"]),
 });
-export const photoReadingsSchema = z
-	.array(photoReadingSchema)
-	.min(1)
-	.max(photoBatchLimit);
-export type PhotoReading = z.infer<typeof photoReadingSchema>;
+const photoReadingsSchema = z.array(storedReading).min(1).max(photoBatchLimit);
 
 const batchFields = {
 	id: true,
@@ -40,9 +44,15 @@ export function getPhotoReadings(
 ): PhotoReading[] {
 	const parsed = photoReadingsSchema.safeParse(batch.results);
 	if (parsed.success && parsed.data.length === batch.photoCount)
-		return parsed.data;
+		return parsed.data.map(({ serial, serials, status }) => {
+			const codes = normalizePhotoSerials(serials ?? (serial ? [serial] : []));
+			return {
+				serials: codes,
+				status: status === "read" && !codes.length ? "unreadable" : status,
+			};
+		});
 	return Array.from({ length: batch.photoCount }, () => ({
-		serial: null,
+		serials: [],
 		status: "pending",
 	}));
 }

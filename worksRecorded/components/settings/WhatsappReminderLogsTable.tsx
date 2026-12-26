@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Select,
@@ -18,28 +19,22 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { normalizeOrganizationLanguage } from "@/lib/dashboard-i18n";
+import { getWhatsappReminderLogs } from "@/server/actions/settings-actions";
 
-type ReminderLogRow = {
-  id: string;
-  targetType: string;
-  targetName: string;
-  siteName: string | null;
-  localDate: string | null;
-  timezone: string | null;
-  scheduledHHmm: string | null;
-  source: string;
-  status: string;
-  reason: string | null;
-  recipientPhoneMasked: string | null;
-  metaMessageId: string | null;
-  metaStatus: number | null;
-  errorMessage: string | null;
-  sentAt: string | null;
-  createdAt: string;
+type ReminderLogPage = Awaited<ReturnType<typeof getWhatsappReminderLogs>>;
+type Filters = { status: string; targetType: string };
+const defaultFilters: Filters = { status: "all", targetType: "all" };
+
+type LogView = {
+  initialPage: ReminderLogPage;
+  page: ReminderLogPage;
+  filters: Filters;
+  failed: boolean;
 };
 
 type Props = {
-  logs: ReminderLogRow[];
+  orgId: string;
+  initialPage: ReminderLogPage;
   organizationLanguage?: string | null;
 };
 
@@ -47,6 +42,10 @@ const MESSAGES = {
   en: {
     title: "Reminder logs",
     empty: "No reminder attempts yet.",
+    emptyFiltered: "No reminders match these filters.",
+    loadMore: "Load more",
+    loading: "Loading reminders…",
+    loadError: "Could not load reminders. Please try again.",
     createdAt: "Created",
     recipient: "Recipient",
     site: "Project",
@@ -65,6 +64,10 @@ const MESSAGES = {
   lv: {
     title: "Atgādinājumu žurnāls",
     empty: "Atgādinājumi vēl nav mēģināti.",
+    emptyFiltered: "Nav atlasītajiem filtriem atbilstošu atgādinājumu.",
+    loadMore: "Ielādēt vēl",
+    loading: "Ielādē atgādinājumus…",
+    loadError: "Neizdevās ielādēt atgādinājumus. Mēģiniet vēlreiz.",
     createdAt: "Izveidots",
     recipient: "Saņēmējs",
     site: "Projekts",
@@ -141,28 +144,70 @@ function getLabel(
   return map[language]?.[value] ?? value;
 }
 
-export function WhatsappReminderLogsTable({ logs, organizationLanguage }: Props) {
+export function WhatsappReminderLogsTable({
+  orgId,
+  initialPage,
+  organizationLanguage,
+}: Props) {
   const language = normalizeOrganizationLanguage(organizationLanguage);
   const t = MESSAGES[language];
-  const [statusFilter, setStatusFilter] = React.useState("all");
-  const [typeFilter, setTypeFilter] = React.useState("all");
-  const filteredLogs = React.useMemo(
-    () =>
-      logs.filter((log) => {
-        const statusMatches = statusFilter === "all" || log.status === statusFilter;
-        const typeMatches = typeFilter === "all" || log.targetType === typeFilter;
-        return statusMatches && typeMatches;
-      }),
-    [logs, statusFilter, typeFilter],
-  );
+  const [loaded, setLoaded] = React.useState<LogView>();
+  const [pending, startTransition] = React.useTransition();
+  const view =
+    loaded?.initialPage === initialPage
+      ? loaded
+      : {
+          initialPage,
+          page: initialPage,
+          filters: defaultFilters,
+          failed: false,
+        };
+  const { page, filters } = view;
+  const isFiltered = filters.status !== "all" || filters.targetType !== "all";
+
+  function loadPage(
+    filters: Filters,
+    cursor: ReminderLogPage["nextCursor"] = null,
+  ) {
+    if (pending) return;
+    if (!cursor && filters.status === "all" && filters.targetType === "all") {
+      setLoaded(undefined);
+      return;
+    }
+
+    startTransition(async () => {
+      try {
+        const nextPage = await getWhatsappReminderLogs(orgId, {
+          cursor,
+          status: filters.status === "all" ? undefined : filters.status,
+          targetType:
+            filters.targetType === "all" ? undefined : filters.targetType,
+        });
+        setLoaded({
+          initialPage,
+          page: cursor
+            ? { ...nextPage, logs: [...page.logs, ...nextPage.logs] }
+            : nextPage,
+          filters,
+          failed: false,
+        });
+      } catch {
+        setLoaded({ ...view, failed: true });
+      }
+    });
+  }
 
   return (
     <Card className="mt-6">
       <CardHeader className="flex flex-row items-center justify-between gap-3">
         <CardTitle>{t.title}</CardTitle>
         <div className="flex gap-2">
-          <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="w-[170px]">
+          <Select
+            value={filters.status}
+            onValueChange={(status) => loadPage({ ...filters, status })}
+            disabled={pending}
+          >
+            <SelectTrigger aria-label={t.status} className="w-[170px]">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -174,8 +219,12 @@ export function WhatsappReminderLogsTable({ logs, organizationLanguage }: Props)
               ))}
             </SelectContent>
           </Select>
-          <Select value={typeFilter} onValueChange={setTypeFilter}>
-            <SelectTrigger className="w-[170px]">
+          <Select
+            value={filters.targetType}
+            onValueChange={(targetType) => loadPage({ ...filters, targetType })}
+            disabled={pending}
+          >
+            <SelectTrigger aria-label={t.recipient} className="w-[170px]">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -186,7 +235,7 @@ export function WhatsappReminderLogsTable({ logs, organizationLanguage }: Props)
           </Select>
         </div>
       </CardHeader>
-      <CardContent>
+      <CardContent aria-busy={pending}>
         <div className="w-full overflow-x-auto">
           <Table>
             <TableHeader>
@@ -204,10 +253,12 @@ export function WhatsappReminderLogsTable({ logs, organizationLanguage }: Props)
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredLogs.length ? (
-                filteredLogs.map((log) => (
+              {page.logs.length ? (
+                page.logs.map((log) => (
                   <TableRow key={log.id}>
-                    <TableCell className="whitespace-nowrap">{formatDateTime(log.createdAt)}</TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {formatDateTime(log.createdAt)}
+                    </TableCell>
                     <TableCell>
                       <div className="font-medium">{log.targetName}</div>
                       <div className="text-xs text-muted-foreground">
@@ -215,11 +266,17 @@ export function WhatsappReminderLogsTable({ logs, organizationLanguage }: Props)
                       </div>
                     </TableCell>
                     <TableCell>{log.siteName ?? "-"}</TableCell>
-                    <TableCell className="whitespace-nowrap">{log.localDate ?? "-"}</TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {log.localDate ?? "-"}
+                    </TableCell>
                     <TableCell>{log.scheduledHHmm ?? "-"}</TableCell>
                     <TableCell>{log.source}</TableCell>
-                    <TableCell>{getLabel(STATUS_LABELS, language, log.status)}</TableCell>
-                    <TableCell>{getLabel(REASON_LABELS, language, log.reason)}</TableCell>
+                    <TableCell>
+                      {getLabel(STATUS_LABELS, language, log.status)}
+                    </TableCell>
+                    <TableCell>
+                      {getLabel(REASON_LABELS, language, log.reason)}
+                    </TableCell>
                     <TableCell>{log.recipientPhoneMasked ?? "-"}</TableCell>
                     <TableCell>
                       {log.metaMessageId || log.metaStatus ? (
@@ -227,7 +284,7 @@ export function WhatsappReminderLogsTable({ logs, organizationLanguage }: Props)
                           {log.metaStatus ?? "-"} {log.metaMessageId ?? ""}
                         </span>
                       ) : (
-                        log.errorMessage ?? "-"
+                        (log.errorMessage ?? "-")
                       )}
                     </TableCell>
                   </TableRow>
@@ -235,13 +292,36 @@ export function WhatsappReminderLogsTable({ logs, organizationLanguage }: Props)
               ) : (
                 <TableRow>
                   <TableCell colSpan={10} className="text-center">
-                    {t.empty}
+                    {isFiltered ? t.emptyFiltered : t.empty}
                   </TableCell>
                 </TableRow>
               )}
             </TableBody>
           </Table>
         </div>
+        {page.nextCursor || pending || view.failed ? (
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+            {page.nextCursor ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={pending}
+                onClick={() => loadPage(filters, page.nextCursor)}
+              >
+                {pending ? t.loading : t.loadMore}
+              </Button>
+            ) : pending ? (
+              <output className="text-sm text-muted-foreground">
+                {t.loading}
+              </output>
+            ) : null}
+            {view.failed && !pending ? (
+              <p role="alert" className="text-sm text-destructive">
+                {t.loadError}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   );

@@ -66,14 +66,23 @@ it("persists one bounded chunk at a time and resumes without reading completed p
 	recognize.mockImplementation(async (photos) =>
 		photos.map(({ photo }) => ({
 			photo,
-			serial: photo === 10 ? null : String(photo),
+			serials:
+				photo === 10
+					? ["  \t"]
+					: photo === 1
+						? [" 00 01 ", "H\u00A0L-\u200B22 ", "hl-22"]
+						: [String(photo)],
 		})),
 	);
 
 	expect(await readToolPhotoBatchStep("test")).toBe(true);
 	expect((batch.results as Prisma.JsonArray).slice(3)).toEqual(
-		Array(7).fill({ status: "pending", serial: null }),
+		Array(7).fill({ status: "pending", serials: [] }),
 	);
+	expect((batch.results as Prisma.JsonArray)[0]).toEqual({
+		status: "read",
+		serials: ["0001", "HL-22"],
+	});
 	expect(batch.media).toBe(media);
 	expect(await readToolPhotoBatchStep("test")).toBe(true);
 	expect(await readToolPhotoBatchStep("test")).toBe(true);
@@ -86,10 +95,10 @@ it("persists one bounded chunk at a time and resumes without reading completed p
 	expect(batch.media).toBeNull();
 	expect((batch.results as Prisma.JsonArray)[3]).toEqual({
 		status: "failed",
-		serial: null,
+		serials: [],
 	});
 	expect((batch.results as Prisma.JsonArray)[9]).toEqual({
 		status: "unreadable",
-		serial: null,
+		serials: [],
 	});
 });

@@ -471,7 +471,7 @@ export async function getWhatsappReminderLogs(
   filters?: {
     status?: string | null;
     targetType?: string | null;
-    take?: number | null;
+    cursor?: { id: string; createdAt: string } | null;
   },
 ) {
   const user = await requireUser();
@@ -484,16 +484,34 @@ export async function getWhatsappReminderLogs(
     throw new Error("Unauthorized");
   }
 
-  const take = Math.min(Math.max(filters?.take ?? 50, 1), 100);
-  const logs = await prisma.whatsappReminderLog.findMany({
+  const pageSize = 20;
+  const cursor = filters?.cursor;
+  const cursorDate = cursor
+    ? new Date(z.string().datetime().parse(cursor.createdAt))
+    : null;
+  const records = await prisma.whatsappReminderLog.findMany({
     where: {
       organizationId: orgId,
       ...(filters?.status ? { status: filters.status } : {}),
       ...(filters?.targetType ? { targetType: filters.targetType } : {}),
+      ...(cursor && cursorDate
+        ? {
+            OR: [
+              { createdAt: { lt: cursorDate } },
+              { createdAt: cursorDate, id: { lt: cursor.id } },
+            ],
+          }
+        : {}),
     },
-    orderBy: { createdAt: "desc" },
-    take,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: pageSize + 1,
   });
+  const logs = records.slice(0, pageSize);
+  const last = logs.at(-1);
+  const nextCursor =
+    records.length > pageSize && last
+      ? { id: last.id, createdAt: last.createdAt.toISOString() }
+      : null;
 
   const userIds = logs
     .filter((log) => log.targetType === "user")
@@ -505,24 +523,26 @@ export async function getWhatsappReminderLogs(
     .map((log) => log.siteId)
     .filter((siteId): siteId is string => Boolean(siteId));
 
-  const users = userIds.length
-    ? await prisma.user.findMany({
-        where: { id: { in: userIds } },
-        select: { id: true, firstName: true, lastName: true, email: true },
-      })
-    : [];
-  const workers = workerIds.length
-    ? await prisma.workers.findMany({
-        where: { id: { in: workerIds } },
-        select: { id: true, name: true, surname: true },
-      })
-    : [];
-  const sites = siteIds.length
-    ? await prisma.site.findMany({
-        where: { id: { in: siteIds }, organizationId: orgId },
-        select: { id: true, name: true },
-      })
-    : [];
+  const [users, workers, sites] = await Promise.all([
+    userIds.length
+      ? prisma.user.findMany({
+          where: { id: { in: userIds } },
+          select: { id: true, firstName: true, lastName: true, email: true },
+        })
+      : [],
+    workerIds.length
+      ? prisma.workers.findMany({
+          where: { id: { in: workerIds } },
+          select: { id: true, name: true, surname: true },
+        })
+      : [],
+    siteIds.length
+      ? prisma.site.findMany({
+          where: { id: { in: siteIds }, organizationId: orgId },
+          select: { id: true, name: true },
+        })
+      : [],
+  ]);
 
   const userNameById = new Map(
     users.map((target) => [
@@ -539,7 +559,7 @@ export async function getWhatsappReminderLogs(
   );
   const siteNameById = new Map(sites.map((site) => [site.id, site.name]));
 
-  return logs.map((log) => ({
+  const rows = logs.map((log) => ({
     id: log.id,
     targetType: log.targetType,
     targetId: log.targetId,
@@ -561,4 +581,6 @@ export async function getWhatsappReminderLogs(
     sentAt: log.sentAt?.toISOString() ?? null,
     createdAt: log.createdAt.toISOString(),
   }));
+
+  return { logs: rows, nextCursor };
 }

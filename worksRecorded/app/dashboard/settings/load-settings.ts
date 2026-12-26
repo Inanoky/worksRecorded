@@ -45,9 +45,7 @@ export async function loadOrganizationSettings() {
 	] = await Promise.all([
 		getUserData(orgId),
 		isTgemOrganization ? null : getOrganizationWorkers(orgId, !flowUi.hideWorkerProjectAssignment),
-		hideMemberReminderSettings
-			? []
-			: getWhatsappReminderLogs(orgId, { take: 50 }),
+		hideMemberReminderSettings ? null : getWhatsappReminderLogs(orgId),
 		hideOrganizationMaterialSettings
 			? []
 			: getOrganizationMaterialConfigurationTemplates(orgId),

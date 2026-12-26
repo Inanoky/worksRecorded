@@ -3,19 +3,21 @@ import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { organizationWorkerWhere } from "@/lib/flows/worker-organization-scope";
 import {
-	type SbStommeWorkerProject,
 	listSbStommeWorkerProjects,
 	readApprovedProjectActor,
+	type SbStommeWorkerProject,
 } from "../access";
 import { readSbStommeOwnerAccess } from "../owner-access";
 import { bulkEditInventory, type InventoryActor, InventoryError } from "./data";
 import { locationLabel, serialKey } from "./model";
+import { normalizePhotoSerial } from "./photo-model";
 import {
 	type TransferDecision,
 	type TransferDestination,
 	type TransferItem,
 	transferDestinations,
 	transferItemSchema,
+	transferToolLimit,
 } from "./transfer-model";
 
 type Db = Prisma.TransactionClient;
@@ -120,7 +122,10 @@ export async function matchTransferSerials(
 	scope: WorkerTransferScope,
 	serials: (string | null)[],
 ) {
-	const keys = serials.map(serialKey);
+	const keys = serials.map((serial) =>
+		serialKey(normalizePhotoSerial(serial ?? "")),
+	);
+	const wanted = new Set(keys);
 	if (!keys.some(Boolean)) return keys.map(() => []);
 	const results = await db.sbStommeTool.findMany({
 		where: { ...visibleTools(scope), serialNumber: { not: null } },
@@ -129,8 +134,8 @@ export async function matchTransferSerials(
 	});
 	const matches = new Map<string, typeof results>();
 	for (const result of results) {
-		const key = serialKey(result.serialNumber);
-		if (!key || !keys.includes(key)) continue;
+		const key = serialKey(normalizePhotoSerial(result.serialNumber ?? ""));
+		if (!key || !wanted.has(key)) continue;
 		const existing = matches.get(key) ?? [];
 		existing.push(result);
 		matches.set(key, existing);
@@ -143,8 +148,8 @@ const selectionSchema = z
 		z.object({ id: z.string().uuid(), revision: z.number().int().positive() }),
 	)
 	.min(1)
-	.max(10);
-const itemsSchema = z.array(transferItemSchema).min(1).max(10);
+	.max(transferToolLimit);
+const itemsSchema = z.array(transferItemSchema).min(1).max(transferToolLimit);
 
 function staleRequest() {
 	return new InventoryError(
@@ -282,7 +287,10 @@ export async function previewTransferRequest(
 			selection.map(({ id }) => id),
 		),
 		db.workers.findFirst({
-			where: { id: scope.workerId, ...organizationWorkerWhere(scope.organizationId) },
+			where: {
+				id: scope.workerId,
+				...organizationWorkerWhere(scope.organizationId),
+			},
 			select: { name: true, surname: true },
 		}),
 	]);

@@ -32,7 +32,7 @@ jest.mock("@/server/actions/shared-actions", () => ({
 jest.mock("@/server/actions/settings-actions", () => ({
 	getUserData: async () => [],
 	getOrganizationWorkers: jest.fn(async () => ({ workers: [], projects: [] })),
-	getWhatsappReminderLogs: jest.fn(async () => []),
+	getWhatsappReminderLogs: jest.fn(async () => ({ logs: [], nextCursor: null })),
 }));
 jest.mock("@/server/actions/material-configuration-template-actions", () => ({
 	getOrganizationMaterialConfigurationTemplates: jest.fn(async () => []),
@@ -165,6 +165,7 @@ it("preserves other organizations even when they use the same flow", async () =>
 	for (const title of ["BIS", "Workers", "Reminder logs"]) {
 		expect(screen.getByText(title)).toBeInTheDocument();
 	}
+	expect(getWhatsappReminderLogs).toHaveBeenCalledWith("another-organization");
 	expect(jest.mocked(MembersTable).mock.calls[0][0]).toEqual(
 		expect.objectContaining({
 			titleVariant: "default",

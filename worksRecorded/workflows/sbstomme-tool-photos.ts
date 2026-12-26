@@ -4,7 +4,10 @@ import {
 	getPhotoReadings,
 	photoBatchInput,
 } from "@/flows/sbstomme-construction/tool-inventory/photo-data";
-import { photoChunkSize } from "@/flows/sbstomme-construction/tool-inventory/photo-model";
+import {
+	normalizePhotoSerials,
+	photoChunkSize,
+} from "@/flows/sbstomme-construction/tool-inventory/photo-model";
 import {
 	prepareToolPhoto,
 	recognizeToolSerials,
@@ -37,8 +40,7 @@ export async function readToolPhotoBatchStep(batchId: string) {
 			? parsed.data
 			: null;
 	const chunk = media ? pending.slice(0, photoChunkSize) : pending;
-	for (const index of chunk)
-		results[index] = { serial: null, status: "failed" };
+	for (const index of chunk) results[index] = { serials: [], status: "failed" };
 	if (media) {
 		const downloaded = await Promise.allSettled(
 			chunk.map((index) =>
@@ -57,13 +59,15 @@ export async function readToolPhotoBatchStep(batchId: string) {
 			try {
 				const labels = await recognizeToolSerials(images);
 				for (const image of images) {
-					const readings = labels.filter(({ photo }) => photo === image.photo);
-					const serial =
-						readings.length === 1 ? readings[0].serial?.trim() : null;
-					results[image.photo - 1] =
-						serial && serial.length <= 80
-							? { serial, status: "read" }
-							: { serial: null, status: "unreadable" };
+					const serials = normalizePhotoSerials(
+						labels.flatMap((label) =>
+							label.photo === image.photo ? label.serials : [],
+						),
+					);
+					results[image.photo - 1] = {
+						serials,
+						status: serials.length ? "read" : "unreadable",
+					};
 				}
 			} catch {
 				console.warn("SB Stomme serial recognition did not complete");

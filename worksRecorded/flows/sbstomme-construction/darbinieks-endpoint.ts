@@ -1,8 +1,8 @@
 import "server-only";
 import { prisma } from "@/lib/utils/db";
 import {
-	type SbStommeWorkerProject,
 	listSbStommeWorkerProjects,
+	type SbStommeWorkerProject,
 } from "./access";
 import { legacyItems, localItem } from "./darbinieks-navigation";
 import { darbinieksReport, darbinieksReports } from "./darbinieks-reports";
@@ -180,7 +180,6 @@ async function menu(root: Session, config: Config, scope: MenuScope) {
 			},
 		),
 		localItem("list", { title: workerText(language, "myReports") }, reports),
-		localItem("tools", { title: "Instrumenti" }, toolTransferMenu()),
 	];
 	if (getDeviationFormConfig()) {
 		choices.push(
@@ -220,6 +219,9 @@ async function menu(root: Session, config: Config, scope: MenuScope) {
 			),
 		);
 	}
+	choices.push(
+		localItem("tools", { title: "Instrumenti" }, toolTransferMenu()),
+	);
 	return {
 		screen: "DARBINIEKS",
 		data: {
@@ -278,7 +280,8 @@ export async function exchangeDarbinieks(
 	const choice = data.choice;
 	if (
 		screen &&
-		(Object.hasOwn(transferFlowRoutes, screen) || screen.startsWith("TOOL_PHOTO_"))
+		(Object.hasOwn(transferFlowRoutes, screen) ||
+			screen.startsWith("TOOL_PHOTO_"))
 	) {
 		return (
 			(await exchangeToolTransfer(

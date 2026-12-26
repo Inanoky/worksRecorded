@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export const transferToolLimit = 10;
+
 export const transferDestinations = ["project", "warehouse", "repair"] as const;
 export type TransferDestination = (typeof transferDestinations)[number];
 

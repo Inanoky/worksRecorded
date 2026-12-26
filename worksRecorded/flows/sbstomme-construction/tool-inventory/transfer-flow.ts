@@ -1,4 +1,8 @@
-import { photoBatchLimit } from "./photo-model";
+import {
+	photoBatchLimit,
+	photoReviewSlots,
+	photoSerialLength,
+} from "./photo-model";
 
 const textField = (__example__: string) => ({ type: "string", __example__ });
 const boolField = (__example__: boolean) => ({ type: "boolean", __example__ });
@@ -48,27 +52,33 @@ export const transferFlowRoutes = {
 	TOOL_SUBMITTED: [],
 };
 
-const photoSlots = Array.from({ length: photoBatchLimit }, (_, i) => i + 1);
 const showPhotos = Object.fromEntries(
-	photoSlots.map((i) => [`show_${i}`, boolField(i === 1)]),
+	photoReviewSlots.map((i) => [`show_${i}`, boolField(i === 1)]),
 );
 const batchIdExample = "d7d2c026-15cc-46de-aebf-0d7b99bca56a";
 
 const photoForm = {
 	destination: `\${form.destination}`,
 	...Object.fromEntries(
-		photoSlots.map((i) => [`tool_${i}`, `\${form.tool_${i}}`]),
+		photoReviewSlots.map((i) => [`tool_${i}`, `\${form.tool_${i}}`]),
 	),
 };
 
-function editLink(text: string, choice: string, visible: string) {
+const photoReviewPayload = {
+	batch_id: `\${data.batch_id}`,
+	review_page: `\${data.review_page}`,
+	selections: `\${data.selections}`,
+	...photoForm,
+};
+
+function photoLink(text: string, choice: string, visible: string) {
 	return {
 		type: "EmbeddedLink",
 		text,
 		visible,
 		"on-click-action": {
 			name: "data_exchange",
-			payload: { choice, batch_id: `\${data.batch_id}`, ...photoForm },
+			payload: { choice, ...photoReviewPayload },
 		},
 	};
 }
@@ -80,7 +90,7 @@ const photoScreens = [
 		data: {
 			capture_id: textField(batchIdExample),
 			message: textField(
-				"Pietuviniet etiķeti, lai sērijas numurs būtu salasāms.",
+				"Fotografējiet etiķetes tuvumā, lai sērijas numuri būtu salasāmi.",
 			),
 		},
 		layout: {
@@ -95,7 +105,8 @@ const photoScreens = [
 							type: "PhotoPicker",
 							name: "photos",
 							label: "Instrumentu etiķetes",
-							description: "Viens salasāms sērijas numurs katrā foto.",
+							description:
+								"Vienā foto drīkst būt vairākas etiķetes ar salasāmiem sērijas numuriem.",
 							"photo-source": "camera_gallery",
 							"min-uploaded-photos": 1,
 							"max-uploaded-photos": photoBatchLimit,
@@ -103,7 +114,7 @@ const photoScreens = [
 						},
 						{
 							type: "TextCaption",
-							text: "Varat pievienot līdz 10 foto. Vairāku foto apstrāde var aizņemt ilgāku laiku.",
+							text: `Varat pievienot līdz ${photoBatchLimit} foto. Vairāku foto apstrāde var aizņemt ilgāku laiku.`,
 						},
 						footer("Nolasīt sērijas numurus", {
 							choice: "scan-photo-transfer",
@@ -124,6 +135,19 @@ const photoScreens = [
 			can_select: boolField(true),
 			can_correct: boolField(true),
 			correcting: boolField(false),
+			edit_choice: textField("edit-photo-serial"),
+			edit_label: textField("Labot sērijas numuru"),
+			review_page: { type: "number", __example__: 0 },
+			selections: {
+				type: "array",
+				items: {
+					type: "object",
+					properties: { id: { type: "string" }, tool: { type: "string" } },
+				},
+				__example__: [{ id: "1", tool: tool.id }],
+			},
+			has_more_results: boolField(false),
+			more_results_label: textField("Nākamie rezultāti"),
 			footer_enabled: boolField(true),
 			footer_label: textField("Pārskatīt pārvietošanu"),
 			footer_choice: textField("review-photo-transfer"),
@@ -131,9 +155,18 @@ const photoScreens = [
 			photos: options({ id: "1", title: "Foto 1", description: "1234" }),
 			...showPhotos,
 			...Object.fromEntries(
-				photoSlots.map((i) => [
+				photoReviewSlots.map((i) => [
 					`options_${i}`,
-					options({ id: "skip", title: "Izlaist foto", description: "" }, tool),
+					options(
+						{ id: "skip", title: "Izlaist instrumentu", description: "" },
+						tool,
+					),
+				]),
+			),
+			...Object.fromEntries(
+				photoReviewSlots.map((i) => [
+					`label_${i}`,
+					textField(`Foto ${i} · 1234`),
 				]),
 			),
 			init_values: {
@@ -146,7 +179,10 @@ const photoScreens = [
 					].map((key) => [key, { type: "string" }]),
 				),
 				__example__: Object.fromEntries(
-					photoSlots.map((i) => [`tool_${i}`, i === 1 ? tool.id : "skip"]),
+					photoReviewSlots.map((i) => [
+						`tool_${i}`,
+						i === 1 ? tool.id : "skip",
+					]),
 				),
 			},
 		},
@@ -159,15 +195,15 @@ const photoScreens = [
 					"init-values": `\${data.init_values}`,
 					children: [
 						{ type: "TextBody", text: `\${data.message}` },
-						editLink(
-							"Labot sērijas numuru",
-							"edit-photo-serial",
+						photoLink(
+							`\${data.edit_label}`,
+							`\${data.edit_choice}`,
 							`\${data.can_correct}`,
 						),
 						{
 							type: "Dropdown",
 							name: "correction_photo",
-							label: "Foto",
+							label: "Labojamais nolasījums",
 							"data-source": `\${data.photos}`,
 							visible: `\${data.correcting}`,
 						},
@@ -176,18 +212,13 @@ const photoScreens = [
 							name: "correction_serial",
 							label: "Sērijas numurs",
 							"input-type": "text",
-							"max-chars": 80,
+							"max-chars": photoSerialLength,
 							visible: `\${data.correcting}`,
 						},
-						editLink(
-							"Atcelt labošanu",
-							"cancel-photo-edit",
-							`\${data.correcting}`,
-						),
-						...photoSlots.map((i) => ({
+						...photoReviewSlots.map((i) => ({
 							type: "Dropdown",
 							name: `tool_${i}`,
-							label: `Foto ${i} instruments`,
+							label: `\${data.label_${i}}`,
 							"data-source": `\${data.options_${i}}`,
 							visible: `\${data.show_${i}}`,
 						})),
@@ -198,14 +229,18 @@ const photoScreens = [
 							"data-source": `\${data.destinations}`,
 							visible: `\${data.can_select}`,
 						},
+						photoLink(
+							`\${data.more_results_label}`,
+							"next-photo-results",
+							`\${data.has_more_results}`,
+						),
 						footer(
 							`\${data.footer_label}`,
 							{
 								choice: `\${data.footer_choice}`,
-								batch_id: `\${data.batch_id}`,
 								correction_photo: `\${form.correction_photo}`,
 								correction_serial: `\${form.correction_serial}`,
-								...photoForm,
+								...photoReviewPayload,
 							},
 							`\${data.footer_enabled}`,
 						),
