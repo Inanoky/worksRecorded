@@ -294,6 +294,115 @@ it.each([
 	},
 );
 
+it("approves a warehouse request from mixed locations and skips a tool that already arrived", async () => {
+	const requestId = "c9ec7a5a-9ea1-4913-97ac-88c8d92c5ef3";
+	const otherSite = {
+		id: "another-site",
+		name: "Objekts B",
+		language: "lv",
+	} as const;
+	const reviewing = { id: site.id, name: site.name, language: "lv" } as const;
+	jest
+		.mocked(listSbStommeWorkerProjects)
+		.mockResolvedValue([reviewing, otherSite]);
+	mockTx.site.findMany.mockResolvedValue([reviewing, otherSite]);
+	const fromProject = {
+		id: bulkIds[0],
+		revision: 1,
+		name: "Urbis",
+		serialNumber: "123",
+		model: "TE-6",
+		manufacturer: "Hilti",
+		locationKind: "project",
+		locationSiteId: otherSite.id,
+		locationName: otherSite.name,
+		writtenOffAt: null,
+	};
+	const fromRepair = {
+		...fromProject,
+		id: bulkIds[1],
+		serialNumber: "456",
+		locationKind: "repair",
+		locationSiteId: null,
+		locationName: null,
+	};
+	const arrived = {
+		...fromProject,
+		id: "e7726da4-2a8b-4977-bb00-376729e7e580",
+		serialNumber: "789",
+	};
+	const items = [fromProject, fromRepair, arrived].map((tool) => ({
+		id: tool.id,
+		revision: tool.revision,
+		name: tool.name,
+		serialNumber: tool.serialNumber,
+		fromLocation: tool.locationName ?? "Remonts",
+		snapshot: {
+			model: tool.model,
+			manufacturer: tool.manufacturer,
+			locationKind: tool.locationKind,
+			locationSiteId: tool.locationSiteId,
+		},
+	}));
+	mockTx.sbStommeToolTransferRequest.findFirst.mockResolvedValue({
+		id: requestId,
+		status: "pending",
+		workerId: "worker",
+		destinationKind: "warehouse",
+		createdAt: new Date("2026-12-25T10:00:00Z"),
+		items,
+	});
+	mockTx.sbStommeTool.findMany
+		.mockResolvedValueOnce([
+			fromProject,
+			fromRepair,
+			{
+				...arrived,
+				revision: 2,
+				locationKind: "warehouse",
+				locationSiteId: null,
+				locationName: null,
+			},
+		])
+		.mockResolvedValueOnce([fromProject, fromRepair]);
+	mockTx.sbStommeToolTransferRequest.updateMany.mockResolvedValue({ count: 1 });
+	mockTx.sbStommeTool.updateMany.mockResolvedValue({ count: 2 });
+
+	const response = await sendBulk({
+		action: "decide-transfer",
+		requestId,
+		decision: "approved",
+	});
+	expect(response.status).toBe(200);
+	expect(await response.json()).toEqual({ status: "approved" });
+	expect(mockTx.sbStommeTool.updateMany).toHaveBeenCalledWith(
+		expect.objectContaining({
+			where: expect.objectContaining({
+				OR: [
+					{ id: fromProject.id, revision: 1 },
+					{ id: fromRepair.id, revision: 1 },
+				],
+			}),
+		}),
+	);
+	expect(mockTx.sbStommeToolMovement.createMany).toHaveBeenCalledWith({
+		data: [
+			expect.objectContaining({
+				toolId: fromProject.id,
+				fromLocation: "Objekts B",
+				toLocation: "Noliktava",
+				transferRequestId: requestId,
+			}),
+			expect.objectContaining({
+				toolId: fromRepair.id,
+				fromLocation: "Remonts",
+				toLocation: "Noliktava",
+				transferRequestId: requestId,
+			}),
+		],
+	});
+});
+
 it.each([
 	"worker",
 	"unapproved",

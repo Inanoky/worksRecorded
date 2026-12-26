@@ -1,4 +1,5 @@
 import "server-only";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/utils/db";
 import { pageItem } from "../darbinieks-navigation";
@@ -17,6 +18,7 @@ import { transferItemSchema, transferStatusLabels } from "./transfer-model";
 import {
 	clip,
 	renderTransferPreview,
+	transferCountMessage,
 	transferDestinationOptions,
 } from "./transfer-selection";
 
@@ -28,6 +30,13 @@ const selectionSchema = z.object({
 		.max(10),
 	destination: z.string().min(1).max(200),
 });
+
+function isTransferWriteConflict(error: unknown) {
+	return (
+		error instanceof Prisma.PrismaClientKnownRequestError &&
+		error.code === "P2034"
+	);
+}
 
 export function toolTransferMenu() {
 	return {
@@ -134,24 +143,53 @@ export async function exchangeToolTransfer(
 	if (screen === "TOOL_REVIEW" && data?.choice === "submit") {
 		const id = z.string().uuid().safeParse(data.draft_id);
 		if (!id.success) return null;
+		const submit = () =>
+			prisma.$transaction((db) => submitTransferRequest(db, scope, id.data), {
+				isolationLevel: "Serializable",
+			});
 		try {
-			const status = await prisma.$transaction((db) =>
-				submitTransferRequest(db, scope, id.data),
+			const { status, counts, destinationName } = await submit().catch(
+				(error: unknown) => {
+					if (isTransferWriteConflict(error)) return submit();
+					throw error;
+				},
 			);
+			const message = transferCountMessage(counts);
+			if (status === "draft")
+				return {
+					screen: "TOOL_REVIEW",
+					data: {
+						draft_id: id.data,
+						destination: clip(`Galamērķis: ${destinationName}`, 80),
+						items: "Pārvietošanai nav atlasāmu instrumentu.",
+						message,
+						can_submit: false,
+					},
+				};
 			return {
 				screen: "TOOL_SUBMITTED",
-				data: { message: transferStatusLabels[status] },
+				data: {
+					message: `${
+						counts.requested === counts.selected
+							? `Instrumenti pieprasījumā: ${counts.requested}.`
+							: message
+					}\n${transferStatusLabels[status]}.`,
+				},
 			};
 		} catch (error) {
-			if (!(error instanceof InventoryError)) throw error;
+			const retry = isTransferWriteConflict(error);
+			if (!retry && !(error instanceof InventoryError)) throw error;
 			return {
 				screen: "TOOL_REVIEW",
 				data: {
 					draft_id: id.data,
 					destination: "Pārbaudiet atlasi",
-					items: "Atgriezieties pie instrumentu atlases.",
-					message: error.message,
-					can_submit: false,
+					items: retry ? "" : "Atgriezieties pie instrumentu atlases.",
+					message:
+						error instanceof InventoryError
+							? error.message
+							: "Pieprasījumu saraksts ir mainījies. Mēģiniet iesniegt vēlreiz.",
+					can_submit: retry,
 				},
 			};
 		}

@@ -32,7 +32,8 @@ Kad SB Stomme iesniedz korekto sākotnējo sarakstu, aizstāj identificētos 174
 ## 4. WhatsApp pārvietošanas pieprasījumi
 
 - **Instrumenti** esošajā **Darbinieks** plūsmā ļauj darbiniekam meklēt un atlasīt līdz desmit instrumentiem, norādīt galamērķi, pārskatīt atlasi un iesniegt pieprasījumu. Sadaļā **Mani pieprasījumi** redzams izskatīšanas rezultāts.
-- Darbinieks var meklēt instrumentus organizācijas objektos, noliktavā un remontā. Pārvietojot uz objektu, pieprasījumu izskata galamērķa objekta vadītājs. Pārvietojot no objekta uz noliktavu vai remontu, pieprasījumu izskata izcelsmes objekta vadītājs. Pārvietojot starp noliktavu un remontu, darbinieks izvēlas organizācijas objektu, kura vadītājs izskatīs pieprasījumu.
+- Vienā pieprasījumā var iekļaut instrumentus no vairākiem objektiem, noliktavas vai remonta. Pārvietojot uz objektu, pieprasījumu izskata galamērķa objekta vadītājs. Pārvietojot uz noliktavu vai remontu, pieprasījumu izskata darbinieka izvēlētā organizācijas objekta vadītājs.
+- Pārskatā norāda iekļauto instrumentu skaitu no visas atlases. Instrumentus, kas jau ir galamērķī vai gaida cita pieprasījuma apstiprinājumu, izlaiž un saskaita atsevišķi.
 - Apstiprinot pieprasījumu, pārvietojums un apstiprinājums tiek saglabāti vienā transakcijā. Pēc atbildīgās personas maiņas apstiprinājums saglabā jaunāko piesaisti. Atrašanās vietas vai identifikācijas maiņa prasa jaunu pārskatīšanu. Vecākiem pieprasījumiem pārbauda pieejamos pārvietojumu un atbildības ierakstus. Pārvietošanas vēsturē parādās pieprasījuma iesniedzējs un vadītājs.
 - Pārvietošanai nepieciešama migrācija `20261225110000_add_sbstomme_tool_transfer_requests` pēc instrumentu uzskaites un atbildības migrācijām. WhatsApp pieprasījumu var iesniegt organizācijas darbinieks, un tīmeklī to izskata atbildīgā objekta vadītājs.
 

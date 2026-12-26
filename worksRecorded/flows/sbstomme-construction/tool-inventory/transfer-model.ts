@@ -5,6 +5,13 @@ export const transferToolLimit = 10;
 export const transferDestinations = ["project", "warehouse", "repair"] as const;
 export type TransferDestination = (typeof transferDestinations)[number];
 
+export type TransferCounts = {
+	selected: number;
+	requested: number;
+	alreadyThere: number;
+	pending: number;
+};
+
 export const transferItemSchema = z.object({
 	id: z.string().uuid(),
 	revision: z.number().int().positive(),

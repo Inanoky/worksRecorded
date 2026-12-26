@@ -8,10 +8,22 @@ import {
 	type TransferTarget,
 	type WorkerTransferScope,
 } from "./transfer-data";
-import { transferDestinations } from "./transfer-model";
+import { type TransferCounts, transferDestinations } from "./transfer-model";
 
 export function clip(value: string, length: number) {
 	return value.length <= length ? value : `${value.slice(0, length - 1)}…`;
+}
+
+export function transferCountMessage(counts: TransferCounts) {
+	return [
+		`Instrumenti pieprasījumā: ${counts.requested} no ${counts.selected}.`,
+		counts.alreadyThere ? `Jau galamērķī: ${counts.alreadyThere}.` : "",
+		counts.pending
+			? `Jau gaida apstiprinājumu citā pieprasījumā: ${counts.pending}.`
+			: "",
+	]
+		.filter(Boolean)
+		.join("\n");
 }
 
 export function transferDestinationOptions(scope: WorkerTransferScope) {
@@ -63,21 +75,25 @@ export async function renderTransferPreview(
 			"Izvēlieties galamērķi no saviem apstiprinātajiem objektiem.",
 		);
 	const draft = await previewTransferRequest(prisma, scope, tools, target);
+	const message = transferCountMessage(draft.counts);
 	return {
 		screen: "TOOL_REVIEW",
 		data: {
-			draft_id: draft.id,
+			draft_id: draft.id ?? "",
 			destination: clip(`Galamērķis: ${draft.destinationName}`, 80),
-			items: draft.items
-				.map(({ name, serialNumber, fromLocation }) =>
-					clip(
-						[name, serialNumber, fromLocation].filter(Boolean).join(" · "),
-						150,
-					),
-				)
-				.join("\n"),
-			message: `Pieprasījumu izskatīs objekta “${target.project.name}” vadītājs.`,
-			can_submit: true,
+			items:
+				draft.items
+					.map(({ name, serialNumber, fromLocation }) =>
+						clip(
+							[name, serialNumber, fromLocation].filter(Boolean).join(" · "),
+							150,
+						),
+					)
+					.join("\n") || "Pārvietošanai nav atlasāmu instrumentu.",
+			message: draft.id
+				? `${message}\nPieprasījumu izskatīs objekta “${target.project.name}” vadītājs.`
+				: message,
+			can_submit: Boolean(draft.id),
 		},
 	};
 }
