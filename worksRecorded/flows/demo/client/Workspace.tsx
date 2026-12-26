@@ -10,11 +10,11 @@ import {
 	Images,
 	Layers,
 	LayoutDashboard,
-	Package,
 	ReceiptText,
 	Settings2,
 	ShieldCheck,
 	Users,
+	Wallet,
 } from "lucide-react";
 import {
 	useCallback,
@@ -48,6 +48,7 @@ import {
 } from "../constants";
 import { type DemoBisStatus, demoBisAvailable } from "./bis";
 import { useView, type ViewName } from "./navigation";
+import { OzoluAccounting } from "./OzoluAccounting";
 import { OzoluContracts } from "./OzoluContracts";
 import { ozoluDiaryLayout } from "./OzoluDiaryToolbar";
 import { OzoluEstimate } from "./OzoluEstimate";
@@ -67,6 +68,7 @@ import {
 	getTimeRows,
 	getWorkPositionCodes,
 	restoreData,
+	saveAccounting,
 	subscribe,
 } from "./store";
 
@@ -83,7 +85,7 @@ const tabs = [
 	{ view: "spending", label: "Finanšu analītika", Icon: ChartSpline },
 	{ view: "hours", label: "Darba laika uzskaites lapas", Icon: Clock3 },
 	{ view: "invoices", label: "Rēķini", Icon: ReceiptText },
-	{ view: "warehouse", label: "Grāmatvedība", Icon: Package },
+	{ view: "warehouse", label: "Grāmatvedība", Icon: Wallet },
 	{ view: "warranty", label: "Garantija", Icon: ShieldCheck },
 	{ view: "settings", label: "Projekta iestatījumi", Icon: Settings2 },
 ] as const;
@@ -272,7 +274,16 @@ export default function OzoluWorkspace() {
 											<OzoluProjectSettings onChange={refreshBisStatus} />
 										) : null}
 										{view === "warehouse" ? (
-											<OzoluWarehouse data={data} connection={bisConnection} />
+											<OzoluAccounting
+												data={data}
+												active={active === view}
+												save={saveAccounting}
+											>
+												<OzoluWarehouse
+													data={data}
+													connection={bisConnection}
+												/>
+											</OzoluAccounting>
 										) : null}
 									</WorkspaceView>
 								</section>

@@ -76,9 +76,9 @@ export function OzoluWarehouse({
 	);
 	const copy = getWarehousePageMessages(organizationLanguage);
 	return (
-		<div className="space-y-6 p-4 md:p-6">
+		<div className="space-y-6">
 			<div>
-				<h1 className="text-2xl font-semibold tracking-tight">Grāmatvedība</h1>
+				<h2 className="sr-only">Materiāli</h2>
 				<p className="text-sm text-muted-foreground">{copy.description}</p>
 			</div>
 			<WarehouseInvoiceImport

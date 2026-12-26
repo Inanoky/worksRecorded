@@ -14,6 +14,12 @@ import {
 	DEMO_PROJECT_NAME,
 	DEMO_SITE_ID,
 } from "../constants";
+import {
+	type AccountingCommand,
+	applyAccounting,
+	checkPaidInvoices,
+	type Ledger,
+} from "./accounting";
 import { type ApprovalState, initialApprovals } from "./approvals";
 import { readDemoBisLink } from "./bis-links";
 import fixture from "./fixture.json";
@@ -34,6 +40,7 @@ export type LocalData = {
 	materialRules?: Forma2MaterialRule[];
 	warehouseInvoiceImported?: boolean;
 	approvals: ApprovalState;
+	accounting?: Ledger;
 	planLinks?: Record<string, string[]>;
 };
 const storageKey = "worksrecorded:ozolu:client:v4";
@@ -192,7 +199,11 @@ export function saveLocal(change: (draft: LocalData) => void) {
 	change(next);
 	next.snapshot.version = `local:${crypto.randomUUID()}`;
 	synchronize(next);
+	checkPaidInvoices(data, next);
 	return persist(next);
+}
+export function saveAccounting(command: AccountingCommand) {
+	persist({ ...data, accounting: applyAccounting(data, command) });
 }
 export function saveApprovals(change: (state: ApprovalState) => void) {
 	const approvals = structuredClone(data.approvals);

@@ -28,7 +28,41 @@ export function currentView(): ViewName {
 }
 export function navigate(view: ViewName, invoice?: string) {
 	const suffix = invoice ? `?invoice=${encodeURIComponent(invoice)}` : "";
-	window.history.pushState(null, "", `/demo#${view}${suffix}`);
+	writeRoute(view, suffix);
+}
+export type AccountingTab = "summary" | "income" | "expenses" | "materials";
+export function openAccounting(tab: AccountingTab, entry?: string) {
+	const params = new URLSearchParams({ tab });
+	if (entry) params.set("entry", entry);
+	const closing =
+		!entry &&
+		currentView() === "warehouse" &&
+		new URLSearchParams(window.location.hash.split("?")[1]).has("entry");
+	writeRoute("warehouse", `?${params.toString()}`, closing);
+}
+export function useAccountingRoute(): {
+	tab: AccountingTab;
+	entry: string | null;
+} {
+	const raw = useSyncExternalStore(
+		subscribeNavigation,
+		() => window.location.hash.split("?")[1] ?? "",
+		() => "",
+	);
+	const params = new URLSearchParams(raw);
+	const tab = params.get("tab");
+	return {
+		tab:
+			tab === "expenses" || tab === "income" || tab === "materials"
+				? tab
+				: "summary",
+		entry: params.get("entry"),
+	};
+}
+function writeRoute(view: ViewName, suffix: string, replace = false) {
+	const path = `/demo#${view}${suffix}`;
+	if (replace) window.history.replaceState(null, "", path);
+	else window.history.pushState(null, "", path);
 	for (const listener of listeners) listener();
 }
 export function useInvoiceId() {

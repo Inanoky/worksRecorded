@@ -11,9 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import type { Forma2ResultRow } from "@/flows/default-construction/lib/forma2-analytics";
 import { DEMO_PROJECT_NAME } from "../constants";
-import { review } from "./approvals";
-import { invoices } from "./deliveries";
-import { navigate, type ViewName } from "./navigation";
+import { accounts, sumOf } from "./accounting";
+import { navigate, openAccounting, type ViewName } from "./navigation";
 import { money, offerNumber, total } from "./offer";
 import {
 	dateLabel,
@@ -23,13 +22,6 @@ import {
 	warrantyEnd,
 } from "./project";
 import type { LocalData } from "./store";
-
-const billing = [
-	{ number: "OZ-R-001", date: "2026-11-10", billed: 468000, received: 468000 },
-	{ number: "OZ-R-002", date: "2026-11-20", billed: 342000, received: 120000 },
-];
-const billed = billing.reduce((sum, row) => sum + row.billed, 0);
-const received = billing.reduce((sum, row) => sum + row.received, 0);
 
 export function completedValue(
 	rows: Pick<
@@ -82,12 +74,17 @@ export function OzoluOverview({ data }: { data: LocalData }) {
 	const budget = data.snapshot.forma2.data;
 	const done = completedValue(budget.resultRows);
 	const percent = total ? Math.min(100, Math.round((done / total) * 100)) : 0;
-	const suppliers = invoices(budget.clientCosts);
-	const approved = suppliers.filter(
-		(row) => review(data.approvals, row.id).status === "approved",
-	);
-	const sum = suppliers.reduce((s, row) => s + row.cents, 0);
-	const approvedSum = approved.reduce((s, row) => s + row.cents, 0);
+	const {
+		income: billing,
+		billed,
+		received,
+		expenses: suppliers,
+		approved,
+		paid,
+		toPay,
+	} = accounts(data);
+	const sum = sumOf(suppliers, "cents");
+	const approvedSum = sumOf(approved, "cents");
 	const stats = [
 		["Līguma summa", total],
 		["Izpildītie darbi", done],
@@ -215,7 +212,17 @@ export function OzoluOverview({ data }: { data: LocalData }) {
 				</div>
 				<div className="min-w-0 space-y-5">
 					<Card className="gap-4 p-5 shadow-none">
-						<h2 className="font-semibold">Norēķini ar pasūtītāju</h2>
+						<div className="flex flex-wrap items-center justify-between gap-2">
+							<h2 className="font-semibold">Norēķini ar pasūtītāju</h2>
+							<Button
+								size="sm"
+								variant="ghost"
+								className="text-emerald-700"
+								onClick={() => openAccounting("income")}
+							>
+								Ieņēmumi <ArrowRight />
+							</Button>
+						</div>
 						<dl className="grid grid-cols-2 gap-3">
 							<Detail label="Vēl jāsaņem">{money(billed - received)}</Detail>
 							<Detail
@@ -236,19 +243,25 @@ export function OzoluOverview({ data }: { data: LocalData }) {
 									</tr>
 								</thead>
 								<tbody>
-									{billing.map((r) => (
+									{billing.slice(0, 3).map((r) => (
 										<tr className="border-t tabular-nums" key={r.number}>
 											<td className="py-2 pr-2">
-												{r.number}
+												<button
+													type="button"
+													className="text-emerald-700 hover:underline"
+													onClick={() => openAccounting("income", r.id)}
+												>
+													{r.number}
+												</button>
 												<div className="text-xs text-muted-foreground">
 													{dateLabel(r.date)}
 												</div>
 											</td>
 											<td className="whitespace-nowrap px-2 text-right">
-												{money(r.billed)}
+												{money(r.cents)}
 											</td>
 											<td className="whitespace-nowrap text-right">
-												{money(r.received)}
+												{money(r.paid)}
 											</td>
 										</tr>
 									))}
@@ -265,7 +278,17 @@ export function OzoluOverview({ data }: { data: LocalData }) {
 					<Card className="gap-3 p-5 shadow-none">
 						<div className="flex flex-wrap items-center justify-between gap-2">
 							<h2 className="font-semibold">Piegādātāju rēķini</h2>
-							<Jump view="invoices">Rēķini</Jump>
+							<div>
+								<Jump view="invoices">Rēķini</Jump>
+								<Button
+									size="sm"
+									variant="ghost"
+									className="text-emerald-700"
+									onClick={() => openAccounting("expenses")}
+								>
+									Izdevumi <ArrowRight />
+								</Button>
+							</div>
 						</div>
 						<dl className="grid grid-cols-2 gap-3">
 							<Detail label={`Saņemti (${suppliers.length})`}>
@@ -273,6 +296,10 @@ export function OzoluOverview({ data }: { data: LocalData }) {
 							</Detail>
 							<Detail label={`Apstiprināti (${approved.length})`}>
 								{money(approvedSum)}
+							</Detail>
+							<Detail label="Samaksāts">{money(paid)}</Detail>
+							<Detail label="Vēl jāmaksā par apstiprinātajiem rēķiniem">
+								{money(toPay)}
 							</Detail>
 						</dl>
 					</Card>

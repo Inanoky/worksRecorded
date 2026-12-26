@@ -23,30 +23,12 @@ import { TgemApprovalControls } from "@/flows/tgem-invoice-approval/frontend/Tge
 import { TgemApprovalSetup } from "@/flows/tgem-invoice-approval/frontend/TgemApprovalSetup";
 import { cn } from "@/lib/utils/utils";
 import { DEMO_SITE_ID } from "../constants";
+import { ApprovalStatus } from "./ApprovalStatus";
 import { type ApprovalState, review, statusLabels } from "./approvals";
 import { displayDate, type Invoice, invoices } from "./deliveries";
-import { navigate, useInvoiceId } from "./navigation";
+import { navigate, openAccounting, useInvoiceId } from "./navigation";
 import { money } from "./offer";
 import type { LocalData } from "./store";
-
-function Status({ status }: { status: keyof typeof statusLabels }) {
-	return (
-		<span
-			className={cn(
-				"inline-flex rounded-full px-2.5 py-1 text-xs font-medium",
-				{
-					approved: "bg-emerald-100 text-emerald-800",
-					in_approval: "bg-blue-100 text-blue-800",
-					needs_review: "bg-muted text-muted-foreground",
-					changes_requested: "bg-amber-100 text-amber-800",
-					rejected: "bg-red-100 text-red-800",
-				}[status],
-			)}
-		>
-			{statusLabels[status]}
-		</span>
-	);
-}
 
 function InvoiceReview({
 	invoice,
@@ -69,7 +51,7 @@ function InvoiceReview({
 							{invoice.number} · {displayDate(invoice.date)}
 						</p>
 					</div>
-					<Status status={record.status} />
+					<ApprovalStatus status={record.status} />
 				</div>
 				<Table aria-label="Rēķina pozīcijas">
 					<TableHeader className="bg-muted/40">
@@ -113,7 +95,7 @@ function InvoiceReview({
 					<Button
 						size="sm"
 						variant="outline"
-						onClick={() => navigate("warehouse")}
+						onClick={() => openAccounting("expenses", invoice.id)}
 					>
 						Grāmatvedība
 					</Button>
@@ -266,7 +248,7 @@ export function OzoluInvoices({ data }: { data: LocalData }) {
 											{money(entry.cents)}
 										</TableCell>
 										<TableCell>
-											<Status status={record.status} />
+											<ApprovalStatus status={record.status} />
 										</TableCell>
 										<TableCell>{current?.approverName ?? "—"}</TableCell>
 										<TableCell>

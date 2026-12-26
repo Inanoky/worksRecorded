@@ -44,11 +44,17 @@ export function invoices(costs: Forma2ClientCosts) {
 	const byId = new Map<string, Invoice>();
 	for (const line of deliveries(costs)) {
 		if (!line.invoiceId || !line.invoiceNumber) continue;
+		const { warehouse } = line as Delivery & {
+			warehouse?: { invoiceDate?: string | null };
+		};
 		const entry: Invoice = byId.get(line.invoiceId) ?? {
 			id: line.invoiceId,
 			number: line.invoiceNumber,
 			supplier: line.supplierName ?? "—",
-			date: line.date,
+			date:
+				warehouse?.invoiceDate === undefined
+					? line.date
+					: warehouse.invoiceDate,
 			url: null,
 			lines: [],
 			cents: 0,
