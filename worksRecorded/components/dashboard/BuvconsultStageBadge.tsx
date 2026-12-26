@@ -60,9 +60,7 @@ const euro = new Intl.NumberFormat("lv-LV", {
 export function BuvconsultProjectAmount({ cents }: { cents: number }) {
 	return (
 		<div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
-			<span className="text-xs text-muted-foreground">
-				Projekta summa · paraugs
-			</span>
+			<span className="text-xs text-muted-foreground">Projekta summa</span>
 			<span className="text-base font-semibold tabular-nums">
 				{euro.format(cents / 100)}
 			</span>

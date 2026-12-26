@@ -6,7 +6,7 @@ export const demoFlowModule = {
 	key: FLOW_MODULE_KEYS.DEMO,
 	name: "Žurnāls un izpildshēmas",
 	description:
-		"FIMA žurnāls un Līmenī izpildshēmas ar izdomāta projekta datiem.",
+		"Ozolu dzīvojamā nama darbu uzskaite, dokumenti un finanšu pārvaldība.",
 	entryPoints: {
 		frontend: ["flows/demo/frontend.ts"],
 		backend: ["flows/default-construction/backend.ts"],

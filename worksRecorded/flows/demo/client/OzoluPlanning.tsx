@@ -1,5 +1,18 @@
-import { CalendarRange, ChartGantt, Layers, Link2 } from "lucide-react";
-import { type PointerEvent, useId, useState } from "react";
+import {
+	CalendarRange,
+	ChartGantt,
+	Layers,
+	Link2,
+	Minus,
+	Plus,
+} from "lucide-react";
+import {
+	type PointerEvent,
+	useId,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -212,13 +225,34 @@ function shift(task: Task, mode: DragMode, days: number): ScheduleEdit {
 		),
 	};
 }
+const zoomLevels = [5, 9, 14, 24, 32, 44, 60];
+const dayZoom = zoomLevels.indexOf(32);
+const weekZoom = zoomLevels.indexOf(9);
 function Gantt({ data, active }: { data: LocalData; active: boolean }) {
 	const tasks = tasksOf(data);
 	const links = data.planLinks ?? {};
 	const marker = useId();
 	const [drag, setDrag] = useState<Drag | null>(null);
 	const [edit, setEdit] = useState<Task | null>(null);
-	const [zoom, setZoom] = useState(32);
+	const [level, setLevel] = useState(dayZoom);
+	const viewport = useRef<HTMLDivElement>(null);
+	const anchor = useRef<number | null>(null);
+	const [windowStart, setWindowStart] = useState(0);
+	const unit = zoomLevels[level];
+	const step = unit < 20 ? 7 : 1;
+	const zoom = unit * step;
+	function changeScale(next: number) {
+		if (drag || level === next || !viewport.current) return;
+		anchor.current = viewport.current.scrollLeft / unit;
+		setLevel(next);
+	}
+	useLayoutEffect(() => {
+		if (anchor.current !== null && viewport.current) {
+			viewport.current.scrollLeft = anchor.current * unit;
+			setWindowStart(Math.floor(viewport.current.scrollLeft / zoom));
+			anchor.current = null;
+		}
+	}, [unit, zoom]);
 	if (!tasks.length)
 		return (
 			<p className="rounded-lg border p-8 text-sm">
@@ -228,10 +262,15 @@ function Gantt({ data, active }: { data: LocalData; active: boolean }) {
 	const from = Math.min(...tasks.map((t) => day(t.startDate))) - 2;
 	const to = Math.max(...tasks.map((t) => day(t.endDate))) + 5;
 	const days = to - from + 1;
-	const step = days > 180 ? Math.ceil(days / 80) : days > 60 ? 7 : 1;
-	const unit = zoom / step;
+
 	const count = Math.ceil(days / step);
 	const width = count * zoom;
+	const first =
+		count > 500 ? Math.max(0, Math.min(count - 500, windowStart - 80)) : 0;
+	const columns = Array.from(
+		{ length: Math.min(count, 500) },
+		(_, index) => index + first,
+	);
 	const row = 58;
 	const preview = tasks.map((t) => ({ ...t }));
 	if (
@@ -317,18 +356,52 @@ function Gantt({ data, active }: { data: LocalData; active: boolean }) {
 						ilgumu. Darba nosaukums atver termiņus un saites.
 					</p>
 				</div>
-				<select
-					aria-label="Grafika mērogs"
-					className="rounded-md border bg-background p-2 text-sm"
-					value={zoom}
-					onChange={(e) => setZoom(Number(e.target.value))}
-				>
-					<option value="22">Kompakts</option>
-					<option value="32">Parasts</option>
-					<option value="48">Detalizēts</option>
-				</select>
+				<div className="flex items-center gap-1">
+					<Button
+						type="button"
+						size="icon"
+						variant="outline"
+						aria-label="Attālināt grafiku"
+						title="Attālināt"
+						disabled={level === 0 || !!drag}
+						onClick={() => changeScale(level - 1)}
+					>
+						<Minus />
+					</Button>
+					<select
+						aria-label="Grafika mērogs"
+						className="h-9 rounded-md border bg-background px-2 text-sm"
+						disabled={!!drag}
+						value={step}
+						onChange={(e) =>
+							changeScale(e.target.value === "1" ? dayZoom : weekZoom)
+						}
+					>
+						<option value="1">Dienas</option>
+						<option value="7">Nedēļas</option>
+					</select>
+					<Button
+						type="button"
+						size="icon"
+						variant="outline"
+						aria-label="Pietuvināt grafiku"
+						title="Pietuvināt"
+						disabled={level === zoomLevels.length - 1 || !!drag}
+						onClick={() => changeScale(level + 1)}
+					>
+						<Plus />
+					</Button>
+				</div>
 			</div>
-			<div className="relative max-h-[72dvh] overflow-auto border-t">
+			<div
+				className="relative max-h-[72dvh] overflow-auto border-t"
+				ref={viewport}
+				onScroll={(event) => {
+					if (count <= 500) return;
+					const left = Math.floor(event.currentTarget.scrollLeft / zoom);
+					if (Math.abs(left - windowStart) > 40) setWindowStart(left);
+				}}
+			>
 				<div className="flex w-max min-w-full items-start">
 					<div className="sticky left-0 z-10 w-40 shrink-0 border-r bg-background shadow-sm sm:w-72">
 						<div className="sticky top-0 z-10 flex h-12 items-center justify-between border-b bg-muted px-3 text-xs font-medium">
@@ -364,13 +437,13 @@ function Gantt({ data, active }: { data: LocalData; active: boolean }) {
 					</div>
 					<div style={{ width }} className="relative flex-none">
 						<div className="sticky top-0 z-[5] flex h-12 border-b bg-muted text-center text-xs">
-							{Array.from({ length: count }, (_, i) => {
+							{columns.map((i) => {
 								const d = new Date(`${iso(from + i * step)}T12:00:00Z`);
 								return (
 									<div
 										key={iso(from + i * step)}
-										className="flex flex-col justify-center border-r"
-										style={{ width: zoom }}
+										className="absolute inset-y-0 flex flex-col justify-center border-r"
+										style={{ left: i * zoom, width: zoom }}
 										title={iso(from + i * step)}
 									>
 										<span className="text-[10px] text-muted-foreground">
@@ -390,7 +463,7 @@ function Gantt({ data, active }: { data: LocalData; active: boolean }) {
 							className="relative isolate overflow-hidden"
 							style={{ height: row * tasks.length }}
 						>
-							{Array.from({ length: count }, (_, i) => (
+							{columns.map((i) => (
 								<div
 									key={iso(from + i * step)}
 									style={{ width: zoom, left: i * zoom }}

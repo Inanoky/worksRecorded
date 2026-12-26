@@ -211,7 +211,7 @@ it.each(["200", null])("sends receipt (round %s)", async (roundId) => {
 		if (path.endsWith("/received_construction_product_attachments")) {
 			expect(init.method).toBe("POST");
 			expect((init.body as FormData).get("upload[file]")).toMatchObject({
-				name: "ozolu-parauga-rekins.pdf",
+				name: "ozolu-om-2026-141.pdf",
 				type: "application/pdf",
 			});
 			return Response.json({
@@ -279,11 +279,11 @@ it.each(["200", null])("sends receipt (round %s)", async (roundId) => {
 	expect((await send("10", "https://unrelated.example/file.pdf")).status).toBe(
 		400,
 	);
-	expect((await send("11", "/demo/ozolu-parauga-rekins.pdf")).status).toBe(422);
-	const accepted = await send("10", "/demo/ozolu-parauga-rekins.pdf");
+	expect((await send("11", "/demo/ozolu-om-2026-141.pdf")).status).toBe(422);
+	const accepted = await send("10", "/demo/ozolu-om-2026-141.pdf");
 	expect(accepted.status).toBe(200);
 	expect(await accepted.json()).toMatchObject({ data: { id: "880" } });
-	const retry = await send("10", "/demo/ozolu-parauga-rekins.pdf");
+	const retry = await send("10", "/demo/ozolu-om-2026-141.pdf");
 	expect(await retry.json()).toMatchObject({ data: { id: "880" } });
 	expect(
 		upstream.mock.calls.filter(

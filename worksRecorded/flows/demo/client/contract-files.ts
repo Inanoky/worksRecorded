@@ -65,7 +65,7 @@ function examples(): ContractFile[] {
 			blob: new Blob(
 				[
 					[
-						`Būvdarbu līgums ${offerNumber} · Paraugs`,
+						`Būvdarbu līgums ${offerNumber}`,
 						DEMO_PROJECT_NAME,
 						"02.11.2026.",
 						`Pasūtītājs — ${proposal.customer}`,
@@ -84,7 +84,7 @@ function examples(): ContractFile[] {
 			blob: new Blob(
 				[
 					[
-						"Būvlaukuma nodošanas akts · Paraugs",
+						"Būvlaukuma nodošanas akts",
 						DEMO_PROJECT_NAME,
 						"03.11.2026.",
 						`Līgums ${offerNumber}`,
@@ -99,8 +99,26 @@ function examples(): ContractFile[] {
 
 function openDatabase() {
 	return new Promise<IDBDatabase>((resolve, reject) => {
-		const request = indexedDB.open(database, 1);
-		request.onupgradeneeded = () => {
+		const request = indexedDB.open(database, 2);
+		request.onupgradeneeded = (event) => {
+			if (event.oldVersion === 1) {
+				const documents = request.transaction?.objectStore(storeName);
+				if (!documents) return;
+				for (const original of examples()) {
+					const lookup = documents.get(original.id);
+					lookup.onsuccess = () => {
+						const doc: ContractFile | undefined = lookup.result;
+						if (
+							doc?.date === original.date &&
+							doc.name === original.name &&
+							!doc.history?.length &&
+							!doc.signed?.length
+						)
+							documents.put(original);
+					};
+				}
+				return;
+			}
 			const store = request.result.createObjectStore(storeName, {
 				keyPath: "id",
 			});

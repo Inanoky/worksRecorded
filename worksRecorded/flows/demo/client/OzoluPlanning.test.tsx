@@ -75,12 +75,34 @@ test("drag a drawing task, extend its end, link the next task and restore the li
 		render(<Chart />);
 		fireEvent.click(screen.getByText("Ganta diagramma"));
 		const tasks = () => tasksOf(store.getData());
+		act(() => {
+			store.saveLocal((draft) => {
+				const later = tasksOf(draft).at(-1);
+				if (later) later.endDate = "2026-12-31";
+			});
+		});
 		const [first, second] = tasks();
+		expect(screen.getByTitle("2026-12-30")).toBeInTheDocument();
+		expect(screen.getByTitle("2026-12-31")).toBeInTheDocument();
 		expect(screen.getAllByLabelText(/^Pārvietot · /)).toHaveLength(
 			tasks().length,
 		);
 		const bar = screen.getAllByLabelText(/^Pārvietot · /)[0];
 		bar.setPointerCapture = jest.fn();
+		const scale = screen.getByLabelText("Grafika mērogs");
+		expect(scale).toHaveValue("1");
+		const width = () =>
+			Number.parseFloat(bar.parentElement?.style.width ?? "0");
+		const initialWidth = width();
+		fireEvent.click(screen.getByLabelText("Pietuvināt grafiku"));
+		expect(width()).toBeGreaterThan(initialWidth);
+		fireEvent.click(screen.getByLabelText("Attālināt grafiku"));
+		expect(width()).toBe(initialWidth);
+		fireEvent.change(scale, { target: { value: "7" } });
+		expect(width()).toBeLessThan(initialWidth);
+		fireEvent.change(scale, { target: { value: "1" } });
+		expect(width()).toBe(initialWidth);
+		expect(tasks()[0].startDate).toBe(first.startDate);
 		fireEvent.pointerDown(bar, { button: 0, clientX: 5 });
 		fireEvent.pointerMove(bar, { clientX: 37 });
 		fireEvent.pointerUp(bar, { clientX: 37 });

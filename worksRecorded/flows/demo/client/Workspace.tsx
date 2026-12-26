@@ -99,9 +99,7 @@ const projects = [
 function OzoluSpending() {
 	const data = useSyncExternalStore(subscribe, getData, getData);
 	const input = useMemo(() => ozoluSpendingInput(data), [data]);
-	return (
-		<DefaultConstructionSpendingPreview {...input} as="div" demonstration />
-	);
+	return <DefaultConstructionSpendingPreview {...input} as="div" />;
 }
 
 export default function OzoluWorkspace() {

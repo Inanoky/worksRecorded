@@ -15,6 +15,7 @@ export const proposal = {
 	customer: "SIA Ozolu mājokļi",
 	contact: "Laura Bērziņa",
 	email: "laura@ozoli.example",
+	phone: "+371 20 000 026",
 	manager: "Jānis Ozols",
 	start: "2026-11-03",
 	deadline: "2026-11-30",

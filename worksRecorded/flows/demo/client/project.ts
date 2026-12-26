@@ -5,7 +5,30 @@ import fixture from "./fixture.json";
 import { proposal } from "./offer";
 
 export type Member = { id: string; name: string; role: string; email: string };
+type OfferComment = {
+	id: string;
+	author: string;
+	created: string;
+	text: string;
+	replyTo?: string;
+};
+const firstComments: OfferComment[] = [
+	{
+		id: "scope",
+		author: "Jānis Ozols",
+		created: "2026-10-12T08:20:00.000Z",
+		text: "Vai piedāvājumā iekļaujam arī grīdu aizsardzību abos stāvos?",
+	},
+	{
+		id: "scope-answer",
+		author: "Ilze Krūmiņa",
+		created: "2026-10-12T09:05:00.000Z",
+		text: "Jā, pasūtītājs to apstiprināja. Pievienoju aizsargsegumus darbu sarakstam.",
+		replyTo: "scope",
+	},
+];
 export type ProjectDetails = {
+	comments: OfferComment[];
 	sales: typeof proposal;
 	team: Member[];
 	handover: { managerId: string; date: string; sales: typeof proposal } | null;
@@ -28,6 +51,7 @@ const key = `worksrecorded:${DEMO_SITE_ID}:project:v1`;
 const legacyKey = `worksrecorded:${DEMO_SITE_ID}:sales:v1`;
 const empty: ProjectDetails = {
 	sales: proposal,
+	comments: firstComments,
 	team: workers,
 	handover: null,
 };
@@ -49,8 +73,11 @@ function parse(raw: string | null): ProjectDetails {
 		}
 		return {
 			sales: merged,
+			comments: Array.isArray(value.comments) ? value.comments : firstComments,
 			team: Array.isArray(value.team) ? value.team : workers,
-			handover: value.handover ?? null,
+			handover: value.handover
+				? { ...value.handover, sales: { ...proposal, ...value.handover.sales } }
+				: null,
 		};
 	} catch {
 		return empty;
@@ -73,6 +100,33 @@ function save(details: ProjectDetails) {
 	window.dispatchEvent(new Event(key));
 }
 
+export function addOfferComment(
+	authorId: string,
+	body: string,
+	replyTo?: string,
+) {
+	const project = parse(read());
+	const author = project.team.find((person) => person.id === authorId);
+	if (!author) throw Error("Izvēlieties projekta dalībnieku.");
+	const text = body.trim();
+	if (!text || text.length > 3000)
+		throw Error("Ievadiet komentāru līdz 3000 rakstzīmēm.");
+	if (replyTo && !project.comments.some((c) => c.id === replyTo))
+		throw Error("Sākotnējais komentārs nav atrasts.");
+	save({
+		...project,
+		comments: [
+			...project.comments,
+			{
+				id: crypto.randomUUID(),
+				author: author.name,
+				text,
+				created: new Date().toISOString(),
+				replyTo,
+			},
+		],
+	});
+}
 export function projectManager(project: ProjectDetails) {
 	return project.team.find(
 		(person) => person.id === project.handover?.managerId,

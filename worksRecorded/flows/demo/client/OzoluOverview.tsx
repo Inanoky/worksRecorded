@@ -3,6 +3,7 @@ import {
 	CalendarDays,
 	FileText,
 	Mail,
+	Phone,
 	ShieldCheck,
 	Users,
 } from "lucide-react";
@@ -151,6 +152,15 @@ export function OzoluOverview({ data }: { data: LocalData }) {
 							<Detail label="Pasūtītājs">{sales.customer}</Detail>
 							<Detail label="Kontaktpersona">
 								{sales.contact}
+								{sales.phone && (
+									<a
+										className="mt-1 flex items-center gap-1.5 text-xs text-emerald-700 hover:underline dark:text-emerald-300"
+										href={`tel:${sales.phone.replace(/[^+\d]/g, "")}`}
+									>
+										<Phone className="size-3 shrink-0" />
+										{sales.phone}
+									</a>
+								)}
 								{sales.email && (
 									<a
 										href={`mailto:${sales.email}`}

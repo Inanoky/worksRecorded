@@ -84,3 +84,51 @@ test("warranty tickets persist, filter by status and record completed repairs", 
 		"Nomainīta blīve",
 	);
 });
+
+test("SharePoint accepts only secure tenant links, stored independently from Drive", () => {
+	const drive = "https://drive.google.com/drive/folders/AB_12-c";
+	const link = "https://ozolu.sharepoint.com/:f:/s/Buvnieciba/Eh123?e=abc";
+	expect(
+		folderLink(
+			"https://ozolu.sharepoint.com/sites/Ozolu/Shared%20Documents/Forms/AllItems.aspx?id=abc",
+			"sharepoint",
+		),
+	).toBeTruthy();
+	for (const invalid of [
+		drive,
+		"http://ozolu.sharepoint.com/sites/ABC",
+		"https://ozolu.sharepoint.com.evil.example/sites/ABC",
+		"https://user@ozolu.sharepoint.com/sites/ABC",
+		"https://ozolu.sharepoint.com/:w:/s/ABC",
+	]) {
+		expect(folderLink(invalid, "sharepoint")).toBe("");
+	}
+	const folders = (
+		<>
+			<DriveFolder />
+			<DriveFolder provider="sharepoint" />
+		</>
+	);
+	const first = render(folders);
+	for (const [name, value] of [
+		["Google Drive", drive],
+		["SharePoint", link],
+	]) {
+		fireEvent.click(screen.getByLabelText(`Pievienot ${name} mapi`));
+		fill("Mapes saite", value);
+		fireEvent.click(screen.getByText("Saglabāt"));
+	}
+	first.unmount();
+	render(folders);
+	expect(screen.getByRole("link", { name: /SharePoint/ })).toHaveAttribute(
+		"href",
+		link,
+	);
+	fireEvent.click(screen.getByLabelText("Mainīt SharePoint mapi"));
+	fireEvent.click(screen.getByText("Noņemt saiti"));
+	expect(screen.queryByRole("link", { name: /SharePoint/ })).toBeNull();
+	expect(screen.getByRole("link", { name: /Google Drive/ })).toHaveAttribute(
+		"href",
+		drive,
+	);
+});

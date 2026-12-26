@@ -25,6 +25,7 @@ import { readDemoBisLink } from "./bis-links";
 import fixture from "./fixture.json";
 import { schedule, tasksOf } from "./schedule";
 import voiceMessages from "./voice-messages.json";
+import warehouseInvoice from "./warehouse-sample.json";
 
 type LocalRecord = Record<string, any>;
 export type LocalData = {
@@ -76,6 +77,10 @@ const diaries = new Map<string, any>();
 function hydrate(value: LocalData) {
 	value.approvals ??= initialApprovals();
 	value.snapshot.forma2.data.siteName = DEMO_PROJECT_NAME;
+	for (const source of value.snapshot.forma2.data.clientCosts.sources) {
+		if (source.invoiceUrl === "/demo/ozolu-parauga-rekins.pdf")
+			source.invoiceUrl = warehouseInvoice.fileUrl;
+	}
 	if (!value.documents.some((document) => document.id === slabDrawing.id)) {
 		const { id, name, createdAt, state } = slabDrawing;
 		const { location, status } = state;

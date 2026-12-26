@@ -14,9 +14,7 @@ import { DEMO_SETTINGS_PATH, type DemoBisSettings } from "../bis-settings";
 import { DEMO_SITE_ID } from "../constants";
 
 const endpoint = "/api/demo/bis/settings";
-const testDescription =
-	"Pieslēdziet BIS testa vidi un izvēlieties Test House būvdarbu kārtu Ozolu izmēģinājuma žurnālam.";
-const productionDescription =
+const description =
 	"Pieslēdziet BIS un izvēlieties būvniecības lietu. Ja lieta ir sadalīta kārtās, izvēlieties arī būvniecības kārtu.";
 const oauthMessages: Record<string, string> = {
 	connected: "BIS konts ir pieslēgts. Izvēlieties būvniecības lietu.",
@@ -91,8 +89,7 @@ export function OzoluProjectSettings({ onChange }: { onChange: () => void }) {
 	};
 	const selectedCase = settings?.selectedCase;
 	const selectedRound = settings?.selectedRound;
-	const description =
-		settings?.environment === "test" ? testDescription : productionDescription;
+
 	return (
 		<div className="mx-auto max-w-5xl">
 			<h1 className="mb-4 text-2xl font-semibold">Projekta iestatījumi</h1>
@@ -123,10 +120,7 @@ export function OzoluProjectSettings({ onChange }: { onChange: () => void }) {
 					hostedConnection={{
 						href: "/api/demo/bis/connect",
 						description,
-						emptyCases:
-							settings.environment === "test"
-								? "Šim BIS testa kontam nav pieejama Test House lieta."
-								: "Šim BIS kontam nav pieejamu būvniecības lietu.",
+						emptyCases: "Šim BIS kontam nav pieejamu būvniecības lietu.",
 						disconnect: (data) => save("disconnect", data),
 						assignCase: (data) => save("selectCase", data),
 						selectRound: (data) => save("selectRound", data),

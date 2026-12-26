@@ -19,12 +19,16 @@ test("the project manager can be selected only after review and is shared by sal
 	const team = render(<OzoluTeam active />);
 	fireEvent.click(screen.getByText("Pievienot dalībnieku"));
 	const dialog = within(screen.getByRole("dialog"));
-	fireEvent.change(dialog.getByRole("combobox"), {
+	fireEvent.change(dialog.getByRole("combobox", { name: /Dalībnieks/ }), {
 		target: { value: "ozolu-supervisor" },
+	});
+	fireEvent.change(dialog.getByRole("combobox", { name: /Loma projektā/ }), {
+		target: { value: "Būvuzraugs" },
 	});
 	fill("E-pasts", "andris@example.com");
 	fireEvent.click(dialog.getByText("Pievienot"));
 	expect(screen.getByText("Andris Eglītis")).toBeInTheDocument();
+	expect(screen.getAllByText(/Būvuzraugs/).length).toBeGreaterThan(0);
 	team.unmount();
 	const sales = render(<OzoluEstimate />);
 	fireEvent.click(screen.getByText("Iesniegt"));
@@ -40,9 +44,13 @@ test("the project manager can be selected only after review and is shared by sal
 	expect(form.getByText("Piešķirt vadītāju")).toBeDisabled();
 	fireEvent.change(select, { target: { value: "ozolu-supervisor" } });
 	fireEvent.click(form.getByText("Piešķirt vadītāju"));
-	expect(screen.getByText("Andris Eglītis")).toBeVisible();
+	expect(screen.getByText("Andris Eglītis", { selector: "p" })).toBeVisible();
 	sales.unmount();
 	const overview = render(<OzoluOverview data={data} />);
+	expect(screen.getByText(proposal.phone)).toHaveAttribute(
+		"href",
+		"tel:+37120000026",
+	);
 	expect(screen.getByText("Andris Eglītis")).toBeVisible();
 	expect(screen.getByText("andris@example.com")).toHaveAttribute(
 		"href",
@@ -71,11 +79,16 @@ test("sales edits carry over from legacy storage and amendments require renewed 
 	fireEvent.click(screen.getByText("Labot"));
 	expect(screen.getByText("Mainīt vadītāju")).toBeDisabled();
 	fill("Kontaktpersona", "Līga Teste");
+	fill("Tālrunis", "+371 20 000 002");
 	fill("Apmaksas nosacījumi", "Apmaksa 7 dienās");
 	fill("Garantija (mēneši)", "36");
 	fireEvent.click(screen.getByText("Saglabāt"));
 	expect(screen.getByText("Iesniegt atkārtoti")).toBeVisible();
 	expect(screen.getAllByText("Līga Teste")).toHaveLength(2);
+	expect(screen.getByRole("link", { name: "+371 20 000 002" })).toHaveAttribute(
+		"href",
+		"tel:+37120000002",
+	);
 	expect(screen.getAllByText("Apmaksa 7 dienās")).toHaveLength(2);
 	expect(screen.getByText(/36 mēn. garantija līdz 30.11.2029/)).toBeVisible();
 	page.unmount();

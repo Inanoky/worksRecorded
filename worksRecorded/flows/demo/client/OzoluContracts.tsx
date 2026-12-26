@@ -89,6 +89,7 @@ export function OzoluContracts({ active }: { active: boolean }) {
 				</div>
 				<div className="flex flex-wrap gap-2">
 					<DriveFolder />
+					<DriveFolder provider="sharepoint" />
 					<Button disabled={busy} onClick={() => input.current?.click()}>
 						<Upload /> Pievienot dokumentus
 					</Button>

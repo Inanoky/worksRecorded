@@ -2,10 +2,13 @@
 import "fake-indexeddb/auto";
 import { contractFiles, revisions } from "./contract-files";
 import { money, total } from "./offer";
+import { salesArchive, salesUploads } from "./sales-archive";
 
 test("the folder persists the documents, keeps duplicates separate and seeds samples only once", async () => {
 	const initial = await contractFiles();
 	expect(initial).toHaveLength(2);
+	for (const doc of initial)
+		expect(await doc.blob.text()).not.toMatch(/paraug|demo|testa/i);
 	expect(
 		await initial.find((file) => file.id === "contract")?.blob.text(),
 	).toContain(money(total));
@@ -50,4 +53,32 @@ test("each revision owns its signed files and restore creates a new revision", a
 	expect(three.restoredFrom).toBe(1);
 	expect(two.signed).toBeUndefined();
 	expect(three.signed).toBeUndefined();
+});
+
+test("stored EML, MSG and request documents retain their bytes independently from contracts", async () => {
+	const mail = salesUploads(
+		[
+			new File(["Subject: Offer"], "original.eml"),
+			new File(["outlook"], "reply.MSG"),
+		],
+		true,
+	);
+	const docs = salesUploads([new File(["spec"], "apjomi.xlsx")], false);
+	expect(() => salesUploads([new File(["not mail"], "a.txt")], true)).toThrow(
+		"EML",
+	);
+	expect(() => salesUploads([new File([], "empty.pdf")], false)).toThrow(
+		"saturu",
+	);
+	await salesArchive({ add: [...mail, ...docs] });
+	const stored = await salesArchive();
+	expect(stored).toHaveLength(3);
+	const file = stored.find((item) => item.id === mail[0].id)?.files[0];
+	if (!file || !("blob" in file)) throw Error("missing original email");
+	expect(await file.blob.text()).toEqual("Subject: Offer");
+	await salesArchive({ remove: mail[0].id });
+	expect(await salesArchive()).toHaveLength(2);
+	expect(
+		(await contractFiles()).some((item) => item.name === "apjomi.xlsx"),
+	).toBe(false);
 });

@@ -16,6 +16,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { navigate } from "./navigation";
+import { OfferConversation } from "./OfferConversation";
 import { downloadOffer, money, offerGroups, offerNumber, total } from "./offer";
 import {
 	dateLabel,
@@ -24,12 +25,14 @@ import {
 	saveSales,
 	useProjectDetails,
 } from "./project";
+import { SalesArchive } from "./SalesArchive";
 import { SalesHandover } from "./SalesHandover";
 
 const fields = [
 	["customer", "Pasūtītājs"],
 	["contact", "Kontaktpersona"],
 	["email", "E-pasts"],
+	["phone", "Tālrunis"],
 	["manager", "Pārdošanas vadītājs"],
 	["scope", "Darbu apjoms"],
 	["terms", "Apmaksas nosacījumi"],
@@ -110,13 +113,15 @@ function SalesDetails({
 											? "date"
 											: key === "warrantyMonths"
 												? "number"
-												: key === "email"
-													? "email"
-													: "text"
+												: key === "phone"
+													? "tel"
+													: key === "email"
+														? "email"
+														: "text"
 									}
 									min={key === "warrantyMonths" ? 1 : undefined}
 									max={key === "warrantyMonths" ? 240 : undefined}
-									required={key !== "manager"}
+									required={key !== "manager" && key !== "phone"}
 									defaultValue={sales[key]}
 									maxLength={200}
 								/>
@@ -256,6 +261,7 @@ export function OzoluEstimate({ active = true }: { active?: boolean } = {}) {
 							</details>
 						))}
 					</Card>
+					<SalesArchive active={active} />
 					<Card className="gap-4 p-5 shadow-none">
 						<div className="flex flex-wrap items-center justify-between gap-2">
 							<h2 className="font-semibold">Piedāvājuma vēsture</h2>
@@ -283,6 +289,7 @@ export function OzoluEstimate({ active = true }: { active?: boolean } = {}) {
 								</li>
 							))}
 						</ol>
+						<OfferConversation />
 					</Card>
 				</div>
 				<div className="space-y-4">

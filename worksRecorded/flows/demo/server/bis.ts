@@ -259,10 +259,10 @@ export async function configuredDemoBis(configuration?: {
 	const transport = testBisPortal(token);
 	const available = await listTestHouseCases(transport);
 	if (!available.some((item) => item.id === caseId.data))
-		throw new DemoBisError("Testa BIS lieta Test House nav pieejama.", 403);
+		throw new DemoBisError("Projekta BIS lieta nav pieejama.", 403);
 	const rounds = await listTestHouseRounds(transport, caseId.data);
 	if (!rounds.some((item) => item.id === round.data))
-		throw new DemoBisError("Test House būvdarbu kārta nav pieejama.", 403);
+		throw new DemoBisError("Izvēlētā būvdarbu kārta nav pieejama.", 403);
 	return {
 		origin: TEST_BIS_ORIGIN as BisOrigin,
 		caseId: caseId.data,

@@ -118,7 +118,7 @@ export async function GET(request: Request) {
 					"BIS lietai nav būvniecības kārtu. Ierakstus var sūtīt uz lietas kopējo žurnālu.";
 		}
 		if (!production && data.cases.length === 0)
-			data.message = "Test House nav pieejams šim BIS testa kontam.";
+			data.message = "Šim BIS kontam nav pieejama projekta būvniecības lieta.";
 	} catch (error) {
 		data.message =
 			error instanceof DemoBisError

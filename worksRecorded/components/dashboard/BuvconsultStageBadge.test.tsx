@@ -48,4 +48,6 @@ test("sample amounts are stable per Buvconsult project while Ozolu matches the o
 		<BuvconsultProjectAmount cents={ozolu.amountCents} />,
 	);
 	expect(container.textContent).toContain(money(total));
+	expect(container.textContent).toContain("Projekta summa");
+	expect(container.textContent).not.toMatch(/paraug|demo|test/i);
 });

@@ -20,6 +20,22 @@ import {
 	useProjectDetails,
 } from "./project";
 
+const roles = [
+	...new Set([
+		...directory.map((person) => person.role),
+		"Projekta vadītājs",
+		"Būvdarbu vadītājs",
+		"Būvuzraugs",
+		"Projekta koordinators",
+		"Tāmētājs",
+		"Pārdošanas vadītājs",
+		"Inženieris",
+		"Sagādnieks",
+		"Grāmatvedis",
+		"Apakšuzņēmējs",
+		"Pasūtītāja pārstāvis",
+	]),
+].sort((a, b) => a.localeCompare(b, "lv"));
 const blank: Member = { id: "", name: "", email: "", role: "" };
 export function OzoluTeam({ active }: { active: boolean }) {
 	const project = useProjectDetails();
@@ -221,14 +237,25 @@ export function OzoluTeam({ active }: { active: boolean }) {
 							)}
 							<label htmlFor="oz-member-role" className="grid gap-1">
 								Loma projektā
-								<Input
+								<select
 									id="oz-member-role"
+									className="h-9 w-full rounded-md border bg-background px-2"
 									required
-									maxLength={80}
 									value={edit.role}
 									onChange={(e) => setEdit({ ...edit, role: e.target.value })}
-									placeholder="Piemēram, būvdarbu vadītājs"
-								/>
+								>
+									<option value="" disabled>
+										Izvēlieties lomu
+									</option>
+									{edit.role && !roles.includes(edit.role) && (
+										<option value={edit.role}>{edit.role}</option>
+									)}
+									{roles.map((role) => (
+										<option key={role} value={role}>
+											{role}
+										</option>
+									))}
+								</select>
 							</label>
 							<label htmlFor="oz-member-email" className="grid gap-1">
 								E-pasts

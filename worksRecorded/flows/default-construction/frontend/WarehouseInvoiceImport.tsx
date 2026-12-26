@@ -244,13 +244,13 @@ export function WarehouseInvoiceImport({
 				</CardTitle>
 				{sampleInvoiceUrl ? (
 					<p className="text-sm text-muted-foreground">
-						Importa izmēģināšanai lejupielādējiet un izvēlieties{" "}
+						Lejupielādējiet un importējiet{" "}
 						<a
 							className="font-medium text-primary underline"
 							href={sampleInvoiceUrl}
 							download
 						>
-							parauga rēķinu
+							materiālu rēķinu
 						</a>
 						.
 					</p>
