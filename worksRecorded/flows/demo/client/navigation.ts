@@ -7,6 +7,8 @@ const paths = {
 	gallery: "gallery",
 	estimate: "estimate",
 	contracts: "contracts",
+	project: "project",
+	accounting: "accounting",
 	invoices: "invoices",
 	warranty: "warranty",
 	bis: "dashboard",
@@ -24,21 +26,28 @@ const listeners = new Set<() => void>();
 export function currentView(): ViewName {
 	if (typeof window === "undefined") return "bis";
 	const view = window.location.hash.slice(1).split("?")[0];
+	if (view === "warehouse") {
+		const tab = new URLSearchParams(window.location.hash.split("?")[1]).get(
+			"tab",
+		);
+		if (tab === "income" || tab === "expenses" || tab === "summary")
+			return "accounting";
+	}
 	return viewNames.includes(view as ViewName) ? (view as ViewName) : "bis";
 }
 export function navigate(view: ViewName, invoice?: string) {
 	const suffix = invoice ? `?invoice=${encodeURIComponent(invoice)}` : "";
 	writeRoute(view, suffix);
 }
-export type AccountingTab = "summary" | "income" | "expenses" | "materials";
+export type AccountingTab = "summary" | "income" | "expenses";
 export function openAccounting(tab: AccountingTab, entry?: string) {
 	const params = new URLSearchParams({ tab });
 	if (entry) params.set("entry", entry);
 	const closing =
 		!entry &&
-		currentView() === "warehouse" &&
+		currentView() === "accounting" &&
 		new URLSearchParams(window.location.hash.split("?")[1]).has("entry");
-	writeRoute("warehouse", `?${params.toString()}`, closing);
+	writeRoute("accounting", `?${params.toString()}`, closing);
 }
 export function useAccountingRoute(): {
 	tab: AccountingTab;
@@ -52,10 +61,7 @@ export function useAccountingRoute(): {
 	const params = new URLSearchParams(raw);
 	const tab = params.get("tab");
 	return {
-		tab:
-			tab === "expenses" || tab === "income" || tab === "materials"
-				? tab
-				: "summary",
+		tab: tab === "expenses" || tab === "income" ? tab : "summary",
 		entry: params.get("entry"),
 	};
 }
@@ -64,6 +70,19 @@ function writeRoute(view: ViewName, suffix: string, replace = false) {
 	if (replace) window.history.replaceState(null, "", path);
 	else window.history.pushState(null, "", path);
 	for (const listener of listeners) listener();
+}
+export function useDiaryActs() {
+	return useSyncExternalStore(
+		subscribeNavigation,
+		() =>
+			currentView() === "diary" &&
+			new URLSearchParams(window.location.hash.split("?")[1]).get("tab") ===
+				"acts",
+		() => false,
+	);
+}
+export function openDiaryTab(acts: boolean) {
+	writeRoute("diary", acts ? "?tab=acts" : "");
 }
 export function useInvoiceId() {
 	return useSyncExternalStore(

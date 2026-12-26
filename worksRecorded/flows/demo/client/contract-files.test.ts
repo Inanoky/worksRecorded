@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import "fake-indexeddb/auto";
-import { contractFiles, revisions } from "./contract-files";
+import { contractFiles, documentLibrary, revisions } from "./contract-files";
 import { money, total } from "./offer";
 import { salesArchive, salesUploads } from "./sales-archive";
 
@@ -81,4 +81,57 @@ test("stored EML, MSG and request documents retain their bytes independently fro
 	expect(
 		(await contractFiles()).some((item) => item.name === "apjomi.xlsx"),
 	).toBe(false);
+});
+
+test("folders survive reloads, prevent destructive deletion and keep file history on moves", async () => {
+	const root = (await documentLibrary({ createFolder: "Līgumi" })).find(
+		(f) => f.name === "Līgumi",
+	);
+	if (!root) throw Error("Missing folder");
+	const nested = (
+		await documentLibrary({
+			createFolder: "Aktuālās versijas",
+			folderId: root.id,
+		})
+	).find((f) => f.folderId === root.id);
+	if (!nested) throw Error("Missing child");
+	await expect(documentLibrary({ createFolder: "  līgumi  " })).rejects.toThrow(
+		"pastāv",
+	);
+	await expect(documentLibrary({ remove: root.id })).rejects.toThrow(
+		"iztukšojiet",
+	);
+	const file = (
+		await contractFiles({
+			add: [new File(["first"], "A.pdf")],
+			folderId: nested.id,
+		})
+	).find((f) => f.folderId === nested.id);
+	if (!file) throw Error("File not in folder");
+	await contractFiles({
+		id: file.id,
+		version: 1,
+		next: new File(["new"], "B.pdf"),
+	});
+	await contractFiles({
+		id: file.id,
+		version: 2,
+		signed: new File(["signed"], "B.edoc"),
+	});
+	await contractFiles({ id: file.id, version: 2, restore: 1 });
+	expect((await contractFiles()).find((f) => f.id === file.id)?.folderId).toBe(
+		nested.id,
+	);
+	await expect(documentLibrary({ remove: nested.id })).rejects.toThrow(
+		"iztukšojiet",
+	);
+	await documentLibrary({ move: file.id });
+	const moved = (await contractFiles()).find((f) => f.id === file.id);
+	expect(moved?.folderId).toBeUndefined();
+	expect(await moved?.history?.[1].signed?.[0].blob.text()).toBe("signed");
+	await documentLibrary({ remove: nested.id });
+	await expect(
+		documentLibrary({ move: file.id, folderId: nested.id }),
+	).rejects.toThrow("nav atrasta");
+	await documentLibrary({ remove: root.id });
 });

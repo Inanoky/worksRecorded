@@ -103,7 +103,7 @@ export function OzoluOverview({ data }: { data: LocalData }) {
 				</div>
 				<Button variant="outline" onClick={() => navigate("contracts")}>
 					<FileText />
-					Līgumi
+					Dokumenti
 				</Button>
 			</div>
 			<Card className="gap-0 overflow-hidden py-0 shadow-none">

@@ -271,7 +271,7 @@ export function OzoluEstimate({ active = true }: { active?: boolean } = {}) {
 								onClick={() => navigate("contracts")}
 							>
 								<FolderOpen />
-								Līgumi
+								Dokumenti
 							</Button>
 						</div>
 						<ol className="grid gap-3 text-sm">

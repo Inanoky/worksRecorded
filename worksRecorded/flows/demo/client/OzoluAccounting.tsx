@@ -1,8 +1,7 @@
 "use client";
 
 import { ArrowDownLeft, ArrowUpRight, ChevronRight, Plus } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
-import { WorkspaceView } from "@/components/projects/WorkspaceActivity";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -33,7 +32,6 @@ const tabs = [
 	["summary", "Kopsavilkums"],
 	["income", "Ieņēmumi"],
 	["expenses", "Izdevumi"],
-	["materials", "Materiāli"],
 ] as const;
 function openRow(row: AccountRow) {
 	openAccounting(row.approval ? "expenses" : "income", row.id);
@@ -363,20 +361,14 @@ function Register({
 export function OzoluAccounting({
 	data,
 	save,
-	children,
 	active,
 }: {
 	data: LocalData;
 	save: (command: AccountingCommand) => void;
-	children: ReactNode;
 	active: boolean;
 }) {
 	const { tab, entry } = useAccountingRoute();
-	const materials = tab === "materials";
-	const [visitedMaterials, setVisitedMaterials] = useState(false);
-	useEffect(() => {
-		if (materials) setVisitedMaterials(true);
-	}, [materials]);
+
 	const { sales } = useProjectDetails();
 	const book = accounts(data);
 	const selected =
@@ -384,9 +376,7 @@ export function OzoluAccounting({
 			? book[tab].find((row) => row.id === entry)
 			: undefined;
 	return (
-		<div
-			className={cn("space-y-5", tab !== "materials" && "mx-auto max-w-7xl")}
-		>
+		<div className="mx-auto max-w-7xl space-y-5">
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<h1 className="text-2xl font-semibold tracking-tight">Grāmatvedība</h1>
 				<nav
@@ -415,11 +405,7 @@ export function OzoluAccounting({
 					customer={sales.customer}
 				/>
 			)}
-			{(materials || visitedMaterials) && (
-				<div hidden={!materials} inert={!materials}>
-					<WorkspaceView active={active && materials}>{children}</WorkspaceView>
-				</div>
-			)}
+
 			{active && (selected || (tab === "income" && entry === "new")) && (
 				<AccountingDialog
 					key={entry}

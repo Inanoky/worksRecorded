@@ -10,10 +10,12 @@ export function DefaultConstructionForma2PdfPreview({
 	url,
 	title,
 	isLatvian,
+	documentLabel,
 }: {
 	url: string;
 	title: string;
 	isLatvian: boolean;
+	documentLabel?: string;
 }) {
 	const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
 	const [page, setPage] = useState(1);
@@ -90,7 +92,10 @@ export function DefaultConstructionForma2PdfPreview({
 	return (
 		<section
 			className="absolute inset-0 flex min-h-0 flex-col"
-			aria-label={`${isLatvian ? "Rēķina priekšskatījums" : "Invoice preview"}: ${title}`}
+			aria-label={
+				documentLabel ??
+				`${isLatvian ? "Rēķina priekšskatījums" : "Invoice preview"}: ${title}`
+			}
 		>
 			<InvoicePreviewViewport
 				key={`${url}:${page}`}
@@ -137,7 +142,13 @@ export function DefaultConstructionForma2PdfPreview({
 						<output className="absolute inset-0 flex items-center justify-center">
 							<Loader2 className="size-5 animate-spin" />
 							<span className="sr-only">
-								{isLatvian ? "Ielādē rēķinu" : "Loading invoice"}
+								{documentLabel
+									? isLatvian
+										? "Ielādē PDF"
+										: "Loading PDF"
+									: isLatvian
+										? "Ielādē rēķinu"
+										: "Loading invoice"}
 							</span>
 						</output>
 					) : null

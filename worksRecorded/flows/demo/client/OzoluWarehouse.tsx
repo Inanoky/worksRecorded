@@ -78,7 +78,7 @@ export function OzoluWarehouse({
 	return (
 		<div className="space-y-6">
 			<div>
-				<h2 className="sr-only">Materiāli</h2>
+				<h1 className="text-2xl font-semibold tracking-tight">Noliktava</h1>
 				<p className="text-sm text-muted-foreground">{copy.description}</p>
 			</div>
 			<WarehouseInvoiceImport

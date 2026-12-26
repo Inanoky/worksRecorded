@@ -70,14 +70,20 @@ export function FimaActWorkList({ row }: { row: FimaActWorkScope }) {
 				return (
 					<div key={id} className="rounded-md border bg-background p-3">
 						<div className="flex flex-wrap justify-between gap-3">
-							<a
-								className="text-sm font-medium text-primary underline underline-offset-2"
-								href={getFimaBisRecordUrl(id) ?? undefined}
-								target="_blank"
-								rel="noopener noreferrer"
-							>
-								BIS {number ?? id}
-							</a>
+							{row.local ? (
+								<span className="font-medium text-sm">
+									{matches[0]?.Location}
+								</span>
+							) : (
+								<a
+									className="text-sm font-medium text-primary underline underline-offset-2"
+									href={getFimaBisRecordUrl(id) ?? undefined}
+									target="_blank"
+									rel="noopener noreferrer"
+								>
+									BIS {number ?? id}
+								</a>
+							)}
 							<div className="text-right text-xs tabular-nums">
 								{amount.native !== undefined ? (
 									<p>
@@ -100,12 +106,18 @@ export function FimaActWorkList({ row }: { row: FimaActWorkScope }) {
 						{matches.length ? (
 							matches.map((record) => (
 								<div key={record.id} className="mt-2 space-y-1">
-									<a
-										className="text-xs text-primary underline underline-offset-2"
-										href={`/dashboard/sites/${row.siteId}/dashboard?q=${encodeURIComponent(formatFimaDiaryNumber(record.fimaNumber))}`}
-									>
-										{formatFimaDiaryNumber(record.fimaNumber)}
-									</a>
+									{row.local ? (
+										<span className="text-xs text-muted-foreground">
+											{record.Date?.slice(0, 10).split("-").reverse().join(".")}
+										</span>
+									) : (
+										<a
+											className="text-xs text-primary underline underline-offset-2"
+											href={`/dashboard/sites/${row.siteId}/dashboard?q=${encodeURIComponent(formatFimaDiaryNumber(record.fimaNumber))}`}
+										>
+											{formatFimaDiaryNumber(record.fimaNumber)}
+										</a>
+									)}
 									<p className="whitespace-pre-wrap text-sm">
 										{record.Works_Custom_1 || record.Works || "—"}
 									</p>
@@ -189,19 +201,27 @@ function ActComparison({
 						</p>
 					) : (
 						<>
-							<a
-								className="block text-sm text-primary underline"
-								href={
-									getFimaAcceptanceActUrl(reference.collection, reference.id) ??
-									undefined
-								}
-								target="_blank"
-								rel="noopener noreferrer"
-							>
-								{"number" in reference
-									? (reference.number ?? `BIS ${reference.id}`)
-									: `BIS ${reference.id}`}
-							</a>
+							{row.local ? (
+								<span className="text-sm font-medium">
+									{"number" in reference ? reference.number : reference.id}
+								</span>
+							) : (
+								<a
+									className="block text-sm text-primary underline"
+									href={
+										getFimaAcceptanceActUrl(
+											reference.collection,
+											reference.id,
+										) ?? undefined
+									}
+									target="_blank"
+									rel="noopener noreferrer"
+								>
+									{"number" in reference
+										? (reference.number ?? `BIS ${reference.id}`)
+										: `BIS ${reference.id}`}
+								</a>
+							)}
 							{"siteName" in reference ? (
 								<p className="text-xs text-muted-foreground">
 									{reference.siteName} ·{" "}
@@ -281,10 +301,16 @@ export function FimaActDetail({
 			) : null}
 			{tab === "attachments" ? (
 				<div className="space-y-3">
-					<p className="text-sm text-muted-foreground">
-						Pielikumu saturs un aktuālā esamība jāpārbauda faktiskajā BIS
-						dokumentā.
-					</p>
+					{row.local ? (
+						<a className="text-sm text-primary underline" href="#project">
+							Atvērt projekta rasējumus
+						</a>
+					) : (
+						<p className="text-sm text-muted-foreground">
+							Pielikumu saturs un aktuālā esamība jāpārbauda faktiskajā BIS
+							dokumentā.
+						</p>
+					)}
 					{row.projectPageIds.length ? (
 						<div>
 							<p className="mb-2 text-xs font-medium">
@@ -296,7 +322,8 @@ export function FimaActDetail({
 										key={id}
 										className="rounded border bg-background px-2 py-1 text-xs"
 									>
-										BIS rasējums {id}
+										{!row.local && "BIS rasējums "}
+										{id}
 									</span>
 								))}
 							</div>
@@ -307,14 +334,18 @@ export function FimaActDetail({
 							Saglabātie pielikumu ID: {row.attachmentIds.join(", ")}
 						</p>
 					) : null}
-					<a
-						className="inline-flex text-sm text-primary underline"
-						href={getFimaAcceptanceActUrl(row.collection, row.id) ?? undefined}
-						target="_blank"
-						rel="noopener noreferrer"
-					>
-						Atvērt akta pielikumus BIS
-					</a>
+					{row.local ? null : (
+						<a
+							className="inline-flex text-sm text-primary underline"
+							href={
+								getFimaAcceptanceActUrl(row.collection, row.id) ?? undefined
+							}
+							target="_blank"
+							rel="noopener noreferrer"
+						>
+							Atvērt akta pielikumus BIS
+						</a>
+					)}
 				</div>
 			) : null}
 		</section>

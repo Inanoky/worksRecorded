@@ -132,3 +132,40 @@ test("SharePoint accepts only secure tenant links, stored independently from Dri
 		drive,
 	);
 });
+
+test("pre-handover snags have independent numbers and stay separate from claims", () => {
+	render(<OzoluWarranty active />);
+	fireEvent.click(screen.getByText("Defektu saraksts"));
+	fireEvent.click(screen.getByText("Jauns defekts"));
+	fill("Defekts", "Noregulēt durvis");
+	fill("Vieta", "104");
+	fill("Atbildīgais", "Anna");
+	fill("Termiņš", "2036-11-30");
+	fireEvent.click(screen.getByText("Saglabāt"));
+	expect(screen.getByText("D-003")).toBeVisible();
+	fireEvent.click(screen.getByText("Pieteikumi"));
+	expect(screen.queryByText("Noregulēt durvis")).toBeNull();
+	fireEvent.click(screen.getByText("Defektu saraksts"));
+	expect(screen.getByText("Noregulēt durvis")).toBeVisible();
+});
+test("the payout schedule accepts comma decimals, records payment dates and can reopen payments", () => {
+	render(<OzoluWarranty active />);
+	fireEvent.click(screen.getByText("Ieturējumu izmaksa"));
+	const open = () =>
+		fireEvent.click(screen.getByLabelText("Labot Pēc darbu nodošanas"));
+	open();
+	fill("Summa, EUR", "100,123");
+	fireEvent.click(screen.getByText("Saglabāt"));
+	expect(screen.getByRole("alert")).toBeVisible();
+	fill("Summa, EUR", "100,23");
+	fill("Izmaksas datums", "2026-01-05");
+	fireEvent.click(screen.getByText("Saglabāt"));
+	fireEvent.click(screen.getByText("Pieteikumi"));
+	fireEvent.click(screen.getByText("Ieturējumu izmaksa"));
+	expect(screen.getByText("05.01.2026.")).toBeVisible();
+	expect(screen.getAllByText(/100,23/)).toHaveLength(2);
+	open();
+	fill("Izmaksas datums", "");
+	fireEvent.click(screen.getByText("Saglabāt"));
+	expect(screen.queryByText("05.01.2026.")).toBeNull();
+});

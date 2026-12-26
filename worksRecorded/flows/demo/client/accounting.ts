@@ -83,7 +83,7 @@ export function defaultDeadline(date: string) {
 	end.setUTCDate(end.getUTCDate() + 14);
 	return end.toISOString().slice(0, 10);
 }
-function parseAmount(amount: string) {
+export function parseAmount(amount: string) {
 	const text = amount.trim();
 	if (!/^\d+([.,]\d{1,2})?$/.test(text))
 		throw Error("Norādiet summu ar ne vairāk kā divām zīmēm aiz komata.");

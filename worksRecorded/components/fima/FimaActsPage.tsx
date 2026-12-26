@@ -156,7 +156,9 @@ export function FimaActsPage({
 				data.caseId,
 				...workTitles(row),
 				...row.records.flatMap((record) => [
-					formatFimaDiaryNumber(record.fimaNumber),
+					row.local
+						? record.fimaNumber
+						: formatFimaDiaryNumber(record.fimaNumber),
 					record.Location,
 					...record.fimaBisRecords.map((link) => link.number ?? link.id),
 				]),
@@ -264,23 +266,26 @@ export function FimaActsPage({
 						<h1 className="text-2xl font-semibold">Akti</h1>
 					</div>
 					<p className="text-sm text-muted-foreground">
-						{data.siteName} · BIS lieta {data.caseId}
+						{data.siteName}
+						{!data.local && <> · BIS lieta {data.caseId}</>}
 					</p>
 				</div>
-				<div className="space-y-2 text-right">
-					<FimaActsRefreshButton
-						siteId={data.siteId}
-						label="Atjaunot no BIS"
-						onRefreshed={async () =>
-							setData(await getFimaActsForSite(data.siteId))
-						}
-					/>
-					<p className="text-xs text-muted-foreground">
-						{data.checkedAt
-							? `Pilna BIS sinhronizācija: ${new Date(data.checkedAt).toLocaleString("lv-LV", { timeZone: "Europe/Riga" })}`
-							: "BIS dati vēl nav ielādēti"}
-					</p>
-				</div>
+				{!data.local && (
+					<div className="space-y-2 text-right">
+						<FimaActsRefreshButton
+							siteId={data.siteId}
+							label="Atjaunot no BIS"
+							onRefreshed={async () =>
+								setData(await getFimaActsForSite(data.siteId))
+							}
+						/>
+						<p className="text-xs text-muted-foreground">
+							{data.checkedAt
+								? `Pilna BIS sinhronizācija: ${new Date(data.checkedAt).toLocaleString("lv-LV", { timeZone: "Europe/Riga" })}`
+								: "BIS dati vēl nav ielādēti"}
+						</p>
+					</div>
+				)}
 			</header>
 			<div className="grid grid-cols-2 gap-3 md:grid-cols-4">
 				{[
@@ -313,7 +318,11 @@ export function FimaActsPage({
 							onChange={(event) =>
 								changeFilters({ ...filters, query: event.target.value })
 							}
-							placeholder="FIMA, BIS, akta Nr., darbs, balsts..."
+							placeholder={
+								data.local
+									? "Akta Nr., darbs, lokācija…"
+									: "FIMA, BIS, akta Nr., darbs, balsts..."
+							}
 						/>
 					</span>
 				</label>
@@ -417,17 +426,27 @@ export function FimaActsPage({
 											<Copy className="size-3" />
 										</Button>
 									</div>
-									<a
-										href={
-											getFimaAcceptanceActUrl(row.collection, row.id) ??
-											undefined
-										}
-										target="_blank"
-										rel="noopener noreferrer"
-										className="block break-words text-sm font-medium text-primary underline underline-offset-2"
-									>
-										{row.number ?? `BIS sagatave ${row.id}`}
-									</a>
+									{row.local ? (
+										<button
+											type="button"
+											className="block text-left text-sm font-medium text-primary underline"
+											onClick={() => open(row, "works")}
+										>
+											{row.title}
+										</button>
+									) : (
+										<a
+											href={
+												getFimaAcceptanceActUrl(row.collection, row.id) ??
+												undefined
+											}
+											target="_blank"
+											rel="noopener noreferrer"
+											className="block break-words text-sm font-medium text-primary underline underline-offset-2"
+										>
+											{row.number ?? `BIS sagatave ${row.id}`}
+										</a>
+									)}
 									<p className="text-xs text-muted-foreground">
 										{dateLabel(row.date)}
 									</p>
@@ -436,7 +455,7 @@ export function FimaActsPage({
 									<p className="text-xs text-muted-foreground lg:hidden">
 										Darbs / tvērums
 									</p>
-									{row.title ? (
+									{row.title && !row.local ? (
 										<p className="whitespace-pre-wrap text-sm font-medium">
 											{row.title}
 										</p>
@@ -502,21 +521,31 @@ export function FimaActsPage({
 												key={`${example.siteId}:${example.collection}/${example.id}`}
 												className="rounded-md border bg-muted/20 p-2"
 											>
-												<a
-													className="block break-words text-sm text-primary underline underline-offset-2"
-													href={
-														getFimaAcceptanceActUrl(
-															example.collection,
-															example.id,
-														) ?? undefined
-													}
-													target="_blank"
-													rel="noopener noreferrer"
-												>
-													{"number" in example
-														? (example.number ?? `BIS ${example.id}`)
-														: `BIS ${example.id}`}
-												</a>
+												{row.local ? (
+													<button
+														type="button"
+														className="text-sm text-primary underline"
+														onClick={() => open(row, "examples")}
+													>
+														{"number" in example ? example.number : example.id}
+													</button>
+												) : (
+													<a
+														className="block break-words text-sm text-primary underline underline-offset-2"
+														href={
+															getFimaAcceptanceActUrl(
+																example.collection,
+																example.id,
+															) ?? undefined
+														}
+														target="_blank"
+														rel="noopener noreferrer"
+													>
+														{"number" in example
+															? (example.number ?? `BIS ${example.id}`)
+															: `BIS ${example.id}`}
+													</a>
+												)}
 												<p className="mt-1 text-xs text-muted-foreground">
 													{"siteName" in example
 														? example.siteName
@@ -583,18 +612,20 @@ export function FimaActsPage({
 										>
 											Atvērt
 										</Button>
-										<a
-											href={
-												getFimaAcceptanceActUrl(row.collection, row.id) ??
-												undefined
-											}
-											target="_blank"
-											rel="noopener noreferrer"
-											className="inline-flex items-center gap-1 text-xs text-primary"
-										>
-											BIS
-											<ExternalLink className="size-3" />
-										</a>
+										{row.local ? null : (
+											<a
+												href={
+													getFimaAcceptanceActUrl(row.collection, row.id) ??
+													undefined
+												}
+												target="_blank"
+												rel="noopener noreferrer"
+												className="inline-flex items-center gap-1 text-xs text-primary"
+											>
+												BIS
+												<ExternalLink className="size-3" />
+											</a>
+										)}
 									</div>
 								</div>
 								<div className="min-w-0 space-y-2">

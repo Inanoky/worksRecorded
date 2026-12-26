@@ -317,9 +317,13 @@ it("uses the same material record in the warehouse and Forma 2", async () => {
 				(position: { id: string }) => position.id === material.forma2PositionId,
 			);
 	const previous = getPosition().actualMaterialCost;
-	await warehouseTableActions.updateMaterialDetails(material.id, {
-		cost: material.cost + 10,
-	});
+	await warehouseTableActions.updateMaterialDetails(
+		material.id,
+		{
+			cost: material.cost + 10,
+		},
+		undefined,
+	);
 	expect(getPosition().actualMaterialCost).toBe(previous + 10);
 	const deliveryDate = new Date("2026-11-20T12:00:00.000Z");
 	await warehouseTableActions.updateMaterialDate(material.id, deliveryDate);
@@ -422,4 +426,69 @@ it("imports the provided sample once and keeps its invoice group together", asyn
 			(invoice) => invoice.invoiceNumber === warehouseSample.invoiceNumber,
 		),
 	).toMatchObject({ itemCount: 3, totalCost: 170.6 });
+});
+
+it("links local acts to the project diary and persists reviews and comparison acts without BIS", async () => {
+	const get = async () =>
+		(await invoke("fima-acts", "getFimaActsForSite", [
+			DEMO_SITE_ID,
+		])) as import("@/lib/fima/act-register").FimaActsData;
+	const { rows, choices } = await get();
+	expect(rows).toHaveLength(3);
+	expect(
+		rows.every(
+			(r) =>
+				r.local &&
+				r.records.length &&
+				r.records.every(
+					(rec) =>
+						typeof rec.Date === "string" &&
+						store
+							.getData()
+							.snapshot.diary.rows.some((d: { id: string }) => d.id === rec.id),
+				),
+		),
+	).toBe(true);
+	const ref = {
+		siteId: DEMO_SITE_ID,
+		collection: rows[0].collection,
+		id: rows[0].id,
+	};
+	const save = (change: object) =>
+		invoke("fima-acts", "saveFimaActSettings", [{ ...ref, ...change }]);
+	const comment = {
+		kind: "comment",
+		text: "Pārbaudīt apjomus",
+		requestId: "comment",
+		expectedRevision: 0,
+	};
+	await save(comment);
+	await save(comment);
+	await expect(save({ ...comment, requestId: "other" })).rejects.toThrow(
+		"mainīts",
+	);
+	await save({
+		kind: "examples",
+		examples: [choices[1]],
+		requestId: "samples",
+		expectedRevision: 1,
+	});
+	await save({
+		kind: "status",
+		status: "approved",
+		requestId: "approve",
+		expectedRevision: 2,
+	});
+	expect((await get()).rows[0].examples).toHaveLength(1);
+	jest.resetModules();
+	const reloaded = await import("./store");
+	reloaded.restoreData();
+	const row = (await import("./acts")).ozoluActs(reloaded.getData()).rows[0];
+	expect(row.setting.history.map((item) => item.kind)).toEqual([
+		"comment",
+		"examples",
+		"status",
+	]);
+	expect(row.setting.status).toEqual("approved");
+	expect(row.examples[0].id).toBe(choices[1].id);
 });

@@ -9,6 +9,7 @@ import {
 import { resolveVisualWorkLayer } from "@/flows/default-construction/visual/layer-settings";
 import type { VisualDrawing } from "@/flows/default-construction/visual/model";
 import { compareVisualPlanProgress } from "@/flows/default-construction/visual/planning-model";
+import type { FimaActSetting } from "@/lib/fima/act-register";
 import {
 	DEMO_ORGANIZATION_ID,
 	DEMO_PROJECT_NAME,
@@ -42,6 +43,7 @@ export type LocalData = {
 	warehouseInvoiceImported?: boolean;
 	approvals: ApprovalState;
 	accounting?: Ledger;
+	actSettings?: Record<string, FimaActSetting>;
 	planLinks?: Record<string, string[]>;
 };
 const storageKey = "worksrecorded:ozolu:client:v4";
@@ -206,6 +208,9 @@ export function saveLocal(change: (draft: LocalData) => void) {
 	synchronize(next);
 	checkPaidInvoices(data, next);
 	return persist(next);
+}
+export function saveActSetting(key: string, setting: FimaActSetting) {
+	persist({ ...data, actSettings: { ...data.actSettings, [key]: setting } });
 }
 export function saveAccounting(command: AccountingCommand) {
 	persist({ ...data, accounting: applyAccounting(data, command) });

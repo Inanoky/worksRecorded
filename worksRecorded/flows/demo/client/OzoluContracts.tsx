@@ -3,7 +3,9 @@
 import {
 	Download,
 	FileText,
+	FolderInput,
 	FolderOpen,
+	FolderPlus,
 	Search,
 	Trash2,
 	Upload,
@@ -21,7 +23,12 @@ import {
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils/utils";
 import { ContractPanel } from "./ContractPanel";
-import { type ContractFile, contractFiles } from "./contract-files";
+import {
+	type ContractFile,
+	documentLibrary,
+	type Folder,
+	type LibraryEntry,
+} from "./contract-files";
 import { DriveFolder } from "./DriveFolder";
 import { downloadFile } from "./offer";
 
@@ -33,26 +40,50 @@ function sizeLabel(size: number) {
 
 export function OzoluContracts({ active }: { active: boolean }) {
 	const input = useRef<HTMLInputElement>(null);
-	const [files, setFiles] = useState<ContractFile[]>([]);
+	const [files, setFiles] = useState<LibraryEntry[]>([]);
+	const [folder, setFolder] = useState<string>();
+	const [dialog, openDialog] = useState<"new" | ContractFile | null>(null);
+	const [value, setValue] = useState("");
+	const folders = files.filter((item): item is Folder => "kind" in item);
+	const folderId = folders.find((f) => f.id === folder)?.id;
+	function trail(id?: string) {
+		const items: Folder[] = [];
+		let next = folders.find((f) => f.id === id);
+		while (next && !items.includes(next)) {
+			items.unshift(next);
+			const parent = next.folderId;
+			next = folders.find((f) => f.id === parent);
+		}
+		return items;
+	}
+	function enter(id?: string) {
+		setFolder(id);
+		setSearch("");
+		setError("");
+	}
 	const [selected, setSelected] = useState<string | null>(null);
 	const doc = files.find((item) => item.id === selected);
 	const [search, setSearch] = useState("");
-	const [pending, setPending] = useState<ContractFile | null>(null);
+	const [pending, setPending] = useState<LibraryEntry | null>(null);
 	const [busy, setBusy] = useState(true);
 	const [error, setError] = useState("");
 	const [dragging, setDragging] = useState(false);
 	const revision = useRef(0);
 
 	const refresh = useCallback(
-		async (change?: Parameters<typeof contractFiles>[0]) => {
+		async (change?: Parameters<typeof documentLibrary>[0]) => {
 			const id = ++revision.current;
 			setBusy(true);
 			setError("");
 			try {
-				const result = await contractFiles(change);
+				const result = await documentLibrary(change);
 				if (id !== revision.current) return false;
 				setFiles(result);
-				if (change && "add" in change) setSearch("");
+				if (
+					change &&
+					("add" in change || "createFolder" in change || "move" in change)
+				)
+					setSearch("");
 				return true;
 			} catch (issue) {
 				if (id === revision.current)
@@ -72,24 +103,38 @@ export function OzoluContracts({ active }: { active: boolean }) {
 		if (active) void refresh();
 	}, [active, refresh]);
 	const addFiles = (selected: FileList | null) => {
-		if (!busy && selected?.length) void refresh({ add: Array.from(selected) });
+		if (!busy && selected?.length)
+			void refresh({ add: Array.from(selected), folderId });
 	};
 	const query = search.trim().toLocaleLowerCase("lv-LV");
 	const visible = files.filter((item) =>
-		item.name.toLocaleLowerCase("lv-LV").includes(query),
+		query
+			? item.name.toLocaleLowerCase("lv-LV").includes(query)
+			: item.folderId === folderId,
 	);
 	return (
 		<div className="mx-auto max-w-7xl space-y-5">
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<div>
-					<h1 className="text-2xl font-semibold tracking-tight">Līgumi</h1>
+					<h1 className="text-2xl font-semibold tracking-tight">Dokumenti</h1>
 					<p className="mt-1 text-sm text-muted-foreground">
-						Līgumi, pielikumi, vienošanās un citi juridiskie dokumenti.
+						Projekta mapes, dokumenti un to versijas.
 					</p>
 				</div>
 				<div className="flex flex-wrap gap-2">
 					<DriveFolder />
 					<DriveFolder provider="sharepoint" />
+					<Button
+						variant="outline"
+						disabled={busy}
+						onClick={() => {
+							setValue("");
+							setError("");
+							openDialog("new");
+						}}
+					>
+						<FolderPlus /> Jauna mape
+					</Button>
 					<Button disabled={busy} onClick={() => input.current?.click()}>
 						<Upload /> Pievienot dokumentus
 					</Button>
@@ -130,13 +175,32 @@ export function OzoluContracts({ active }: { active: boolean }) {
 				}}
 			>
 				<div className="flex flex-wrap items-center justify-between gap-3 border-b p-4">
-					<h2 className="flex items-center gap-2 font-semibold">
+					<nav
+						aria-label="Mapes ceļš"
+						className="flex flex-wrap gap-2 items-center text-sm font-medium"
+					>
 						<FolderOpen className="size-5 text-emerald-700" />
-						Dokumenti{" "}
-						<span className="text-sm font-normal text-muted-foreground">
-							{files.length}
-						</span>
-					</h2>
+						<button
+							type="button"
+							className="hover:underline"
+							onClick={() => enter()}
+						>
+							Visi dokumenti
+						</button>
+						{trail(folderId).map((f) => (
+							<span className="flex items-center gap-2" key={f.id}>
+								/
+								<button
+									type="button"
+									className="break-all hover:underline"
+									onClick={() => enter(f.id)}
+								>
+									{f.name}
+								</button>
+							</span>
+						))}
+						<span className="text-muted-foreground">{visible.length}</span>
+					</nav>
 					<div className="relative w-full sm:max-w-72">
 						<Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
 						<Input
@@ -170,33 +234,75 @@ export function OzoluContracts({ active }: { active: boolean }) {
 								type="button"
 								className="flex min-w-0 flex-1 items-center gap-3 text-left hover:underline"
 								title={file.name}
-								onClick={() => setSelected(file.id)}
+								onClick={() =>
+									"kind" in file ? enter(file.id) : setSelected(file.id)
+								}
 							>
-								<FileText
-									className="size-5 shrink-0 text-muted-foreground"
-									aria-hidden="true"
-								/>
+								{"kind" in file ? (
+									<FolderOpen className="size-5 shrink-0 text-emerald-700" />
+								) : (
+									<FileText
+										className="size-5 shrink-0 text-muted-foreground"
+										aria-hidden="true"
+									/>
+								)}
 								<span className="min-w-0 flex-1">
 									<span className="block truncate text-sm font-medium">
 										{file.name}
 									</span>
 									<span className="text-xs text-muted-foreground">
-										{new Date(file.date).toLocaleDateString("lv-LV")} ·{" "}
-										{sizeLabel(file.blob.size)} · v
-										{(file.history?.length ?? 0) + 1}
-										{file.signed?.length ? " · Pievienots paraksta fails" : ""}
+										{query && (
+											<>
+												{trail(file.folderId)
+													.map((f) => f.name)
+													.join(" / ") || "Visi dokumenti"}{" "}
+												·{" "}
+											</>
+										)}
+										{"kind" in file ? (
+											"Mape"
+										) : (
+											<>
+												{new Date(file.date).toLocaleDateString("lv-LV")} ·{" "}
+												{sizeLabel(file.blob.size)} · v
+												{(file.history?.length ?? 0) + 1}
+												{file.signed?.length
+													? " · Pievienots paraksta fails"
+													: ""}
+											</>
+										)}
 									</span>
 								</span>
 							</button>
-							<Button
-								size="icon"
-								variant="ghost"
-								title="Lejupielādēt"
-								aria-label={`Lejupielādēt ${file.name}`}
-								onClick={() => downloadFile(file.name, file.blob)}
-							>
-								<Download />
-							</Button>
+							{"blob" in file && (
+								<>
+									{folders.length > 0 && (
+										<Button
+											size="icon"
+											variant="ghost"
+											title="Pārvietot"
+											aria-label={`Pārvietot ${file.name}`}
+											disabled={busy}
+											onClick={() => {
+												setError("");
+												setValue(file.folderId ?? "");
+												openDialog(file);
+											}}
+										>
+											<FolderInput />
+										</Button>
+									)}
+									<Button
+										size="icon"
+										variant="ghost"
+										title="Lejupielādēt"
+										aria-label={`Lejupielādēt ${file.name}`}
+										onClick={() => downloadFile(file.name, file.blob)}
+									>
+										<Download />
+									</Button>
+								</>
+							)}
 							<Button
 								size="icon"
 								variant="ghost"
@@ -204,7 +310,17 @@ export function OzoluContracts({ active }: { active: boolean }) {
 								disabled={busy}
 								aria-label={`Dzēst ${file.name}`}
 								className="text-muted-foreground hover:text-destructive"
-								onClick={() => setPending(file)}
+								onClick={() => {
+									if (
+										"kind" in file &&
+										files.some((f) => f.folderId === file.id)
+									) {
+										setError("Vispirms iztukšojiet mapi.");
+										return;
+									}
+									setError("");
+									setPending(file);
+								}}
 							>
 								<Trash2 />
 							</Button>
@@ -226,7 +342,95 @@ export function OzoluContracts({ active }: { active: boolean }) {
 					zaudēti.
 				</div>
 			</Card>
-			{doc && active && (
+			{dialog && active && (
+				<Dialog
+					open
+					onOpenChange={(open) => {
+						if (!open) openDialog(null);
+					}}
+				>
+					<DialogContent>
+						<DialogTitle>
+							{dialog === "new" ? "Jauna mape" : "Pārvietot dokumentu"}
+						</DialogTitle>
+						<DialogDescription>
+							{dialog === "new"
+								? trail(folderId)
+										.map((f) => f.name)
+										.join(" / ") || "Visi dokumenti"
+								: dialog.name}
+						</DialogDescription>
+						<form
+							className="space-y-4"
+							onSubmit={async (e) => {
+								e.preventDefault();
+								if (busy) return;
+								if (
+									await refresh(
+										dialog === "new"
+											? { createFolder: value, folderId }
+											: { move: dialog.id, folderId: value || undefined },
+									)
+								)
+									openDialog(null);
+							}}
+						>
+							{dialog === "new" ? (
+								<Input
+									aria-label="Mapes nosaukums"
+									placeholder="Mapes nosaukums"
+									value={value}
+									onChange={(event) => setValue(event.target.value)}
+									required
+									maxLength={100}
+								/>
+							) : (
+								<select
+									aria-label="Mērķa mape"
+									className="w-full rounded-md border bg-background p-2 text-sm"
+									value={value}
+									onChange={(event) => setValue(event.target.value)}
+								>
+									<option value="">Visi dokumenti</option>
+									{folders.map((f) => (
+										<option key={f.id} value={f.id}>
+											{trail(f.id)
+												.map((item) => item.name)
+												.join(" / ")}
+										</option>
+									))}
+								</select>
+							)}
+							{error && (
+								<p role="alert" className="text-destructive text-sm">
+									{error}
+								</p>
+							)}
+							<DialogFooter>
+								<Button
+									type="button"
+									variant="outline"
+									onClick={() => openDialog(null)}
+								>
+									Atcelt
+								</Button>
+								<Button
+									type="submit"
+									disabled={
+										busy ||
+										(dialog === "new"
+											? !value.trim()
+											: (dialog.folderId ?? "") === value)
+									}
+								>
+									{dialog === "new" ? "Izveidot" : "Pārvietot"}
+								</Button>
+							</DialogFooter>
+						</form>
+					</DialogContent>
+				</Dialog>
+			)}
+			{doc && "blob" in doc && active && (
 				<ContractPanel
 					key={doc.id}
 					doc={doc}
@@ -244,10 +448,18 @@ export function OzoluContracts({ active }: { active: boolean }) {
 					}}
 				>
 					<DialogContent>
-						<DialogTitle>Dzēst dokumentu?</DialogTitle>
+						<DialogTitle>
+							{"kind" in pending ? "Dzēst mapi?" : "Dzēst dokumentu?"}
+						</DialogTitle>
 						<DialogDescription className="break-all">
-							Fails “{pending.name}” kopā ar visām versijām un pielikumiem tiks
-							neatgriezeniski dzēsts no šī pārlūka.
+							{"kind" in pending ? (
+								`Tiks dzēsta tukšā mape “${pending.name}”.`
+							) : (
+								<>
+									Fails “{pending.name}” kopā ar visām versijām un pielikumiem
+									tiks neatgriezeniski dzēsts no šī pārlūka.
+								</>
+							)}
 						</DialogDescription>
 						<DialogFooter>
 							<Button variant="outline" onClick={() => setPending(null)}>

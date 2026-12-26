@@ -40,16 +40,18 @@ export function FimaActCommentsPanel({
 						<p className="whitespace-pre-wrap break-words text-sm">
 							{row.title}
 						</p>
-						<a
-							className="text-sm text-primary underline"
-							href={
-								getFimaAcceptanceActUrl(row.collection, row.id) ?? undefined
-							}
-							target="_blank"
-							rel="noopener noreferrer"
-						>
-							Atvērt BIS ierakstu
-						</a>
+						{row.local ? null : (
+							<a
+								className="text-sm text-primary underline"
+								href={
+									getFimaAcceptanceActUrl(row.collection, row.id) ?? undefined
+								}
+								target="_blank"
+								rel="noopener noreferrer"
+							>
+								Atvērt BIS ierakstu
+							</a>
+						)}
 					</section>
 					<ActHistory
 						key={row.key}

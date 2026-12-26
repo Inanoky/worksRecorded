@@ -9,13 +9,14 @@ export type ContractVersion = ContractAsset & {
 export type ContractFile = ContractVersion & {
 	id: string;
 	history?: ContractVersion[];
+	folderId?: string;
 };
 export type VersionChange = { id: string; version: number } & (
 	| { next: File }
 	| { restore: number }
 	| { signed: File }
 );
-export function revisions({ id, history, ...current }: ContractFile) {
+export function revisions({ id, history, folderId, ...current }: ContractFile) {
 	return [...(history ?? []), current];
 }
 
@@ -36,7 +37,12 @@ function updateDocument(
 			...(source.signed ?? []),
 			{ name: change.signed.name, blob: change.signed, date: Date.now() },
 		];
-		return { id: doc.id, ...all[all.length - 1], history: all.slice(0, -1) };
+		return {
+			id: doc.id,
+			folderId: doc.folderId,
+			...all[all.length - 1],
+			history: all.slice(0, -1),
+		};
 	}
 	if (change.version !== all.length)
 		throw Error("Dokuments ir mainījies. Atveriet to vēlreiz.");
@@ -45,6 +51,7 @@ function updateDocument(
 	if (!file?.size) throw Error("Failu nevar nolasīt.");
 	return {
 		id: doc.id,
+		folderId: doc.folderId,
 		history: all,
 		date: Date.now(),
 		blob: file,
@@ -129,49 +136,118 @@ function openDatabase() {
 	});
 }
 
-export async function contractFiles(
-	change?: { add: File[] } | { remove: string } | VersionChange,
+export type Folder = {
+	id: string;
+	name: string;
+	folderId?: string;
+	date: number;
+	kind: "folder";
+};
+export type LibraryEntry = ContractFile | Folder;
+export type LibraryChange =
+	| VersionChange
+	| { remove: string }
+	| { add: File[]; folderId?: string }
+	| { attach: File; fileId: string; folderId?: string }
+	| { createFolder: string; folderId?: string }
+	| { move: string; folderId?: string };
+
+function applyChange(
+	store: IDBObjectStore,
+	entries: LibraryEntry[],
+	change: LibraryChange,
 ) {
+	const file = (id: string) => {
+		const doc = entries.find((item) => item.id === id);
+		if (!doc || !("blob" in doc)) throw Error("Dokuments nav atrasts.");
+		return doc;
+	};
+	if ("id" in change) return store.put(updateDocument(file(change.id), change));
+	if ("remove" in change) {
+		if (entries.some((entry) => entry.folderId === change.remove))
+			throw Error("Vispirms iztukšojiet mapi.");
+		return store.delete(change.remove);
+	}
+	const folderId = change.folderId;
+	if (
+		folderId &&
+		!entries.some((item) => item.id === folderId && "kind" in item)
+	)
+		throw Error("Mape nav atrasta.");
+	if ("move" in change) return store.put({ ...file(change.move), folderId });
+	if ("createFolder" in change) {
+		const name = change.createFolder.trim().normalize();
+		if (
+			!name ||
+			name.length > 100 ||
+			/[\\/]/.test(name) ||
+			[".", ".."].includes(name)
+		)
+			throw Error("Norādiet derīgu mapes nosaukumu.");
+		if (
+			entries.some(
+				(item) =>
+					"kind" in item &&
+					item.folderId === folderId &&
+					item.name.localeCompare(name, "lv", { sensitivity: "accent" }) === 0,
+			)
+		)
+			throw Error("Šāda mape jau pastāv.");
+		return store.add({
+			id: crypto.randomUUID(),
+			date: Date.now(),
+			kind: "folder",
+			name,
+			folderId,
+		} satisfies Folder);
+	}
+	for (const file of "attach" in change ? [change.attach] : change.add)
+		store.add({
+			id: "attach" in change ? change.fileId : crypto.randomUUID(),
+			name: file.name,
+			date: Date.now(),
+			blob: file,
+			folderId,
+		} satisfies ContractFile);
+}
+
+export async function documentLibrary(change?: LibraryChange) {
 	const db = await openDatabase();
 	try {
-		return await new Promise<ContractFile[]>((resolve, reject) => {
+		return await new Promise<LibraryEntry[]>((resolve, reject) => {
 			const tx = db.transaction(storeName, change ? "readwrite" : "readonly");
 			const store = tx.objectStore(storeName);
 			let reason: unknown;
 			tx.onabort = () => reject(reason ?? tx.error);
-			const list = () => {
-				const result = store.getAll();
-				tx.oncomplete = () =>
-					resolve(
-						(result.result as ContractFile[]).sort((a, b) => b.date - a.date),
-					);
-			};
-			if (change && "id" in change) {
-				const lookup = store.get(change.id);
-				lookup.onsuccess = () => {
+			const before = store.getAll();
+			let result = before;
+			if (change)
+				before.onsuccess = () => {
 					try {
-						if (!lookup.result) throw Error("Dokuments nav atrasts.");
-						store.put(updateDocument(lookup.result, change));
-						list();
+						applyChange(store, before.result, change);
+						result = store.getAll();
 					} catch (e) {
 						reason = e;
 						tx.abort();
 					}
 				};
-				return;
-			}
-			if (change && "add" in change) {
-				for (const file of change.add)
-					store.add({
-						id: crypto.randomUUID(),
-						name: file.name,
-						date: Date.now(),
-						blob: file,
-					});
-			} else if (change) store.delete(change.remove);
-			list();
+			tx.oncomplete = () =>
+				resolve(
+					(result.result as LibraryEntry[]).sort((a, b) => {
+						if ("kind" in a)
+							return "kind" in b ? a.name.localeCompare(b.name, "lv") : -1;
+						if ("kind" in b) return 1;
+						return b.date - a.date;
+					}),
+				);
 		});
 	} finally {
 		db.close();
 	}
+}
+
+export async function contractFiles(change?: LibraryChange) {
+	return (await documentLibrary(change)).filter(
+		(entry): entry is ContractFile => "blob" in entry,
+	);
 }

@@ -80,6 +80,7 @@ export type FimaActChoice = FimaActReference & {
 	url: string;
 };
 export type FimaActRow = Omit<FimaTrackedAct, "records"> & {
+	local?: boolean;
 	siteId: string;
 	localNumber: string;
 	setting: FimaActSetting;
@@ -97,6 +98,7 @@ export type FimaActsVersions = {
 	references: Record<string, string>;
 };
 export type FimaActsData = {
+	local?: boolean;
 	cache?: FimaActsVersions;
 	siteId: string;
 	siteName: string;
@@ -108,7 +110,7 @@ export type FimaActsData = {
 };
 export type FimaActWorkScope = Pick<
 	FimaActRow,
-	"siteId" | "works" | "plannedWorks" | "records"
+	"local" | "siteId" | "works" | "plannedWorks" | "records"
 >;
 export type FimaActSource = FimaActWorkScope & FimaActReference;
 export function fimaActWorkScope(

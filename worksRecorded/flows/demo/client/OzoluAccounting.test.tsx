@@ -18,26 +18,16 @@ afterAll(() => {
 });
 function Accounting() {
 	const data = useSyncExternalStore(store.subscribe, store.getData);
-	return (
-		<OzoluAccounting data={data} active save={store.saveAccounting}>
-			<div>Material table</div>
-		</OzoluAccounting>
-	);
+	return <OzoluAccounting data={data} active save={store.saveAccounting} />;
 }
 function enter(field: string, value: string) {
 	fireEvent.change(screen.getByLabelText(field), { target: { value } });
 }
-test("accounting opens the existing warehouse and links supplier details directly to the right approval", () => {
-	navigate("warehouse");
+test("accounting omits warehouse and links supplier details directly to the right approval", () => {
+	navigate("accounting");
 	render(<Accounting />);
 	expect(screen.getByText("Neto naudas plūsma")).toBeVisible();
-	fireEvent.click(screen.getByText("Materiāli"));
-	const table = screen.getByText("Material table");
-	expect(table).toBeVisible();
-	fireEvent.click(screen.getByText("Kopsavilkums"));
-	expect(table).not.toBeVisible();
-	fireEvent.click(screen.getByText("Materiāli"));
-	expect(table).toBeVisible();
+	expect(screen.queryByText("Materiāli")).toBeNull();
 	fireEvent.click(screen.getByText("Izdevumi"));
 	const supplier = accounts(store.getData()).expenses[0];
 	enter("Meklēt rēķinus", supplier.number);

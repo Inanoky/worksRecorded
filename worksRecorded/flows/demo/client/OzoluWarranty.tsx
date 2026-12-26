@@ -22,7 +22,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils/utils";
 import { DEMO_PROJECT_NAME, DEMO_SITE_ID } from "../constants";
 
-const key = `worksrecorded:${DEMO_SITE_ID}:warranty:v1`;
+import { WarrantyDocuments, WarrantyPayments } from "./WarrantyRegisters";
+
 const states = {
 	open: "Pieteikts",
 	working: "Novēršanā",
@@ -77,10 +78,32 @@ function today() {
 		.toISOString()
 		.slice(0, 10);
 }
-function read() {
+const snagExamples: Defect[] = [
+	{
+		id: "D-002",
+		title: "Pielāgot durvju aizvērēju",
+		location: "1. stāvs · 104",
+		owner: "Jānis Ozols",
+		reported: "2026-11-25",
+		due: "2026-11-29",
+		status: "working",
+		notes: "Durvis neaizveras līdz galam.",
+	},
+	{
+		id: "D-001",
+		title: "Atjaunot krāsojumu pie palodzes",
+		location: "2. stāvs · 206",
+		owner: "Ilze Krūmiņa",
+		reported: "2026-11-24",
+		due: "2026-11-28",
+		status: "resolved",
+		notes: "Krāsojums atjaunots un pārbaudīts.",
+	},
+];
+function read(key: string, initial: Defect[]) {
 	try {
 		const saved = localStorage.getItem(key);
-		if (saved === null) return examples;
+		if (saved === null) return initial;
 		const records: Defect[] = JSON.parse(saved);
 		if (
 			Array.isArray(records) &&
@@ -101,7 +124,66 @@ function date(value: string) {
 	return value.split("-").reverse().join(".");
 }
 export function OzoluWarranty({ active }: { active: boolean }) {
-	const [rows, setRows] = useState(read);
+	const sections = [
+		"Pieteikumi",
+		"Defektu saraksts",
+		"Ieturējumu izmaksa",
+		"Obligātie dokumenti",
+		"Nodošanas akti",
+	] as const;
+	const [tab, setTab] = useState<(typeof sections)[number]>("Pieteikumi");
+	return (
+		<div className="mx-auto max-w-7xl space-y-5">
+			<header className="flex items-center justify-between flex-wrap gap-3">
+				<h1 className="text-2xl font-semibold tracking-tight">Garantija</h1>
+				<nav
+					aria-label="Garantijas sadaļas"
+					className="flex flex-wrap gap-1 rounded-lg bg-muted p-1"
+				>
+					{sections.map((section) => (
+						<Button
+							key={section}
+							size="sm"
+							variant={tab === section ? "outline" : "ghost"}
+							aria-current={tab === section ? "page" : undefined}
+							onClick={() => setTab(section)}
+						>
+							{section}
+						</Button>
+					))}
+				</nav>
+			</header>
+			{tab === "Pieteikumi" || tab === "Defektu saraksts" ? (
+				<DefectRegister
+					active={active}
+					key={tab}
+					snags={tab === "Defektu saraksts"}
+				/>
+			) : tab === "Ieturējumu izmaksa" ? (
+				<WarrantyPayments active={active} />
+			) : (
+				<WarrantyDocuments
+					key={tab}
+					active={active}
+					handover={tab === "Nodošanas akti"}
+				/>
+			)}
+		</div>
+	);
+}
+function DefectRegister({
+	active,
+	snags,
+}: {
+	active: boolean;
+	snags: boolean;
+}) {
+	const key = `worksrecorded:${DEMO_SITE_ID}:${snags ? "snags" : "warranty"}:v1`;
+	const title = snags ? "Defektu saraksts" : "Garantijas pieteikumi";
+	const addLabel = snags ? "Jauns defekts" : "Jauns pieteikums";
+	const [rows, setRows] = useState(() =>
+		read(key, snags ? snagExamples : examples),
+	);
 	const [edit, setEdit] = useState<Defect | null>(null);
 	const [query, setQuery] = useState("");
 	const [filter, setFilter] = useState("all");
@@ -109,8 +191,7 @@ export function OzoluWarranty({ active }: { active: boolean }) {
 	if (!rows)
 		return (
 			<p role="alert">
-				Neizdevās nolasīt garantijas pieteikumus. Pārbaudiet vietnes datu
-				atļaujas.
+				Neizdevās nolasīt ierakstus. Pārbaudiet vietnes datu atļaujas.
 			</p>
 		);
 	const visible = rows.filter(
@@ -128,7 +209,10 @@ export function OzoluWarranty({ active }: { active: boolean }) {
 	return (
 		<div className="mx-auto max-w-7xl space-y-5">
 			<div className="flex flex-wrap items-center justify-between gap-3">
-				<h1 className="text-2xl font-semibold tracking-tight">Garantija</h1>
+				<span className="text-sm text-muted-foreground">
+					Novērsti {rows.filter((r) => r.status === "resolved").length} no{" "}
+					{rows.length}
+				</span>
 				<Button
 					onClick={() =>
 						open({
@@ -144,14 +228,14 @@ export function OzoluWarranty({ active }: { active: boolean }) {
 					}
 				>
 					<Plus />
-					Jauns pieteikums
+					{addLabel}
 				</Button>
 			</div>
 			<Card className="gap-0 overflow-hidden py-0 shadow-none">
 				<div className="flex flex-wrap items-center justify-between gap-3 border-b p-4">
 					<h2 className="flex items-center gap-2 font-semibold">
 						<ShieldCheck className="size-5 text-emerald-700" />
-						Garantijas pieteikumi ({visible.length})
+						{title} ({visible.length})
 					</h2>
 					<div className="flex flex-wrap items-center gap-2">
 						<select
@@ -172,7 +256,7 @@ export function OzoluWarranty({ active }: { active: boolean }) {
 							<Input
 								className="pl-9"
 								type="search"
-								aria-label="Meklēt pieteikumu"
+								aria-label={snags ? "Meklēt defektu" : "Meklēt pieteikumu"}
 								placeholder="Defekts, vieta, atbildīgais…"
 								value={query}
 								onChange={(e) => setQuery(e.target.value)}
@@ -250,7 +334,7 @@ export function OzoluWarranty({ active }: { active: boolean }) {
 									colSpan={7}
 									className="py-12 text-center text-muted-foreground"
 								>
-									Pieteikumi nav atrasti.
+									Ieraksti nav atrasti.
 								</TableCell>
 							</TableRow>
 						)}
@@ -268,9 +352,9 @@ export function OzoluWarranty({ active }: { active: boolean }) {
 					}}
 				>
 					<DialogContent className="max-h-[90dvh] overflow-y-auto">
-						<DialogTitle>{edit.id || "Jauns pieteikums"}</DialogTitle>
+						<DialogTitle>{edit.id || addLabel}</DialogTitle>
 						<DialogDescription>
-							Garantijas darbi · {DEMO_PROJECT_NAME}
+							{title} · {DEMO_PROJECT_NAME}
 						</DialogDescription>
 						<form
 							className="grid gap-3 text-sm"
@@ -279,7 +363,8 @@ export function OzoluWarranty({ active }: { active: boolean }) {
 								const record = {
 									...edit,
 									id:
-										edit.id || `G-${String(rows.length + 1).padStart(3, "0")}`,
+										edit.id ||
+										`${snags ? "D" : "G"}-${String(rows.length + 1).padStart(3, "0")}`,
 								};
 								if (
 									!record.title.trim() ||
@@ -302,7 +387,7 @@ export function OzoluWarranty({ active }: { active: boolean }) {
 									setFilter("all");
 									setQuery("");
 								} catch {
-									setError("Neizdevās saglabāt pieteikumu.");
+									setError("Neizdevās saglabāt ierakstu.");
 								}
 							}}
 						>

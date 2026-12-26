@@ -5,14 +5,14 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
-import { contractFiles } from "./contract-files";
+import { documentLibrary } from "./contract-files";
 import fixture from "./fixture.json";
 import { currentView, useRouter } from "./navigation";
 import { OzoluContracts } from "./OzoluContracts";
 import { OzoluEstimate } from "./OzoluEstimate";
 import { offerGroups, proposal, total } from "./offer";
 
-jest.mock("./contract-files", () => ({ contractFiles: jest.fn() }));
+jest.mock("./contract-files", () => ({ documentLibrary: jest.fn() }));
 
 test("the offer includes the original budget work once and links to the existing budget and new contracts routes", () => {
 	const items = fixture.snapshot.forma2.data.clientCosts.positions.filter(
@@ -25,7 +25,7 @@ test("the offer includes the original budget work once and links to the existing
 	render(<OzoluEstimate />);
 	fireEvent.click(screen.getByText("Atvērt budžetu"));
 	expect(currentView()).toBe("forma2");
-	fireEvent.click(screen.getByText("Līgumi"));
+	fireEvent.click(screen.getByText("Dokumenti"));
 	expect(currentView()).toBe("contracts");
 });
 
@@ -45,7 +45,7 @@ test("the sales contact is editable locally without changing the original propos
 
 test("the folder loads on opening, accepts uploads, filters by name and confirms removal", async () => {
 	const file = new File(["data"], "Pielikums.docx");
-	const storage = jest.mocked(contractFiles);
+	const storage = jest.mocked(documentLibrary);
 	storage
 		.mockResolvedValueOnce([])
 		.mockResolvedValueOnce([
@@ -86,4 +86,17 @@ test("existing and new project links still point to the matching Ozolu sections"
 	}
 	router.push("/demo#estimate");
 	expect(currentView()).toBe("estimate");
+});
+
+test("warehouse, old accounting bookmarks, and project drawings open distinct sections", () => {
+	for (const [hash, view] of [
+		["warehouse?tab=expenses&entry=one", "accounting"],
+		["warehouse?tab=materials", "warehouse"],
+		["warehouse", "warehouse"],
+		["project", "project"],
+		["diary?tab=acts", "diary"],
+	]) {
+		window.history.replaceState(null, "", `/demo#${hash}`);
+		expect(currentView()).toBe(view);
+	}
 });

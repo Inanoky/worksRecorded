@@ -6,10 +6,12 @@ import {
 	ChartSpline,
 	ClipboardList,
 	Clock3,
+	DraftingCompass,
 	FolderOpen,
 	Images,
 	Layers,
 	LayoutDashboard,
+	Package,
 	ReceiptText,
 	Settings2,
 	ShieldCheck,
@@ -25,6 +27,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { Toaster } from "sonner";
+import { FimaActsPage } from "@/components/fima/FimaActsPage";
 import { WorkspaceView } from "@/components/projects/WorkspaceActivity";
 import {
 	ProjectProvider,
@@ -33,6 +36,7 @@ import {
 import { SiteSchemaProvider } from "@/components/providers/SiteSchemaProvider";
 import SiteDiary from "@/components/sitediary/SiteDiaryList";
 import { FrontendTable } from "@/components/timesheets/FrontendTable";
+import { Button } from "@/components/ui/button";
 import { DefaultConstructionForma2View } from "@/flows/default-construction/frontend/DefaultConstructionForma2View";
 import { DefaultConstructionSpendingPreview } from "@/flows/default-construction/frontend/DefaultConstructionSpendingPreview";
 import { DiarySaveProvider } from "@/flows/default-construction/frontend/DiarySaveProvider";
@@ -46,11 +50,18 @@ import {
 	DEMO_PROJECT_NAME,
 	DEMO_SITE_ID,
 } from "../constants";
+import { ozoluActs } from "./acts";
 import { type DemoBisStatus, demoBisAvailable } from "./bis";
-import { useView, type ViewName } from "./navigation";
+import {
+	openDiaryTab,
+	useDiaryActs,
+	useView,
+	type ViewName,
+} from "./navigation";
 import { OzoluAccounting } from "./OzoluAccounting";
 import { OzoluContracts } from "./OzoluContracts";
 import { ozoluDiaryLayout } from "./OzoluDiaryToolbar";
+import { OzoluDrawings } from "./OzoluDrawings";
 import { OzoluEstimate } from "./OzoluEstimate";
 import { OzoluGallery } from "./OzoluGallery";
 import { OzoluInvoices } from "./OzoluInvoices";
@@ -75,7 +86,8 @@ import {
 const tabs = [
 	{ view: "overview", label: "Pārskats", Icon: LayoutDashboard },
 	{ view: "estimate", label: "Pārdošana", Icon: Calculator },
-	{ view: "contracts", label: "Līgumi", Icon: FolderOpen },
+	{ view: "contracts", label: "Dokumenti", Icon: FolderOpen },
+	{ view: "project", label: "Projekts", Icon: DraftingCompass },
 	{ view: "forma2", label: "Budžets", Icon: ChartNoAxesCombined },
 	{ view: "team", label: "Komanda", Icon: Users },
 	{ view: "visual", label: "Plānošana", Icon: Layers },
@@ -85,7 +97,8 @@ const tabs = [
 	{ view: "spending", label: "Finanšu analītika", Icon: ChartSpline },
 	{ view: "hours", label: "Darba laika uzskaites lapas", Icon: Clock3 },
 	{ view: "invoices", label: "Rēķini", Icon: ReceiptText },
-	{ view: "warehouse", label: "Grāmatvedība", Icon: Wallet },
+	{ view: "warehouse", label: "Noliktava", Icon: Package },
+	{ view: "accounting", label: "Grāmatvedība", Icon: Wallet },
 	{ view: "warranty", label: "Garantija", Icon: ShieldCheck },
 	{ view: "settings", label: "Projekta iestatījumi", Icon: Settings2 },
 ] as const;
@@ -106,6 +119,11 @@ export default function OzoluWorkspace() {
 	const data = useSyncExternalStore(subscribe, getData, getData);
 	const workPositionCodes = useMemo(() => getWorkPositionCodes(data), [data]);
 	const active = useView();
+	const actsOpen = useDiaryActs();
+	const acts = useMemo(
+		() => (actsOpen ? ozoluActs(data) : null),
+		[actsOpen, data],
+	);
 	const [bisConnection, setBisConnection] = useState<DemoBisStatus | null>(
 		null,
 	);
@@ -196,39 +214,80 @@ export default function OzoluWorkspace() {
 											<OzoluContracts active={active === view} />
 										)}
 										{view === "bis" || view === "diary" ? (
-											<SiteDiary
-												journalLayout={ozoluDiaryLayout}
-												siteId={DEMO_SITE_ID}
-												organizationLanguage="lv"
-												bisEnabled={view === "diary" && Boolean(bisScope)}
-												constructionBisTools={
-													view === "diary" && Boolean(bisScope)
-												}
-												bisActCreation={false}
-												bisApprovalEnabled={!isProductionDemoBisScope(bisScope)}
-												bisSendDestination={
-													view === "diary"
-														? bisConnection?.destination
-														: undefined
-												}
-												bisConnectionScope={
-													view === "diary" ? (bisScope ?? undefined) : undefined
-												}
-												linkedBisRows={
-													view === "diary" ? linkedBisRows : undefined
-												}
-												sourceSidebar
-												limeniClientDiary
-												batchEditing
-												workPositionCodes={
-													view === "diary" ? workPositionCodes : undefined
-												}
-												initialLimeniProject={getDiarySnapshot(
-													view === "bis",
-													bisScope,
+											<>
+												{view === "diary" && (
+													<nav
+														aria-label="Būvdarbu žurnāla sadaļas"
+														className="mt-4 ml-3 inline-flex gap-1 rounded-lg bg-muted p-1 sm:ml-6"
+													>
+														{[
+															{ label: "Ieraksti", acts: false },
+															{ label: "Akti", acts: true },
+														].map(({ label, acts }) => (
+															<Button
+																key={label}
+																size="sm"
+																variant={
+																	actsOpen === acts ? "outline" : "ghost"
+																}
+																aria-current={
+																	actsOpen === acts ? "page" : undefined
+																}
+																onClick={() => openDiaryTab(acts)}
+															>
+																{label}
+															</Button>
+														))}
+													</nav>
 												)}
-												active={active === view}
-											/>
+												{view === "diary" && acts && (
+													<FimaActsPage initial={acts} />
+												)}
+												<div
+													hidden={view === "diary" && actsOpen}
+													inert={view === "diary" && actsOpen}
+												>
+													<WorkspaceView active={active === view && !actsOpen}>
+														<SiteDiary
+															journalLayout={ozoluDiaryLayout}
+															siteId={DEMO_SITE_ID}
+															organizationLanguage="lv"
+															bisEnabled={view === "diary" && Boolean(bisScope)}
+															constructionBisTools={
+																view === "diary" && Boolean(bisScope)
+															}
+															bisActCreation={false}
+															bisApprovalEnabled={
+																!isProductionDemoBisScope(bisScope)
+															}
+															bisSendDestination={
+																view === "diary"
+																	? bisConnection?.destination
+																	: undefined
+															}
+															bisConnectionScope={
+																view === "diary"
+																	? (bisScope ?? undefined)
+																	: undefined
+															}
+															linkedBisRows={
+																view === "diary" ? linkedBisRows : undefined
+															}
+															sourceSidebar
+															limeniClientDiary
+															batchEditing
+															workPositionCodes={
+																view === "diary" ? workPositionCodes : undefined
+															}
+															initialLimeniProject={getDiarySnapshot(
+																view === "bis",
+																bisScope,
+															)}
+															active={active === view && !actsOpen}
+														/>
+													</WorkspaceView>
+												</div>
+											</>
 										) : null}
 										{view === "visual" ? (
 											<OzoluPlanning data={data} active={active === view} />
@@ -271,18 +330,19 @@ export default function OzoluWorkspace() {
 										{view === "settings" ? (
 											<OzoluProjectSettings onChange={refreshBisStatus} />
 										) : null}
-										{view === "warehouse" ? (
+										{view === "project" && (
+											<OzoluDrawings data={data} active={active === view} />
+										)}
+										{view === "warehouse" && (
+											<OzoluWarehouse data={data} connection={bisConnection} />
+										)}
+										{view === "accounting" && (
 											<OzoluAccounting
 												data={data}
 												active={active === view}
 												save={saveAccounting}
-											>
-												<OzoluWarehouse
-													data={data}
-													connection={bisConnection}
-												/>
-											</OzoluAccounting>
-										) : null}
+											/>
+										)}
 									</WorkspaceView>
 								</section>
 							))}

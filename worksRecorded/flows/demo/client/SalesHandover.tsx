@@ -32,7 +32,7 @@ export function SalesHandover({ onClose }: { onClose: () => void }) {
 			.filter(Boolean)
 			.join(" · "),
 		`${money(total)} · ${reviewed.scope}`,
-		"Līgumi un dokumentu versijas",
+		"Dokumenti un to versijas",
 		`${dateLabel(reviewed.start)} – ${dateLabel(reviewed.deadline)} · Garantija līdz ${dateLabel(warrantyEnd(reviewed))}`,
 		reviewed.terms,
 	];

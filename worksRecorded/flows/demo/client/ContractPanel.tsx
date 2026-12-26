@@ -75,6 +75,7 @@ function DocumentPreview({ file }: { file: ContractAsset }) {
 			<DefaultConstructionForma2PdfPreview
 				url={url}
 				title={file.name}
+				documentLabel={`Dokumenta priekšskatījums · ${file.name}`}
 				isLatvian
 			/>
 		);

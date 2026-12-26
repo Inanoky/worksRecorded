@@ -94,8 +94,8 @@ export function FimaActExamplesDialog({
 				<DialogHeader>
 					<DialogTitle>Akta paraugi</DialogTitle>
 					<DialogDescription>
-						{row.localNumber} · apstiprināti vai apstiprināšanā esoši akti no
-						FIMA projektiem.
+						{row.localNumber} · apstiprināti vai apstiprināšanā esoši akti{" "}
+						{row.local ? "šajā projektā." : "no FIMA projektiem."}
 					</DialogDescription>
 				</DialogHeader>
 				{selected.length ? (

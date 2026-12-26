@@ -18,6 +18,7 @@ import {
 import { visualRecordInputSchema } from "@/flows/default-construction/visual/record-model";
 import { appendFimaEvent } from "@/lib/fima/diary-collaboration";
 import { DEMO_PROJECT_NAME, DEMO_SITE_ID } from "../constants";
+import { ozoluActActions } from "./acts";
 import { type ApprovalAction, configure, processApproval } from "./approvals";
 import {
 	demoBisPhotos,
@@ -324,6 +325,7 @@ function feedback(_siteId?: string, _cursor?: number, domain?: string) {
 	);
 }
 const handlers: Record<string, Handler> = {
+	...ozoluActActions,
 	saveTgemApprovalTemplate: (input: {
 		steps: Parameters<typeof configure>[1];
 	}) => saveApprovals((state) => configure(state, input.steps)),
