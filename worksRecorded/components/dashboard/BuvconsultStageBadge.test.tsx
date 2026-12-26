@@ -1,6 +1,8 @@
 import { render } from "@testing-library/react";
+import { money, total } from "@/flows/demo/client/offer";
 import { DEMO_ORGANIZATION_ID, DEMO_SITE_ID } from "@/flows/demo/constants";
 import {
+	BuvconsultProjectAmount,
 	BuvconsultStageBadge,
 	buvconsultProjectStage,
 } from "./BuvconsultStageBadge";
@@ -30,4 +32,20 @@ test("each project has one stable Latvian badge independent of list order", () =
 	if (!stage) throw Error("missing stage");
 	const { container } = render(<BuvconsultStageBadge stage={stage} />);
 	expect(container.textContent).toBe(badges[7]);
+});
+
+test("sample amounts are stable per Buvconsult project while Ozolu matches the offer", () => {
+	const amount = buvconsultProjectStage(org, site)?.amountCents;
+	expect(amount).toBeGreaterThan(0);
+	expect(buvconsultProjectStage(org, { ...site })?.amountCents).toBe(amount);
+	expect(
+		buvconsultProjectStage(org, { ...site, id: "project-b" })?.amountCents,
+	).not.toBe(amount);
+	const ozolu = buvconsultProjectStage(org, demo);
+	if (!ozolu) throw Error("Missing Ozolu card");
+	expect(ozolu.amountCents).toBe(total);
+	const { container } = render(
+		<BuvconsultProjectAmount cents={ozolu.amountCents} />,
+	);
+	expect(container.textContent).toContain(money(total));
 });

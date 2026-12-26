@@ -31,7 +31,11 @@ export function buvconsultProjectStage(
 	let seed = 2166136261;
 	for (const character of site.id)
 		seed = Math.imul(seed ^ character.charCodeAt(0), 16777619);
-	return stages[(seed >>> 0) % stages.length];
+	const hash = seed >>> 0;
+	return {
+		...stages[hash % stages.length],
+		amountCents: ozolu ? 1_081_201 : (50_000 + (hash % 39501) * 50) * 100,
+	};
 }
 
 export function BuvconsultStageBadge({
@@ -46,5 +50,22 @@ export function BuvconsultStageBadge({
 			<stage.Icon aria-hidden="true" className="size-3.5" />
 			{stage.label}
 		</span>
+	);
+}
+
+const euro = new Intl.NumberFormat("lv-LV", {
+	style: "currency",
+	currency: "EUR",
+});
+export function BuvconsultProjectAmount({ cents }: { cents: number }) {
+	return (
+		<div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+			<span className="text-xs text-muted-foreground">
+				Projekta summa · paraugs
+			</span>
+			<span className="text-base font-semibold tabular-nums">
+				{euro.format(cents / 100)}
+			</span>
+		</div>
 	);
 }

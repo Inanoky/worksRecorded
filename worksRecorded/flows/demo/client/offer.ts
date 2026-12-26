@@ -16,6 +16,9 @@ export const proposal = {
 	contact: "Laura Bērziņa",
 	email: "laura@ozoli.example",
 	manager: "Jānis Ozols",
+	start: "2026-11-03",
+	deadline: "2026-11-30",
+	warrantyMonths: "24",
 	scope: "Grīdu izbūve, iekšdarbi un inženiertīklu izbūve 1. un 2. stāvā.",
 	terms:
 		"Norēķini par pieņemtajiem darbiem 14 dienu laikā pēc rēķina saņemšanas.",

@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
+	BuvconsultProjectAmount,
 	BuvconsultStageBadge,
 	buvconsultProjectStage,
 } from "@/components/dashboard/BuvconsultStageBadge";
@@ -190,6 +191,9 @@ export default async function DashboardIndexPage({
 									{stage && <BuvconsultStageBadge stage={stage} />}
 									<CardHeader>
 										<CardTitle className="truncate">{name}</CardTitle>
+										{stage && (
+											<BuvconsultProjectAmount cents={stage.amountCents} />
+										)}
 										<CardDescription className="line-clamp-3">
 											{item.description}
 										</CardDescription>

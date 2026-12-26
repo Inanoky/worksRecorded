@@ -4,6 +4,7 @@ import {
 	ArrowRight,
 	Check,
 	ChevronRight,
+	ClipboardCheck,
 	Download,
 	FolderOpen,
 	Pencil,
@@ -14,47 +15,51 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { DEMO_SITE_ID } from "../constants";
 import { navigate } from "./navigation";
+import { downloadOffer, money, offerGroups, offerNumber, total } from "./offer";
 import {
-	downloadOffer,
-	money,
-	offerGroups,
-	offerNumber,
-	proposal,
-	total,
-} from "./offer";
+	dateLabel,
+	needsReview,
+	projectManager,
+	saveSales,
+	useProjectDetails,
+} from "./project";
+import { SalesHandover } from "./SalesHandover";
 
-const storageKey = `worksrecorded:${DEMO_SITE_ID}:sales:v1`;
 const fields = [
 	["customer", "Pasūtītājs"],
 	["contact", "Kontaktpersona"],
 	["email", "E-pasts"],
-	["manager", "Atbildīgais"],
+	["manager", "Pārdošanas vadītājs"],
 	["scope", "Darbu apjoms"],
 	["terms", "Apmaksas nosacījumi"],
+	["start", "Darbu sākums"],
+	["deadline", "Darbu beigu termiņš"],
+	["warrantyMonths", "Garantija (mēneši)"],
 ] as const;
 
-function readSales() {
-	try {
-		const saved = JSON.parse(localStorage.getItem(storageKey) ?? "null");
-		if (saved && fields.every(([key]) => typeof saved[key] === "string"))
-			return saved as typeof proposal;
-	} catch {
-		return proposal;
-	}
-	return proposal;
-}
-
-function SalesDetails() {
-	const [sales, setSales] = useState(readSales);
-	const [editing, setEditing] = useState(false);
+function SalesDetails({
+	editing,
+	setEditing,
+}: {
+	editing: boolean;
+	setEditing: (v: boolean) => void;
+}) {
+	const { sales } = useProjectDetails();
+	const [error, setError] = useState("");
 	return (
 		<Card className="gap-4 p-5 shadow-none">
 			<div className="flex items-center justify-between gap-2">
 				<h2 className="font-semibold">Pārdošanas informācija</h2>
 				{!editing && (
-					<Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
+					<Button
+						variant="ghost"
+						size="sm"
+						onClick={() => {
+							setError("");
+							setEditing(true);
+						}}
+					>
 						<Pencil />
 						Labot
 					</Button>
@@ -70,13 +75,14 @@ function SalesDetails() {
 						for (const [key] of fields)
 							next[key] = String(form.get(key) ?? "").trim();
 						try {
-							localStorage.setItem(storageKey, JSON.stringify(next));
-							setSales(next);
+							saveSales(next);
 							setEditing(false);
 							toast.success("Izmaiņas saglabātas šajā pārlūkā.");
-						} catch {
-							toast.error(
-								"Neizdevās saglabāt izmaiņas. Pārbaudiet pārlūka krātuvi.",
+						} catch (issue) {
+							setError(
+								issue instanceof Error && !(issue instanceof DOMException)
+									? issue.message
+									: "Neizdevās saglabāt izmaiņas šajā pārlūkā.",
 							);
 						}
 					}}
@@ -99,8 +105,18 @@ function SalesDetails() {
 								<Input
 									id={`ozolu-sales-${key}`}
 									name={key}
-									type={key === "email" ? "email" : "text"}
-									required={key === "customer"}
+									type={
+										key === "start" || key === "deadline"
+											? "date"
+											: key === "warrantyMonths"
+												? "number"
+												: key === "email"
+													? "email"
+													: "text"
+									}
+									min={key === "warrantyMonths" ? 1 : undefined}
+									max={key === "warrantyMonths" ? 240 : undefined}
+									required={key !== "manager"}
 									defaultValue={sales[key]}
 									maxLength={200}
 								/>
@@ -110,6 +126,11 @@ function SalesDetails() {
 					<p className="text-xs text-muted-foreground">
 						Izmaiņas saglabājas tikai šajā pārlūkā.
 					</p>
+					{error && (
+						<p role="alert" className="text-sm text-destructive">
+							{error}
+						</p>
+					)}
 					<div className="flex justify-end gap-2">
 						<Button
 							variant="ghost"
@@ -127,7 +148,9 @@ function SalesDetails() {
 						<div key={key}>
 							<dt className="text-xs text-muted-foreground">{label}</dt>
 							<dd className="mt-1 whitespace-pre-line break-words">
-								{sales[key] || "—"}
+								{key === "start" || key === "deadline"
+									? dateLabel(sales[key])
+									: sales[key] || "—"}
 							</dd>
 						</div>
 					))}
@@ -137,7 +160,12 @@ function SalesDetails() {
 	);
 }
 
-export function OzoluEstimate() {
+export function OzoluEstimate({ active = true }: { active?: boolean } = {}) {
+	const project = useProjectDetails();
+	const lead = projectManager(project);
+	const [handoff, setHandoff] = useState(false);
+	const [editing, setEditing] = useState(false);
+
 	return (
 		<div className="mx-auto max-w-7xl space-y-5">
 			<div className="flex flex-wrap items-center justify-between gap-3">
@@ -153,8 +181,16 @@ export function OzoluEstimate() {
 						<Download />
 						Lejupielādēt CSV
 					</Button>
-					<Button onClick={() => navigate("forma2")}>
+					<Button variant="outline" onClick={() => navigate("forma2")}>
 						Atvērt budžetu <ArrowRight />
+					</Button>
+					<Button disabled={editing} onClick={() => setHandoff(true)}>
+						<ClipboardCheck />
+						{lead
+							? needsReview(project)
+								? "Iesniegt atkārtoti"
+								: "Mainīt vadītāju"
+							: "Iesniegt"}
 					</Button>
 				</div>
 			</div>
@@ -249,7 +285,23 @@ export function OzoluEstimate() {
 						</ol>
 					</Card>
 				</div>
-				<SalesDetails />
+				<div className="space-y-4">
+					<Card className="gap-1 p-5 shadow-none">
+						<h2 className="text-xs text-muted-foreground">Projekta vadītājs</h2>
+						<p className="font-semibold">{lead?.name ?? "Nav piešķirts"}</p>
+						<p className="text-xs text-muted-foreground">
+							{needsReview(project)
+								? "Pārdošanas dati mainīti. Atkārtoti pārbaudiet projekta informāciju."
+								: project.handover
+									? `Projekts nodots ${dateLabel(project.handover.date)}`
+									: "Lai nodotu projektu izpildei, nospiediet “Iesniegt”."}
+						</p>
+					</Card>
+					<SalesDetails editing={editing} setEditing={setEditing} />
+				</div>
+				{handoff && active && (
+					<SalesHandover onClose={() => setHandoff(false)} />
+				)}
 			</div>
 		</div>
 	);

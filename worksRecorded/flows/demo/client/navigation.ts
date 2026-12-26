@@ -2,6 +2,9 @@ import { useSyncExternalStore } from "react";
 import { DEMO_SITE_ID } from "../constants";
 
 const paths = {
+	overview: "overview",
+	team: "team",
+	gallery: "gallery",
 	estimate: "estimate",
 	contracts: "contracts",
 	invoices: "invoices",

@@ -33,6 +33,8 @@ const users = [
 	{ id: "ozolu-supervisor", name: "Andris Eglītis", role: "Darba vadītājs" },
 ];
 
+export { users as approvalPeople };
+
 function template(steps: TgemApprovalTemplateStepInput[], revision: number) {
 	const normalized = normalizeTgemApprovalTemplateSteps(steps, {
 		requireRole: true,

@@ -7,11 +7,14 @@ import {
 	ClipboardList,
 	Clock3,
 	FolderOpen,
+	Images,
 	Layers,
+	LayoutDashboard,
 	Package,
 	ReceiptText,
 	Settings2,
 	ShieldCheck,
+	Users,
 } from "lucide-react";
 import {
 	useCallback,
@@ -48,10 +51,13 @@ import { useView, type ViewName } from "./navigation";
 import { OzoluContracts } from "./OzoluContracts";
 import { ozoluDiaryLayout } from "./OzoluDiaryToolbar";
 import { OzoluEstimate } from "./OzoluEstimate";
+import { OzoluGallery } from "./OzoluGallery";
 import { OzoluInvoices } from "./OzoluInvoices";
 import { OzoluLayout } from "./OzoluLayout";
+import { OzoluOverview } from "./OzoluOverview";
 import { OzoluPlanning } from "./OzoluPlanning";
 import { OzoluProjectSettings } from "./OzoluProjectSettings";
+import { OzoluTeam } from "./OzoluTeam";
 import { OzoluWarehouse } from "./OzoluWarehouse";
 import { OzoluWarranty } from "./OzoluWarranty";
 import { ozoluSpendingInput } from "./spending";
@@ -65,12 +71,15 @@ import {
 } from "./store";
 
 const tabs = [
+	{ view: "overview", label: "Pārskats", Icon: LayoutDashboard },
 	{ view: "estimate", label: "Pārdošana", Icon: Calculator },
 	{ view: "contracts", label: "Līgumi", Icon: FolderOpen },
 	{ view: "forma2", label: "Budžets", Icon: ChartNoAxesCombined },
+	{ view: "team", label: "Komanda", Icon: Users },
 	{ view: "visual", label: "Plānošana", Icon: Layers },
 	{ view: "bis", label: "BIS žurnāls", Icon: BookOpen },
 	{ view: "diary", label: "Būvdarbu žurnāls", Icon: ClipboardList },
+	{ view: "gallery", label: "Galerija", Icon: Images },
 	{ view: "spending", label: "Finanšu analītika", Icon: ChartSpline },
 	{ view: "hours", label: "Darba laika uzskaites lapas", Icon: Clock3 },
 	{ view: "invoices", label: "Rēķini", Icon: ReceiptText },
@@ -175,7 +184,14 @@ export default function OzoluWorkspace() {
 									aria-label={label}
 								>
 									<WorkspaceView active={active === view || view === "visual"}>
-										{view === "estimate" && <OzoluEstimate />}
+										{view === "overview" && <OzoluOverview data={data} />}
+										{view === "team" && <OzoluTeam active={active === view} />}
+										{view === "gallery" && (
+											<OzoluGallery data={data} active={active === view} />
+										)}
+										{view === "estimate" && (
+											<OzoluEstimate active={active === view} />
+										)}
 										{view === "contracts" && (
 											<OzoluContracts active={active === view} />
 										)}
