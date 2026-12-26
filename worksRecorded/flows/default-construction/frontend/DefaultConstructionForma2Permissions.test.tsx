@@ -111,6 +111,46 @@ it("hides deletion in an editable view without permission", () => {
 	).not.toBeInTheDocument();
 });
 
+it("lets a site manager add and edit additional work while the imported contract is read-only", async () => {
+	const extra = {
+		...data.clientCosts.positions[0],
+		id: "extra",
+		code: "PD-1",
+		name: "Papildu paneļu montāža",
+		additionalWork: true,
+	};
+	render(
+		<DefaultConstructionForma2View
+			siteId="pilot"
+			data={{
+				...data,
+				clientCosts: {
+					...data.clientCosts,
+					positions: [...data.clientCosts.positions, extra],
+				},
+			}}
+			organizationLanguage="lv"
+			readOnly
+			canDeleteImport={false}
+			showAdditionalWorks
+			canManageAdditionalWorks
+		/>,
+	);
+	expect(screen.queryByRole("button", { name: "Labot līguma vērtības" })).not.toBeInTheDocument();
+	expect(screen.queryByRole("button", { name: "Dzēst importu" })).not.toBeInTheDocument();
+	expect(screen.getByRole("button", { name: "Pievienot darbu" })).toBeVisible();
+	fireEvent.click(screen.getByRole("button", { name: "Labot papildu darbu" }));
+	fireEvent.change(screen.getByLabelText("Darba nosaukums"), {
+		target: { value: "Precizēta paneļu montāža" },
+	});
+	fireEvent.click(screen.getByRole("button", { name: "Saglabāt" }));
+	await waitFor(() =>
+		expect(saveSbStommeForma2AdditionalWork).toHaveBeenCalledWith(
+			expect.objectContaining({ siteId: "pilot", positionId: extra.id, name: "Precizēta paneļu montāža" }),
+		),
+	);
+});
+
 it("offers an additional-work section without a Forma 2 import and saves a manually entered work", async () => {
 	render(
 		<DefaultConstructionForma2View

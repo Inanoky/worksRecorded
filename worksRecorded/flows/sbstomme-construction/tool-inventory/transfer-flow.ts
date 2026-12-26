@@ -62,10 +62,14 @@ const photoForm = {
 	...Object.fromEntries(
 		photoReviewSlots.map((i) => [`tool_${i}`, `\${form.tool_${i}}`]),
 	),
+	...Object.fromEntries(
+		photoReviewSlots.map((i) => [`serial_${i}`, `\${form.serial_${i}}`]),
+	),
 };
 
 const photoReviewPayload = {
 	batch_id: `\${data.batch_id}`,
+	review_revision: `\${data.review_revision}`,
 	review_page: `\${data.review_page}`,
 	selections: `\${data.selections}`,
 	...photoForm,
@@ -117,7 +121,7 @@ const photoScreens = [
 							text: `Varat pievienot līdz ${photoBatchLimit} foto. Vairāku foto apstrāde var aizņemt ilgāku laiku.`,
 						},
 						footer("Nolasīt sērijas numurus", {
-							choice: "scan-photo-transfer",
+							choice: "scan-photo-inline",
 							capture_id: `\${data.capture_id}`,
 							photos: `\${form.photos}`,
 						}),
@@ -131,12 +135,12 @@ const photoScreens = [
 		title: "Pārbaudīt instrumentus",
 		data: {
 			batch_id: textField(batchIdExample),
-			message: textField("Pārbaudiet instrumentus un izvēlieties galamērķi."),
+			message: textField(
+				"Atrasti instrumenti: 1 · Dublikāti: 0 · Bez atbilstības: 1",
+			),
 			can_select: boolField(true),
-			can_correct: boolField(true),
-			correcting: boolField(false),
-			edit_choice: textField("edit-photo-serial"),
-			edit_label: textField("Labot sērijas numuru"),
+			can_retry: boolField(true),
+			review_revision: textField("example"),
 			review_page: { type: "number", __example__: 0 },
 			selections: {
 				type: "array",
@@ -152,8 +156,16 @@ const photoScreens = [
 			footer_label: textField("Pārskatīt pārvietošanu"),
 			footer_choice: textField("review-photo-transfer"),
 			destinations: options(project),
-			photos: options({ id: "1", title: "Foto 1", description: "1234" }),
 			...showPhotos,
+			...Object.fromEntries(
+				photoReviewSlots.map((i) => [`edit_${i}`, boolField(i === 2)]),
+			),
+			...Object.fromEntries(
+				photoReviewSlots.map((i) => [
+					`serial_label_${i}`,
+					textField(`Foto ${i} · nr. 1`),
+				]),
+			),
 			...Object.fromEntries(
 				photoReviewSlots.map((i) => [
 					`options_${i}`,
@@ -172,18 +184,17 @@ const photoScreens = [
 			init_values: {
 				type: "object",
 				properties: Object.fromEntries(
-					[
-						...Object.keys(photoForm),
-						"correction_photo",
-						"correction_serial",
-					].map((key) => [key, { type: "string" }]),
+					Object.keys(photoForm).map((key) => [key, { type: "string" }]),
 				),
-				__example__: Object.fromEntries(
-					photoReviewSlots.map((i) => [
-						`tool_${i}`,
-						i === 1 ? tool.id : "skip",
-					]),
-				),
+				__example__: {
+					serial_2: "5678",
+					...Object.fromEntries(
+						photoReviewSlots.map((i) => [
+							`tool_${i}`,
+							i === 1 ? tool.id : "skip",
+						]),
+					),
+				},
 			},
 		},
 		layout: {
@@ -195,33 +206,28 @@ const photoScreens = [
 					"init-values": `\${data.init_values}`,
 					children: [
 						{ type: "TextBody", text: `\${data.message}` },
+						...photoReviewSlots.flatMap((i) => [
+							{
+								type: "Dropdown",
+								name: `tool_${i}`,
+								label: `\${data.label_${i}}`,
+								"data-source": `\${data.options_${i}}`,
+								visible: `\${data.show_${i}}`,
+							},
+							{
+								type: "TextInput",
+								name: `serial_${i}`,
+								label: `\${data.serial_label_${i}}`,
+								"input-type": "text",
+								"max-chars": photoSerialLength,
+								visible: `\${data.edit_${i}}`,
+							},
+						]),
 						photoLink(
-							`\${data.edit_label}`,
-							`\${data.edit_choice}`,
-							`\${data.can_correct}`,
+							"Meklēt vēlreiz",
+							"retry-photo-matches",
+							`\${data.can_retry}`,
 						),
-						{
-							type: "Dropdown",
-							name: "correction_photo",
-							label: "Labojamais nolasījums",
-							"data-source": `\${data.photos}`,
-							visible: `\${data.correcting}`,
-						},
-						{
-							type: "TextInput",
-							name: "correction_serial",
-							label: "Sērijas numurs",
-							"input-type": "text",
-							"max-chars": photoSerialLength,
-							visible: `\${data.correcting}`,
-						},
-						...photoReviewSlots.map((i) => ({
-							type: "Dropdown",
-							name: `tool_${i}`,
-							label: `\${data.label_${i}}`,
-							"data-source": `\${data.options_${i}}`,
-							visible: `\${data.show_${i}}`,
-						})),
 						{
 							type: "Dropdown",
 							name: "destination",
@@ -238,8 +244,6 @@ const photoScreens = [
 							`\${data.footer_label}`,
 							{
 								choice: `\${data.footer_choice}`,
-								correction_photo: `\${form.correction_photo}`,
-								correction_serial: `\${form.correction_serial}`,
 								...photoReviewPayload,
 							},
 							`\${data.footer_enabled}`,

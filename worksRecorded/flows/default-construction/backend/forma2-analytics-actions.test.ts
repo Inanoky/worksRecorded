@@ -73,6 +73,7 @@ jest.mock("@/lib/utils/db", () => ({
 			updateMany: jest.fn(),
 		},
 		site: { findUnique: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
+		user: { findFirst: jest.fn() },
 		sbStommeProjectMember: { findFirst: jest.fn() },
 		$transaction: jest.fn(),
 		sitediaryrecords: { findMany: jest.fn(), count: jest.fn() },
@@ -121,6 +122,7 @@ describe("Forma 2 diary quantity loaders", () => {
 	});
 	beforeEach(() => {
 		jest.clearAllMocks();
+		jest.mocked(prisma.user.findFirst).mockResolvedValue(null);
 		jest
 			.mocked(prisma.site.findUnique)
 			.mockResolvedValue({ name: "Site", siteDiaryRecordsMap: {} } as never);
@@ -394,9 +396,42 @@ describe("Forma 2 diary quantity loaders", () => {
 		jest
 			.mocked(prisma.analytics.updateMany)
 			.mockResolvedValueOnce({ count: 1 });
+		jest.mocked(prisma.user.findFirst).mockResolvedValueOnce({ id: "user" } as never);
 		await expect(
 			updateDefaultConstructionForma2ContractPosition(input),
 		).resolves.toMatchObject({ position: { plannedQuantity: 50 } });
+	});
+
+	it("blocks contract edits and replacement imports for a Site manager with a project-manager grant", async () => {
+		jest.mocked(resolveFlowModuleKeyForRuntime)
+			.mockResolvedValueOnce("sbstomme-construction")
+			.mockResolvedValueOnce("sbstomme-construction");
+		const access = {
+			actor: { role: "project_manager", siteId: "site", userId: "user" },
+			organizationId: "org",
+		} as const;
+		jest.mocked(approvedActor).mockResolvedValueOnce(access).mockResolvedValueOnce(access);
+		await expect(updateDefaultConstructionForma2ContractPosition({
+			siteId: "site",
+			positionId: position.id,
+			plannedQuantity: 50,
+			plannedWorkCost: 25,
+			plannedMaterialCost: 0,
+			plannedMechanismCost: 0,
+			plannedTotalCost: 25,
+		})).rejects.toThrow("Nav piekļuves Forma 2 labošanai");
+		await expect(saveDefaultConstructionForma2Import({
+			siteId: "site",
+			fileName: "replacement.xlsx",
+			sheetName: "Darbi",
+			positions: [position],
+		})).rejects.toThrow("Nav piekļuves Forma 2 labošanai");
+		expect(prisma.user.findFirst).toHaveBeenCalledWith({
+			where: { id: "user", organizationId: "org", status: "active", role: "project manager" },
+			select: { id: true },
+		});
+		expect(prisma.analytics.updateMany).not.toHaveBeenCalled();
+		expect(prisma.$transaction).not.toHaveBeenCalled();
 	});
 
 	it.each(["foreman", null] as const)("denies deleting an SB Stomme import without its project manager grant (%s)", async (role) => {
@@ -432,6 +467,7 @@ describe("Forma 2 diary quantity loaders", () => {
 			.mockResolvedValueOnce({ role: "project_manager", approvedAt: new Date(), approvedByUserId: "manager" } as never)
 			.mockResolvedValueOnce(null);
 		jest.mocked(prisma.$transaction).mockImplementationOnce(async (run) => run(prisma));
+		jest.mocked(prisma.user.findFirst).mockResolvedValueOnce({ id: "user" } as never);
 
 		await expect(clearDefaultConstructionForma2Import("site")).resolves.toMatchObject({ removedWorks: expect.any(Number) });
 		expect(prisma.analytics.upsert).toHaveBeenCalledWith(
@@ -448,6 +484,27 @@ describe("Forma 2 diary quantity loaders", () => {
 		await expect(clearDefaultConstructionForma2Import("site")).rejects.toThrow("Nav piekļuves Forma 2 dzēšanai.");
 		expect(prisma.$transaction).toHaveBeenCalledTimes(1);
 	});
+
+	it.each(["granted", "owner"] as const)(
+		"blocks deletion for a Site manager with %s project-manager access",
+		async (kind) => {
+			jest.mocked(resolveFlowModuleKeyForRuntime).mockResolvedValueOnce("sbstomme-construction");
+			jest.mocked(prisma.sbStommeProjectMember.findFirst).mockResolvedValueOnce(
+				kind === "granted" ? {
+					role: "project_manager",
+					approvedAt: new Date(),
+					approvedByUserId: "manager",
+				} as never : null,
+			);
+			if (kind === "owner") {
+				jest.mocked(prisma.site.findFirst).mockResolvedValueOnce({ id: "site" } as never);
+			}
+			await expect(clearDefaultConstructionForma2Import("site")).rejects.toThrow(
+				"Nav piekļuves Forma 2 dzēšanai",
+			);
+			expect(prisma.$transaction).not.toHaveBeenCalled();
+		},
+	);
 
 	it.each(["foreman", "project_manager"] as const)(
 		"creates an additional position as %s without an import and makes it selectable in WhatsApp",
@@ -605,6 +662,7 @@ describe("Forma 2 diary quantity loaders", () => {
 			actor: { role: "project_manager", siteId: "site", userId: "user" },
 			organizationId,
 		});
+		jest.mocked(prisma.user.findFirst).mockResolvedValue({ id: "user" } as never);
 		jest
 			.mocked(prisma.analytics.findUnique)
 			.mockResolvedValueOnce({ currentWeekProgress: root } as never);
@@ -703,27 +761,19 @@ describe("Forma 2 diary quantity loaders", () => {
 		},
 	);
 
-	it.each([
-		{ plannedQuantity: 10 },
-		{ plannedWorkCost: 100 },
-		{ plannedMaterialCost: 100 },
-		{ plannedMechanismCost: 100 },
-		{ plannedTotalCost: 100 },
-		{ positionId: "extra:existing" },
-	])(
-		"denies setting or editing a contract as a foreman (%j)",
-		async (changes) => {
+	it("rejects editing an imported position through the additional-work action", async () => {
 			jest.mocked(approvedActor).mockResolvedValueOnce({
 				actor: { role: "foreman", siteId: "site", userId: "user" },
 				organizationId: "org",
 			});
+			jest.mocked(prisma.site.findFirst).mockResolvedValueOnce({ siteDiaryRecordsMap: {} } as never);
 			jest
 				.mocked(prisma.$transaction)
 				.mockImplementationOnce(async (run) => run(prisma));
 			await expect(
 				saveSbStommeForma2AdditionalWork({
 					siteId: "site",
-					requestId: "02f00dad-bdb1-44d1-b281-86e4c381553c",
+					positionId: position.id,
 					name: "Papildu darbs",
 					unit: "m²",
 					plannedQuantity: null,
@@ -731,17 +781,15 @@ describe("Forma 2 diary quantity loaders", () => {
 					plannedMaterialCost: 0,
 					plannedMechanismCost: 0,
 					plannedTotalCost: 0,
-					...changes,
 				}),
-			).rejects.toThrow("projekta vadītājs");
+			).rejects.toThrow("Papildu darbs nav atrasts");
 			expect(prisma.analytics.upsert).not.toHaveBeenCalled();
 			expect(prisma.site.update).not.toHaveBeenCalled();
-		},
-	);
+	});
 
-	it("keeps the existing estimate and work plan when adding and renaming an additional position", async () => {
+	it.each(["foreman", "project_manager"] as const)("keeps the existing estimate and work plan when a %s adds and renames an additional position", async (role) => {
 		const access = {
-			actor: { role: "project_manager", siteId: "site", userId: "user" },
+			actor: { role, siteId: "site", userId: "user" },
 			organizationId: "org",
 		} as const;
 		const input = {

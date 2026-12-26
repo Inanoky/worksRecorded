@@ -9,8 +9,8 @@ import {
 } from "../access";
 import { readSbStommeOwnerAccess } from "../owner-access";
 import { bulkEditInventory, type InventoryActor, InventoryError } from "./data";
-import { locationLabel, serialKey } from "./model";
-import { normalizePhotoSerial } from "./photo-model";
+import { locationLabel } from "./model";
+import { photoSerialKey } from "./photo-model";
 import {
 	type TransferDecision,
 	type TransferDestination,
@@ -122,9 +122,7 @@ export async function matchTransferSerials(
 	scope: WorkerTransferScope,
 	serials: (string | null)[],
 ) {
-	const keys = serials.map((serial) =>
-		serialKey(normalizePhotoSerial(serial ?? "")),
-	);
+	const keys = serials.map(photoSerialKey);
 	const wanted = new Set(keys);
 	if (!keys.some(Boolean)) return keys.map(() => []);
 	const results = await db.sbStommeTool.findMany({
@@ -134,7 +132,7 @@ export async function matchTransferSerials(
 	});
 	const matches = new Map<string, typeof results>();
 	for (const result of results) {
-		const key = serialKey(normalizePhotoSerial(result.serialNumber ?? ""));
+		const key = photoSerialKey(result.serialNumber);
 		if (!key || !wanted.has(key)) continue;
 		const existing = matches.get(key) ?? [];
 		existing.push(result);

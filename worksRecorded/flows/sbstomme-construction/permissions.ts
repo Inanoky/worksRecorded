@@ -24,7 +24,6 @@ export function projectPermissions(actor: ProjectActor) {
     web: manager,
     approveWork: manager,
     seeCosts: manager,
-    changeForma2: actor.role === "project_manager",
   };
 }
 

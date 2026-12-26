@@ -17,6 +17,7 @@ import {
 } from "./flow-envelope";
 import { filterInspectionProjects } from "./inspection-access";
 import { inspectionText } from "./inspection-copy";
+import { inspectionProblemOptions } from "./inspection-fields";
 import { exchangeInspection } from "./inspection-flow";
 import {
 	getInspectionFormConfig,
@@ -57,7 +58,13 @@ const branches = {
 		exchange: exchangeDeviation,
 	},
 	inspection: {
-		screens: ["INSPECTION_PROJECT", "INSPECTION_FORM", "INSPECTION_REVIEW"],
+		screens: [
+			"INSPECTION_PROJECT",
+			"INSPECTION_FORM",
+			"INSPECTION_REVIEW",
+			"INSPECTION_DEFECT_PHOTOS",
+			"INSPECTION_DEFECT_REVIEW",
+		],
 		exchange: exchangeInspection,
 	},
 };
@@ -123,6 +130,34 @@ function workFeedback(data: Record<string, unknown>, language: WorkerLanguage) {
 	};
 }
 
+function inspectionOutcomeData(
+	data: Record<string, unknown>,
+	language: WorkerLanguage,
+	outcome: "pending" | "none" | "defects",
+) {
+	const options = inspectionProblemOptions(language);
+	const init = data.init_values;
+	const { problems, ...initValues } =
+		init && typeof init === "object" ? (init as Record<string, unknown>) : {};
+	return {
+		...data,
+		problem_options: options.filter(({ id }) => id !== "none"),
+		defect_label: inspectionText(language, "defectTypes"),
+		outcome_options: [
+			options[0],
+			{
+				id: "defects",
+				title: inspectionText(language, "hasDefects"),
+			},
+		],
+		init_values: {
+			...initValues,
+			...(outcome === "pending" ? {} : { inspection_outcome: outcome }),
+			...(outcome === "defects" && Array.isArray(problems) ? { problems } : {}),
+		},
+	};
+}
+
 async function exchangeBranch(
 	root: Session,
 	config: Config,
@@ -140,10 +175,70 @@ async function exchangeBranch(
 		? payload.data?.branch_token
 		: branchToken(root, config, branch, edit);
 	if (typeof token !== "string") return rejected(language);
+	const outcome =
+		branch === "inspection" ? payload?.data?.inspection_outcome : undefined;
+	const screen = payload?.screen;
+	const startsDefectPhotos =
+		outcome === "defects" && screen === "INSPECTION_FORM";
+	const fromDefectPhotos = screen === "INSPECTION_DEFECT_PHOTOS";
+	const fromDefectReview = screen === "INSPECTION_DEFECT_REVIEW";
+	if ((fromDefectPhotos || fromDefectReview) && outcome !== "defects") {
+		return rejected(language);
+	}
+	const input = payload?.data;
+	const problems = input?.problems;
+	const dataWithOutcome =
+		outcome === "none"
+			? { ...input, problems: ["none"] }
+			: outcome === "defects"
+				? {
+						...input,
+						problems: Array.isArray(problems)
+							? problems.filter((problem) => problem !== "none")
+							: [],
+						...(startsDefectPhotos ? { photos: [] } : {}),
+					}
+				: input;
 	const result: FlowResult = await branches[branch].exchange(
-		{ ...(payload ?? { action: "INIT" }), flow_token: token },
+		{
+			...(payload ?? { action: "INIT" }),
+			screen: fromDefectPhotos
+				? "INSPECTION_FORM"
+				: fromDefectReview
+					? "INSPECTION_REVIEW"
+					: screen,
+			data: dataWithOutcome,
+			flow_token: token,
+		},
 		branchContext(root, config, branch),
 	);
+	if (
+		(startsDefectPhotos || fromDefectPhotos) &&
+		!("status" in result) &&
+		result.screen === "INSPECTION_FORM"
+	) {
+		const errors = result.data.field_errors;
+		const photoError = result.data.photo_error;
+		if (
+			errors &&
+			typeof errors === "object" &&
+			Object.keys(errors).length === 1 &&
+			"photos" in errors &&
+			typeof photoError === "string"
+		) {
+			return {
+				screen: "INSPECTION_DEFECT_PHOTOS",
+				data: {
+					title: inspectionText(language, "defectPhoto"),
+					message: photoError,
+					review_label: inspectionText(language, "review"),
+					project_token: result.data.project_token,
+					branch_token: token,
+				},
+			};
+		}
+		if (fromDefectPhotos) return rejected(language);
+	}
 	if (
 		"status" in result ||
 		!result.screen ||
@@ -151,9 +246,18 @@ async function exchangeBranch(
 	)
 		return result;
 	const data =
-		branch === "work" ? workFeedback(result.data, language) : result.data;
+		branch === "work"
+			? workFeedback(result.data, language)
+			: result.screen === "INSPECTION_FORM" &&
+					(outcome === "pending" || outcome === "none" || outcome === "defects")
+				? inspectionOutcomeData(result.data, language, outcome)
+				: result.data;
 	return {
-		screen: result.screen,
+		screen:
+			(fromDefectPhotos || fromDefectReview) &&
+			result.screen === "INSPECTION_REVIEW"
+				? "INSPECTION_DEFECT_REVIEW"
+				: result.screen,
 		data: { ...data, branch_token: token },
 	};
 }

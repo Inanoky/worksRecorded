@@ -310,21 +310,6 @@ export async function saveSbStommeForma2AdditionalWork(
 			});
 			if (!access || access.actor.role === "worker")
 				throw new Error("Nav piekļuves papildu darbiem.");
-			if (
-				access.actor.role === "foreman" &&
-				(input.positionId ||
-					input.plannedQuantity !== null ||
-					[
-						input.plannedWorkCost,
-						input.plannedMaterialCost,
-						input.plannedMechanismCost,
-						input.plannedTotalCost,
-					].some((cost) => cost !== 0))
-			) {
-				throw new Error(
-					"Papildu darbu plānu un esošās pozīcijas var labot projekta vadītājs.",
-				);
-			}
 
 			const [analyticsRow, site] = await Promise.all([
 				tx.analytics.findUnique({

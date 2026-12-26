@@ -1,4 +1,5 @@
 import { getWorkspaceRouteContext } from "@/components/projects/workspace-access";
+import { canEditSbStommeForma2Estimate } from "@/flows/default-construction/backend/forma2-access";
 import { readAuthorizedForma2Results } from "@/flows/default-construction/backend/forma2-data-read";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import { createPerfTrace } from "@/lib/observability/perf";
@@ -31,26 +32,33 @@ export async function GET(
       { status: 403, headers },
     );
   }
-  const { organizationId, sbStommeRole } = descriptor;
+  const { organizationId, sbStommeRole, userId } = descriptor;
   try {
-    const data = await readAuthorizedForma2Results(
-      siteId,
-      {
-        siteName: descriptor.name,
-        siteDiaryRecordsMap: context.siteDiaryRecordsMap,
-        bisCaseId: context.bisCaseId,
-        sbStommeOrganizationId: organizationId,
-      },
-      trace,
-    );
+    const [data, canEditEstimate] = await Promise.all([
+      readAuthorizedForma2Results(
+        siteId,
+        {
+          siteName: descriptor.name,
+          siteDiaryRecordsMap: context.siteDiaryRecordsMap,
+          bisCaseId: context.bisCaseId,
+          sbStommeOrganizationId: organizationId,
+        },
+        trace,
+      ),
+      trace.measure("estimateAccess", () =>
+        canEditSbStommeForma2Estimate(userId, organizationId, sbStommeRole),
+      ),
+    ]);
+    const canManageSupplementaryRecords =
+      sbStommeRole === "project_manager" || sbStommeRole === "foreman";
     const response = Response.json(
       {
         data,
         organizationLanguage: context.organizationLanguage,
-        readOnly: sbStommeRole !== "project_manager",
-        canDeleteImport: sbStommeRole === "project_manager",
-        canManageNonconformities:
-          sbStommeRole === "project_manager" || sbStommeRole === "foreman",
+        readOnly: !canEditEstimate,
+        canDeleteImport: canEditEstimate,
+        canManageAdditionalWorks: canManageSupplementaryRecords,
+        canManageNonconformities: canManageSupplementaryRecords,
       },
       { headers },
     );

@@ -359,6 +359,7 @@ function Forma2ResultsView({
 	onOpenActs,
 	getClientQuantityDetails,
 	showAdditionalWorks = false,
+	canManageAdditionalWorks,
 }: {
 	siteId: string;
 	rows: Forma2ResultRow[];
@@ -373,6 +374,7 @@ function Forma2ResultsView({
 		row: Forma2ResultRow,
 	) => ReturnType<typeof getForma2QuantityDetails>;
 	showAdditionalWorks?: boolean;
+	canManageAdditionalWorks: boolean;
 }) {
 	const detailId = useId();
 	const latvian = locale.startsWith("lv");
@@ -416,7 +418,7 @@ function Forma2ResultsView({
 			<TableCell colSpan={13} className="whitespace-normal pl-4 font-semibold">
 				<div className="flex flex-wrap items-center gap-3">
 					<span>{t.additionalWorks}</span>
-					{!readOnly && !demo && (
+					{canManageAdditionalWorks && !demo && (
 						<DefaultConstructionForma2ContractEditor
 							siteId={siteId}
 							organizationLanguage={organizationLanguage}
@@ -526,6 +528,9 @@ function Forma2ResultsView({
 					{rows.map((row, index) => {
 						const previous = rows[index - 1];
 						const isAdditional = showAdditionalWorks && row.additionalWork;
+						const canEditRow = isAdditional
+							? canManageAdditionalWorks
+							: !readOnly;
 						const showCategory =
 							!previous || previous.categoryCode !== row.categoryCode;
 						const canExpand = Boolean(actCoverage && row.kind === "work");
@@ -604,7 +609,7 @@ function Forma2ResultsView({
 													positionLabel
 												)}
 											</div>
-											{!demo && !readOnly ? (
+											{!demo && canEditRow ? (
 												<DefaultConstructionForma2ContractEditor
 													siteId={siteId}
 													row={row}
@@ -788,6 +793,7 @@ export function DefaultConstructionForma2View({
 	readOnly = false,
 	canDeleteImport = true,
 	showAdditionalWorks = false,
+	canManageAdditionalWorks = !readOnly,
 	nonconformitiesSection,
 }: {
 	pageTitle?: string;
@@ -798,6 +804,7 @@ export function DefaultConstructionForma2View({
 	readOnly?: boolean;
 	canDeleteImport?: boolean;
 	showAdditionalWorks?: boolean;
+	canManageAdditionalWorks?: boolean;
 	nonconformitiesSection?: ReactNode;
 	onActAssignmentsSaved?: React.ComponentProps<
 		typeof DefaultConstructionForma2ActAssignments
@@ -841,6 +848,7 @@ export function DefaultConstructionForma2View({
 		demo: Boolean(data.isDemo),
 		readOnly,
 		showAdditionalWorks,
+		canManageAdditionalWorks,
 		actCoverage: data.actCoverage,
 		onOpenActs: setActPosition,
 		getClientQuantityDetails: clientQuantities

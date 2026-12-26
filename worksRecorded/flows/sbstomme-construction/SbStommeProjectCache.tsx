@@ -29,6 +29,7 @@ export type SbStommeForma2Payload = {
   organizationLanguage: string;
   readOnly: boolean;
   canDeleteImport: boolean;
+  canManageAdditionalWorks: boolean;
   canManageNonconformities: boolean;
 };
 

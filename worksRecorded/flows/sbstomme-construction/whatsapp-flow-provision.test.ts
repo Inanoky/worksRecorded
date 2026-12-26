@@ -4,6 +4,7 @@ import {
 	encryptMetaFlowResponse,
 	hasValidMetaSignature,
 } from "@/lib/utils/whatsapp-helpers/meta/flow-crypto";
+import { buildDarbinieksFlow } from "./darbinieks-flow";
 import {
 	provisionSbStommeWhatsAppFlow,
 	SBSTOMME_WHATSAPP_FLOW_NAME,
@@ -28,6 +29,63 @@ const fetchMeta = jest.fn(
 );
 
 beforeEach(() => fetchMeta.mockReset());
+
+it("marks mandatory Darbinieks fields as required only when they apply", () => {
+	const { screens } = buildDarbinieksFlow();
+	const form = (id: string) =>
+		screens
+			.find((screen) => screen.id === id)
+			?.layout.children.find((component) => component.type === "Form");
+	expect(form("WORK_REPORT")).toMatchObject({
+		children: expect.arrayContaining([
+			expect.objectContaining({ name: "start_time", required: true }),
+			expect.objectContaining({ name: "end_time", required: true }),
+			expect.objectContaining({ name: "comments", required: false }),
+		]),
+	});
+	expect(form("DEVIATION_FORM")).toMatchObject({
+		children: expect.arrayContaining([
+			...["description", "proposed_fix", "cost_kind"].map((name) =>
+				expect.objectContaining({ name, required: true }),
+			),
+			expect.objectContaining({
+				name: "amount",
+				required: "`${form.cost_kind} == 'amount'`",
+			}),
+		]),
+	});
+	expect(form("INSPECTION_FORM")).toMatchObject({
+		children: expect.arrayContaining([
+			...["supplier", "inspection_date", "inspection_outcome"].map((name) =>
+				expect.objectContaining({ name, required: true }),
+			),
+			expect.objectContaining({
+				name: "problems",
+				required: "`${form.inspection_outcome} == 'defects'`",
+			}),
+			expect.objectContaining({
+				name: "photos",
+				visible: "`${form.inspection_outcome} == 'none'`",
+				"min-uploaded-photos": 0,
+			}),
+		]),
+	});
+	expect(form("INSPECTION_DEFECT_PHOTOS")).toMatchObject({
+		children: expect.arrayContaining([
+			expect.objectContaining({
+				name: "photos",
+				"min-uploaded-photos": 1,
+			}),
+		]),
+	});
+	expect(form("TOOL_SELECT")).toMatchObject({
+		children: expect.arrayContaining(
+			["tools", "destination"].map((name) =>
+				expect.objectContaining({ name, required: "${data.has_tools}" }),
+			),
+		),
+	});
+});
 
 it("checks the configured account and reports a missing flow without creating one", async () => {
 	fetchMeta

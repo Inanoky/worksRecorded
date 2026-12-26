@@ -20,6 +20,9 @@ const messages = {
 	],
 	date: ["Pārbaudes datums", "Inspection date", "Дата проверки"],
 	problems: ["Pārbaudes rezultāts", "Inspection result", "Результат проверки"],
+	hasDefects: ["Ir defekti", "Defects found", "Есть дефекты"],
+	defectTypes: ["Defektu veids", "Defect types", "Виды дефектов"],
+	defectPhoto: ["Defekta foto", "Defect photo", "Фото дефекта"],
 	notes: ["Apraksts", "Description", "Описание"],
 	photos: ["Pievienot foto", "Add photos", "Добавить фото"],
 	photoHelp: [

@@ -41,10 +41,8 @@ it.each<ProjectActor>([foreman, manager])(
   },
 );
 
-it("reserves manager grants and budget changes for project managers", () => {
+it("reserves manager grants for project managers", () => {
   expect(canManageMember(manager, "f")).toBe(true);
   expect(canManageMember(manager, "m")).toBe(false);
   expect(canManageMember(foreman, "m")).toBe(false);
-  expect(projectPermissions(foreman).changeForma2).toBe(false);
-  expect(projectPermissions(manager).changeForma2).toBe(true);
 });

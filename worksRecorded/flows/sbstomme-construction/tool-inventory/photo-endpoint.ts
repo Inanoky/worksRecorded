@@ -1,5 +1,5 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Prisma } from "@prisma/client";
 import { start } from "workflow/api";
@@ -26,6 +26,7 @@ import {
 	normalizePhotoSerials,
 	photoBatchLimit,
 	photoReviewSlots,
+	photoSerialKey,
 	photoSerialLength,
 } from "./photo-model";
 import {
@@ -51,6 +52,7 @@ const maxToolChoices = 19;
 const reviewSelections = z.array(
 	z.object({ id: z.string(), tool: z.string() }),
 );
+type PhotoReviewLayout = "legacy" | "edit" | "inline";
 
 function pendingScreen(id: string) {
 	return { screen: "TOOL_PHOTO_PENDING", data: { batch_id: id } };
@@ -82,7 +84,7 @@ function isReading(readings: PhotoReading[]) {
 
 function serialRows(readings: PhotoReading[], legacy: boolean) {
 	const photos = legacy ? readings.slice(0, legacyPhotoSlots.length) : readings;
-	return photos.flatMap(({ serials }, photoIndex) => {
+	const rows = photos.flatMap(({ serials }, photoIndex) => {
 		const codes = serials.length ? serials : [null];
 		return (legacy ? codes.slice(0, 1) : codes).map((serial, serialIndex) => ({
 			id: serialIndex
@@ -93,9 +95,22 @@ function serialRows(readings: PhotoReading[], legacy: boolean) {
 			serial,
 		}));
 	});
+	if (legacy) return rows;
+	const seen = new Set<string>();
+	return rows.filter(({ serial }) => {
+		const key = photoSerialKey(serial);
+		if (!key) return true;
+		if (seen.has(key)) return false;
+		seen.add(key);
+		return true;
+	});
 }
 
 type SerialRow = ReturnType<typeof serialRows>[number];
+
+function reviewRevision(readings: PhotoReading[]) {
+	return createHash("sha256").update(JSON.stringify(readings)).digest("hex");
+}
 
 function readReviewPage(
 	rows: SerialRow[],
@@ -182,10 +197,12 @@ async function waitForReadings(
 	scope: WorkerTransferScope,
 	batch: PhotoBatch,
 	deadline: number,
-	legacy = false,
+	layout: PhotoReviewLayout = "edit",
 ) {
 	const render = (current: PhotoBatch) =>
-		legacy ? readingsScreen(scope, current) : showMatches(scope, current);
+		layout === "legacy"
+			? readingsScreen(scope, current)
+			: showMatches(scope, current, { layout });
 	if (!isReading(batchReadings(batch))) return render(batch);
 	const waitMs = Math.max(0, deadline - Date.now());
 	let wake: ReturnType<typeof setTimeout> | undefined;
@@ -238,7 +255,7 @@ async function showMatches(
 		error,
 		form = {},
 		correcting = false,
-		legacy = false,
+		layout = "edit",
 		nextPage = false,
 		selected,
 	}: {
@@ -246,11 +263,13 @@ async function showMatches(
 		error?: string;
 		form?: Record<string, unknown>;
 		correcting?: boolean;
-		legacy?: boolean;
+		layout?: PhotoReviewLayout;
 		nextPage?: boolean;
 		selected?: Map<string, string>;
 	} = {},
 ) {
+	const legacy = layout === "legacy";
+	const inline = layout === "inline";
 	const processing = isReading(readings);
 	const rows = processing ? [] : serialRows(readings, legacy);
 	const review = readReviewPage(rows, form, legacy);
@@ -279,6 +298,7 @@ async function showMatches(
 	const options: Record<string, unknown> = {};
 	const lines: string[] = [];
 	const photos = [];
+	let canRetry = false;
 	for (const i of review.slots) {
 		const index = page * review.slots.length + i - 1;
 		const row = rows[index];
@@ -309,6 +329,17 @@ async function showMatches(
 			options[`label_${i}`] = row?.serial
 				? clip(`${photoLabel} · ${row.serial}`, 30)
 				: photoLabel;
+		if (inline) {
+			const editable = Boolean(row && !candidates.length);
+			options[`edit_${i}`] = editable;
+			options[`serial_label_${i}`] = row
+				? clip(`${photoLabel} · nr. ${row.serialIndex + 1}`, 20)
+				: "Sērijas numurs";
+			if (editable) {
+				canRetry = true;
+				init[`serial_${i}`] = row.serial ?? "";
+			}
+		}
 		const previous = row ? validated.get(row.id) : undefined;
 		init[`tool_${i}`] =
 			previous ??
@@ -331,7 +362,11 @@ async function showMatches(
 							: legacy
 								? "Nav atbilstības. Atgriezieties un labojiet numuru."
 								: "Nav atbilstības.";
-			if (legacy || choices.length !== 1)
+			if (
+				legacy ||
+				(!inline && choices.length !== 1) ||
+				candidates.length > maxToolChoices
+			)
 				lines.push(
 					`${photoLabel} · ${row.serial ?? "Nav nolasīts"} · ${outcome}`,
 				);
@@ -357,14 +392,23 @@ async function showMatches(
 	const processed = readings.filter(
 		({ status }) => status !== "pending",
 	).length;
+	const found = matches.filter((candidates) => candidates.length > 0).length;
+	const duplicates =
+		readings.reduce(
+			(total, { serials }) => total + Math.max(serials.length, 1),
+			0,
+		) - rows.length;
 	const content = processing
 		? [
 				`Apstrādāti ${processed} no ${readings.length} foto. Pēc brīža nospiediet «Pārbaudīt rezultātus» šajā skatā.`,
 			]
 		: [
-				canSelect
-					? "Pārbaudiet instrumentus un izvēlieties galamērķi."
-					: "Instrumenti nav atrasti. Pārbaudiet sērijas numurus.",
+				`Atrasti instrumenti: ${found} · Dublikāti: ${duplicates} · Bez atbilstības: ${rows.length - found}`,
+				inline && canRetry
+					? "Labojiet vai ievadiet sērijas numurus un nospiediet «Meklēt vēlreiz»."
+					: canSelect
+						? "Pārbaudiet instrumentus un izvēlieties galamērķi."
+						: "Instrumenti nav atrasti. Pārbaudiet sērijas numurus.",
 				...(review.count > 1
 					? [
 							`Rezultāti ${page + 1} no ${review.count}. Atlasiet līdz ${transferToolLimit} instrumentiem vienam pieprasījumam.`,
@@ -387,11 +431,15 @@ async function showMatches(
 			destinations,
 			can_select: canSelect,
 			message: [error, ...content].filter(Boolean).join("\n"),
-			photos,
-			correcting,
-			can_correct: !processing,
-			edit_choice: correcting ? "cancel-photo-edit" : "edit-photo-serial",
-			edit_label: correcting ? "Atcelt labošanu" : "Labot sērijas numuru",
+			...(inline
+				? { can_retry: canRetry, review_revision: reviewRevision(readings) }
+				: {
+						photos,
+						correcting,
+						can_correct: !processing,
+						edit_choice: correcting ? "cancel-photo-edit" : "edit-photo-serial",
+						edit_label: correcting ? "Atcelt labošanu" : "Labot sērijas numuru",
+					}),
 			review_page: page,
 			selections: Array.from(validated, ([id, tool]) => ({ id, tool })),
 			has_more_results: review.count > 1 && !correcting,
@@ -419,6 +467,7 @@ async function checkReadings(
 	legacy = false,
 ) {
 	const current = batchReadings(batch);
+	const layout = legacy ? "legacy" : "edit";
 	if (isReading(current))
 		return legacy ? pendingScreen(batch.id) : showMatches(scope, batch);
 	const rows = serialRows(current, legacy);
@@ -451,10 +500,7 @@ async function checkReadings(
 	});
 	const changed = readings.some((reading, i) => reading !== current[i]);
 	if (changed) {
-		const previous = Array.isArray(batch.results)
-			? (batch.results as Prisma.JsonArray)
-			: null;
-		const saved = await editPhotoReadings(scope, batch.id, readings, previous);
+		const saved = await saveReadings(scope, batch, readings);
 		if (!saved.count) {
 			const latest = await readPhotoBatch(scope, batch.id);
 			if (!latest) return null;
@@ -480,18 +526,110 @@ async function checkReadings(
 			))
 				selected.delete(sibling.id);
 	}
-	return showMatches(scope, batch, { readings, form: data, legacy, selected });
+	return showMatches(scope, batch, { readings, form: data, layout, selected });
+}
+
+function saveReadings(
+	scope: WorkerTransferScope,
+	batch: PhotoBatch,
+	readings: PhotoReading[],
+) {
+	const previous = Array.isArray(batch.results)
+		? (batch.results as Prisma.JsonArray)
+		: null;
+	return editPhotoReadings(scope, batch.id, readings, previous);
+}
+
+async function applyInlineCorrections(
+	scope: WorkerTransferScope,
+	batch: PhotoBatch,
+	form: Record<string, unknown>,
+) {
+	const readings = batchReadings(batch);
+	const layout = "inline";
+	if (isReading(readings)) return showMatches(scope, batch, { layout });
+	const staleMessage =
+		"Nolasījumi ir mainīti. Pārbaudiet numurus un mēģiniet vēlreiz.";
+	if (form.review_revision !== reviewRevision(readings))
+		return showMatches(scope, batch, { layout, error: staleMessage });
+
+	const rows = serialRows(readings, false);
+	const { page, slots, selected } = readReviewPage(rows, form, false);
+	const edits = rows
+		.slice(page * slots.length, (page + 1) * slots.length)
+		.flatMap((row, index) => {
+			const parsed = serialSchema.safeParse(form[`serial_${index + 1}`]);
+			return parsed.success && parsed.data && parsed.data !== row.serial
+				? [{ row, serial: parsed.data }]
+				: [];
+		});
+	if (!edits.length) return undefined;
+
+	const candidates = await matchTransferSerials(
+		prisma,
+		scope,
+		edits.map(({ row }) => row.serial),
+	);
+	const updates = new Map<number, string[]>();
+	for (const [index, { row, serial }] of edits.entries()) {
+		if (candidates[index].length) continue;
+		const serials = updates.get(row.photoIndex) ?? [
+			...readings[row.photoIndex].serials,
+		];
+		serials[row.serialIndex] = serial;
+		updates.set(row.photoIndex, serials);
+		selected.delete(row.id);
+	}
+	if (!updates.size) return showMatches(scope, batch, { form, layout });
+
+	const corrected = readings.map((reading, index): PhotoReading => {
+		const serials = updates.get(index);
+		return serials
+			? { serials: normalizePhotoSerials(serials), status: "read" }
+			: reading;
+	});
+	const stored = await saveReadings(scope, batch, corrected);
+	if (!stored.count) {
+		const latest = await readPhotoBatch(scope, batch.id);
+		return latest
+			? showMatches(scope, latest, { layout, error: staleMessage })
+			: null;
+	}
+
+	const selectionsBySerial = new Map(
+		rows.flatMap(({ id, serial }) => {
+			const key = photoSerialKey(serial);
+			const selection = selected.get(id);
+			return key && selection ? [[key, selection] as const] : [];
+		}),
+	);
+	const nextSelections = new Map(
+		serialRows(corrected, false).flatMap(({ id, serial }) => {
+			const key = photoSerialKey(serial);
+			const selection = key && selectionsBySerial.get(key);
+			return selection ? [[id, selection] as const] : [];
+		}),
+	);
+	return showMatches(scope, batch, {
+		readings: corrected,
+		form,
+		layout,
+		selected: nextSelections,
+	});
 }
 
 async function previewPhotoTransfer(
 	scope: WorkerTransferScope,
 	batch: PhotoBatch,
 	data: Record<string, unknown>,
-	legacy = false,
+	layout: PhotoReviewLayout = "edit",
 ) {
+	const legacy = layout === "legacy";
 	const readings = batchReadings(batch);
 	if (isReading(readings))
-		return legacy ? pendingScreen(batch.id) : showMatches(scope, batch);
+		return legacy
+			? pendingScreen(batch.id)
+			: showMatches(scope, batch, { layout });
 	const rows = serialRows(readings, legacy);
 	const { selected: selections } = readReviewPage(rows, data, legacy);
 	const matches = await matchTransferSerials(
@@ -513,7 +651,7 @@ async function previewPhotoTransfer(
 			return showMatches(scope, batch, {
 				readings,
 				form: data,
-				legacy,
+				layout,
 				error: "Instrumenta dati ir mainīti. Pārbaudiet atlasi vēlreiz.",
 			});
 		selected.set(tool.id, { id: tool.id, revision: tool.revision });
@@ -523,14 +661,14 @@ async function previewPhotoTransfer(
 		return showMatches(scope, batch, {
 			readings,
 			form: data,
-			legacy,
+			layout,
 			error: `Vienā pieprasījumā var pārvietot līdz ${transferToolLimit} instrumentiem.`,
 		});
 	if (!selected.size || !destination.success)
 		return showMatches(scope, batch, {
 			readings,
 			form: data,
-			legacy,
+			layout,
 			error: "Atlasiet instrumentus un galamērķi.",
 		});
 	try {
@@ -544,7 +682,7 @@ async function previewPhotoTransfer(
 		return showMatches(scope, batch, {
 			readings,
 			form: data,
-			legacy,
+			layout,
 			error: error.message,
 		});
 	}
@@ -560,9 +698,16 @@ export async function exchangeToolPhotos(
 		return showBatches(scope);
 	if (
 		screen === "TOOL_PHOTO_CAPTURE" &&
-		(data?.choice === "scan-photos" || data?.choice === "scan-photo-transfer")
+		(data?.choice === "scan-photos" ||
+			data?.choice === "scan-photo-transfer" ||
+			data?.choice === "scan-photo-inline")
 	) {
 		const legacy = data.choice === "scan-photos";
+		const layout = legacy
+			? "legacy"
+			: data.choice === "scan-photo-inline"
+				? "inline"
+				: "edit";
 		const deadline = Date.now() + inFormWaitMs;
 		const captureId = idSchema.safeParse(data.capture_id);
 		const photos = photoBatchInput.safeParse(data.photos);
@@ -570,7 +715,7 @@ export async function exchangeToolPhotos(
 		if (!captureId.success || !photos.success || photos.data.length > limit)
 			return captureScreen(`Pievienojiet 1–${limit} salasāmus etiķešu foto.`);
 		const batch = await savePhotoBatch(scope, captureId.data, photos.data);
-		return waitForReadings(scope, batch, deadline, legacy);
+		return waitForReadings(scope, batch, deadline, layout);
 	}
 	if (!data) return null;
 	const id = idSchema.safeParse(data.batch_id);
@@ -581,21 +726,34 @@ export async function exchangeToolPhotos(
 		(screen === "TOOL_PHOTO_BATCHES" && data.choice === "open-photo-batch") ||
 		(screen === "TOOL_PHOTO_PENDING" && data.choice === "refresh-photo-batch")
 	)
-		return waitForReadings(scope, batch, Date.now() + 1200, true);
+		return waitForReadings(scope, batch, Date.now() + 1200, "legacy");
 	if (screen === "TOOL_PHOTO_RESULTS" && data.choice === "check-photo-serials")
 		return checkReadings(scope, batch, data, true);
 	if (
 		screen === "TOOL_PHOTO_SELECT" &&
 		data.choice === "preview-photo-transfer"
 	)
-		return previewPhotoTransfer(scope, batch, data, true);
+		return previewPhotoTransfer(scope, batch, data, "legacy");
 	if (screen !== "TOOL_PHOTO_REVIEW") return null;
+	const layout = typeof data.review_revision === "string" ? "inline" : "edit";
 	if (data.choice === "refresh-photo-transfer") {
 		await startRecognition(scope, batch);
-		return showMatches(scope, batch);
+		return showMatches(scope, batch, { layout });
+	}
+	if (layout === "inline") {
+		if (
+			data.choice === "retry-photo-matches" ||
+			data.choice === "next-photo-results" ||
+			data.choice === "review-photo-transfer"
+		) {
+			const corrected = await applyInlineCorrections(scope, batch, data);
+			if (corrected !== undefined) return corrected;
+		}
+		if (data.choice === "retry-photo-matches")
+			return showMatches(scope, batch, { form: data, layout });
 	}
 	if (data.choice === "next-photo-results")
-		return showMatches(scope, batch, { form: data, nextPage: true });
+		return showMatches(scope, batch, { form: data, layout, nextPage: true });
 	if (
 		data.choice === "edit-photo-serial" ||
 		data.choice === "cancel-photo-edit"
@@ -608,6 +766,6 @@ export async function exchangeToolPhotos(
 	if (data.choice === "save-photo-serial")
 		return checkReadings(scope, batch, data);
 	if (data.choice === "review-photo-transfer")
-		return previewPhotoTransfer(scope, batch, data);
+		return previewPhotoTransfer(scope, batch, data, layout);
 	return null;
 }

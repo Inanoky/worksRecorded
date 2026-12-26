@@ -58,6 +58,7 @@ function Forma2Page({ siteId, role, projectName }: Props) {
           {...data}
           canDeleteImport={data.canDeleteImport === true}
           showAdditionalWorks
+          canManageAdditionalWorks={data.canManageAdditionalWorks === true}
           nonconformitiesSection={
             <SbStommeForma2Nonconformities
               siteId={siteId}

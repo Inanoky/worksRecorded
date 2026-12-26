@@ -3,12 +3,14 @@ import { getWorkspaceRouteContext } from "@/components/projects/workspace-access
 import { requireForma2FlowAccess } from "@/flows/default-construction/backend/forma2-access";
 import { readAuthorizedForma2Results } from "@/flows/default-construction/backend/forma2-data-read";
 import { readApprovedProjectActor } from "@/flows/sbstomme-construction/access";
+import { prisma } from "@/lib/utils/db";
 import { GET } from "./route";
 
 jest.mock("@/components/projects/workspace-access", () => ({
   getWorkspaceRouteContext: jest.fn(),
 }));
 jest.mock("@/flows/default-construction/backend/forma2-access", () => ({
+  ...jest.requireActual("@/flows/default-construction/backend/forma2-access"),
   requireForma2FlowAccess: jest.fn(),
 }));
 jest.mock("@/flows/default-construction/backend/forma2-data-read", () => ({
@@ -17,7 +19,9 @@ jest.mock("@/flows/default-construction/backend/forma2-data-read", () => ({
 jest.mock("@/flows/sbstomme-construction/access", () => ({
   readApprovedProjectActor: jest.fn(),
 }));
-jest.mock("@/lib/utils/db", () => ({ prisma: {} }));
+jest.mock("@/lib/utils/db", () => ({
+  prisma: { user: { findFirst: jest.fn() } },
+}));
 
 const access = {
   descriptor: {
@@ -62,11 +66,13 @@ it("reuses the project grant and passes its organization into the scoped result 
     organizationLanguage: "lv",
     readOnly: true,
     canDeleteImport: false,
+    canManageAdditionalWorks: true,
     canManageNonconformities: true,
   });
   expect(getWorkspaceRouteContext).toHaveBeenCalledWith("pilot");
   expect(requireForma2FlowAccess).not.toHaveBeenCalled();
   expect(readApprovedProjectActor).not.toHaveBeenCalled();
+  expect(prisma.user.findFirst).not.toHaveBeenCalled();
   expect(readAuthorizedForma2Results).toHaveBeenCalledWith(
     "pilot",
     {
@@ -88,20 +94,29 @@ it("denies missing access before reading any Forma 2 data", async () => {
 });
 
 it.each([
-  ["project_manager", false],
-  [undefined, true],
+  ["project_manager", "project manager", false],
+  ["project_manager", "site manager", true],
+  [undefined, "project manager", true],
 ] as const)(
-  "uses the workspace's verified read and edit rules (%s)",
-  async (sbStommeRole, readOnly) => {
+  "uses the workspace's project role (%s) and organization role (%s)",
+  async (sbStommeRole, organizationRole, readOnly) => {
     jest.mocked(getWorkspaceRouteContext).mockResolvedValue({
       ...access,
       descriptor: { ...access.descriptor, sbStommeRole },
     });
+    jest
+      .mocked(prisma.user.findFirst)
+      .mockResolvedValueOnce(
+        organizationRole === "project manager"
+          ? ({ id: "manager" } as never)
+          : null,
+      );
     const response = await read();
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({
       readOnly,
       canDeleteImport: !readOnly,
+      canManageAdditionalWorks: sbStommeRole === "project_manager",
       canManageNonconformities: sbStommeRole === "project_manager",
     });
     expect(readAuthorizedForma2Results).toHaveBeenCalledWith(

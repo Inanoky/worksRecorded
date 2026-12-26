@@ -2127,6 +2127,7 @@ describe("SB Stomme Darbinieks draft", () => {
       const project = follow(menu.data.choices, choice);
       return step(project.screen, {
         branch_token: project.data.branch_token, project_id: pilot.siteId,
+        ...(choice === "inspection" ? { inspection_outcome: "pending" } : {}),
       });
     };
     return { token, send, step, select, open };
@@ -2152,7 +2153,7 @@ describe("SB Stomme Darbinieks draft", () => {
     const sources = [flow, deviationFlow, inspectionFlow];
     const original = JSON.stringify(sources);
     const json = buildDarbinieksFlow();
-    expect(json.screens.map(s => s.id)).toHaveLength(26);
+    expect(json.screens.map(s => s.id)).toHaveLength(28);
     expect(new Set(json.screens.map(s => s.id))).toEqual(new Set(Object.keys(json.routing_model)));
     expect(json.routing_model.TOOL_PHOTO_CAPTURE).toEqual(["TOOL_PHOTO_REVIEW"]);
     expect(json.routing_model.TOOL_MENU).not.toContain("TOOL_PHOTO_BATCHES");
@@ -2160,6 +2161,16 @@ describe("SB Stomme Darbinieks draft", () => {
     expect(capture?.layout.children[0]).toMatchObject({
       children: expect.arrayContaining([expect.objectContaining({ type: "PhotoPicker", "max-uploaded-photos": 10 })]),
     });
+    const review = json.screens.find(({ id }) => id === "TOOL_PHOTO_REVIEW");
+    const reviewForm = review?.layout.children[0];
+    expect(reviewForm).toMatchObject({
+      children: expect.arrayContaining([
+        expect.objectContaining({ type: "Dropdown", name: "tool_1", visible: "${data.show_1}" }),
+        expect.objectContaining({ type: "TextInput", name: "serial_1", visible: "${data.edit_1}" }),
+        expect.objectContaining({ type: "EmbeddedLink", text: "Meklēt vēlreiz" }),
+      ]),
+    });
+    expect(JSON.stringify(reviewForm)).not.toContain("edit-photo-serial");
     expect(json.routing_model.DARBINIEKS).toContain("MY_REPORTS");
     expect(json.routing_model.MY_REPORTS).toContain("REPORT_DETAILS");
     expect(json.routing_model.REPORT_DETAILS).toContain("PROJECT_SELECT");
@@ -2216,12 +2227,12 @@ describe("SB Stomme Darbinieks draft", () => {
     const capture = await step("TOOL_MENU", { choice: "capture-photos" });
     checkFields(capture.screen, capture.data);
     const scan = () => step(capture.screen, {
-      choice: "scan-photo-transfer", capture_id: capture.data.capture_id, photos: [media],
+      choice: "scan-photo-inline", capture_id: capture.data.capture_id, photos: [media],
     });
     const first = await scan();
     checkFields(first.screen, first.data);
     expect(first).toMatchObject({ screen: "TOOL_PHOTO_REVIEW", data: {
-      batch_id: batchId, photos: [{ id: "1", description: "55417" }],
+      batch_id: batchId, edit_1: true, show_1: false, init_values: { serial_1: "55417" },
     } });
     expect(await scan()).toMatchObject({ screen: "TOOL_PHOTO_REVIEW" });
     expect(mockStartToolPhotoWorkflow).toHaveBeenCalledTimes(1);
@@ -2229,18 +2240,13 @@ describe("SB Stomme Darbinieks draft", () => {
       expect.objectContaining({ skipDuplicates: true }),
     );
 
-    const editing = await step(first.screen, {
-      choice: "edit-photo-serial", batch_id: batchId,
-    });
-    expect(editing).toMatchObject({
-      screen: first.screen, data: { correcting: true, footer_choice: "save-photo-serial" },
-    });
     const select = await step(first.screen, {
-      choice: "save-photo-serial", batch_id: batchId, correction_photo: "1", correction_serial: " 554\u00a011 ",
+      choice: "retry-photo-matches", batch_id: batchId,
+      review_revision: first.data.review_revision, serial_1: " 554\u00a011 ",
     });
     checkFields(select.screen, select.data);
     expect(select).toMatchObject({
-      screen: "TOOL_PHOTO_REVIEW", data: { init_values: { tool_1: `${toolId}:1` }, correcting: false },
+      screen: "TOOL_PHOTO_REVIEW", data: { init_values: { tool_1: `${toolId}:1` }, edit_1: false, show_1: true },
     });
     expect(mockPhotoBatches.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ results: [{ serials: ["55411"], status: "read" }] }),
@@ -2250,12 +2256,13 @@ describe("SB Stomme Darbinieks draft", () => {
       tool, { ...tool, id: "c7331bb7-a5f1-426d-8ec6-f803121690fd" },
     ]);
     expect(await step(first.screen, {
-      choice: "refresh-photo-transfer", batch_id: batchId,
+      choice: "refresh-photo-transfer", batch_id: batchId, review_revision: select.data.review_revision,
     })).toMatchObject({
       screen: "TOOL_PHOTO_REVIEW", data: { init_values: { tool_1: "skip" } },
     });
     const move = await step(select.screen, {
-      choice: "review-photo-transfer", batch_id: batchId, tool_1: `${toolId}:1`, destination: "project",
+      choice: "review-photo-transfer", batch_id: batchId, review_revision: select.data.review_revision,
+      tool_1: `${toolId}:1`, destination: "project",
     });
     expect(move).toMatchObject({ screen: "TOOL_REVIEW", data: { items: expect.stringContaining("55411") } });
     expect(mockStartToolPhotoWorkflow).toHaveBeenCalledTimes(1);
@@ -2280,7 +2287,7 @@ describe("SB Stomme Darbinieks draft", () => {
     mockStartToolPhotoWorkflow.mockResolvedValue({});
     const { step } = await launch();
     const capture = await step("TOOL_MENU", { choice: "capture-photos" });
-    const intake = { choice: "scan-photo-transfer", capture_id: capture.data.capture_id };
+    const intake = { choice: "scan-photo-inline", capture_id: capture.data.capture_id };
     expect(await step(capture.screen, { ...intake, photos: [...media, media[0]] })).toMatchObject({
       screen: "TOOL_PHOTO_CAPTURE", data: { message: expect.stringContaining("1–10") },
     });
@@ -2289,15 +2296,15 @@ describe("SB Stomme Darbinieks draft", () => {
     checkFields(pending.screen, pending.data);
     expect(pending).toMatchObject({
       screen: "TOOL_PHOTO_REVIEW",
-      data: { message: "Apstrādāti 3 no 10 foto. Pēc brīža nospiediet «Pārbaudīt rezultātus» šajā skatā.", footer_choice: "refresh-photo-transfer", can_correct: false },
+      data: { message: "Apstrādāti 3 no 10 foto. Pēc brīža nospiediet «Pārbaudīt rezultātus» šajā skatā.", footer_choice: "refresh-photo-transfer", can_retry: false },
     });
     expect(mockPhotoBatches.createMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ photoCount: 10 }) }),
     );
     const ready = readings.map(() => ({ serial: null, status: "unreadable" }));
     mockPhotoBatches.findFirst.mockResolvedValue({ ...batch, results: ready });
-    expect(await step(pending.screen, { choice: "refresh-photo-transfer", batch_id: id })).toMatchObject({
-      screen: pending.screen, data: { can_correct: true, can_select: false, photos: expect.arrayContaining([{ id: "10", title: "Foto 10", description: "Numurs nav nolasīts" }]) },
+    expect(await step(pending.screen, { choice: "refresh-photo-transfer", batch_id: id, review_revision: pending.data.review_revision })).toMatchObject({
+      screen: pending.screen, data: { can_retry: true, can_select: false, edit_10: true, init_values: { serial_10: "" } },
     });
     expect(mockStartToolPhotoWorkflow).toHaveBeenCalledTimes(1);
     mockPhotoBatches.findFirst.mockResolvedValue(null);
@@ -2326,19 +2333,21 @@ describe("SB Stomme Darbinieks draft", () => {
     const { step } = await launch();
     const review = (choice: string, fields: Record<string, unknown> = {}) =>
       step("TOOL_PHOTO_REVIEW", { choice, batch_id: batchId, ...fields });
-    const first = await review("refresh-photo-transfer");
+    const first = await review("refresh-photo-transfer", { review_revision: "" });
     expect(first.data).toMatchObject({
       review_page: 0, has_more_results: true, label_1: "Foto 1 · 0001", label_10: "Foto 1 · 0010",
     });
     const chooseFirst = { id: "1", tool: `${tools[0].id}:1` };
-    const second = await review("next-photo-results", { review_page: 0, tool_1: chooseFirst.tool, destination: "project" });
+    const second = await review("next-photo-results", {
+      review_revision: first.data.review_revision, review_page: 0, tool_1: chooseFirst.tool, destination: "project",
+    });
     checkFields(second.screen, second.data);
     expect(second.data).toMatchObject({
       review_page: 1, label_1: "Foto 1 · 0099", selections: [chooseFirst],
-      photos: [{ id: "1.11", description: "0099" }],
+      edit_1: true, init_values: { serial_1: "0099" },
     });
-    const state = { review_page: 1, selections: second.data.selections, destination: "project" };
-    const fixed = await review("save-photo-serial", { ...state, correction_photo: "1.11", correction_serial: "00\t11" });
+    const state = { review_revision: second.data.review_revision, review_page: 1, selections: second.data.selections, destination: "project" };
+    const fixed = await review("retry-photo-matches", { ...state, serial_1: "00\t11" });
     expect(fixed.data).toMatchObject({ label_1: "Foto 1 · 0011", init_values: { destination: "project" }, selections: [chooseFirst] });
     const updated = [{ status: "read", serials: [...serials.slice(0, 10), "0011"] }];
     expect(mockPhotoBatches.updateMany).toHaveBeenCalledWith(
@@ -2346,8 +2355,112 @@ describe("SB Stomme Darbinieks draft", () => {
     );
     mockPhotoBatches.findFirst.mockResolvedValue({ ...batch, results: updated });
     mockTx.sbStommeTool.findMany.mockResolvedValueOnce(tools).mockResolvedValueOnce([tools[0], tools[10]]);
-    const move = await review("review-photo-transfer", { ...state, tool_1: `${tools[10].id}:1` });
+    const move = await review("review-photo-transfer", {
+      ...state, review_revision: fixed.data.review_revision, tool_1: `${tools[10].id}:1`,
+    });
     expect(move).toMatchObject({ screen: "TOOL_REVIEW", data: { items: expect.stringMatching(/0001[\s\S]+0011/) } });
+  });
+
+  it("shows a serial found in several photos once and includes it once in the transfer", async () => {
+    const batchId = "c9ec7a5a-9ea1-4913-97ac-88c8d92c5ef3";
+    const tool = {
+      id: "755def8e-6bc8-4ba8-bccf-37d20848f00f", revision: 1, name: "Urbis",
+      serialNumber: "121028", model: "AG 6D-22-125", manufacturer: "Hilti",
+      locationKind: "warehouse", locationSiteId: null, locationName: null,
+    };
+    const results = [
+      { status: "read", serials: ["121028"] },
+      { status: "read", serials: ["12\u00a01028"] },
+      { status: "read", serials: ["121029"] },
+    ];
+    const batch = { id: batchId, photoCount: 3, results, mediaExpiresAt: new Date(Date.now() + 60_000) };
+    mockPhotoBatches.findFirst.mockResolvedValue(batch);
+    mockPhotoBatches.updateMany.mockResolvedValue({ count: 1 });
+    mockTx.sbStommeTool.findMany.mockResolvedValue([tool]);
+    mockTx.sbStommeToolTransferRequest.create.mockResolvedValue({
+      id: "ce30dc14-e88d-461b-9c4e-e23cfa2163a0", destinationName: "Testa projekts",
+    });
+
+    const { step } = await launch();
+    const review = (choice: string, fields: Record<string, unknown> = {}) =>
+      step("TOOL_PHOTO_REVIEW", { choice, batch_id: batchId, ...fields });
+    const initial = await review("refresh-photo-transfer");
+    expect(initial.data.message).toContain("Atrasti instrumenti: 1 · Dublikāti: 1 · Bez atbilstības: 1");
+    expect(initial.data.photos).toEqual([
+      { id: "1", title: "Foto 1", description: "121028" },
+      { id: "3", title: "Foto 3", description: "121029" },
+    ]);
+
+    const fixed = await review("save-photo-serial", { correction_photo: "3", correction_serial: "121028" });
+    expect(fixed.data).toMatchObject({
+      photos: [{ id: "1", title: "Foto 1", description: "121028" }],
+      show_1: true,
+      show_2: false,
+      init_values: { tool_1: `${tool.id}:1`, tool_2: "skip" },
+    });
+    expect(fixed.data.message).toContain("Atrasti instrumenti: 1 · Dublikāti: 2 · Bez atbilstības: 0");
+    mockPhotoBatches.findFirst.mockResolvedValue({
+      ...batch, results: results.map(() => ({ status: "read", serials: ["121028"] })),
+    });
+    const move = await review("review-photo-transfer", { tool_1: `${tool.id}:1`, destination: "project" });
+    expect(move).toMatchObject({ screen: "TOOL_REVIEW", data: { items: "Urbis · 121028 · Noliktava" } });
+    expect(mockTx.sbStommeToolTransferRequest.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ items: [expect.objectContaining({ id: tool.id })] }) }),
+    );
+  });
+
+  it("shows matches and editable misses together and retries both inline inputs", async () => {
+    const id = "c9ec7a5a-9ea1-4913-97ac-88c8d92c5ef3";
+    const tools = ["121028", "320702", "352509"].map((serialNumber, i) => ({
+      id: `755def8e-6bc8-4ba8-bccf-${String(i + 1).padStart(12, "0")}`,
+      revision: 1, name: `Instruments ${i + 1}`, serialNumber, model: "AG 6D-22-125",
+      manufacturer: "Hilti", locationKind: "warehouse", locationSiteId: null, locationName: null,
+    }));
+    const results = [
+      { status: "read", serials: [tools[0].serialNumber, "320703"] },
+      { status: "read", serials: [tools[0].serialNumber] },
+      { status: "unreadable", serials: [] },
+    ];
+    const batch = { id, photoCount: 3, results, mediaExpiresAt: new Date(Date.now() + 60_000) };
+    mockPhotoBatches.findFirst.mockResolvedValue(batch);
+    mockPhotoBatches.updateMany.mockResolvedValue({ count: 1 });
+    mockTx.sbStommeTool.findMany.mockResolvedValue(tools);
+    const { step } = await launch();
+    const review = (choice: string, fields: Record<string, unknown> = {}) =>
+      step("TOOL_PHOTO_REVIEW", { choice, batch_id: id, ...fields });
+    const first = await review("refresh-photo-transfer", { review_revision: "" });
+    checkFields(first.screen, first.data);
+    expect(first.data).toMatchObject({
+      message: expect.stringContaining("Atrasti instrumenti: 1 · Dublikāti: 1 · Bez atbilstības: 2"),
+      show_1: true, edit_1: false, show_2: false, edit_2: true, edit_3: true, can_retry: true,
+      init_values: { tool_1: `${tools[0].id}:1`, serial_2: "320703", serial_3: "" },
+    });
+
+    const fixed = await review("retry-photo-matches", {
+      review_revision: first.data.review_revision, destination: "project",
+      tool_1: "skip", serial_2: "320 702", serial_3: "352509",
+    });
+    checkFields(fixed.screen, fixed.data);
+    expect(fixed.data).toMatchObject({
+      message: expect.stringContaining("Atrasti instrumenti: 3 · Dublikāti: 1 · Bez atbilstības: 0"),
+      show_1: true, show_2: true, show_3: true, edit_2: false, edit_3: false, can_retry: false,
+      init_values: { destination: "project", tool_1: "skip", tool_2: `${tools[1].id}:1`, tool_3: `${tools[2].id}:1` },
+    });
+    const updatedResults = [
+      { status: "read", serials: ["121028", "320702"] },
+      results[1],
+      { status: "read", serials: ["352509"] },
+    ];
+    expect(mockPhotoBatches.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ results: updatedResults }) }),
+    );
+    mockPhotoBatches.findFirst.mockResolvedValue({ ...batch, results: updatedResults });
+    const stale = await review("retry-photo-matches", {
+      review_revision: first.data.review_revision, serial_2: "123456",
+    });
+    expect(stale.data.message).toContain("Nolasījumi ir mainīti.");
+    expect(mockPhotoBatches.updateMany).toHaveBeenCalledTimes(1);
+    expect(mockStartToolPhotoWorkflow).not.toHaveBeenCalled();
   });
 
   it("keeps the existing draft's photo batches available during rollout", async () => {
@@ -2714,10 +2827,37 @@ describe("SB Stomme Darbinieks draft", () => {
       .toBe("DEVIATION_SAVED");
     const inspection = await open("inspection");
     expect(inspection.screen).toBe("INSPECTION_FORM");
+    expect(inspection.data.outcome_options).toEqual([
+      expect.objectContaining({ id: "none" }),
+      expect.objectContaining({ id: "defects" }),
+    ]);
+    expect(inspection.data.problem_options.map(({ id }: { id: string }) => id)).not.toContain("none");
     const input = {
       branch_token: inspection.data.branch_token, project_token: inspection.data.project_token,
-      inspection_date: inspectionToday(), supplier: "Test", problems: ["none"], photos: [],
+      inspection_date: inspectionToday(), supplier: "Test",
+      inspection_outcome: "none", problems: [], photos: [],
     };
+    const defect = { ...input, inspection_outcome: "defects", problems: ["damage"] };
+    const photoStep = await step(inspection.screen, defect);
+    expect(photoStep).toMatchObject({
+      screen: "INSPECTION_DEFECT_PHOTOS",
+      data: {
+        message: "Pievieno vismaz vienu defekta foto.",
+        project_token: input.project_token,
+        branch_token: input.branch_token,
+      },
+    });
+    expect(await step(photoStep.screen, defect)).toEqual(photoStep);
+    const withPhoto = {
+      ...defect,
+      photos: [{ cdn_url: "https://mmg.whatsapp.net/test-photo", encryption_metadata: { encryption_key: "key", hmac_key: "hmac", iv: "iv", encrypted_hash: "encrypted", plaintext_hash: "plaintext" } }],
+    };
+    const defectReview = await step(photoStep.screen, withPhoto);
+    expect(defectReview.screen).toBe("INSPECTION_DEFECT_REVIEW");
+    const defectWithoutType = await step(inspection.screen, {
+      ...input, inspection_outcome: "defects", problems: ["none"],
+    });
+    expect(defectWithoutType.data.field_errors).toHaveProperty("problems");
     const preview = await step(inspection.screen, input);
     expect(preview.screen).toBe("INSPECTION_REVIEW");
     const confirmed = { ...input, confirmation: preview.data.confirmation };
@@ -2725,6 +2865,9 @@ describe("SB Stomme Darbinieks draft", () => {
     expect((await step(preview.screen, confirmed)).screen).toBe("INSPECTION_UNAVAILABLE");
     expect(mockTx.sbStommeInspection.create).not.toHaveBeenCalled();
     expect((await step(preview.screen, confirmed)).screen).toBe("INSPECTION_SAVED");
+    mockUploadPhotos.mockResolvedValue([{ key: "test-photo", url: "https://utfs.io/f/test-photo" }]);
+    expect((await step(defectReview.screen, { ...withPhoto, confirmation: defectReview.data.confirmation })).screen)
+      .toBe("INSPECTION_SAVED");
     expect(sendMetaGraphMessage).toHaveBeenCalledTimes(1);
   });
 });
