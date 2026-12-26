@@ -294,7 +294,7 @@ it.each([
 	},
 );
 
-it("approves a warehouse request from mixed locations and skips a tool that already arrived", async () => {
+it("approves the remaining tools in a warehouse request and records why others were skipped", async () => {
 	const requestId = "c9ec7a5a-9ea1-4913-97ac-88c8d92c5ef3";
 	const otherSite = {
 		id: "another-site",
@@ -331,7 +331,12 @@ it("approves a warehouse request from mixed locations and skips a tool that alre
 		id: "e7726da4-2a8b-4977-bb00-376729e7e580",
 		serialNumber: "789",
 	};
-	const items = [fromProject, fromRepair, arrived].map((tool) => ({
+	const archived = {
+		...fromProject,
+		id: "ab3e3843-6a67-4a46-92b0-cf97675e5655",
+		serialNumber: "901",
+	};
+	const items = [fromProject, fromRepair, arrived, archived].map((tool) => ({
 		id: tool.id,
 		revision: tool.revision,
 		name: tool.name,
@@ -363,6 +368,7 @@ it("approves a warehouse request from mixed locations and skips a tool that alre
 				locationSiteId: null,
 				locationName: null,
 			},
+			{ ...archived, revision: 2, writtenOffAt: new Date() },
 		])
 		.mockResolvedValueOnce([fromProject, fromRepair]);
 	mockTx.sbStommeToolTransferRequest.updateMany.mockResolvedValue({ count: 1 });
@@ -375,6 +381,18 @@ it("approves a warehouse request from mixed locations and skips a tool that alre
 	});
 	expect(response.status).toBe(200);
 	expect(await response.json()).toEqual({ status: "approved" });
+	expect(mockTx.sbStommeToolTransferRequest.updateMany).toHaveBeenCalledWith(
+		expect.objectContaining({
+			data: expect.objectContaining({
+				items: [
+					{ ...items[0], outcome: "moved" },
+					{ ...items[1], outcome: "moved" },
+					{ ...items[2], outcome: "already_at_destination" },
+					{ ...items[3], outcome: "written_off" },
+				],
+			}),
+		}),
+	);
 	expect(mockTx.sbStommeTool.updateMany).toHaveBeenCalledWith(
 		expect.objectContaining({
 			where: expect.objectContaining({
@@ -401,6 +419,54 @@ it("approves a warehouse request from mixed locations and skips a tool that alre
 			}),
 		],
 	});
+});
+
+it("closes a pending request with zero moves when its only tool has been written off", async () => {
+	const requestId = "c9ec7a5a-9ea1-4913-97ac-88c8d92c5ef3";
+	const item = {
+		id: bulkIds[0],
+		revision: 1,
+		name: "Urbis",
+		serialNumber: "123",
+		fromLocation: "Noliktava",
+	};
+	jest
+		.mocked(listSbStommeWorkerProjects)
+		.mockResolvedValue([{ id: site.id, name: site.name, language: "lv" }]);
+	mockTx.sbStommeToolTransferRequest.findFirst.mockResolvedValue({
+		id: requestId,
+		status: "pending",
+		workerId: "worker",
+		destinationKind: "project",
+		createdAt: new Date("2026-12-25T10:00:00Z"),
+		items: [item],
+	});
+	mockTx.sbStommeTool.findMany.mockResolvedValue([
+		{
+			...item,
+			revision: 2,
+			writtenOffAt: new Date(),
+			locationKind: "warehouse",
+			locationSiteId: null,
+		},
+	]);
+	mockTx.sbStommeToolTransferRequest.updateMany.mockResolvedValue({ count: 1 });
+	const response = await sendBulk({
+		action: "decide-transfer",
+		requestId,
+		decision: "approved",
+	});
+	expect(response.status).toBe(200);
+	expect(mockTx.sbStommeToolTransferRequest.updateMany).toHaveBeenCalledWith(
+		expect.objectContaining({
+			data: expect.objectContaining({
+				status: "approved",
+				items: [{ ...item, outcome: "written_off" }],
+			}),
+		}),
+	);
+	expect(mockTx.sbStommeTool.updateMany).not.toHaveBeenCalled();
+	expect(mockTx.sbStommeToolMovement.createMany).not.toHaveBeenCalled();
 });
 
 it.each([

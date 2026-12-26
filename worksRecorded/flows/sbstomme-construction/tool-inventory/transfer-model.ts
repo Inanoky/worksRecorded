@@ -12,12 +12,21 @@ export type TransferCounts = {
 	pending: number;
 };
 
+export const transferItemOutcomeLabels = {
+	moved: "Pārvietots",
+	written_off: "Izlaists (norakstīts)",
+	already_at_destination: "Jau galamērķī",
+};
+
 export const transferItemSchema = z.object({
 	id: z.string().uuid(),
 	revision: z.number().int().positive(),
 	name: z.string(),
 	serialNumber: z.string().nullable(),
 	fromLocation: z.string(),
+	outcome: z
+		.enum(["moved", "written_off", "already_at_destination"])
+		.optional(),
 	snapshot: z
 		.object({
 			model: z.string().nullable(),
@@ -29,6 +38,24 @@ export const transferItemSchema = z.object({
 });
 
 export type TransferItem = z.infer<typeof transferItemSchema>;
+
+export function transferApprovalSummary(items: TransferItem[]) {
+	if (!items.some(({ outcome }) => outcome)) return null;
+	const moved = items.filter(({ outcome }) => outcome === "moved").length;
+	const writtenOff = items.filter(
+		({ outcome }) => outcome === "written_off",
+	).length;
+	const alreadyThere = items.filter(
+		({ outcome }) => outcome === "already_at_destination",
+	).length;
+	return [
+		`Pārvietoti instrumenti: ${moved} no ${items.length}.`,
+		writtenOff ? `Norakstīti un izlaisti: ${writtenOff}.` : "",
+		alreadyThere ? `Jau galamērķī: ${alreadyThere}.` : "",
+	]
+		.filter(Boolean)
+		.join(" ");
+}
 
 export const transferDecisionSchema = z.object({
 	action: z.literal("decide-transfer"),

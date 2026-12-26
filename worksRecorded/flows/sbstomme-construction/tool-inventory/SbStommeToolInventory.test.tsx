@@ -100,13 +100,16 @@ it("shows the organization list and filters by current project, owner and serial
 	expect(screen.getByRole("button", { name: "Urbis" })).toBeVisible();
 });
 
-it("reviews a worker transfer and reloads the inventory after approval", async () => {
+it("shows moved and written-off tools after approval and reloads the inventory", async () => {
 	const request = {
 		id: "c9ec7a5a-9ea1-4913-97ac-88c8d92c5ef3",
 		status: "pending",
 		workerName: "Testa Darbinieks",
 		destinationName: "Noliktava",
-		items: [{ ...baseTool, fromLocation: "Objekts A" }],
+		items: [
+			{ ...baseTool, fromLocation: "Objekts A" },
+			{ ...otherTool, fromLocation: "Noliktava" },
+		],
 		submittedAt: "2026-12-23T12:00:00Z",
 	};
 	const inventory = {
@@ -121,7 +124,18 @@ it("reviews a worker transfer and reloads the inventory after approval", async (
 				([, options]) => options?.method === "PATCH",
 			);
 			return json({
-				requests: [approved ? { ...request, status: "approved" } : request],
+				requests: [
+					approved
+						? {
+								...request,
+								status: "approved",
+								items: [
+									{ ...request.items[0], outcome: "moved" },
+									{ ...request.items[1], outcome: "written_off" },
+								],
+							}
+						: request,
+				],
 			});
 		}
 		return json(inventory);
@@ -139,6 +153,14 @@ it("reviews a worker transfer and reloads the inventory after approval", async (
 		within(dialog).getByRole("button", { name: "Apstiprināt pārvietošanu" }),
 	);
 	expect(await within(dialog).findByText("Apstiprināts")).toBeVisible();
+	expect(
+		within(dialog).getByText(
+			"Pārvietoti instrumenti: 1 no 2. Norakstīti un izlaisti: 1.",
+		),
+	).toBeVisible();
+	expect(
+		within(dialog).getByText("Lādētājs · Noliktava · Izlaists (norakstīts)"),
+	).toBeVisible();
 	expect(mockFetch).toHaveBeenCalledWith(
 		endpoint,
 		expect.objectContaining({

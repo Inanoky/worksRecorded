@@ -2507,7 +2507,7 @@ describe("SB Stomme Darbinieks draft", () => {
     mockTx.sbStommeToolTransferRequest.findMany.mockImplementation(async ({ where }) => (
       where.status === "pending" ? [] : [{
         status: "approved", submittedAt: new Date("2026-12-23"),
-        destinationName: receiving.name, items: [item],
+        destinationName: receiving.name, items: [{ ...item, outcome: "moved" }],
       }]
     ));
     const { send, step } = await launch();
@@ -2544,7 +2544,7 @@ describe("SB Stomme Darbinieks draft", () => {
     expect(await submit()).toMatchObject({ screen: "TOOL_SUBMITTED" });
     expect(mockTx.sbStommeToolTransferRequest.updateMany).toHaveBeenCalledTimes(1);
     expect(await step("TOOL_MENU", { choice: "transfer-history" })).toMatchObject({
-      screen: "TOOL_REQUESTS", data: { message: expect.stringContaining("Apstiprināts") },
+      screen: "TOOL_REQUESTS", data: { message: expect.stringContaining("Apstiprināts\nPārvietoti instrumenti: 1 no 1.") },
     });
     mockProjects.mockResolvedValue([sending]);
     expect(await submit()).toMatchObject({ screen: "TOOL_REVIEW", data: { can_submit: false } });

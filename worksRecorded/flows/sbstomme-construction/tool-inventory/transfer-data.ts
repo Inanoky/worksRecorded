@@ -58,9 +58,11 @@ const requestFields = {
 	decidedByName: true,
 } satisfies Prisma.SbStommeToolTransferRequestSelect;
 
-function visibleTools({ organizationId, projects }: ToolVisibility) {
-	return {
-		organizationId,
+function visibleTools(
+	{ organizationId, projects }: ToolVisibility,
+	includeWrittenOff = false,
+) {
+	const active = {
 		writtenOffAt: null,
 		OR: [
 			{
@@ -70,6 +72,12 @@ function visibleTools({ organizationId, projects }: ToolVisibility) {
 			{ locationKind: { in: ["warehouse", "repair"] }, locationSiteId: null },
 		],
 	} satisfies Prisma.SbStommeToolWhereInput;
+	return includeWrittenOff
+		? ({
+				organizationId,
+				OR: [active, { writtenOffAt: { not: null } }],
+			} satisfies Prisma.SbStommeToolWhereInput)
+		: { organizationId, ...active };
 }
 
 function workerRequests({
@@ -157,10 +165,18 @@ function staleRequest() {
 	);
 }
 
-async function readTransferTools(db: Db, scope: ToolVisibility, ids: string[]) {
+async function readTransferTools(
+	db: Db,
+	scope: ToolVisibility,
+	ids: string[],
+	includeWrittenOff = false,
+) {
 	const tools = await db.sbStommeTool.findMany({
-		where: { ...visibleTools(scope), id: { in: [...new Set(ids)] } },
-		select: toolFields,
+		where: {
+			...visibleTools(scope, includeWrittenOff),
+			id: { in: [...new Set(ids)] },
+		},
+		select: { ...toolFields, writtenOffAt: true },
 		orderBy: [{ name: "asc" }, { id: "asc" }],
 	});
 	if (tools.length !== ids.length) throw staleRequest();
@@ -531,6 +547,7 @@ export async function decideTransferRequest(
 		| {
 				tools: z.infer<typeof selectionSchema>;
 				destination: TransferDestination;
+				items: TransferItem[];
 		  }
 		| undefined;
 	if (decision === "approved") {
@@ -553,8 +570,13 @@ export async function decideTransferRequest(
 			db,
 			scope,
 			items.map(({ id }) => id),
+			true,
 		);
-		const moving = toolsToMove(current, destination, siteId);
+		const moving = toolsToMove(
+			current.filter(({ writtenOffAt }) => !writtenOffAt),
+			destination,
+			siteId,
+		);
 		const tools = await currentRequestSelection(
 			db,
 			scope,
@@ -562,7 +584,22 @@ export async function decideTransferRequest(
 			moving,
 			request.createdAt,
 		);
-		move = { tools, destination };
+		const movingIds = new Set(tools.map(({ id }) => id));
+		const writtenOffIds = new Set(
+			current.filter(({ writtenOffAt }) => writtenOffAt).map(({ id }) => id),
+		);
+		move = {
+			tools,
+			destination,
+			items: items.map((item) => ({
+				...item,
+				outcome: writtenOffIds.has(item.id)
+					? "written_off"
+					: movingIds.has(item.id)
+						? "moved"
+						: "already_at_destination",
+			})),
+		};
 	}
 
 	const updated = await db.sbStommeToolTransferRequest.updateMany({
@@ -572,6 +609,7 @@ export async function decideTransferRequest(
 			decidedAt: new Date(),
 			decidedByUserId: actor.userId,
 			decidedByName: actor.name,
+			...(move ? { items: move.items } : {}),
 		},
 	});
 	if (!updated.count)

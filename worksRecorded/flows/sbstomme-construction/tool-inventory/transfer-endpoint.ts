@@ -13,7 +13,11 @@ import {
 	submitTransferRequest,
 	type WorkerTransferScope,
 } from "./transfer-data";
-import { transferItemSchema, transferStatusLabels } from "./transfer-model";
+import {
+	transferApprovalSummary,
+	transferItemSchema,
+	transferStatusLabels,
+} from "./transfer-model";
 
 import {
 	clip,
@@ -110,7 +114,16 @@ export async function exchangeToolTransfer(
 							const when = request.submittedAt?.toLocaleDateString("lv-LV", {
 								timeZone: "Europe/Riga",
 							});
-							return `${when} · ${clip(request.destinationName, 65)}\n${clip(parsed.map(({ name }) => name).join(", "), 110)}\n${transferStatusLabels[request.status]}`;
+							return [
+								`${when} · ${clip(request.destinationName, 65)}`,
+								clip(parsed.map(({ name }) => name).join(", "), 110),
+								transferStatusLabels[request.status],
+								request.status === "approved"
+									? transferApprovalSummary(parsed)
+									: null,
+							]
+								.filter(Boolean)
+								.join("\n");
 						})
 						.join("\n\n") || "Pārvietošanas pieprasījumu vēl nav.",
 			},

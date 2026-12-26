@@ -52,6 +52,8 @@ import {
 import {
 	type TransferDecision,
 	type TransferRequest,
+	transferApprovalSummary,
+	transferItemOutcomeLabels,
 	transferStatusLabels,
 } from "./transfer-model";
 
@@ -1286,12 +1288,21 @@ function TransferRequestsDialog({
 									{request.submittedAt &&
 										` · ${new Date(request.submittedAt).toLocaleString("lv-LV")}`}
 								</p>
+								{request.status === "approved" &&
+									request.items.some(({ outcome }) => outcome) && (
+										<p className="text-sm">
+											{transferApprovalSummary(request.items)}
+										</p>
+									)}
 								<ul className="space-y-1 text-sm">
 									{request.items.map((item) => (
 										<li key={item.id}>
 											{item.name}
 											{item.serialNumber && ` · ${item.serialNumber}`} ·{" "}
 											{item.fromLocation}
+											{request.status === "approved" &&
+												item.outcome &&
+												` · ${transferItemOutcomeLabels[item.outcome]}`}
 										</li>
 									))}
 								</ul>
