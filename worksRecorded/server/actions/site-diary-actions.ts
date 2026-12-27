@@ -3002,10 +3002,6 @@ export async function getSiteDiaryRecordsPage(
       return records.map((record) => {
         const row = mapConstructionDiaryListRecord(record);
         if (!sbStommeAccess) return row;
-        const workerName = [record.Worker?.name, record.Worker?.surname]
-          .map((part) => part?.trim())
-          .filter(Boolean)
-          .join(" ");
         const review = readSbStommeLegacyReview(record, sbStommeAccess.canManageTeam);
         const plan = sbStommePlanFor?.(record);
         const positionCode = positionCodeFor?.(record);
@@ -3013,7 +3009,7 @@ export async function getSiteDiaryRecordsPage(
           !sbStommeAccess.site.organization?.orgLanguage || sbStommeAccess.site.organization.orgLanguage === "lv");
         return {
           ...row,
-          createdBy: workerName || row.createdBy,
+          createdBy: record.workerId && person ? person.label : row.createdBy,
           ...(person ? { sbStommePerson: person } : {}),
           ...(review ? { sbStommeReview: review } : {}),
           ...(plan ? { sbStommePlan: plan } : {}),

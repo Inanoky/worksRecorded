@@ -183,11 +183,11 @@ export function readSbStommeLegacyReview(
   record: ReviewContent,
   canManage: boolean,
 ): SbStommeLegacyReview | undefined {
-  if (
-    !isSubmittedDiaryWork(record) ||
-    (record.workerId && !diaryMetadata(record).form)
-  )
-    return undefined;
+  if (!isSubmittedDiaryWork(record)) return undefined;
+  if (record.workerId) {
+    const { form, management } = diaryMetadata(record);
+    if (!form && !(record.userId && management)) return undefined;
+  }
   return {
     status: isDiaryApprovalCurrent(record) ? "approved" : "pending",
     revision: canManage ? diaryEntryRevision(record) : null,

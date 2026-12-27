@@ -463,16 +463,31 @@ describe("SB Stomme reviews in the standard diary page", () => {
     });
   });
 
-  it("displays the assigned worker when a manager also authored the report", async () => {
+  it.each([
+    [{ name: "Jānis", surname: "Bērziņš" }, "Jānis Bērziņš"],
+    [{ name: null, surname: null }, "Darbinieks"],
+  ] as const)("shows a Web entry made by a manager under the assigned worker as %O", async (worker, label) => {
     siteDiaryFindManyMock.mockResolvedValueOnce([{
       ...report,
+      workerId: "worker-1",
+      userId: "foreman-1",
       User: { firstName: "Darbu", lastName: "Vadītājs" },
-      Worker: { name: "Jānis", surname: "Bērziņš" },
+      Worker: worker,
+      evalMetadata: {
+        sbStommeManagement: { ownWork: false, weather: null, position: null },
+      },
     }]);
 
-    const page = await getSiteDiaryRecordsPage(siteId, options);
+    const page = await getSiteDiaryRecordsPage(siteId, {
+      ...options,
+      sbStommeWorkerFilter: "worker:worker-1",
+    });
 
-    expect(page.rows[0].createdBy).toBe("Jānis Bērziņš");
+    expect(page.rows[0]).toMatchObject({
+      createdBy: label,
+      sbStommePerson: { key: "worker:worker-1", label },
+      sbStommeReview: { status: "pending", revision: expect.any(String) },
+    });
   });
 
   it("uses the exact Forma 2 position codes for recorded SB Stomme works", async () => {

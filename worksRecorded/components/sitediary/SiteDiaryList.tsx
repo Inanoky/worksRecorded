@@ -42,7 +42,7 @@ import { useDiaryDayPagination } from "@/flows/default-construction/frontend/use
 import { getClientDiaryMediaDays, type DiaryMediaPhoto } from "@/flows/default-construction/lib/diary-media-days";
 import { useDiaryImagePreload } from "@/flows/default-construction/frontend/useDiaryImagePreload";
 import { getDiaryPagePhotoUrls } from "@/flows/default-construction/lib/diary-image-pages";
-import { formatLimeniDiaryHours } from "@/flows/default-construction/lib/diary-hours-display";
+import { formatDiaryHours } from "@/flows/default-construction/lib/diary-hours-display";
 import { normalizeForma2PositionCode } from "@/flows/default-construction/lib/forma2-position-code";
 import { useDiaryRevalidation } from "@/flows/default-construction/frontend/useDiaryRevalidation";
 import { FORMA2_CHANGED, type Forma2ChangeDetail } from "@/flows/default-construction/frontend/forma2-client-refresh";
@@ -1207,7 +1207,9 @@ export default function SiteDiaryCalendar({
     value: unknown,
     config: ConfigMap,
   ): string {
-    if (clientDiary && key === "TimeInvolved") return formatLimeniDiaryHours(value, dateLocale);
+    if (key === "TimeInvolved" && (clientDiary || sbStommeReview)) {
+      return formatDiaryHours(value, dateLocale);
+    }
     return (
       formatZeroDisplayValue(key, value, config) ??
       formatValueByConfig(key, value, config)
@@ -1234,7 +1236,9 @@ export default function SiteDiaryCalendar({
   }
 
   function formatSiteDiaryCompactMetric(key: string, value: unknown): string {
-    if (clientDiary && key === "TimeInvolved") return formatLimeniDiaryHours(value, dateLocale);
+    if (key === "TimeInvolved" && (clientDiary || sbStommeReview)) {
+      return formatDiaryHours(value, dateLocale);
+    }
     if (value === null || value === undefined || value === "") return "—";
     return formatZeroDisplayValue(key, value) ?? String(value);
   }

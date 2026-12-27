@@ -59,6 +59,40 @@ beforeEach(() => {
   mockMedia.mockResolvedValue([]);
 });
 
+it("rounds fractional hours in the day table and mobile cards", async () => {
+  const record = {
+    id: "manual-diary-record",
+    diaryNumber: 8380,
+    Date: "2026-12-27T00:00:00Z",
+    Works: "Betonēšana",
+    TimeInvolved: String(61 / 60),
+    WorkersInvolved: "1",
+  };
+  mockPage.mockResolvedValue({
+    rows: [record],
+    totalCount: 1,
+    totalPages: 1,
+    page: 1,
+  });
+  render(
+    <SiteDiaryList
+      siteId="fractional-hours-project"
+      showRecordIds
+      sbStommeReview
+      bisEnabled={false}
+      organizationLanguage="lv"
+    />,
+  );
+
+  const table = await screen.findByRole("table");
+  const row = within(table).getByRole("row", { name: /WR-008380/ });
+  expect(within(row).getByText("1,02")).toBeVisible();
+  expect(
+    screen.getAllByText("1,02").some((value) => !table.contains(value)),
+  ).toBe(true);
+  expect(screen.queryByText(record.TimeInvolved)).not.toBeInTheDocument();
+});
+
 it.each(["desktop", "mobile"] as const)("shows a nonconformity on its diary date with its own details and resolution action in %s", async (layout) => {
   const report = {
     id: "dev-1", number: 7, createdAt: new Date("2026-12-17T09:00:00Z"),
@@ -514,9 +548,10 @@ it.each([
   { role: "foreman", workId: "forma2:wall", workName: "Paneļu montāža", unit: "m2" },
   { role: "project_manager", workId: "default:Apsekošana", workName: "Apsekošana", unit: "gab" },
 ] as const)(
-  "creates a diary entry from the day table as $role",
+  "creates a diary entry for the selected worker from the day table as $role",
   async ({ role, workId, workName, unit }) => {
     const requestId = "02f00dad-bdb1-44d1-b281-86e4c381553c";
+    const worker = { id: "worker-anna", name: "Anna", surname: "Bērziņa" };
     const files = Array.from({ length: 5 }, (_, index) =>
       new File(["photo"], `darbs-${index + 1}.jpg`, { type: "image/jpeg" }),
     );
@@ -561,6 +596,8 @@ it.each([
         },
       ],
       locations: ["1. stāvs", "2. stāvs"],
+      workers: [worker],
+      managerName: "Jānis Vadītājs",
       today: "2026-12-17",
       requestId,
       hasWeatherLocation: true,
@@ -579,7 +616,7 @@ it.each([
             Amounts: 2,
             Units: unit,
             Comments: "Vadītāja ieraksts",
-            createdBy: "Jānis Vadītājs",
+            createdBy: "Anna Bērziņa",
             Photos: photoUrls,
             sbStommeReview: { status: "pending", revision: "created-revision" },
           },
@@ -606,6 +643,11 @@ it.each([
     expect(getSbStommeDiaryEditor).not.toHaveBeenCalled();
     fireEvent.click(create);
     const dialog = within(await screen.findByRole("dialog", { name: "Jauns darba ieraksts" }));
+    const workerSelect = await dialog.findByLabelText("Darbinieks");
+    expect(workerSelect).toHaveValue("");
+    expect(within(workerSelect).getByRole("option", { name: "Jānis Vadītājs", selected: true })).toBeVisible();
+    expect(within(workerSelect).getByRole("option", { name: "Anna Bērziņa" })).toBeVisible();
+    fireEvent.change(workerSelect, { target: { value: worker.id } });
     const work = await dialog.findByLabelText("Darbs");
     expect(dialog.getByLabelText("Mērvienība")).toBeDisabled();
     expect(dialog.getByLabelText("Mērvienība")).toHaveValue("");
@@ -654,7 +696,7 @@ it.each([
       "myorg-project",
       {
         requestId, entryId: undefined, revision: undefined,
-        date: "2026-12-17", workId, location: "2. stāvs", minutes: 150,
+        date: "2026-12-17", workId, workerId: worker.id, location: "2. stāvs", minutes: 150,
         amount: "2", unit, comments: "Vadītāja ieraksts", weather: "−2 °C",
         photoReceipts: receipts,
       },
@@ -665,7 +707,7 @@ it.each([
     }));
     const table = within(await screen.findByRole("table"));
     expect(await table.findByText("Vadītāja ieraksts")).toBeVisible();
-    expect(table.getByText("Jānis Vadītājs")).toBeVisible();
+    expect(table.getByText("Anna Bērziņa")).toBeVisible();
     expect(await table.findByText("Gaida apstiprinājumu")).toBeVisible();
     if (previousRows.length) expect(table.getByText("Esošs darbs")).toBeVisible();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

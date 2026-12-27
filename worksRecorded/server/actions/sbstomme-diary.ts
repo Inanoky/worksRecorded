@@ -52,6 +52,7 @@ import {
   readWorkQuantityReports,
   workQuantityUsage,
 } from "@/flows/sbstomme-construction/work-quantity-budget";
+import { organizationWorkerWhere } from "@/lib/flows/worker-organization-scope";
 import { createPerfTrace } from "@/lib/observability/perf";
 import { PHOTO_MEDIA_PURPOSE_SITE_DIARY } from "@/lib/photos/media-purpose";
 import {
@@ -175,6 +176,7 @@ const editSchema = z.object({
   entryId: z.string().min(1).optional(),
   revision: z.string().max(200).optional(),
   requestId: z.string().uuid().optional(),
+  workerId: z.string().trim().min(1).max(250).optional(),
   date: dateSchema,
   workId: z.string().min(1).max(500),
   location: z.string().trim().max(250),
@@ -333,7 +335,10 @@ async function diaryEditorOptions(
 }
 
 export async function getSbStommeDiaryEditor(siteId: string, entryId?: string) {
-  const { id } = await requireUser();
+  const { id, given_name, family_name } = await requireUser();
+  const managerName = [given_name?.trim(), family_name?.trim()]
+    .filter(Boolean)
+    .join(" ");
   return prisma.$transaction(
     async (tx) => {
       const { actor, organizationId, where } = await pilotManager(
@@ -341,7 +346,16 @@ export async function getSbStommeDiaryEditor(siteId: string, entryId?: string) {
         siteId,
         id,
       );
-      const options = await diaryEditorOptions(tx, siteId, organizationId);
+      const [options, workers] = await Promise.all([
+        diaryEditorOptions(tx, siteId, organizationId),
+        entryId
+          ? undefined
+          : tx.workers.findMany({
+              where: organizationWorkerWhere(organizationId),
+              orderBy: [{ name: "asc" }, { surname: "asc" }, { id: "asc" }],
+              select: { id: true, name: true, surname: true },
+            }),
+      ]);
       const record = entryId
         ? await tx.sitediaryrecords.findFirst({
             where: { id: entryId, ...where },
@@ -405,6 +419,7 @@ export async function getSbStommeDiaryEditor(siteId: string, entryId?: string) {
       return {
         ...options,
         works,
+        ...(workers ? { workers, managerName } : {}),
         today: plannerToday(),
         requestId: randomUUID(),
         entry,
@@ -465,6 +480,7 @@ export async function saveSbStommeDiaryEntry(
     );
   }
   const input = parsed.data;
+  const workerId = input.workerId ?? null;
 
   return prisma.$transaction(
     async (tx) => {
@@ -473,6 +489,8 @@ export async function saveSbStommeDiaryEntry(
         siteId,
         id,
       );
+      if (input.entryId && workerId)
+        return failed("Darbinieku var izvēlēties tikai jaunam ierakstam.");
       const record = input.entryId
         ? await tx.sitediaryrecords.findFirst({
             where: { id: input.entryId, ...where },
@@ -499,11 +517,20 @@ export async function saveSbStommeDiaryEntry(
             organizationId,
             archivedAt: null,
             userId: id,
-            workerId: null,
+            workerId,
           },
           select: { id: true },
         });
         if (saved) return { ok: true as const, id: saved.id };
+      }
+
+      if (workerId) {
+        const worker = await tx.workers.findFirst({
+          where: { id: workerId, ...organizationWorkerWhere(organizationId) },
+          select: { id: true },
+        });
+        if (!worker)
+          return failed("Izvēlieties darbinieku no savas organizācijas.");
       }
 
       const photoUrls = readSbStommeDiaryPhotoUploads(input.photoReceipts, {
@@ -624,7 +651,9 @@ export async function saveSbStommeDiaryEntry(
             }
           : {}),
         sbStommeManagement: {
-          ownWork: record ? (previous.management?.ownWork ?? false) : true,
+          ownWork: record
+            ? (previous.management?.ownWork ?? false)
+            : workerId === null,
           weather: input.weather || null,
           ...(position === undefined ? {} : { position }),
           savedByUserId: id,
@@ -666,6 +695,7 @@ export async function saveSbStommeDiaryEntry(
             siteId,
             organizationId,
             userId: id,
+            workerId,
             WorkersInvolved: input.minutes ? 1 : null,
             Photos: photoUrls,
             ...(photoUrls.length

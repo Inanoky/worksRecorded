@@ -31,6 +31,7 @@ type Editor = Awaited<ReturnType<typeof getSbStommeDiaryEditor>>;
 type Draft = {
   date: string;
   workId: string;
+  workerId: string;
   location: string;
   hours: string;
   minutes: string;
@@ -86,6 +87,7 @@ export function SbStommeDiaryEditor({
         setDraft({
           date: entry?.date ?? today,
           workId: entry?.workId ?? "",
+          workerId: "",
           location: entry?.location ?? "",
           hours: String(Math.floor(duration / 60)),
           minutes: String(duration % 60),
@@ -239,7 +241,7 @@ export function SbStommeDiaryEditor({
       photos.some((photo) => !photo.receipt)
     )
       return;
-    const { hours, minutes, ...values } = draft;
+    const { hours, minutes, workerId, ...values } = draft;
     savingRef.current = true;
     setError("");
     setPhotoError("");
@@ -255,6 +257,7 @@ export function SbStommeDiaryEditor({
       saveUncertain.current = true;
       const result = await saveSbStommeDiaryEntry(siteId, {
         ...values,
+        ...(!entryId && workerId ? { workerId } : {}),
         minutes: Number(hours) * 60 + Number(minutes),
         entryId,
         revision: editor.entry?.revision,
@@ -324,7 +327,7 @@ export function SbStommeDiaryEditor({
           <DialogDescription>
             {entryId
               ? "Pēc labojuma ieraksts atkal gaidīs apstiprinājumu."
-              : "Norādiet paveikto darbu un savu nostrādāto laiku."}
+              : "Norādiet paveikto darbu un nostrādāto laiku."}
           </DialogDescription>
         </DialogHeader>
         {error && (
@@ -417,6 +420,31 @@ export function SbStommeDiaryEditor({
                   })}
                 </select>
               </label>
+              {!entryId && (
+                <label
+                  htmlFor={`${fieldId}-worker`}
+                  className="grid gap-1.5 text-sm"
+                >
+                  Darbinieks
+                  <select
+                    id={`${fieldId}-worker`}
+                    className={selectClass}
+                    value={draft.workerId}
+                    onChange={(event) => change("workerId", event.target.value)}
+                  >
+                    <option value="">
+                      {editor.managerName || "Mans darbs"}
+                    </option>
+                    {editor.workers?.map(({ id, name, surname }) => (
+                      <option key={id} value={id}>
+                        {[name?.trim(), surname?.trim()]
+                          .filter(Boolean)
+                          .join(" ") || `Darbinieks (${id.slice(-8)})`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <label
                   htmlFor={`${fieldId}-hours`}

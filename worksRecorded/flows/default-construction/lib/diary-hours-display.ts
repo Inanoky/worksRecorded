@@ -1,4 +1,4 @@
-export function formatLimeniDiaryHours(value: unknown, locale: string): string {
+export function formatDiaryHours(value: unknown, locale: string): string {
 	if (value == null || value === "") return "—";
 	const hours =
 		typeof value === "number"

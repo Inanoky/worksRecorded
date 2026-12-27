@@ -13,6 +13,7 @@ import { deleteWorkFormPhotos } from "@/flows/sbstomme-construction/work-form-ph
 import { DEIVIDS_ORGANIZATION_ID } from "@/lib/client-flows/constants";
 import { getAuthorizedProjectSite } from "@/lib/projects/authorized-project-site";
 import { fetchSiteWeatherDay } from "@/lib/site-diary/site-day-weather";
+import { requireUser } from "@/lib/utils/requireUser";
 import {
   approveSbStommeDiaryEntry,
   discardSbStommeDiaryPhotoUploads,
@@ -30,7 +31,7 @@ const mockTx = {
   site: { findFirst: jest.fn() },
   analytics: { findUnique: jest.fn() },
   user: { findMany: jest.fn() },
-  workers: { findMany: jest.fn() },
+  workers: { findFirst: jest.fn(), findMany: jest.fn() },
   sitediaryrecords: {
     aggregate: jest.fn(),
     findFirst: jest.fn(),
@@ -47,7 +48,7 @@ jest.mock("@/lib/utils/db", () => ({
   },
 }));
 jest.mock("@/lib/utils/requireUser", () => ({
-  requireUser: async () => ({ id: "viewer" }),
+  requireUser: jest.fn(),
 }));
 jest.mock("@/lib/projects/authorized-project-site", () => ({
   getAuthorizedProjectSite: jest.fn(),
@@ -76,9 +77,17 @@ const assignment = {
   defaultConstructionProfile: "default:pilot",
 };
 const snapshot = { projectName: "Project", tasks: [], entries: [] };
+const viewer = {
+  id: "viewer",
+  email: null,
+  picture: null,
+  given_name: null,
+  family_name: null,
+};
 
 beforeEach(() => {
   jest.resetAllMocks();
+  jest.mocked(requireUser).mockResolvedValue(viewer);
   mockTx.sitediaryrecords.findMany.mockResolvedValue([]);
   jest
     .mocked(getAuthorizedProjectSite)
@@ -360,6 +369,109 @@ describe("SB Stomme darbu vadītāja žurnāls", () => {
     mockTx.sitediaryrecords.update.mockResolvedValue({ id: record.id });
   });
 
+  const workerScope = {
+    OR: [
+      { organizationId: DEIVIDS_ORGANIZATION_ID },
+      { organizationId: null, Site: { organizationId: DEIVIDS_ORGANIZATION_ID } },
+    ],
+  };
+
+  it.each(["foreman", "project_manager"] as const)(
+    "lets a %s record work for an organization worker and retry the same save",
+    async (role) => {
+      jest.mocked(approvedActor).mockResolvedValue({
+        organizationId: DEIVIDS_ORGANIZATION_ID,
+        actor: { role, siteId: "pilot", userId: "viewer" },
+      });
+      const worker = { id: "worker-anna", name: "Anna", surname: "Bērziņa" };
+      mockTx.workers.findMany.mockResolvedValue([worker]);
+      mockTx.workers.findFirst.mockResolvedValue({ id: worker.id });
+      mockTx.sitediaryrecords.findFirst.mockResolvedValue(null);
+      jest.mocked(requireUser).mockResolvedValueOnce({
+        ...viewer,
+        given_name: "Jānis",
+        family_name: "Vadītājs",
+      });
+
+      const form = await getSbStommeDiaryEditor("pilot");
+      expect(form.managerName).toBe("Jānis Vadītājs");
+      expect(form.workers).toEqual([worker]);
+      expect(mockTx.workers.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: workerScope,
+          select: { id: true, name: true, surname: true },
+        }),
+      );
+
+      const input = { ...entryInput, workerId: worker.id };
+      const saved = { ok: true, id: entryInput.requestId };
+      await expect(saveSbStommeDiaryEntry("pilot", input)).resolves.toEqual(saved);
+      expect(mockTx.workers.findFirst).toHaveBeenCalledWith({
+        where: { id: worker.id, ...workerScope },
+        select: { id: true },
+      });
+      expect(mockTx.sitediaryrecords.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            workerId: worker.id,
+            userId: "viewer",
+            TimeInvolved: 3.25,
+            sbStommeApprovedAt: null,
+            evalMetadata: {
+              sbStommeManagement: expect.objectContaining({
+                ownWork: false,
+                savedByUserId: "viewer",
+              }),
+            },
+          }),
+        }),
+      );
+
+      mockTx.sitediaryrecords.findFirst.mockResolvedValueOnce({ id: saved.id });
+      await expect(saveSbStommeDiaryEntry("pilot", input)).resolves.toEqual(saved);
+      expect(mockTx.sitediaryrecords.findFirst).toHaveBeenLastCalledWith({
+        where: {
+          id: saved.id,
+          siteId: "pilot",
+          organizationId: DEIVIDS_ORGANIZATION_ID,
+          archivedAt: null,
+          userId: "viewer",
+          workerId: worker.id,
+        },
+        select: { id: true },
+      });
+      expect(mockTx.sitediaryrecords.create).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("rejects a worker ID outside the organization when saving a new entry", async () => {
+    mockTx.sitediaryrecords.findFirst.mockResolvedValue(null);
+    mockTx.workers.findFirst.mockResolvedValue(null);
+    const workerId = "foreign-worker";
+    await expect(
+      saveSbStommeDiaryEntry("pilot", { ...entryInput, workerId }),
+    ).resolves.toMatchObject({ ok: false });
+    expect(mockTx.workers.findFirst).toHaveBeenCalledWith({
+      where: { id: workerId, ...workerScope },
+      select: { id: true },
+    });
+    expect(mockTx.sitediaryrecords.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects a worker selection sent when editing an existing entry", async () => {
+    const form = await getSbStommeDiaryEditor("pilot", record.id);
+    expect(mockTx.workers.findMany).not.toHaveBeenCalled();
+    await expect(
+      saveSbStommeDiaryEntry("pilot", {
+        ...entryInput,
+        entryId: record.id,
+        revision: form.entry?.revision,
+        workerId: "another-worker",
+      }),
+    ).resolves.toMatchObject({ ok: false });
+    expect(mockTx.sitediaryrecords.update).not.toHaveBeenCalled();
+  });
+
   it("loads each Forma 2 work's remaining quantity in one project-scoped read, counting shared worker work once", async () => {
     mockTx.sitediaryrecords.findMany.mockResolvedValue([
       record,
@@ -538,7 +650,10 @@ describe("SB Stomme darbu vadītāja žurnāls", () => {
       expect(mockTx.sitediaryrecords.create).toHaveBeenCalledWith(expect.objectContaining({
         data: expect.objectContaining({
           id: scope.requestId, siteId: scope.siteId, organizationId: scope.organizationId,
-          userId: scope.userId, sbStommeApprovedAt: null, Photos: photoUrls,
+          userId: scope.userId, workerId: null, sbStommeApprovedAt: null, Photos: photoUrls,
+          evalMetadata: {
+            sbStommeManagement: expect.objectContaining({ ownWork: true }),
+          },
           photoAttachments: { create: photoUrls.map((url) => ({
             siteId: scope.siteId, organizationId: scope.organizationId, userId: scope.userId,
             Date: new Date(`${entryInput.date}T00:00:00.000Z`), Location: entryInput.location,
