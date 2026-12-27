@@ -236,7 +236,9 @@ it("limits the sidebar to allowed projects, remembers its size and preserves the
     fireEvent.click(screen.getByRole("button", { name: "Sakļaut izvēlni" }));
     expect(screen.getByRole("link", { name: "Darbu žurnāls" }).textContent).toBe("");
     go("/dashboard/sites/b/analytics");
-    expect(screen.getByRole("link", { name: "Forma 2" })).toHaveAttribute("aria-current", "page");
+    const budget = screen.getByRole("link", { name: "Budget" });
+    expect(budget).toHaveAttribute("aria-current", "page");
+    expect(budget).toHaveAttribute("href", "/dashboard/sites/b/analytics");
     expect(screen.getByLabelText("Draft")).toBe(draft);
     expect(draft).toHaveValue("Saved filter");
     unmount();
@@ -244,7 +246,7 @@ it("limits the sidebar to allowed projects, remembers its size and preserves the
     expect(screen.getByRole("button", { name: "Izvērst izvēlni" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Atvērt projekta izvēlni" }));
     const drawer = within(screen.getByRole("dialog", { name: "Projekta sadaļas" }));
-    expect(drawer.getByRole("link", { name: "Forma 2" })).toHaveTextContent("Forma 2");
+    expect(drawer.getByRole("link", { name: "Budget" })).toHaveTextContent("Budget");
     expect(drawer.getByRole("link", { name: "Atskaites" })).toHaveAttribute("href", "/dashboard/sites/b/reports");
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
