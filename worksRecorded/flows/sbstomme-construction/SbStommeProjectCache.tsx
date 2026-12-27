@@ -13,7 +13,10 @@ import { FORMA2_CHANGED } from "@/flows/default-construction/frontend/forma2-cli
 import { DIARY_RECORD_UPDATED } from "@/flows/default-construction/lib/diary-record-updated-event";
 import type { GalleryPage } from "@/lib/photos/gallery-page";
 import { DIARY_PHOTO_DELETED } from "@/lib/photos/photo-deleted-event";
-import type { getSbStommeDiary } from "@/server/actions/sbstomme-diary";
+import type {
+  getSbStommeDiary,
+  getSbStommeDiaryEditor,
+} from "@/server/actions/sbstomme-diary";
 import type { getSbStommeInspectionPage } from "@/server/actions/sbstomme-inspections";
 import type { ReportPerson } from "./internal-report-query";
 import type { ManagerRole } from "./permissions";
@@ -182,11 +185,26 @@ function createGalleryCache() {
 export type SbStommeGalleryCache = ReturnType<typeof createGalleryCache>;
 
 function createProjectCaches() {
+  const diaryCreateOptions =
+    createProjectCache<
+      Omit<
+        Awaited<ReturnType<typeof getSbStommeDiaryEditor>>,
+        "entry" | "requestId" | "today"
+      >
+    >();
+  const diary =
+    createProjectCache<Awaited<ReturnType<typeof getSbStommeDiary>>>();
+  const forma2 = createProjectCache<SbStommeForma2Payload>();
+  const reportPeople = createProjectCache<ReportPerson[]>();
+  diary.subscribe(diaryCreateOptions.invalidate);
+  forma2.subscribe(diaryCreateOptions.invalidate);
+  reportPeople.subscribe(diaryCreateOptions.invalidate);
   return {
-    diary: createProjectCache<Awaited<ReturnType<typeof getSbStommeDiary>>>(),
+    diary,
+    diaryCreateOptions,
     workAnalysis: createProjectCache<WorkDiaryAnalysisSnapshot>(),
-    forma2: createProjectCache<SbStommeForma2Payload>(),
-    reportPeople: createProjectCache<ReportPerson[]>(),
+    forma2,
+    reportPeople,
     gallery: createGalleryCache(),
     inspections: createProjectCache<
       Awaited<ReturnType<typeof getSbStommeInspectionPage>>

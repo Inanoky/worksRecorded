@@ -3928,7 +3928,10 @@ export default function SiteDiaryCalendar({
     try {
       setRecordsRefreshLoading(true);
       setError(null);
-      if (sbStommeReview) sbStommeCache.gallery.invalidate(siteId);
+      if (sbStommeReview) {
+        sbStommeCache.gallery.invalidate(siteId);
+        sbStommeCache.diaryCreateOptions.invalidate(siteId);
+      }
       if (onRefreshCachedProject) await onRefreshCachedProject();
       else await refreshRowsWithBisSync({ skipSync: true });
       if (sbStommeReview) setFilterOptionsRevision((revision) => revision + 1);
@@ -4382,6 +4385,14 @@ export default function SiteDiaryCalendar({
       {t.exportToExcel}
     </Button>
   );
+  const refreshDiaryOptions = () => {
+    setOptionsRevision((revision) => revision + 1);
+    if (sbStommeReview && siteId) {
+      sbStommeCache.workAnalysis.invalidate(siteId);
+      sbStommeCache.diaryCreateOptions.invalidate(siteId);
+    }
+    void onFimaSync?.();
+  };
   const diaryTools = (
     !isZtcSite && siteId ? (
       <>
@@ -4390,14 +4401,14 @@ export default function SiteDiaryCalendar({
           planner={planner}
           includeWeeklyExport={!Toolbar}
           organizationLanguage={organizationLanguage}
-          onCatalogChanged={() => { setOptionsRevision((revision) => revision + 1); if (sbStommeReview) sbStommeCache.workAnalysis.invalidate(siteId); void onFimaSync?.(); }}
+          onCatalogChanged={refreshDiaryOptions}
           onShow={() => setViewMode("list")}
         />
         <SiteDiaryOptionsManager
           siteId={siteId}
           organizationLanguage={organizationLanguage}
           sbStommePlanning={sbStommeReview}
-          onSaved={() => { setOptionsRevision((revision) => revision + 1); if (sbStommeReview) sbStommeCache.workAnalysis.invalidate(siteId); void onFimaSync?.(); }}
+          onSaved={refreshDiaryOptions}
         />
       </>
     ) : null

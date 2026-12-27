@@ -603,12 +603,13 @@ it.each([
       hasWeatherLocation: true,
       entry: null,
     });
-    jest.mocked(saveSbStommeDiaryEntry).mockImplementationOnce(async () => {
+    jest.mocked(saveSbStommeDiaryEntry).mockImplementationOnce(async (_siteId, input) => {
+      const savedId = input.requestId ?? requestId;
       mockPage.mockResolvedValue({
         rows: [
           ...previousRows,
           {
-            id: requestId,
+            id: savedId,
             Date: "2026-12-17T00:00:00Z",
             Works: workName,
             Location: "2. stāvs",
@@ -625,7 +626,7 @@ it.each([
         totalPages: 1,
         page: 1,
       });
-      return { ok: true, id: requestId };
+      return { ok: true, id: savedId };
     });
     render(
       <SiteDiaryList
@@ -670,6 +671,7 @@ it.each([
     fireEvent.change(work, { target: { value: workId } });
     expect(dialog.getByLabelText("Mērvienība")).toBeEnabled();
     expect(dialog.getByLabelText("Mērvienība")).toHaveValue(unit);
+    fireEvent.change(dialog.getByLabelText("Darba datums"), { target: { value: "2026-12-17" } });
     fireEvent.change(dialog.getByLabelText("Darba vieta"), { target: { value: "2. stāvs" } });
     fireEvent.change(dialog.getByLabelText("Stundas"), { target: { value: "2" } });
     fireEvent.change(dialog.getByLabelText("Minūtes"), { target: { value: "30" } });
@@ -692,10 +694,12 @@ it.each([
     fireEvent.click(dialog.getByRole("button", { name: "Saglabāt" }));
 
     expect(getSbStommeDiaryEditor).toHaveBeenCalledWith("myorg-project", undefined);
+    const uploadDraftId = mockUploadPhotos.mock.calls[0]?.[1].input.requestId;
+    expect(uploadDraftId).toEqual(expect.any(String));
     await waitFor(() => expect(saveSbStommeDiaryEntry).toHaveBeenCalledWith(
       "myorg-project",
       {
-        requestId, entryId: undefined, revision: undefined,
+        requestId: uploadDraftId, entryId: undefined, revision: undefined,
         date: "2026-12-17", workId, workerId: worker.id, location: "2. stāvs", minutes: 150,
         amount: "2", unit, comments: "Vadītāja ieraksts", weather: "−2 °C",
         photoReceipts: receipts,
@@ -703,7 +707,7 @@ it.each([
     ));
     expect(mockUploadPhotos).toHaveBeenCalledTimes(1);
     expect(mockUploadPhotos).toHaveBeenCalledWith("sbStommeDiaryPhotoUploader", expect.objectContaining({
-      files, input: { siteId: "myorg-project", requestId },
+      files, input: { siteId: "myorg-project", requestId: uploadDraftId },
     }));
     const table = within(await screen.findByRole("table"));
     expect(await table.findByText("Vadītāja ieraksts")).toBeVisible();
@@ -772,16 +776,20 @@ it("keeps selected photos for retry and reuses confirmed uploads when saving the
   fireEvent.click(dialog.getByRole("button", { name: "Saglabāt" }));
   expect(await dialog.findByRole("alert")).toHaveTextContent("Atlikušais apjoms");
   expect(dialog.getByText(/Atlikušais apjoms: 1 m2/)).toBeVisible();
+  const uploadDraftId = mockUploadPhotos.mock.calls[0]?.[1].input.requestId;
+  expect(uploadDraftId).toEqual(expect.any(String));
   expect(mockUploadPhotos).toHaveBeenLastCalledWith("sbStommeDiaryPhotoUploader", expect.objectContaining({
-    files: [files[1]], input: { siteId: "myorg-photos", requestId },
+    files: [files[1]], input: { siteId: "myorg-photos", requestId: uploadDraftId },
   }));
   fireEvent.click(dialog.getByRole("button", { name: "Saglabāt" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(mockUploadPhotos).toHaveBeenCalledTimes(2);
   expect(saveSbStommeDiaryEntry).toHaveBeenCalledTimes(2);
-  expect(saveSbStommeDiaryEntry).toHaveBeenLastCalledWith("myorg-photos", expect.objectContaining({
-    requestId, photoReceipts: ["first-receipt", "second-receipt"],
-  }));
+  for (const [, input] of jest.mocked(saveSbStommeDiaryEntry).mock.calls) {
+    expect(input).toMatchObject({
+      requestId: uploadDraftId, photoReceipts: ["first-receipt", "second-receipt"],
+    });
+  }
 });
 
 it("keeps a failed new entry open for correction and can cancel without refreshing the diary", async () => {
@@ -817,11 +825,14 @@ it("keeps a failed new entry open for correction and can cancel without refreshi
   const files = ["removed.jpg", "cancel.jpg"].map((name) => new File(["photo"], name, { type: "image/jpeg" }));
   fireEvent.change(dialog.getByLabelText("Izvēlēties foto"), { target: { files } });
   await waitFor(() => expect(dialog.getByRole("button", { name: "Saglabāt" })).toBeEnabled());
+  const uploadDraftId = mockUploadPhotos.mock.calls[0]?.[1].input.requestId;
+  expect(uploadDraftId).toEqual(expect.any(String));
+  expect(saveSbStommeDiaryEntry).toHaveBeenCalledWith("myorg-project", expect.objectContaining({ requestId: uploadDraftId }));
   fireEvent.click(dialog.getByRole("button", { name: "Noņemt removed.jpg" }));
-  await waitFor(() => expect(mockDiscardPhotoUploads).toHaveBeenCalledWith("myorg-project", requestId, ["receipt-removed.jpg"]));
+  await waitFor(() => expect(mockDiscardPhotoUploads).toHaveBeenCalledWith("myorg-project", uploadDraftId, ["receipt-removed.jpg"]));
   fireEvent.click(dialog.getByRole("button", { name: "Atcelt" }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(mockDiscardPhotoUploads).toHaveBeenCalledWith("myorg-project", requestId, ["receipt-cancel.jpg"]);
+  expect(mockDiscardPhotoUploads).toHaveBeenCalledWith("myorg-project", uploadDraftId, ["receipt-cancel.jpg"]);
   expect(mockPage).toHaveBeenCalledTimes(pageCalls);
   expect(saveSbStommeDiaryEntry).toHaveBeenCalledTimes(1);
   expect(mockUploadPhotos).toHaveBeenCalledTimes(1);

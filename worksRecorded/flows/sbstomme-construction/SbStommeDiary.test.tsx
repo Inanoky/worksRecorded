@@ -7,6 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import { saveSbStommeForma2AdditionalWork } from "@/flows/default-construction/backend/forma2-analytics-actions";
+import { FORMA2_CHANGED } from "@/flows/default-construction/frontend/forma2-client-refresh";
 import {
   approveSbStommeDiaryEntry,
   getSbStommeDiary,
@@ -423,6 +424,133 @@ it("updates the approved report and totals without reloading the diary", async (
   expect(getSbStommeDiary).toHaveBeenCalledTimes(1);
 });
 
+const newDiaryOptions: Awaited<ReturnType<typeof getSbStommeDiaryEditor>> = {
+  works: [
+    {
+      id: "default:Apsekošana",
+      name: "Apsekošana",
+      label: "Apsekošana",
+      unit: "h",
+      kind: "default",
+      cap: null,
+      position: null,
+    },
+  ],
+  locations: ["1. stāvs"],
+  today: "2026-12-15",
+  requestId: "02f00dad-bdb1-44d1-b281-86e4c381553c",
+  entry: null,
+  hasWeatherLocation: false,
+};
+
+async function openNewDiaryForm() {
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Jauns ieraksts" }),
+  );
+  return within(
+    await screen.findByRole("dialog", { name: "Jauns darba ieraksts" }),
+  );
+}
+
+it("keeps the new diary draft editable while project options load", async () => {
+  let resolveOptions!: (options: typeof newDiaryOptions) => void;
+  const pending = new Promise<typeof newDiaryOptions>((resolve) => {
+    resolveOptions = resolve;
+  });
+  jest.mocked(getSbStommeDiaryEditor).mockReturnValueOnce(pending);
+  render(<SbStommeDiary siteId="pilot" />);
+
+  await screen.findByRole("button", { name: "Jauns ieraksts" });
+  expect(getSbStommeDiaryEditor).not.toHaveBeenCalled();
+  const form = await openNewDiaryForm();
+  expect(
+    (form.getByLabelText("Darba datums") as HTMLInputElement).value,
+  ).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  fireEvent.change(form.getByLabelText("Darba datums"), {
+    target: { value: "2026-12-10" },
+  });
+  fireEvent.change(form.getByLabelText("Stundas"), { target: { value: "2" } });
+  fireEvent.change(form.getByLabelText("Komentāri"), {
+    target: { value: "Pārbaudīju objektu" },
+  });
+  expect(form.getByRole("button", { name: "Saglabāt" })).toBeDisabled();
+
+  await act(async () => resolveOptions(newDiaryOptions));
+  expect(await form.findByRole("option", { name: "Apsekošana" })).toBeVisible();
+  expect(form.getByLabelText("Darba datums")).toHaveValue("2026-12-10");
+  expect(form.getByLabelText("Stundas")).toHaveValue(2);
+  expect(form.getByLabelText("Komentāri")).toHaveValue("Pārbaudīju objektu");
+  expect(getSbStommeDiaryEditor).toHaveBeenCalledTimes(1);
+  expect(getSbStommeDiaryWeather).not.toHaveBeenCalled();
+});
+
+it("reopens a fresh new diary form without a server read and gives each draft its own ID", async () => {
+  jest.mocked(getSbStommeDiaryEditor).mockResolvedValue(newDiaryOptions);
+  jest
+    .mocked(saveSbStommeDiaryEntry)
+    .mockResolvedValue({ ok: false, message: "Pārbaudiet ievadi." });
+  render(
+    <SbStommeProjectCacheProvider>
+      <SbStommeDiary siteId="pilot" />
+    </SbStommeProjectCacheProvider>,
+  );
+
+  const first = await openNewDiaryForm();
+  fireEvent.change(await first.findByLabelText("Darbs"), {
+    target: { value: "default:Apsekošana" },
+  });
+  fireEvent.change(first.getByLabelText("Komentāri"), {
+    target: { value: "Pirmais melnraksts" },
+  });
+  fireEvent.click(first.getByRole("button", { name: "Saglabāt" }));
+  await first.findByRole("alert");
+  fireEvent.click(first.getByRole("button", { name: "Atcelt" }));
+
+  const second = await openNewDiaryForm();
+  expect(second.getByLabelText("Komentāri")).toHaveValue("");
+  fireEvent.change(await second.findByLabelText("Darbs"), {
+    target: { value: "default:Apsekošana" },
+  });
+  fireEvent.click(second.getByRole("button", { name: "Saglabāt" }));
+  await second.findByRole("alert");
+
+  expect(getSbStommeDiaryEditor).toHaveBeenCalledTimes(1);
+  const requestIds = jest
+    .mocked(saveSbStommeDiaryEntry)
+    .mock.calls.map(([, input]) => input.requestId);
+  expect(requestIds).toEqual([expect.any(String), expect.any(String)]);
+  expect(requestIds[0]).not.toBe(requestIds[1]);
+});
+
+it("refreshes the new diary options on the next open after a Forma 2 change", async () => {
+  jest
+    .mocked(getSbStommeDiaryEditor)
+    .mockResolvedValueOnce(newDiaryOptions)
+    .mockResolvedValueOnce({ ...newDiaryOptions, works: [] });
+  render(
+    <SbStommeProjectCacheProvider>
+      <SbStommeDiary siteId="pilot" />
+    </SbStommeProjectCacheProvider>,
+  );
+
+  const first = await openNewDiaryForm();
+  expect(
+    await first.findByRole("option", { name: "Apsekošana" }),
+  ).toBeVisible();
+  fireEvent.click(first.getByRole("button", { name: "Atcelt" }));
+  await act(async () =>
+    window.dispatchEvent(
+      new CustomEvent(FORMA2_CHANGED, { detail: { siteId: "pilot" } }),
+    ),
+  );
+  expect(getSbStommeDiaryEditor).toHaveBeenCalledTimes(1);
+
+  const second = await openNewDiaryForm();
+  expect(await second.findByLabelText("Darbs")).toBeVisible();
+  expect(second.queryByRole("option", { name: "Apsekošana" })).toBeNull();
+  expect(getSbStommeDiaryEditor).toHaveBeenCalledTimes(2);
+});
+
 it("links to project coordinates before weather lookup when no location is set", async () => {
   jest.mocked(getSbStommeDiaryEditor).mockResolvedValue({
     works: [],
@@ -583,6 +711,9 @@ it("records own hours, a default work, comments and project weather from the sam
   });
   fireEvent.change(await within(dialog).findByLabelText("Darbs"), {
     target: { value: "default:Apsekošana" },
+  });
+  fireEvent.change(within(dialog).getByLabelText("Darba datums"), {
+    target: { value: "2026-12-15" },
   });
   expect(within(dialog).getByLabelText("Mērvienība")).toBeEnabled();
   expect(within(dialog).getByLabelText("Mērvienība")).toHaveValue("");

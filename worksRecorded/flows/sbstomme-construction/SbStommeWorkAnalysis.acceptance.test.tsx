@@ -598,10 +598,11 @@ it("creates a manager's entry from the records table and updates both diary view
 		hasWeatherLocation: false,
 		entry: null,
 	});
-	jest.mocked(saveSbStommeDiaryEntry).mockImplementationOnce(async () => {
+	jest.mocked(saveSbStommeDiaryEntry).mockImplementationOnce(async (_siteId, input) => {
+		const savedId = input.requestId ?? requestId;
 		mockReadAnalysis.mockResolvedValue({
 			records: [
-				record(requestId, 104, {
+				record(savedId, 104, {
 					worker: { key: "user:manager", label: "Jānis Vadītājs" },
 				}),
 			],
@@ -611,7 +612,7 @@ it("creates a manager's entry from the records table and updates both diary view
 		mockPage.mockResolvedValue({
 			rows: [
 				{
-					id: requestId,
+					id: savedId,
 					Date: "2026-12-10T00:00:00Z",
 					Works: "Paneļu montāža",
 					Comments: "Jauns vadītāja darbs",
@@ -622,7 +623,7 @@ it("creates a manager's entry from the records table and updates both diary view
 			totalPages: 1,
 			page: 1,
 		});
-		return { ok: true, id: requestId };
+		return { ok: true, id: savedId };
 	});
 	render(
 		<SbStommeProjectCacheProvider>
@@ -679,7 +680,7 @@ it("creates a manager's entry from the records table and updates both diary view
 		"myorg-project",
 		expect.objectContaining({
 			entryId: undefined,
-			requestId,
+			requestId: expect.any(String),
 			workId: "forma2:wall-a",
 			minutes: 60,
 		}),

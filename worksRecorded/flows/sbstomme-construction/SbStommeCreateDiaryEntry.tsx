@@ -6,11 +6,15 @@ import { toast } from "sonner";
 import { useWorkspaceProtection } from "@/components/projects/WorkspaceActivity";
 import { Button } from "@/components/ui/button";
 
-const DiaryEditor = lazy(() =>
+const loadDiaryEditor = () =>
   import("./SbStommeDiaryEditor").then(({ SbStommeDiaryEditor }) => ({
     default: SbStommeDiaryEditor,
-  })),
-);
+  }));
+const DiaryEditor = lazy(loadDiaryEditor);
+
+function prepareDiaryEditor() {
+  void loadDiaryEditor().catch(() => undefined);
+}
 
 export function SbStommeCreateDiaryEntry({
   siteId,
@@ -33,6 +37,8 @@ export function SbStommeCreateDiaryEntry({
         size="sm"
         aria-haspopup="dialog"
         disabled={open}
+        onFocus={prepareDiaryEditor}
+        onPointerEnter={prepareDiaryEditor}
         onClick={() => setOpen(true)}
       >
         <Plus aria-hidden="true" />

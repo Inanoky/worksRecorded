@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { plannerToday } from "@/flows/default-construction/planner/model";
 import { WEATHER_LOCATION_ANCHOR } from "@/lib/site-diary/site-day-weather";
 import {
   discardSbStommeDiaryPhotoUploads,
@@ -26,8 +27,12 @@ import {
   SB_STOMME_DIARY_PHOTO_MAX_BYTES,
   SB_STOMME_DIARY_PHOTO_MAX_MB,
 } from "./diary-photo-upload-input";
+import { useSbStommeProjectCache } from "./SbStommeProjectCache";
 
-type Editor = Awaited<ReturnType<typeof getSbStommeDiaryEditor>>;
+type Editor = Omit<
+  Awaited<ReturnType<typeof getSbStommeDiaryEditor>>,
+  "today" | "requestId"
+> & { requestId: string };
 type Draft = {
   date: string;
   workId: string;
@@ -45,6 +50,22 @@ type SelectedPhoto = { file: File; receipt?: string };
 const selectClass =
   "h-9 min-w-0 rounded-md border bg-background px-2.5 text-sm focus-visible:outline-2 focus-visible:outline-offset-2";
 
+function diaryDraft(today: string, entry?: Editor["entry"]): Draft {
+  const duration = entry?.minutes ?? 0;
+  return {
+    date: entry?.date ?? today,
+    workId: entry?.workId ?? "",
+    workerId: "",
+    location: entry?.location ?? "",
+    hours: String(Math.floor(duration / 60)),
+    minutes: String(duration % 60),
+    amount: entry?.amount ?? "",
+    unit: entry?.unit ?? "",
+    weather: entry?.weather ?? "",
+    comments: entry?.comments ?? "",
+  };
+}
+
 export function SbStommeDiaryEditor({
   siteId,
   entryId,
@@ -58,8 +79,18 @@ export function SbStommeDiaryEditor({
   onRestoreFocus?: () => void;
   onSaved: () => void;
 }) {
-  const [editor, setEditor] = useState<Editor>();
-  const [draft, setDraft] = useState<Draft>();
+  const { diaryCreateOptions } = useSbStommeProjectCache();
+  const [newRequestId] = useState(() =>
+    entryId ? undefined : globalThis.crypto?.randomUUID?.(),
+  );
+  const [editor, setEditor] = useState<Editor | undefined>(() => {
+    if (!newRequestId) return;
+    const options = diaryCreateOptions.readFresh(siteId);
+    if (options) return { ...options, entry: null, requestId: newRequestId };
+  });
+  const [draft, setDraft] = useState(() =>
+    entryId ? undefined : diaryDraft(plannerToday()),
+  );
   const [error, setError] = useState("");
   const [weatherError, setWeatherError] = useState("");
   const [needsWeatherLocation, setNeedsWeatherLocation] = useState(false);
@@ -78,35 +109,37 @@ export function SbStommeDiaryEditor({
 
   useEffect(() => {
     let active = true;
-    void getSbStommeDiaryEditor(siteId, entryId)
-      .then((data) => {
+    async function loadEditor() {
+      if (!newRequestId) {
+        const data = await getSbStommeDiaryEditor(siteId, entryId);
         if (!active) return;
-        const { entry, today } = data;
-        const duration = entry?.minutes ?? 0;
         setEditor(data);
-        setDraft({
-          date: entry?.date ?? today,
-          workId: entry?.workId ?? "",
-          workerId: "",
-          location: entry?.location ?? "",
-          hours: String(Math.floor(duration / 60)),
-          minutes: String(duration % 60),
-          amount: entry?.amount ?? "",
-          unit: entry?.unit ?? "",
-          weather: entry?.weather ?? "",
-          comments: entry?.comments ?? "",
+        if (entryId) setDraft(diaryDraft(data.today, data.entry));
+        return;
+      }
+
+      const readOptions = () =>
+        diaryCreateOptions.load(siteId, undefined, async () => {
+          const { works, locations, workers, managerName, hasWeatherLocation } =
+            await getSbStommeDiaryEditor(siteId, undefined);
+          return { works, locations, workers, managerName, hasWeatherLocation };
         });
-      })
-      .catch(() => {
-        if (active)
-          setError(
-            "Ieraksta formu nevar ielādēt. Pārbaudiet projekta piekļuvi.",
-          );
-      });
+      let options = await readOptions();
+      if (!options && active) options = await readOptions();
+      if (!active) return;
+      if (!options) throw new Error("Ieraksta formas dati ir mainījušies.");
+      setEditor({ ...options, entry: null, requestId: newRequestId });
+    }
+
+    void loadEditor().catch(() => {
+      if (!active) return;
+      setEditor(undefined);
+      setError("Ieraksta formu nevar ielādēt. Pārbaudiet projekta piekļuvi.");
+    });
     return () => {
       active = false;
     };
-  }, [siteId, entryId]);
+  }, [siteId, entryId, newRequestId, diaryCreateOptions]);
 
   function change(field: keyof Draft, value: string) {
     setDraft((current) => current && { ...current, [field]: value });
@@ -270,6 +303,7 @@ export function SbStommeDiaryEditor({
         setError(result.message);
         if (result.workAvailability) {
           const availability = result.workAvailability;
+          if (!entryId) diaryCreateOptions.invalidate(siteId);
           setEditor(
             (current) =>
               current && {
@@ -335,7 +369,7 @@ export function SbStommeDiaryEditor({
             {error}
           </p>
         )}
-        {editor && draft ? (
+        {draft ? (
           <form onSubmit={save} className="grid gap-4">
             <fieldset disabled={saving} className="grid gap-4">
               <div className="grid gap-3 sm:grid-cols-2">
@@ -366,61 +400,70 @@ export function SbStommeDiaryEditor({
                     onChange={(event) => change("location", event.target.value)}
                   />
                   <datalist id={locationsId}>
-                    {editor.locations.map((location) => (
+                    {editor?.locations.map((location) => (
                       <option key={location} value={location} />
                     ))}
                   </datalist>
                 </label>
               </div>
-              <label className="grid gap-1.5 text-sm">
-                Darbs
-                <select
-                  required
-                  className={selectClass}
-                  value={draft.workId}
-                  onChange={(event) => {
-                    const workId = event.target.value;
-                    const work = editor.works.find(({ id }) => id === workId);
-                    setDraft({
-                      ...draft,
-                      workId,
-                      unit:
-                        work?.unit ??
-                        (workId === "current"
-                          ? (editor.entry?.unit ?? "")
-                          : ""),
-                    });
-                  }}
-                >
-                  <option value="">Izvēlieties darbu</option>
-                  {editor.entry && (
-                    <option value="current">{editor.entry.currentWork}</option>
-                  )}
-                  {(
-                    [
-                      ["forma2", "Forma 2"],
-                      ["additional", "Papildu darbi"],
-                      ["default", "Noklusējuma darbi"],
-                    ] as const
-                  ).map(([kind, label]) => {
-                    const works = editor.works.filter(
-                      (work) =>
-                        (work.additionalWork ? "additional" : work.kind) ===
-                        kind,
-                    );
-                    return works.length ? (
-                      <optgroup key={kind} label={label}>
-                        {works.map((work) => (
-                          <option key={work.id} value={work.id}>
-                            {work.label}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ) : null;
-                  })}
-                </select>
-              </label>
-              {!entryId && (
+              {!editor && !error && (
+                <output className="text-sm text-muted-foreground">
+                  Ielādē darbus un darbiniekus…
+                </output>
+              )}
+              {editor && (
+                <label className="grid gap-1.5 text-sm">
+                  Darbs
+                  <select
+                    required
+                    className={selectClass}
+                    value={draft.workId}
+                    onChange={(event) => {
+                      const workId = event.target.value;
+                      const work = editor.works.find(({ id }) => id === workId);
+                      setDraft({
+                        ...draft,
+                        workId,
+                        unit:
+                          work?.unit ??
+                          (workId === "current"
+                            ? (editor.entry?.unit ?? "")
+                            : ""),
+                      });
+                    }}
+                  >
+                    <option value="">Izvēlieties darbu</option>
+                    {editor.entry && (
+                      <option value="current">
+                        {editor.entry.currentWork}
+                      </option>
+                    )}
+                    {(
+                      [
+                        ["forma2", "Forma 2"],
+                        ["additional", "Papildu darbi"],
+                        ["default", "Noklusējuma darbi"],
+                      ] as const
+                    ).map(([kind, label]) => {
+                      const works = editor.works.filter(
+                        (work) =>
+                          (work.additionalWork ? "additional" : work.kind) ===
+                          kind,
+                      );
+                      return works.length ? (
+                        <optgroup key={kind} label={label}>
+                          {works.map((work) => (
+                            <option key={work.id} value={work.id}>
+                              {work.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ) : null;
+                    })}
+                  </select>
+                </label>
+              )}
+              {editor && !entryId && (
                 <label
                   htmlFor={`${fieldId}-worker`}
                   className="grid gap-1.5 text-sm"
@@ -565,7 +608,9 @@ export function SbStommeDiaryEditor({
                     hidden
                     aria-label="Izvēlēties foto"
                     disabled={
-                      uploading || photos.length >= SB_STOMME_DIARY_MAX_PHOTOS
+                      !editor ||
+                      uploading ||
+                      photos.length >= SB_STOMME_DIARY_MAX_PHOTOS
                     }
                     onChange={(event) => {
                       const files = Array.from(event.target.files ?? []);
@@ -579,7 +624,9 @@ export function SbStommeDiaryEditor({
                     size="sm"
                     className="justify-self-start"
                     disabled={
-                      uploading || photos.length >= SB_STOMME_DIARY_MAX_PHOTOS
+                      !editor ||
+                      uploading ||
+                      photos.length >= SB_STOMME_DIARY_MAX_PHOTOS
                     }
                     onClick={() => photoInput.current?.click()}
                   >
@@ -644,7 +691,7 @@ export function SbStommeDiaryEditor({
                       {photoError}
                     </p>
                   )}
-                  {!uploading && hasPendingPhotos && (
+                  {editor && !uploading && hasPendingPhotos && (
                     <Button
                       type="button"
                       size="sm"
@@ -691,7 +738,10 @@ export function SbStommeDiaryEditor({
                   variant="outline"
                   className="justify-self-start"
                   disabled={
-                    !draft.date || loadingWeather || missingWeatherLocation
+                    !editor ||
+                    !draft.date ||
+                    loadingWeather ||
+                    missingWeatherLocation
                   }
                   onClick={loadWeather}
                 >
@@ -718,7 +768,11 @@ export function SbStommeDiaryEditor({
               <Button
                 type="submit"
                 disabled={
-                  saving || loadingWeather || uploading || hasPendingPhotos
+                  !editor ||
+                  saving ||
+                  loadingWeather ||
+                  uploading ||
+                  hasPendingPhotos
                 }
               >
                 {saving ? "Saglabā…" : "Saglabāt"}
