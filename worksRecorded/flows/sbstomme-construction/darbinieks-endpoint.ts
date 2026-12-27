@@ -8,10 +8,12 @@ import { legacyItems, localItem } from "./darbinieks-navigation";
 import { darbinieksReport, darbinieksReports } from "./darbinieks-reports";
 import {
 	darbinieksConfig,
-	isDarbinieksWorker,
+	isSbStommeSession,
 	legacyDarbinieksId,
+	managerTokenPrefix,
 	previousDarbinieksId,
 	publishedDarbinieksId,
+	toolsDarbinieksId,
 } from "./darbinieks-session";
 import { deviationText } from "./deviation-copy";
 import { getDeviationFormConfig } from "./deviation-form-config";
@@ -30,13 +32,14 @@ import {
 	issueInspectionSession,
 } from "./inspection-session";
 import { exchangeManagerTools } from "./tool-inventory/manager-endpoint";
-import { managerTokenPrefix } from "./tool-inventory/manager-tools";
+import { instrumentMenuItems } from "./tool-inventory/transfer-flow";
 import {
 	type WorkerLanguage,
 	workerLanguage,
 	workerText,
 } from "./whatsapp-language";
 import { exchangeWorkForm, renderProjectChoice } from "./work-form-endpoint";
+import { managerReportProjects } from "./work-form-report";
 import {
 	issueWorkFormToken,
 	readWorkFormToken,
@@ -101,13 +104,25 @@ function branchToken(
 		return issueInspectionSession(
 			{
 				organizationId,
-				principal: { kind: "worker", id: workerId },
+				principal: { kind: root.principalKind ?? "worker", id: workerId },
 				language,
-				siteId: null,
+				siteId: root.principalKind === "user" ? root.siteId : null,
 			},
 			context,
 		);
 	}
+	if (root.principalKind === "user" && root.siteId)
+		return issueWorkFormToken(
+			{
+				organizationId,
+				workerId,
+				language,
+				siteId: root.siteId,
+				principalKind: "user",
+				edit: edit?.edit,
+			},
+			context,
+		);
 	const worker = { organizationId, workerId, language };
 	return issueWorkFormToken(
 		edit
@@ -170,7 +185,8 @@ async function exchangeBranch(
 ): Promise<FlowResult> {
 	const language = workerLanguage(root.language);
 	if (
-		(branch === "deviation" && !getDeviationFormConfig()) ||
+		(branch === "deviation" &&
+			(root.principalKind === "user" || !getDeviationFormConfig())) ||
 		(branch === "inspection" && !getInspectionFormConfig())
 	)
 		return rejected(language);
@@ -267,10 +283,13 @@ async function exchangeBranch(
 
 async function menu(root: Session, config: Config, scope: MenuScope) {
 	const { language, projects, workerId } = scope;
+	const manager = root.principalKind === "user";
 	const [reports, inspections] = await Promise.all([
 		darbinieksReports(scope),
 		getInspectionFormConfig()
-			? filterInspectionProjects(prisma, workerId, projects)
+			? manager
+				? projects
+				: filterInspectionProjects(prisma, workerId, projects)
 			: [],
 	]);
 	const work = renderProjectChoice(projects, language);
@@ -288,7 +307,7 @@ async function menu(root: Session, config: Config, scope: MenuScope) {
 		),
 		localItem("list", { title: workerText(language, "myReports") }, reports),
 	];
-	if (getDeviationFormConfig()) {
+	if (!manager && getDeviationFormConfig()) {
 		choices.push(
 			localItem(
 				"deviation",
@@ -326,13 +345,22 @@ async function menu(root: Session, config: Config, scope: MenuScope) {
 			),
 		);
 	}
+	if (manager)
+		choices.push(localItem("tools", { title: "Instrumenti" }, toolMenu()));
 	return {
 		screen: "DARBINIEKS",
 		data: {
-			title: workerText(language, "workerMenu"),
+			title: workerText(language, "workTracking"),
 			items: legacyItems(choices),
 			choices,
 		},
+	};
+}
+
+function toolMenu() {
+	return {
+		screen: "TOOL_MENU",
+		data: { title: "Instrumenti", choices: instrumentMenuItems },
 	};
 }
 
@@ -354,11 +382,15 @@ export async function exchangeDarbinieks(
 	let config = darbinieksConfig();
 	if (!config) return { status: 503, body: "" };
 	const token = payload.flow_token ?? "";
-	if (token.startsWith(managerTokenPrefix))
-		return (await exchangeManagerTools(payload)) ?? rejected("lv");
+	const manager = token.startsWith(managerTokenPrefix);
+	if (manager) config = { ...config, tokenPrefix: managerTokenPrefix };
 	let root = readWorkFormToken(token, config);
 	if (!root && config.flowId === publishedDarbinieksId) {
-		for (const flowId of [previousDarbinieksId, legacyDarbinieksId]) {
+		for (const flowId of [
+			toolsDarbinieksId,
+			previousDarbinieksId,
+			legacyDarbinieksId,
+		]) {
 			config = {
 				...config,
 				flowId,
@@ -368,13 +400,24 @@ export async function exchangeDarbinieks(
 			if (root) break;
 		}
 	}
-	if (!root || root.siteId !== null || !isDarbinieksWorker(root))
+	if (
+		!root ||
+		!isSbStommeSession(root) ||
+		root.edit ||
+		(manager ? !root.siteId : root.siteId !== null || root.principalKind)
+	)
 		return rejected(
 			workerLanguage(verifyWorkFormToken(token, config)?.language),
 		);
 	const { organizationId, workerId } = root;
 	const language = workerLanguage(root.language);
 	const { action, screen, data } = payload;
+	if (
+		manager &&
+		(!root.principalKind ||
+			(action === "data_exchange" && screen?.startsWith("TOOL_")))
+	)
+		return (await exchangeManagerTools(payload)) ?? rejected(language);
 	if (action === "data_exchange" && screen) {
 		const branch = (Object.keys(branches) as Branch[]).find((key) =>
 			branches[key].screens.includes(screen),
@@ -382,19 +425,25 @@ export async function exchangeDarbinieks(
 		if (branch) return exchangeBranch(root, config, branch, payload);
 	}
 
-	const projects = await listSbStommeWorkerProjects(
-		prisma,
-		organizationId,
-		workerId,
-	);
+	const projects = manager
+		? await managerReportProjects(prisma, root)
+		: await listSbStommeWorkerProjects(prisma, organizationId, workerId);
 	if (!projects.length)
 		return rejected(language, workerText(language, "noAvailableProjects"));
-	const scope = { organizationId, workerId, projects, language };
+	const scope = {
+		organizationId,
+		workerId,
+		projects,
+		language,
+		principalKind: root.principalKind,
+	};
 	if (action === "INIT" || action === "BACK") return menu(root, config, scope);
 	if (action !== "data_exchange" || typeof data?.choice !== "string")
 		return rejected(language);
 
 	const choice = data.choice;
+	if (manager && screen === "DARBINIEKS" && choice === "tools")
+		return toolMenu();
 	if (screen?.startsWith("TOOL_") || choice === "tools")
 		return rejected(language);
 	if (

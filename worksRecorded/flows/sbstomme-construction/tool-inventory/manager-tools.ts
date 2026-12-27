@@ -5,8 +5,10 @@ import { SB_STOMME_ORGANIZATION_ID } from "@/flows/default-construction/sb-stomm
 import { prisma } from "@/lib/utils/db";
 import { approvedActor } from "../access";
 import {
-	DARBINIEKS_TOKEN_PREFIX,
 	darbinieksConfig,
+	managerTokenPrefix,
+	publishedDarbinieksId,
+	toolsDarbinieksId,
 } from "../darbinieks-session";
 import { issueWorkFormToken, readWorkFormToken } from "../work-form-token";
 import {
@@ -33,8 +35,6 @@ import {
 	resolveTarget,
 	transferDestinationOptions,
 } from "./transfer-selection";
-
-export const managerTokenPrefix = `${DARBINIEKS_TOKEN_PREFIX}manager.`;
 
 export function managerToolsConfig() {
 	const config = darbinieksConfig();
@@ -82,8 +82,12 @@ export async function readManagerActor(
 }
 
 export async function managerScope(token: string) {
-	const config = managerToolsConfig();
-	const root = config && readWorkFormToken(token, config);
+	let config = managerToolsConfig();
+	let root = config && readWorkFormToken(token, config);
+	if (!root && config?.flowId === publishedDarbinieksId) {
+		config = { ...config, flowId: toolsDarbinieksId };
+		root = readWorkFormToken(token, config);
+	}
 	if (!config || !root?.siteId || root.edit) return null;
 	const { organizationId, siteId, workerId: userId, nonce } = root;
 	const actor = await readManagerActor(prisma, organizationId, siteId, userId);

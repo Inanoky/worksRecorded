@@ -141,6 +141,12 @@ function canEdit(
 	entry: WorkerReport,
 	project: SbStommeWorkerProject,
 ) {
+	if (scope.principalKind === "user")
+		return (
+			entry.userId === scope.workerId &&
+			!entry.workerId &&
+			!entry.sbStommeApprovedAt
+		);
 	return canChangeEntry(
 		{ role: "worker", workerId: scope.workerId, siteId: project.id },
 		{ ...entry, siteId: project.id },

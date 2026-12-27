@@ -131,7 +131,15 @@ export async function handleSbStommeReportCompletion(args: {
       ? `${deviationText(language, "submitted")} ${deviationNumber(report.number)}`
       : `${inspectionText(language, "submitted")} ${inspectionNumber(report.number)}`;
   if (principal.kind === "user") {
-    await sendManagerInspectionMenu(recipient, text, canShowTools(organizationId, access.actor.role));
+    if (
+      canOpenManagerMenu(organizationId, access.actor.role) &&
+      await sendDarbinieksMenu(
+        recipient,
+        { organizationId, userId: principal.id, siteId: session.siteId, language },
+        text,
+      )
+    ) return true;
+    await sendManagerInspectionMenu(recipient, text);
   } else {
     if (await sendDarbinieksMenu(recipient, { organizationId, workerId: principal.id, language }, text))
       return true;
@@ -240,17 +248,16 @@ export async function handleSbStommeWhatsapp(args: {
       ? await approvedActor(prisma, siteId, principal, organizationId)
       : null;
   const role = access?.actor.role;
-  const tools = canShowTools(organizationId, role);
   if (
-    access &&
-    organizationId &&
-    siteId &&
-    (tools || getInspectionFormConfig())
-  ) {
+    organizationId && siteId && canOpenManagerMenu(organizationId, role) &&
+    await sendDarbinieksMenu(recipient, {
+      organizationId, userId: principal.id, siteId, language: "lv",
+    })
+  ) return;
+  if (access && organizationId && siteId && getInspectionFormConfig()) {
     return sendManagerInspectionMenu(
       recipient,
       `Piekļuve apstiprināta. Loma — ${roleNames[access.actor.role]}. Lai mainītu projektu, rakstiet “Projekts”.`,
-      tools,
     );
   }
   const body = role
@@ -262,9 +269,9 @@ export async function handleSbStommeWhatsapp(args: {
   );
 }
 
-function canShowTools(organizationId: string | null, role?: string) {
+function canOpenManagerMenu(organizationId: string | null, role?: string) {
   return organizationId === SB_STOMME_ORGANIZATION_ID &&
-    (role === "project_manager" || role === "foreman") && Boolean(managerToolsConfig());
+    (role === "project_manager" || role === "foreman");
 }
 
 export async function tryOpenManagerTools(
@@ -310,7 +317,8 @@ export async function handleSbStommeManager(args: {
   const body = String(formData.get("Body") ?? "").trim();
   if (
     formData.get("NumMedia") === "0" &&
-    /^(change|project|projekts)$/i.test(body)
+    (/^(change|project|projekts)$/i.test(body) ||
+      (user.organizationId === SB_STOMME_ORGANIZATION_ID && !user.lastSelectedSiteIdforWhatsapp))
   ) {
     await handleProjectSelector({
       user,

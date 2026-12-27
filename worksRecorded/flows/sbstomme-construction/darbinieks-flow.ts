@@ -445,7 +445,7 @@ export function buildDarbinieksFlow() {
 	);
 	const menu = navigation(
 		"DARBINIEKS",
-		"Darbinieks",
+		"Darba uzskaite",
 		"choices",
 		[
 			workProject,
@@ -468,6 +468,7 @@ export function buildDarbinieksFlow() {
 				{ title: "Pieņemšanas kontrole" },
 				sample(inspectionProject),
 			),
+			localItem("tools", { title: "Instrumenti" }, sample(toolMenu)),
 		],
 	);
 	return {
