@@ -5,6 +5,7 @@ import { FORMA2_CHANGED } from "@/flows/default-construction/frontend/forma2-cli
 import { resolveSbStommeDeviation } from "@/server/actions/sbstomme-deviations";
 import { reviewSbStommeInspection } from "@/server/actions/sbstomme-inspections";
 import { SbStommeInspectionDiaryActions } from "./SbStommeInspectionDiaryActions";
+import { SbStommeNavigationScope } from "./SbStommeNavigationScope";
 import {
   approveSbStommeDiaryEntry,
   getSbStommeDiaryEditor,
@@ -95,6 +96,56 @@ it.each(["desktop", "mobile"] as const)("shows a nonconformity on its diary date
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(within(row).getByText("Atrisināta")).toBeVisible();
   expect(mockPage).toHaveBeenCalledTimes(before);
+});
+
+it("keeps all SB STOMME views and lets managers search, remove filters and use grouped actions", async () => {
+  mockPage.mockResolvedValue({ rows: [], totalCount: 0, totalPages: 1, page: 1 });
+  render(
+    <SbStommeNavigationScope.Provider value={["worksite"]}>
+      <SiteDiaryList siteId="worksite" sbStommeReview sbStommeRole="foreman" initialDeviationStatus="open" bisEnabled={false} organizationLanguage="lv" />
+    </SbStommeNavigationScope.Provider>,
+  );
+  const selector = screen.getByRole("combobox", { name: "Žurnāla skats" });
+  expect(within(selector).getAllByRole("option").map(option => option.textContent))
+    .toEqual(["Dienas", "Ieraksti", "Analīze", "Kalendārs", "Galerija"]);
+  expect(screen.getByRole("button", { name: "Jauns ieraksts" })).toBeVisible();
+  expect(screen.queryByRole("region", { name: "Žurnāla filtri" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /Filtri/ }));
+  expect(screen.getByRole("combobox", { name: "Neatbilstību statuss" })).toHaveTextContent("Atvērtas");
+  fireEvent.click(screen.getByRole("button", { name: /Filtri/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Noņemt filtru Neatbilstību statuss" }));
+  expect(screen.queryByRole("button", { name: "Noņemt filtru Neatbilstību statuss" })).toBeNull();
+  const search = screen.getByRole("searchbox", { name: "Meklēt ierakstus" });
+  fireEvent.change(search, { target: { value: "Paneļi" } });
+  expect(await screen.findByRole("button", { name: "Noņemt filtru Atslēgvārds" })).toBeVisible();
+  fireEvent.click(screen.getByText("Notīrīt filtrus"));
+  expect(search).toHaveValue("");
+  const actions = screen.getByRole("button", { name: "Darbības" });
+  fireEvent.click(actions);
+  expect(screen.getByRole("button", { name: "Eksportēt uz Excel" })).toBeVisible();
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(actions).toHaveFocus();
+  expect(screen.queryByRole("button", { name: "Eksportēt uz Excel" })).toBeNull();
+  fireEvent.change(selector, { target: { value: "calendar" } });
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  fireEvent.change(selector, { target: { value: "list" } });
+  expect(screen.getByRole("searchbox")).toBeVisible();
+});
+
+it("uses the compact diary only for SB STOMME projects and respects read-only access", async () => {
+  mockPage.mockResolvedValue({ rows: [], totalCount: 0, totalPages: 1, page: 1 });
+  const diary = (siteId: string) => (
+    <SbStommeNavigationScope.Provider value={["worksite"]}>
+      <SiteDiaryList siteId={siteId} sbStommeReview bisEnabled={false} organizationLanguage="en" />
+    </SbStommeNavigationScope.Provider>
+  );
+  const { rerender } = render(diary("worksite"));
+  expect(screen.getByRole("combobox", { name: "Diary view" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "New entry" })).toBeNull();
+  rerender(diary("unrelated"));
+  expect(screen.queryByRole("combobox", { name: "Diary view" })).toBeNull();
+  expect(screen.getByRole("tab", { name: "Days" })).toBeVisible();
+  await waitFor(() => expect(mockPage).toHaveBeenCalled());
 });
 
 it("filters to open nonconformities and lets a read-only owner browse their photos", async () => {

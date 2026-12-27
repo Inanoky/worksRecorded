@@ -3,6 +3,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
 } from "@testing-library/react";
 import { RouterContext } from "next/dist/shared/lib/router-context.shared-runtime";
 import type { NextRouter } from "next/router";
@@ -24,6 +25,7 @@ import { getProjectNavigationRuntimeForSite } from "@/lib/production-flow/runtim
 import { getSbStommeDiary } from "@/server/actions/sbstomme-diary";
 import { getSbStommeInspectionPage } from "@/server/actions/sbstomme-inspections";
 import { SbStommeProjectCacheProvider } from "./SbStommeProjectCache";
+import { SbStommeProjectFrame } from "./SbStommeProjectFrame";
 
 const mockRouter = {
   pathname: "/dashboard",
@@ -184,6 +186,79 @@ const projects = [
   { id: "b", name: "MyOrg B" },
 ];
 const siteIds = projects.map(({ id }) => id);
+const frameOptions = {
+  projectIds: siteIds,
+  availableProjects: projects,
+  organizationLanguage: "lv",
+  canAccessSbStommeOwner: false,
+  canAccessAiEvals: false,
+  canAccessFlowConfigAdmin: false,
+};
+
+it("limits the sidebar to allowed projects, remembers its size and preserves the mounted page", async () => {
+  const start = window.location.pathname;
+  const go = (path: string) => act(() => {
+    window.history.replaceState(null, "", path);
+    window.dispatchEvent(new Event(routeEvent));
+  });
+  const frame = (owner = false) => (
+    <RouterContext.Provider value={mockRouter as unknown as NextRouter}>
+      <ProjectProvider>
+        <ProjectWorkspaceProvider userId="manager" organizationId="myorg" sbStommeProjectIds={siteIds}>
+          <SbStommeProjectFrame
+            options={{ ...frameOptions, canAccessSbStommeOwner: owner }}
+            defaultHeader={<header>Projects overview</header>}
+            controls={<button type="button">Profile</button>}
+          >
+            <main><input aria-label="Draft" /></main>
+          </SbStommeProjectFrame>
+        </ProjectWorkspaceProvider>
+      </ProjectProvider>
+    </RouterContext.Provider>
+  );
+  try {
+    go("/dashboard");
+    const { rerender, unmount } = render(frame());
+    expect(screen.getByText("Projects overview")).toBeVisible();
+    go("/dashboard/sites/other/dashboard");
+    expect(screen.queryByRole("complementary")).toBeNull();
+    go("/dashboard/sites/a/dashboard");
+    const draft = screen.getByLabelText("Draft");
+    fireEvent.change(draft, { target: { value: "Saved filter" } });
+    expect(screen.queryByText("Projects overview")).toBeNull();
+    expect(screen.getByRole("button", { name: "Profile" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Darbu žurnāls" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Instrumenti" })).toHaveAttribute("href", "/dashboard/sites/a/tools");
+    expect(screen.queryByRole("link", { name: "Kopsavilkums" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Noliktava" })).toBeNull();
+    rerender(frame(true));
+    expect(screen.getByRole("link", { name: "Kopsavilkums" })).toHaveAttribute("href", "/dashboard/sites/a/owner");
+    fireEvent.click(screen.getByRole("button", { name: "Sakļaut izvēlni" }));
+    expect(screen.getByRole("link", { name: "Darbu žurnāls" }).textContent).toBe("");
+    go("/dashboard/sites/b/analytics");
+    expect(screen.getByRole("link", { name: "Forma 2" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByLabelText("Draft")).toBe(draft);
+    expect(draft).toHaveValue("Saved filter");
+    unmount();
+    render(frame());
+    expect(screen.getByRole("button", { name: "Izvērst izvēlni" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Atvērt projekta izvēlni" }));
+    const drawer = within(screen.getByRole("dialog", { name: "Projekta sadaļas" }));
+    expect(drawer.getByRole("link", { name: "Forma 2" })).toHaveTextContent("Forma 2");
+    expect(drawer.getByRole("link", { name: "Atskaites" })).toHaveAttribute("href", "/dashboard/sites/b/reports");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Izvērst izvēlni" }));
+    fireEvent.keyDown(screen.getByRole("button", { name: "Mainīt projektu" }), { key: "Enter" });
+    const search = await screen.findByRole("textbox", { name: "Meklēt projektu" });
+    fireEvent.change(search, { target: { value: "myorg a" } });
+    expect(screen.getAllByRole("menuitem")).toHaveLength(1);
+    expect(screen.getByRole("menuitem", { name: "MyOrg A" })).toHaveAttribute("href", "/dashboard/sites/a/analytics");
+  } finally {
+    localStorage.removeItem("sb-stomme:sidebar-collapsed");
+    window.history.replaceState(null, "", start);
+  }
+});
 function projectDescriptor(siteId: string): WorkspaceDescriptor {
   return {
     siteId,
@@ -250,10 +325,11 @@ function Navigator({
 
   return (
     <>
-      <DashboardProjectNavigation
-        availableProjects={projects}
-        organizationLanguage="lv"
-      />
+      <SbStommeProjectFrame
+        options={frameOptions}
+        defaultHeader={<DashboardProjectNavigation availableProjects={projects} organizationLanguage="lv" />}
+        controls={null}
+      >
       {steps.map(({ title, siteId, tab }) => (
         <button
           key={title}
@@ -278,6 +354,7 @@ function Navigator({
           </RegisterProjectWorkspace>
         )}
       </ProjectWorkspaceViewport>
+      </SbStommeProjectFrame>
     </>
   );
 }

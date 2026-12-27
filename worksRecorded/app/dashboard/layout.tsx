@@ -55,6 +55,7 @@ import { DiarySaveProvider } from "@/flows/default-construction/frontend/DiarySa
 import { LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
 import { SB_STOMME_ORGANIZATION_ID } from "@/flows/default-construction/sb-stomme-inline-plan/model";
 import { getSbStommeOwnerAccess } from "@/flows/sbstomme-construction/owner-access";
+import { type SbStommeFrameOptions, SbStommeProjectFrame } from "@/flows/sbstomme-construction/SbStommeProjectFrame";
 import { SbStommeProjectCacheProvider } from "@/flows/sbstomme-construction/SbStommeProjectCache";
 import { ZtcNavigationProvider, ZtcNavigationViewport } from "@/flows/ztc-production/frontend/ZtcNavigation";
 import { isAiEvalUiEnabled } from "@/lib/ai-evals/local-gate";
@@ -254,8 +255,16 @@ export default async function DashboardLayout({
           }
         `}</style>
 
-				<header data-dashboard-header className="sticky top-0 z-40 flex flex-col border-b bg-background/85 backdrop-blur supports-[backdrop-filter]:bg-background/70">
-					<div className="flex h-14 w-full items-center justify-between gap-3 px-4 lg:px-8">
+				<DashboardFrame
+					sbStomme={sbStommeSuiteEnabled && sbStommeProjectIds?.length ? {
+						projectIds: sbStommeProjectIds,
+						availableProjects: headerProjects,
+						organizationLanguage,
+						canAccessAiEvals,
+						canAccessFlowConfigAdmin: canAccessFlowConfigs,
+						canAccessSbStommeOwner,
+					} : undefined}
+					primary={
 						<div className="flex min-w-0 flex-1 items-center gap-3">
 							<div className="lg:hidden">
 								<MobileMenu
@@ -301,7 +310,8 @@ export default async function DashboardLayout({
 								/>
 							</nav>
 						</div>
-
+					}
+					controls={
 						<div className="flex items-center gap-x-2 lg:gap-x-3 shrink-0">
 							<div className="hidden md:block max-w-[220px] truncate rounded-full border bg-muted/40 px-3 py-1 text-xs text-muted-foreground">
 								{email}
@@ -354,23 +364,24 @@ export default async function DashboardLayout({
 								</DropdownMenuContent>
 							</DropdownMenu>
 						</div>
-					</div>
-
-					<DashboardProjectNavigation
-						availableProjects={headerProjects}
-						searchProjects={limeniSuiteEnabled}
-						fimaCollaborationEnabled={fimaCollaborationEnabled}
-						organizationLanguage={organizationLanguage}
-						canAccessAiEvals={canAccessAiEvals}
-						canAccessFlowConfigAdmin={canAccessFlowConfigs}
-						canAccessSbStommeOwner={canAccessSbStommeOwner}
-						flowModuleKey={flowModuleKey}
-						constructionBootstrapClickOnly={
-							flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION &&
-							!limeniSuiteEnabled
-						}
-					/>
-				</header>
+					}
+					projectNavigation={
+						<DashboardProjectNavigation
+							availableProjects={headerProjects}
+							searchProjects={limeniSuiteEnabled}
+							fimaCollaborationEnabled={fimaCollaborationEnabled}
+							organizationLanguage={organizationLanguage}
+							canAccessAiEvals={canAccessAiEvals}
+							canAccessFlowConfigAdmin={canAccessFlowConfigs}
+							canAccessSbStommeOwner={canAccessSbStommeOwner}
+							flowModuleKey={flowModuleKey}
+							constructionBootstrapClickOnly={
+								flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION &&
+								!limeniSuiteEnabled
+							}
+						/>
+					}
+				>
 
 				{/* Contact modal */}
 				<div
@@ -452,6 +463,7 @@ export default async function DashboardLayout({
 						</ZtcNavigationViewport>
 					</SbStommeProjectCacheProvider>
 				</main>
+				</DashboardFrame>
 			</section>
 			</ProjectWorkspaceProvider>
 			</DashboardSettingsProvider>
@@ -461,5 +473,29 @@ export default async function DashboardLayout({
 			</ZtcNavigationProvider>
 		</ProjectLoadingProgressProvider>
 		</ProjectProvider>
+	);
+}
+
+function DashboardFrame({ sbStomme, primary, controls, projectNavigation, children }: {
+	sbStomme?: SbStommeFrameOptions;
+	primary: ReactNode;
+	controls: ReactNode;
+	projectNavigation: ReactNode;
+	children: ReactNode;
+}) {
+	const header = (
+		<header data-dashboard-header className="sticky top-0 z-40 flex flex-col border-b bg-background/85 backdrop-blur supports-[backdrop-filter]:bg-background/70">
+			<div className="flex h-14 w-full items-center justify-between gap-3 px-4 lg:px-8">
+				{primary}
+				{controls}
+			</div>
+			{projectNavigation}
+		</header>
+	);
+	if (!sbStomme) return <>{header}{children}</>;
+	return (
+		<SbStommeProjectFrame options={sbStomme} defaultHeader={header} controls={controls}>
+			{children}
+		</SbStommeProjectFrame>
 	);
 }

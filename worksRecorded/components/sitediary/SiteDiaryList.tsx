@@ -8,6 +8,8 @@ import { useWorkspaceVisible, useWorkspaceProtection, useWorkspaceManaged } from
 import { LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
 import type { LimeniProjectSnapshot } from "@/flows/default-construction/visual/project-snapshot-store";
 import { DiaryFilterCard } from "./DiaryFilterCard";
+import { SbStommeDiaryToolbar } from "@/flows/sbstomme-construction/SbStommeDiaryToolbar";
+import { SbStommeNavigationScope } from "@/flows/sbstomme-construction/SbStommeNavigationScope";
 import type { DiaryLayout } from "./DiaryToolbarProps";
 import { DiaryActiveFilters, type DiaryActiveFilter } from "./DiaryActiveFilters";
 import { SearchableFilterSelect } from "./SearchableDiaryFilterSelect";
@@ -820,6 +822,9 @@ export default function SiteDiaryCalendar({
 
   // 👇 add "gallery" to view mode
   const Toolbar = journalLayout?.Toolbar;
+  const sidebarProjects = React.useContext(SbStommeNavigationScope);
+  const sbToolbar = sbStommeReview && !!siteId && sidebarProjects.includes(siteId);
+  const compactToolbar = !!Toolbar || sbToolbar;
   const DayActions = journalLayout?.DayActions;
   const [filtersOpen, setFiltersOpen] = React.useState(false);
   const [viewMode, setViewMode] = React.useState<
@@ -4318,6 +4323,27 @@ export default function SiteDiaryCalendar({
     </Button>
   );
 
+  const createDiaryEntry = sbStommeDailyView && sbStommeRole && siteId && (
+    <SbStommeCreateDiaryEntry
+      key={siteId}
+      siteId={siteId}
+      language={language}
+      onSaved={() => {
+        sbStommeCache.diary.invalidate(siteId);
+        sbStommeCache.forma2.invalidate(siteId);
+        sbStommeCache.workAnalysis.invalidate(siteId);
+        sbStommeCache.reportPeople.invalidate(siteId);
+        sbStommeCache.gallery.invalidate(siteId);
+        setFilterOptionsRevision((revision) => revision + 1);
+        void refreshRowsWithBisSync({ skipSync: true }).catch(() => {
+          toast.error(language === "lv"
+            ? "Neizdevās atjaunot ierakstus."
+            : "Could not refresh the records.");
+        });
+      }}
+    />
+  );
+
   const registerButton = (
     !isZtcSite ? (
       <button
@@ -4397,7 +4423,7 @@ export default function SiteDiaryCalendar({
           />
           {bisSyncLoading ? t.refreshing : t.refreshBisSync}
         </Button>
-      ) : !workAnalysisActive && !sbStommeDailyView ? refreshRecordsButton : null}
+      ) : !workAnalysisActive && (!sbStommeDailyView || sbToolbar) ? refreshRecordsButton : null}
     </>
   );
 
@@ -4419,18 +4445,48 @@ export default function SiteDiaryCalendar({
         data-performance-ready={
           hasLoadedRowsOnce && !imagesPreloading ? "project-diary" : undefined
         }
-        className={cn("w-full mx-auto px-2 sm:px-4 py-4", fimaDiary && "select-text", Toolbar && "pt-0")}
-        style={{ maxWidth: Toolbar || fimaDiary ? "none" : `${screenWidth}rem`, minWidth: 0 }}
+        className={cn("w-full mx-auto px-2 sm:px-4 py-4", fimaDiary && "select-text", compactToolbar && "pt-0", sbToolbar && "sm:px-2")}
+        style={{ maxWidth: compactToolbar || fimaDiary ? "none" : `${screenWidth}rem`, minWidth: 0 }}
       >
         <Tabs
-          className={Toolbar ? "gap-0" : undefined}
+          className={compactToolbar ? "gap-0" : undefined}
           value={viewMode}
           onValueChange={(v) => {
             if (v === "entries" || v === "analysis") setWorkAnalysisView(v);
             setViewMode(v as typeof viewMode);
           }}
         >
-          {Toolbar ? (
+          {sbToolbar ? (
+            <>
+              <SbStommeDiaryToolbar
+                language={language}
+                view={viewMode}
+                onViewChange={(view) => {
+                  if (view === "entries" || view === "analysis") setWorkAnalysisView(view);
+                  setViewMode(view);
+                }}
+                search={{ inputRef: keywordInputRef, value: keywordFilter, onChange: handleKeywordInputChange }}
+                open={filtersOpen}
+                toggle={() => setFiltersOpen((open) => !open)}
+                filters={activeDailyFilters}
+                clear={clearFilters}
+                recordCount={hasLoadedRowsOnce && !loading ? serverListTotalCount : undefined}
+                create={createDiaryEntry}
+              >
+                <div className="grid gap-0.5">
+                  {refreshActions}
+                  {excelAction}
+                  {registerButton}
+                </div>
+                <div className="mt-1 grid gap-0.5 border-t pt-1">
+                  {diaryTools}
+                  {beginHours.enabled && siteId ? <BeginHoursImport key={siteId} siteId={siteId} onSaved={beginHours.reload} /> : null}
+                </div>
+              </SbStommeDiaryToolbar>
+              {beginHours.error ? <span role="alert" className="text-sm text-destructive">{beginHours.error}</span> : null}
+              {syncStatus}
+            </>
+          ) : Toolbar ? (
             <>
               <Toolbar
                 title={fimaDiary ? "BIS žurnāls" : t.title}
@@ -4663,42 +4719,23 @@ export default function SiteDiaryCalendar({
           {revalidationFailed ? <p role="status" className="mb-3 text-sm text-muted-foreground">{language === "lv" ? "Neizdevās pārbaudīt jaunākos ierakstus. Redzami iepriekš ielādētie dati; mēģiniet ‘Atjaunot ierakstus’." : "Could not check for new records. Previously loaded data is shown; try Refresh records."}</p> : null}
           {/* LIST VIEW */}
           <TabsContent value="list" className="mt-0">
-            {sbStommeReview && (
+            {sbStommeReview && !sbToolbar && (
               <div
                 role="group"
                 aria-label={language === "lv" ? "Žurnāla darbības" : "Diary actions"}
                 className="mb-3 flex flex-wrap items-center justify-end gap-2"
               >
                 {refreshRecordsButton}
-                {sbStommeRole && siteId && (
-                  <SbStommeCreateDiaryEntry
-                    key={siteId}
-                    siteId={siteId}
-                    language={language}
-                    onSaved={() => {
-                      sbStommeCache.diary.invalidate(siteId);
-                      sbStommeCache.forma2.invalidate(siteId);
-                      sbStommeCache.workAnalysis.invalidate(siteId);
-                      sbStommeCache.reportPeople.invalidate(siteId);
-                      sbStommeCache.gallery.invalidate(siteId);
-                      setFilterOptionsRevision((revision) => revision + 1);
-                      void refreshRowsWithBisSync({ skipSync: true }).catch(() => {
-                        toast.error(language === "lv"
-                          ? "Neizdevās atjaunot ierakstus."
-                          : "Could not refresh the records.");
-                      });
-                    }}
-                  />
-                )}
+                {createDiaryEntry}
               </div>
             )}
             {/* {t.filters} */}
-            {(!Toolbar || filtersOpen || selectedRecordIds.size > 0) && (
-            <DiaryFilterCard sticky={fimaDiary && !Toolbar} className={Toolbar ? "mb-3 gap-0 bg-muted/20 py-0 shadow-none" : cn("mb-4", sbStommeReview ? "rounded-lg border-border bg-card py-0 shadow-none" : "border-muted bg-muted/30")}>
+            {(!compactToolbar || filtersOpen || selectedRecordIds.size > 0) && (
+            <DiaryFilterCard sticky={fimaDiary && !Toolbar} className={compactToolbar ? "mb-3 gap-0 bg-muted/20 py-0 shadow-none" : cn("mb-4", sbStommeReview ? "rounded-lg border-border bg-card py-0 shadow-none" : "border-muted bg-muted/30")}>
               <CardContent className="px-3 py-3 sm:px-4">
-                <div role={sbStommeReview ? "region" : undefined} aria-label={sbStommeReview ? (language === "lv" ? "Žurnāla filtri" : "Diary filters") : undefined} className={Toolbar ? "flex flex-wrap items-center gap-2" : cn("flex flex-col gap-3", !sbStommeReview && "md:flex-row md:items-center md:gap-4")}>
-                  {(!Toolbar || filtersOpen) && (<>
-                  <div className={cn("inline-flex items-center gap-2 text-sm font-medium text-muted-foreground", sbStommeReview && "flex-wrap text-foreground")}>
+                <div role={sbStommeReview ? "region" : undefined} aria-label={sbStommeReview ? (language === "lv" ? "Žurnāla filtri" : "Diary filters") : undefined} className={compactToolbar ? "flex flex-wrap items-center gap-2" : cn("flex flex-col gap-3", !sbStommeReview && "md:flex-row md:items-center md:gap-4")}>
+                  {(!compactToolbar || filtersOpen) && (<>
+                  {!sbToolbar && <div className={cn("inline-flex items-center gap-2 text-sm font-medium text-muted-foreground", sbStommeReview && "flex-wrap text-foreground")}>
                     <Filter className="h-4 w-4" />
                     {t.filters}
                     {sbStommeReview && activeDailyFilters.length > 0 && <Badge variant="secondary">{activeDailyFilters.length}</Badge>}
@@ -4708,9 +4745,9 @@ export default function SiteDiaryCalendar({
                         <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>{t.clearFilters}</Button>
                       </div>
                     )}
-                  </div>
+                  </div>}
 
-                  <div className={cn("flex flex-1 flex-wrap gap-2", sbStommeReview && "items-end")}>
+                  <div className={cn("flex flex-1 flex-wrap gap-2", sbStommeReview && "items-end", sbToolbar && "min-w-0 basis-full")}>
                     {/* Date from */}
                     <div className={cn(dailyFilterField, sbStommeReview && "max-[374px]:basis-full sm:w-44")}>
                       {sbStommeReview && <span className={dailyFilterLabelClass}>{t.fromDate}</span>}
@@ -5025,7 +5062,7 @@ export default function SiteDiaryCalendar({
                       </>
                     )}
 
-                    {!Toolbar && (
+                    {!compactToolbar && (
                     <div className={sbStommeReview ? "grid w-64 min-w-0 max-w-full flex-none gap-1" : "contents"}>
                       {sbStommeReview && <span className={dailyFilterLabelClass}>{dailyKeywordLabel}</span>}
                       <div className={cn("relative w-full", !sbStommeReview && "sm:w-[240px]")}>
@@ -5044,7 +5081,7 @@ export default function SiteDiaryCalendar({
                     {fimaDiary ? <FimaDiaryFilters value={fimaFilters} onChange={setFimaFilters} /> : null}
                   </div>
 
-                  {sbStommeReview && <DiaryActiveFilters items={activeDailyFilters} label={language === "lv" ? "Aktīvie filtri" : "Active filters"} removeLabel={language === "lv" ? "Noņemt filtru" : "Remove filter"} />}
+                  {sbStommeReview && !sbToolbar && <DiaryActiveFilters items={activeDailyFilters} label={language === "lv" ? "Aktīvie filtri" : "Active filters"} removeLabel={language === "lv" ? "Noņemt filtru" : "Remove filter"} />}
                   </>)}
                   <div className="flex flex-wrap items-center gap-2">
                     {keywordMatchedDayGroups.length > 0 ? (
@@ -5063,7 +5100,7 @@ export default function SiteDiaryCalendar({
                         )}
                       </div>
                     ) : null}
-                    {(!Toolbar || filtersOpen) && (<>
+                    {(!compactToolbar || filtersOpen) && (<>
                     {bisEnabled ? (
                       <button
                         type="button"
@@ -5184,7 +5221,7 @@ export default function SiteDiaryCalendar({
               </Card>
             )}
 
-            {Toolbar ? (
+            {compactToolbar ? (
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2 [&>button]:mb-0 [&>button]:border-0 [&>button]:shadow-none [&>nav]:flex-1 [&>nav]:border-0 [&>nav]:px-0 [&>nav]:py-0 [&>nav]:text-xs [&>nav]:text-muted-foreground [&>nav_button]:border-0 [&>nav_button]:shadow-none [&>div]:w-full">
                 {defaultConstructionSummary.panel}
                 {!showInitialListSkeleton && renderListPagination()}
@@ -5603,7 +5640,7 @@ export default function SiteDiaryCalendar({
               <SiteDiaryListSkeleton label={t.loadingRecords} />
             ) : (
               <>
-                {!Toolbar && <div className="mb-3">{renderListPagination()}</div>}
+                {!compactToolbar && <div className="mb-3">{renderListPagination()}</div>}
 
                 {showUpdatingListSkeleton ? (
                   <div className="mb-3">

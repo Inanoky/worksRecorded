@@ -425,7 +425,8 @@ const projectNavItemActiveClasses =
 const projectNavIconClasses = "size-4 shrink-0";
 const projectNavLabelClasses = "min-w-0 overflow-hidden text-ellipsis";
 
-function ProjectSwitcher({
+export function ProjectSwitcher({
+	sidebar,
 	showAllProjects = false,
 	activeProjectId,
 	activeProjectName,
@@ -440,6 +441,7 @@ function ProjectSwitcher({
 	searchable = false,
 	recentScope,
 }: {
+	sidebar?: "expanded" | "compact";
 	showAllProjects?: boolean;
 	activeProjectId: string;
 	activeProjectName: string;
@@ -580,6 +582,10 @@ function ProjectSwitcher({
 		return () => cancelAnimationFrame(frame);
 	}, [open, searchable]);
 
+	const sidebarClasses = sidebar && cn(
+		"h-10 w-full max-w-full gap-2 rounded-md border-border bg-background px-2.5 text-sm text-foreground hover:bg-accent focus-visible:ring-ring/40 [&>span]:flex-1 [&>span]:text-left",
+		sidebar === "compact" && "justify-center px-0 [&>span]:sr-only [&>svg:last-child]:hidden",
+	);
 	if (projects.length <= 1) {
 		return (
 			<div
@@ -587,7 +593,9 @@ function ProjectSwitcher({
 					projectNavItemClasses,
 					isActive ? projectNavItemActiveClasses : projectNavItemLabelClasses,
 					"w-auto max-w-[320px] shrink-0 cursor-default justify-start",
+					sidebarClasses,
 				)}
+				title={sidebar ? activeProjectName : undefined}
 				aria-current={isActive ? "page" : undefined}
 			>
 				<Building2 className={projectNavIconClasses} />
@@ -605,7 +613,9 @@ function ProjectSwitcher({
 						projectNavItemClasses,
 						isActive ? projectNavItemActiveClasses : projectNavItemIdleClasses,
 						"w-auto max-w-[320px] shrink-0 justify-start",
+						sidebarClasses,
 					)}
+					title={sidebar ? activeProjectName : undefined}
 					aria-label={labels.switchProject}
 					aria-current={isActive ? "page" : undefined}
 				>
@@ -846,7 +856,7 @@ function normalizeProjectSearch(value: string) {
 	return value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("lv");
 }
 
-function getProjectNavigationLabels(language?: string | null) {
+export function getProjectNavigationLabels(language?: string | null) {
 	return String(language ?? "")
 		.toLowerCase()
 		.startsWith("lv")
