@@ -1,6 +1,9 @@
 import { z } from "zod";
 
+import { locationKinds } from "./model";
+
 export const transferToolLimit = 10;
+export const toolDropdownLimit = 200;
 
 export const transferDestinations = ["project", "warehouse", "repair"] as const;
 export type TransferDestination = (typeof transferDestinations)[number];
@@ -39,7 +42,7 @@ export const transferItemSchema = z.object({
 		.object({
 			model: z.string().nullable(),
 			manufacturer: z.string().nullable(),
-			locationKind: z.enum(transferDestinations),
+			locationKind: z.enum(locationKinds),
 			locationSiteId: z.string().nullable(),
 		})
 		.optional(),

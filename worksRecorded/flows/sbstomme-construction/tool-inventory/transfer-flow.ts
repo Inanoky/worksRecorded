@@ -229,7 +229,6 @@ export const transferFlowScreens = [
 							"max-uploaded-photos": photoBatchLimit,
 							description: "Līdz 10 foto ar salasāmiem sērijas numuriem.",
 						},
-						{ type: "TextSubheading", text: "Izvēlēties manuāli" },
 						{
 							type: "CheckboxGroup",
 							name: "kept",
@@ -238,17 +237,9 @@ export const transferFlowScreens = [
 							visible: "${data.has_selected}",
 						},
 						{
-							...field("query", "Meklēt instrumentu"),
-							"helper-text": "Nosaukums, modelis vai sērijas numurs",
-						},
-						link("${data.search_label}", {
-							choice: "filter-tools",
-							...selection,
-						}),
-						{
 							type: "Dropdown",
 							name: "tool",
-							label: "Instruments",
+							label: "Pievienot manuāli",
 							required: false,
 							visible: "${data.has_tools}",
 							"data-source": "${data.tools}",
@@ -258,6 +249,14 @@ export const transferFlowScreens = [
 							{ choice: "append-tool", ...selection },
 							"${data.has_tools}",
 						),
+						{
+							...field("query", "Meklēt instrumentu"),
+							"helper-text": "Nosaukums, modelis vai sērijas numurs",
+						},
+						link("${data.search_label}", {
+							choice: "filter-tools",
+							...selection,
+						}),
 						{ ...destination, required: false },
 						footer("Turpināt", { choice: "continue-move", ...selection }),
 					],

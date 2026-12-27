@@ -17,12 +17,15 @@ export function isDarbinieksReply(response: unknown) {
 	}
 }
 
-export const previousDarbinieksId = "1597839968819044";
-export const publishedDarbinieksId = "1055287970952741";
+export const legacyDarbinieksId = "1597839968819044";
+export const previousDarbinieksId = "1055287970952741";
+export const publishedDarbinieksId = "2048836212452033";
 export function darbinieksConfig() {
 	const override = process.env.SBSTOMME_WHATSAPP_DARBINIEKS_FLOW_ID?.trim();
 	const flowId =
-		override === undefined || override === previousDarbinieksId
+		override === undefined ||
+		override === legacyDarbinieksId ||
+		override === previousDarbinieksId
 			? publishedDarbinieksId
 			: override;
 	const appSecret = process.env.META_APP_SECRET?.trim();

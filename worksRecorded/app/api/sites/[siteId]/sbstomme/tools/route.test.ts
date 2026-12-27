@@ -1,6 +1,7 @@
 /** @jest-environment node */
 
 import * as XLSX from "xlsx";
+import { SB_STOMME_ORGANIZATION_ID } from "@/flows/default-construction/sb-stomme-inline-plan/model";
 import {
 	listSbStommeWorkerProjects,
 	readApprovedProjectActor,
@@ -378,6 +379,87 @@ it.each([
 				expect.objectContaining({
 					fromLocation: sending.name,
 					toLocation: receiving.name,
+					transferRequestId: requestId,
+				}),
+			],
+		});
+	},
+);
+
+it.each([
+	{ locationKind: "unknown", locationName: null, fromLocation: "Nav norādīta" },
+	{
+		locationKind: "unmapped",
+		locationName: "Vecais objekts",
+		fromLocation: "Vecais objekts",
+	},
+])(
+	"approves a move from an $locationKind location into an SB STOMME project",
+	async ({ locationKind, locationName, fromLocation }) => {
+		const organizationId = SB_STOMME_ORGANIZATION_ID;
+		const requestId = "c9ec7a5a-9ea1-4913-97ac-88c8d92c5ef3";
+		jest
+			.mocked(getAuthorizedProjectSite)
+			.mockResolvedValue({ ...site, organizationId });
+		jest.mocked(readApprovedProjectActor).mockResolvedValue({
+			organizationId,
+			actor: { role: "foreman", siteId: site.id, userId: "manager" },
+		});
+		mockTx.flowAssignment.findUnique.mockResolvedValue({
+			...assignment,
+			organizationId,
+		});
+		jest
+			.mocked(listSbStommeWorkerProjects)
+			.mockResolvedValue([{ id: site.id, name: site.name, language: "lv" }]);
+		const item = {
+			id: bulkIds[0],
+			revision: 1,
+			name: "Urbis",
+			serialNumber: "123",
+		};
+		const snapshot = {
+			model: null,
+			manufacturer: null,
+			locationKind,
+			locationSiteId: null,
+		};
+		mockTx.sbStommeToolTransferRequest.findFirst.mockResolvedValue({
+			id: requestId,
+			status: "pending",
+			workerId: "worker",
+			destinationKind: "project",
+			createdAt: new Date(),
+			items: [{ ...item, snapshot, fromLocation }],
+		});
+		mockTx.sbStommeTool.findMany.mockResolvedValue([
+			{ ...item, ...snapshot, locationName, writtenOffAt: null },
+		]);
+		mockTx.sbStommeToolTransferRequest.updateMany.mockResolvedValue({
+			count: 1,
+		});
+		mockTx.sbStommeTool.updateMany.mockResolvedValue({ count: 1 });
+		const response = await sendBulk({
+			action: "decide-transfer",
+			requestId,
+			decision: "approved",
+		});
+		expect(response.status).toBe(200);
+		expect(mockTx.sbStommeTool.updateMany).toHaveBeenCalledWith(
+			expect.objectContaining({
+				where: expect.objectContaining({ organizationId, writtenOffAt: null }),
+				data: expect.objectContaining({
+					locationKind: "project",
+					locationSiteId: site.id,
+				}),
+			}),
+		);
+		expect(mockTx.sbStommeToolMovement.createMany).toHaveBeenCalledWith({
+			data: [
+				expect.objectContaining({
+					toolId: item.id,
+					fromLocation,
+					toLocation: site.name,
 					transferRequestId: requestId,
 				}),
 			],

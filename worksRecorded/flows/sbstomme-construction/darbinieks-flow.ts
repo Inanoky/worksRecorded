@@ -8,7 +8,7 @@ import {
 } from "./tool-inventory/transfer-flow";
 import work from "./work-report.lv.json";
 
-export const darbinieksFlowName = "SB Stomme Darbinieks 2";
+export const darbinieksFlowName = "SB Stomme Darbinieks 3";
 
 function stringField(example: string) {
 	return { type: "string", __example__: example };

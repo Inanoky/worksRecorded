@@ -9,6 +9,7 @@ import { darbinieksReport, darbinieksReports } from "./darbinieks-reports";
 import {
 	darbinieksConfig,
 	isDarbinieksWorker,
+	legacyDarbinieksId,
 	previousDarbinieksId,
 	publishedDarbinieksId,
 } from "./darbinieks-session";
@@ -332,7 +333,7 @@ async function menu(root: Session, config: Config, scope: MenuScope) {
 		localItem(
 			"tools",
 			{ title: "Instrumenti" },
-			toolTransferMenu(config.flowId === previousDarbinieksId),
+			toolTransferMenu(config.flowId === legacyDarbinieksId),
 		),
 	);
 	return {
@@ -365,8 +366,15 @@ export async function exchangeDarbinieks(
 	const token = payload.flow_token ?? "";
 	let root = readWorkFormToken(token, config);
 	if (!root && config.flowId === publishedDarbinieksId) {
-		config = { ...config, flowId: previousDarbinieksId, mode: "draft" };
-		root = readWorkFormToken(token, config);
+		for (const flowId of [previousDarbinieksId, legacyDarbinieksId]) {
+			config = {
+				...config,
+				flowId,
+				mode: flowId === legacyDarbinieksId ? "draft" : "published",
+			};
+			root = readWorkFormToken(token, config);
+			if (root) break;
+		}
 	}
 	if (!root || root.siteId !== null || !isDarbinieksWorker(root))
 		return rejected(

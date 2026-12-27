@@ -2171,10 +2171,12 @@ describe("SB Stomme Darbinieks draft", () => {
     expect(capture?.layout.children[0]).toMatchObject({
       children: expect.arrayContaining([
         expect.objectContaining({ type: "PhotoPicker", "max-uploaded-photos": 10, "min-uploaded-photos": 0 }),
-        expect.objectContaining({ type: "Dropdown", name: "tool" }),
+        expect.objectContaining({ type: "Dropdown", name: "tool", label: "Pievienot manuāli", required: false }),
+        expect.objectContaining({ type: "TextInput", name: "query", required: false }),
         expect.objectContaining({ type: "Dropdown", name: "destination", label: "Pārvietot" }),
       ]),
     });
+    expect(JSON.stringify(capture)).not.toContain("Izvēlēties manuāli");
     expect(json.routing_model.DARBINIEKS).toContain("MY_REPORTS");
     expect(json.routing_model.MY_REPORTS).toContain("REPORT_DETAILS");
     expect(json.routing_model.REPORT_DETAILS).toContain("PROJECT_SELECT");
@@ -2234,6 +2236,7 @@ describe("SB Stomme Darbinieks draft", () => {
     for (const [flowId, choices] of [
       ["1597839968819044", ["capture-photos", "new-transfer", "transfer-history"]],
       ["1055287970952741", ["register-tool", "move-tools", "transfer-history"]],
+      ["2048836212452033", ["register-tool", "move-tools", "transfer-history"]],
     ] as const) {
       const token = issueWorkFormToken({ ...pilot, siteId: null }, { ...pilotConfig, flowId });
       const opened = await exchange({ action: "INIT" }, token, 200, postDarbinieks);
@@ -2262,24 +2265,93 @@ describe("SB Stomme Darbinieks draft", () => {
       expect.objectContaining({ data: expect.objectContaining({siteId:pilot.siteId,destinationKind:"warehouse"}) }));
   });
 
-  it("paginates the manual dropdown, keeps previous selections and asks only for ambiguous approvals", async () => {
+  it.each([200, 201, 400])("pages %i active tools in groups of 200 and searches across pages", async (count) => {
     instrumentMocks([]);
-    const tools = catalog.map((tool,index)=>index?{...tool, locationSiteId:"another-site"}:tool);
-    mockTx.sbStommeTool.findMany.mockImplementation(async ({where, skip})=>where.id?.in
-      ? tools.filter(t=>where.id.in.includes(t.id))
-      : skip===20?[tools[1]]:Array(21).fill(tools[0]));
-    const {step}=await launch();
-    const first=await step("TOOL_MENU",{choice:"move-tools"});
-    expect(first.data.tools).toHaveLength(20);
-    const kept=await step(first.screen,{choice:"append-tool",state:first.data.state,tool:first.data.tools[0].id});
-    const next=await step(first.screen,{choice:"filter-tools",query:"",state:kept.data.state,kept:kept.data.init_values.kept});
-    expect(next.data.tools).toHaveLength(1);
-    const pick=await step(next.screen,{choice:"continue-move",state:next.data.state,kept:next.data.init_values.kept,tool:next.data.tools[0].id,destination:"repair"});
-    checkFields(pick.screen,pick.data);
+    const tools = Array.from({ length: count }, (_, i) => ({
+      ...catalog[0],
+      id: "755def8e-6bc8-4ba8-bccf-" + String(i + 1).padStart(12, "0"),
+      serialNumber: String(1000 + i),
+      locationSiteId: i < 200 ? pilot.siteId : "another-site",
+    }));
+    mockTx.sbStommeTool.findMany.mockImplementation(async ({ where, skip, take }) => {
+      if (where.id?.in) return tools.filter(t => where.id.in.includes(t.id));
+      const term = where.AND[1].OR[1].serialNumber.contains;
+      return tools.filter(t => t.serialNumber.includes(term)).slice(skip, skip + take);
+    });
+    const { step } = await launch();
+    const first = await step("TOOL_MENU", { choice: "move-tools" });
+    checkFields(first.screen, first.data);
+    expect(first.data.tools).toHaveLength(200);
+    expect(first.data.search_label).toBe(count === 200 ? "Meklēt" : "Meklēt / nākamā lapa");
+    const kept = await step(first.screen, { choice: "append-tool", state: first.data.state, tool: first.data.tools[0].id });
+    const filter = (state: string, query = "") => step(first.screen, {
+      choice: "filter-tools", state, query, kept: kept.data.init_values.kept,
+    });
+    const found = await filter(kept.data.state, tools[count - 1].serialNumber);
+    expect(found.data.tools).toMatchObject([{ id: tools[count - 1].id + ":1" }]);
+    expect(found.data.init_values.kept).toEqual([first.data.tools[0].id]);
+    expect((await filter(found.data.state)).data.tools).toEqual(first.data.tools);
+    if (count === 200) return;
+    const next = await filter(kept.data.state);
+    expect(next.data.tools).toHaveLength(count - 200);
+    expect(next.data.search_label).toBe("Meklēt / pirmā lapa");
+    expect([...first.data.tools, ...next.data.tools].map(t => t.id)).toEqual(tools.map(t => t.id + ":1"));
+    expect(next.data.init_values.kept).toEqual([first.data.tools[0].id]);
+    expect((await filter(next.data.state)).data.tools).toEqual(first.data.tools);
+    const pick = await step(next.screen, {
+      choice: "continue-move", state: next.data.state, kept: next.data.init_values.kept,
+      tool: next.data.tools[0].id, destination: "repair",
+    });
+    checkFields(pick.screen, pick.data);
     expect(pick.screen).toBe("TOOL_APPROVER");
-    expect(await step(pick.screen,{choice:"choose-approver",state:pick.data.state,approver:"foreign"})).toMatchObject({screen:"TOOL_APPROVER"});
+    expect(await step(pick.screen, { choice: "choose-approver", state: pick.data.state, approver: "foreign" })).toMatchObject({ screen: "TOOL_APPROVER" });
     expect(mockTx.sbStommeToolTransferRequest.create).not.toHaveBeenCalled();
-    expect(await step(pick.screen,{choice:"choose-approver",state:pick.data.state,approver:pilot.siteId})).toMatchObject({screen:"TOOL_REVIEW"});
+    expect(await step(pick.screen, { choice: "choose-approver", state: pick.data.state, approver: pilot.siteId })).toMatchObject({ screen: "TOOL_REVIEW" });
+  });
+
+  it("includes tools without a location or linked site and submits both for approval", async () => {
+    instrumentMocks([]);
+    const tools = [
+      { ...catalog[0], locationKind: "unknown", locationSiteId: null, locationName: null },
+      { ...catalog[1], locationKind: "unmapped", locationSiteId: null, locationName: "Vecais objekts" },
+    ];
+    mockTx.sbStommeTool.findMany.mockImplementation(async ({ where }) => where.id?.in
+      ? tools.filter(t => where.id.in.includes(t.id)) : tools);
+    const { step } = await launch();
+    const move = await step("TOOL_MENU", { choice: "move-tools" });
+    const visibility = {
+      organizationId: pilot.organizationId, writtenOffAt: null,
+      OR: [
+        { locationKind: "project", locationSiteId: { in: [pilot.siteId, "another-site"] } },
+        { locationKind: { in: ["warehouse", "repair", "unknown", "unmapped"] }, locationSiteId: null },
+      ],
+    };
+    expect(mockTx.sbStommeTool.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { AND: [visibility, expect.anything()] }, skip: 0, take: 201,
+    }));
+    expect(move.data.tools[0].description).toContain("Nav norādīta");
+    expect(move.data.tools[1].description).toContain("Vecais objekts");
+    const kept = await step(move.screen, { choice: "append-tool", state: move.data.state, tool: move.data.tools[0].id });
+    const review = await step(move.screen, {
+      choice: "continue-move", state: kept.data.state, kept: kept.data.init_values.kept,
+      tool: move.data.tools[1].id, destination: "project:" + pilot.siteId,
+    });
+    expect(review.screen).toBe("TOOL_REVIEW");
+    const saved = mockTx.sbStommeToolTransferRequest.create.mock.calls[0][0].data;
+    expect(saved.items).toMatchObject([
+      { snapshot: { locationKind: "unknown", locationSiteId: null } },
+      { snapshot: { locationKind: "unmapped", locationSiteId: null } },
+    ]);
+    mockTx.sbStommeToolTransferRequest.findFirst.mockResolvedValue({ ...saved, createdAt: new Date(), status: "draft" });
+    mockTx.sbStommeToolTransferRequest.updateMany.mockResolvedValue({ count: 1 });
+    const submit = () => step(review.screen, { choice: "submit", draft_id: review.data.draft_id });
+    expect(await submit()).toMatchObject({ screen: "TOOL_SUBMITTED" });
+    expect(mockTx.sbStommeTool.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: { ...visibility, id: { in: tools.map(t => t.id) } },
+    }));
+    tools[1].locationName = "Cita vieta";
+    expect(await submit()).toMatchObject({ screen: "TOOL_REVIEW", data: { can_submit: false } });
+    expect(mockTx.sbStommeToolTransferRequest.updateMany).toHaveBeenCalledTimes(1);
   });
 
   it("resolves ambiguous matches explicitly and lets a worker skip an unreadable label", async () => {
@@ -2817,6 +2889,13 @@ describe("SB Stomme Darbinieks draft", () => {
     );
   });
 
+  it.each(["1597839968819044", "1055287970952741"])("upgrades the previous Darbinieks ID %s for new invitations", async (flowId) => {
+    process.env.SBSTOMME_WHATSAPP_DARBINIEKS_FLOW_ID = flowId;
+    expect(await sendWorkerMessage(command, pilot)).toMatchObject({
+      action: { parameters: { flow_id: "2048836212452033", mode: "published" } },
+    });
+  });
+
   it("replaces worker invitations for SB STOMME only, including existing chat buttons", async () => {
     delete process.env.SBSTOMME_WHATSAPP_DARBINIEKS_FLOW_ID;
     for (const message of [
@@ -2830,7 +2909,7 @@ describe("SB Stomme Darbinieks draft", () => {
         type: "flow",
         body: { text: "*SB STOMME*\n\nDarba uzskaite" },
         action: { parameters: {
-          flow_id: "1055287970952741", mode: "published", flow_cta: "Uzsākt",
+          flow_id: "2048836212452033", mode: "published", flow_cta: "Uzsākt",
         } },
       });
     }

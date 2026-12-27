@@ -25,7 +25,11 @@ import {
 	searchTransferTools,
 	type WorkerTransferScope,
 } from "./transfer-data";
-import { transferStatusLabels, transferToolLimit } from "./transfer-model";
+import {
+	toolDropdownLimit,
+	transferStatusLabels,
+	transferToolLimit,
+} from "./transfer-model";
 import {
 	approvalOptions,
 	clip,
@@ -204,8 +208,8 @@ async function moveScreen(scope: Scope, state: State, note?: string) {
 		searchTransferTools(prisma, scope, state.query, state.page),
 		selectedTools(scope, state),
 	]);
-	const tools = rows.slice(0, 20).map((t) => option(scope, t));
-	const hasMore = rows.length > 20;
+	const tools = rows.slice(0, toolDropdownLimit).map((t) => option(scope, t));
+	const hasMore = rows.length > toolDropdownLimit;
 	state.more = hasMore;
 	const message = [
 		note,

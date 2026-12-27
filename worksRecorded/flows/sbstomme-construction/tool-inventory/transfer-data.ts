@@ -1,6 +1,7 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
+import { SB_STOMME_ORGANIZATION_ID } from "@/flows/default-construction/sb-stomme-inline-plan/model";
 import { organizationWorkerWhere } from "@/lib/flows/worker-organization-scope";
 import {
 	listSbStommeWorkerProjects,
@@ -16,6 +17,7 @@ import {
 	type TransferDecision,
 	type TransferDestination,
 	type TransferItem,
+	toolDropdownLimit,
 	transferDestinations,
 	transferItemSchema,
 	transferToolLimit,
@@ -70,7 +72,15 @@ function visibleTools(
 				locationKind: "project",
 				locationSiteId: { in: projects.map(({ id }) => id) },
 			},
-			{ locationKind: { in: ["warehouse", "repair"] }, locationSiteId: null },
+			{
+				locationKind: {
+					in:
+						organizationId === SB_STOMME_ORGANIZATION_ID
+							? ["warehouse", "repair", "unknown", "unmapped"]
+							: ["warehouse", "repair"],
+				},
+				locationSiteId: null,
+			},
 		],
 	} satisfies Prisma.SbStommeToolWhereInput;
 	return includeWrittenOff
@@ -123,8 +133,8 @@ export function searchTransferTools(
 		},
 		select: toolFields,
 		orderBy: [{ name: "asc" }, { id: "asc" }],
-		take: page === undefined ? 11 : 21,
-		skip: page === undefined ? undefined : page * 20,
+		take: page === undefined ? 11 : toolDropdownLimit + 1,
+		skip: page === undefined ? undefined : page * toolDropdownLimit,
 	});
 }
 
@@ -222,7 +232,9 @@ async function currentRequestSelection(
 			snapshot.model !== tool.model ||
 			snapshot.manufacturer !== tool.manufacturer ||
 			snapshot.locationKind !== tool.locationKind ||
-			snapshot.locationSiteId !== tool.locationSiteId
+			snapshot.locationSiteId !== tool.locationSiteId ||
+			(tool.locationKind === "unmapped" &&
+				item.fromLocation !== locationLabel(tool, scope.projects))
 		)
 			throw new InventoryError(
 				409,
@@ -351,7 +363,7 @@ export async function previewTransferRequest(
 			snapshot: {
 				model: tool.model,
 				manufacturer: tool.manufacturer,
-				locationKind: z.enum(transferDestinations).parse(tool.locationKind),
+				locationKind: tool.locationKind,
 				locationSiteId: tool.locationSiteId,
 			},
 		}),
