@@ -7776,7 +7776,7 @@ export default function SiteDiaryCalendar({
               <FullPhotoGallery
                 siteId={siteId ?? ""}
                 preloadAll={!sbStommeReview && !isZtcFlow && !constructionClientDiary}
-                allowWeekGrouping={sbStommeReview}
+                groupByWeek={sbStommeReview}
                 active={active && viewMode === "gallery"}
                 galleryCache={sbStommeReview ? sbStommeCache.gallery : undefined}
                 galleryRole={sbStommeRole}

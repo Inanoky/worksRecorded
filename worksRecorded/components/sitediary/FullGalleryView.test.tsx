@@ -70,6 +70,23 @@ function mockFetchResponse(photos = pageOnePhotos, totalCount = photos.length) {
 	} as Response;
 }
 
+function mockWeeklyFetchResponse(
+	photos = pageOnePhotos,
+	totalCount = photos.length,
+) {
+	const week = { start: "2026-12-14", year: 2026, week: 51, count: totalCount };
+	return {
+		ok: true,
+		json: async () => ({
+			photos,
+			totalCount,
+			weeks: [week],
+			activeWeek: week.start,
+			page: 1,
+		}),
+	} as Response;
+}
+
 describe("FullPhotoGallery", () => {
 	it("shows SB Stomme thumbnails independently without downloading the originals first", async () => {
 		const preload = jest.spyOn(window, "Image");
@@ -84,10 +101,8 @@ describe("FullPhotoGallery", () => {
 		];
 		jest
 			.mocked(global.fetch)
-			.mockResolvedValueOnce(mockFetchResponse(page, 12_000));
-		render(
-			<FullPhotoGallery siteId="myorg-project" allowWeekGrouping preloadAll />,
-		);
+			.mockResolvedValueOnce(mockWeeklyFetchResponse(page, 12_000));
+		render(<FullPhotoGallery siteId="myorg-project" groupByWeek preloadAll />);
 		const first = await screen.findByAltText("First photo");
 		const second = screen.getByAltText("Second photo");
 		expect(preload).not.toHaveBeenCalled();
@@ -117,9 +132,10 @@ describe("FullPhotoGallery", () => {
 	it("reuses fresh page metadata after unmount and shows cached photos during one stale revalidation", async () => {
 		const at = new Date("2026-12-23T09:00:00Z").getTime();
 		const clock = jest.spyOn(Date, "now").mockReturnValue(at);
+		jest.mocked(global.fetch).mockResolvedValue(mockWeeklyFetchResponse());
 		const view = (open: boolean, identity = "manager") => (
 			<SbStommeProjectCacheProvider key={identity}>
-				{open && <FullPhotoGallery siteId="myorg-project" allowWeekGrouping />}
+				{open && <FullPhotoGallery siteId="myorg-project" groupByWeek />}
 			</SbStommeProjectCacheProvider>
 		);
 		const app = render(view(true));
@@ -143,7 +159,7 @@ describe("FullPhotoGallery", () => {
 		expect(global.fetch).toHaveBeenCalledTimes(2);
 		await act(async () =>
 			release(
-				mockFetchResponse([
+				mockWeeklyFetchResponse([
 					{ ...pageOnePhotos[0], Comment: "New gallery photo" },
 				]),
 			),
@@ -164,16 +180,14 @@ describe("FullPhotoGallery", () => {
 		);
 		const view = (open: boolean) => (
 			<SbStommeProjectCacheProvider>
-				{open && (
-					<FullPhotoGallery siteId="in-flight-project" allowWeekGrouping />
-				)}
+				{open && <FullPhotoGallery siteId="in-flight-project" groupByWeek />}
 			</SbStommeProjectCacheProvider>
 		);
 		const app = render(view(true));
 		await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
 		app.rerender(view(false));
 		app.rerender(view(true));
-		await act(async () => release(mockFetchResponse()));
+		await act(async () => release(mockWeeklyFetchResponse()));
 		expect(await screen.findByAltText("First photo")).toBeVisible();
 		expect(global.fetch).toHaveBeenCalledTimes(1);
 	});
@@ -182,11 +196,10 @@ describe("FullPhotoGallery", () => {
 		const at = new Date("2026-12-23T09:00:00Z").getTime();
 		const clock = jest.spyOn(Date, "now").mockReturnValue(at);
 		jest.spyOn(console, "error").mockImplementation(() => {});
+		jest.mocked(global.fetch).mockResolvedValue(mockWeeklyFetchResponse());
 		const view = (open: boolean) => (
 			<SbStommeProjectCacheProvider>
-				{open && (
-					<FullPhotoGallery siteId="restricted-project" allowWeekGrouping />
-				)}
+				{open && <FullPhotoGallery siteId="restricted-project" groupByWeek />}
 			</SbStommeProjectCacheProvider>
 		);
 		const app = render(view(true));
@@ -200,6 +213,9 @@ describe("FullPhotoGallery", () => {
 		expect(await screen.findByRole("alert")).toHaveTextContent(
 			"Error loading photos",
 		);
+		expect(
+			screen.queryByRole("button", { name: "Show all photos" }),
+		).not.toBeInTheDocument();
 		expect(screen.queryByAltText("First photo")).not.toBeInTheDocument();
 		app.rerender(view(false));
 		app.rerender(view(true));
@@ -216,7 +232,7 @@ describe("FullPhotoGallery", () => {
 		global.fetch = jest.fn(async (input: RequestInfo | URL) => {
 			const url = new URL(String(input), "http://localhost");
 			if (url.searchParams.get("groupBy") !== "week")
-				return mockFetchResponse();
+				throw new Error("Expected weekly gallery request");
 			const activeWeek = url.searchParams.get("week") ?? weeks[0].start;
 			const page = Number(url.searchParams.get("page"));
 			const week = weeks.find((item) => item.start === activeWeek);
@@ -245,11 +261,9 @@ describe("FullPhotoGallery", () => {
 			<FullPhotoGallery
 				siteId="myorg-project"
 				organizationLanguage="lv"
-				allowWeekGrouping
+				groupByWeek
 			/>,
 		);
-		await screen.findByAltText("First photo");
-		fireEvent.click(screen.getByRole("button", { name: "Grupēt pa nedēļām" }));
 		const week51 = await screen.findByRole("button", {
 			name: /2026. gada 51. nedēļa/,
 		});
@@ -261,13 +275,20 @@ describe("FullPhotoGallery", () => {
 		expect(week51).toHaveAttribute("aria-expanded", "true");
 		expect(week50).toHaveAttribute("aria-expanded", "false");
 		expect(await screen.findByAltText("Week 51, page 1")).toBeVisible();
-		const requests = jest.mocked(global.fetch).mock.calls.length;
+		expect(global.fetch).toHaveBeenCalledTimes(1);
+		expect(global.fetch).toHaveBeenCalledWith(
+			"/api/sites/myorg-project/photos?page=1&groupBy=week",
+			expect.objectContaining({ signal: expect.any(AbortSignal) }),
+		);
+		expect(
+			screen.queryByRole("button", { name: "Grupēt pa nedēļām" }),
+		).not.toBeInTheDocument();
 		fireEvent.click(week51);
 		expect(week51).toHaveAttribute("aria-expanded", "false");
 		expect(screen.queryByAltText("Week 51, page 1")).not.toBeInTheDocument();
 		fireEvent.click(week51);
 		expect(await screen.findByAltText("Week 51, page 1")).toBeVisible();
-		expect(global.fetch).toHaveBeenCalledTimes(requests);
+		expect(global.fetch).toHaveBeenCalledTimes(1);
 		fireEvent.click(screen.getAllByLabelText("Go to next page")[0]);
 		expect(await screen.findByAltText("Week 51, page 2")).toBeVisible();
 		expect(screen.getByText("34 foto")).toBeVisible();
@@ -290,15 +311,6 @@ describe("FullPhotoGallery", () => {
 		expect(await screen.findByAltText("Week 51, page 1")).toBeVisible();
 		expect(screen.getByText("9 foto")).toBeVisible();
 		expect(global.fetch).toHaveBeenCalledTimes(loadedRequests);
-		fireEvent.click(screen.getByRole("button", { name: "Grupēt pa nedēļām" }));
-		expect(screen.getByAltText("First photo")).toBeVisible();
-		expect(global.fetch).toHaveBeenCalledTimes(loadedRequests);
-		expect(
-			screen.queryByRole("button", { name: /2026. gada 50. nedēļa/ }),
-		).not.toBeInTheDocument();
-		fireEvent.click(screen.getByRole("button", { name: "Grupēt pa nedēļām" }));
-		expect(screen.getByAltText("Week 51, page 1")).toBeVisible();
-		expect(global.fetch).toHaveBeenCalledTimes(loadedRequests);
 	});
 
 	it("refreshes the week counts and opens the remaining week after deleting the last photo in a group", async () => {
@@ -313,13 +325,11 @@ describe("FullPhotoGallery", () => {
 		global.fetch = jest.fn(async (input: RequestInfo | URL) => {
 			const url = new URL(String(input), "http://localhost");
 			if (url.searchParams.get("groupBy") !== "week")
-				return mockFetchResponse(
-					removed ? pageOnePhotos.slice(1) : pageOnePhotos,
-				);
+				throw new Error("Expected weekly gallery request");
 			return {
 				ok: true,
 				json: async () => ({
-					photos: [removed ? pageOnePhotos[1] : pageOnePhotos[0]],
+					photos: removed ? pageOnePhotos.slice(1) : pageOnePhotos.slice(0, 1),
 					totalCount: removed ? 2 : 3,
 					weeks: removed ? [older] : [newest, older],
 					activeWeek: removed ? older.start : newest.start,
@@ -331,11 +341,9 @@ describe("FullPhotoGallery", () => {
 			<FullPhotoGallery
 				siteId="myorg-project"
 				organizationLanguage="lv"
-				allowWeekGrouping
+				groupByWeek
 			/>,
 		);
-		await screen.findByAltText("First photo");
-		fireEvent.click(screen.getByRole("button", { name: "Grupēt pa nedēļām" }));
 		expect(
 			await screen.findByRole("button", { name: /51. nedēļa/ }),
 		).toHaveAttribute("aria-expanded", "true");
@@ -350,10 +358,8 @@ describe("FullPhotoGallery", () => {
 			"true",
 		);
 		expect(screen.getByText("2 foto")).toBeVisible();
-		fireEvent.click(screen.getByRole("button", { name: "Grupēt pa nedēļām" }));
-		expect(await screen.findByAltText("Second photo")).toBeVisible();
 		expect(screen.queryByAltText("First photo")).not.toBeInTheDocument();
-		expect(global.fetch).toHaveBeenCalledTimes(4);
+		expect(global.fetch).toHaveBeenCalledTimes(2);
 	});
 
 	it("refreshes the overview if a cached week has become empty on the server", async () => {
@@ -363,7 +369,7 @@ describe("FullPhotoGallery", () => {
 		global.fetch = jest.fn(async (input: RequestInfo | URL) => {
 			const url = new URL(String(input), "http://localhost");
 			if (url.searchParams.get("groupBy") !== "week")
-				return mockFetchResponse();
+				throw new Error("Expected weekly gallery request");
 			if (url.searchParams.get("includeWeeks") === "0") {
 				weekRemoved = true;
 				return {
@@ -391,11 +397,9 @@ describe("FullPhotoGallery", () => {
 			<FullPhotoGallery
 				siteId="removed-week"
 				organizationLanguage="lv"
-				allowWeekGrouping
+				groupByWeek
 			/>,
 		);
-		await screen.findByAltText("First photo");
-		fireEvent.click(screen.getByRole("button", { name: "Grupēt pa nedēļām" }));
 		fireEvent.click(await screen.findByRole("button", { name: /50. nedēļa/ }));
 		await waitFor(() =>
 			expect(
@@ -409,7 +413,7 @@ describe("FullPhotoGallery", () => {
 		expect(
 			screen.getByText("Project Photo Gallery (1 Total Photos)"),
 		).toBeVisible();
-		expect(global.fetch).toHaveBeenCalledTimes(4);
+		expect(global.fetch).toHaveBeenCalledTimes(3);
 	});
 
 	it("shows the SB Stomme submitter on each thumbnail and in the photo viewer", async () => {
@@ -417,11 +421,8 @@ describe("FullPhotoGallery", () => {
 		const second = { ...pageOnePhotos[1], submittedBy: "Anna Ozoliņa" };
 		jest
 			.mocked(global.fetch)
-			.mockResolvedValue(mockFetchResponse([first, second]));
-		render(<FullPhotoGallery siteId="myorg-project" />);
-		expect(
-			screen.queryByRole("button", { name: "Group by week" }),
-		).not.toBeInTheDocument();
+			.mockResolvedValue(mockWeeklyFetchResponse([first, second]));
+		render(<FullPhotoGallery siteId="myorg-project" groupByWeek />);
 
 		expect(await screen.findByText(first.submittedBy)).toBeVisible();
 		expect(screen.getByText(second.submittedBy)).toBeVisible();

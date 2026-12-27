@@ -50,7 +50,6 @@ const PHOTOS_PER_PAGE = 30;
 const INITIAL_ZOOM = 1;
 const MAX_ZOOM = 4;
 const ZOOM_STEP = 0.2;
-const firstPage: GalleryQuery = { groupByWeek: false, week: null, page: 1 };
 
 function formatPhotoDate(value: Photo["Date"]) {
 	if (!value) return "N/A";
@@ -229,7 +228,7 @@ function GalleryWeekGroups({
 type FullPhotoGalleryProps = {
 	siteId: string;
 	preloadAll?: boolean;
-	allowWeekGrouping?: boolean;
+	groupByWeek?: boolean;
 	active?: boolean;
 	galleryCache?: SbStommeGalleryCache;
 	galleryRole?: ManagerRole;
@@ -240,7 +239,7 @@ type FullPhotoGalleryProps = {
 export default function FullPhotoGallery(props: FullPhotoGalleryProps) {
 	return (
 		<SitePhotoGallery
-			key={`${props.siteId}:${Boolean(props.allowWeekGrouping)}:${props.galleryRole ?? ""}`}
+			key={`${props.siteId}:${Boolean(props.groupByWeek)}:${props.galleryRole ?? ""}`}
 			{...props}
 		/>
 	);
@@ -249,7 +248,7 @@ export default function FullPhotoGallery(props: FullPhotoGalleryProps) {
 function SitePhotoGallery({
 	siteId,
 	preloadAll = false,
-	allowWeekGrouping = false,
+	groupByWeek = false,
 	active = true,
 	galleryCache,
 	galleryRole,
@@ -258,14 +257,11 @@ function SitePhotoGallery({
 }: FullPhotoGalleryProps) {
 	const language = normalizeOrganizationLanguage(organizationLanguage);
 	const projectCache = useSbStommeProjectCache();
-	const cache = allowWeekGrouping
+	const cache = groupByWeek
 		? (galleryCache ?? projectCache.gallery)
 		: undefined;
-	const initialPage = cache?.pages.read(
-		siteId,
-		galleryRole,
-		galleryPageKey(firstPage),
-	);
+	const firstPageKey = galleryPageKey({ groupByWeek, week: null, page: 1 });
+	const initialPage = cache?.pages.read(siteId, galleryRole, firstPageKey);
 	// --- State ---
 	const [photos, setPhotos] = useState<Photo[]>(
 		() => initialPage?.photos ?? [],
@@ -273,7 +269,7 @@ function SitePhotoGallery({
 	const [loading, setLoading] = useState(() => !initialPage);
 	const [refreshing, setRefreshing] = useState(false);
 	const appliedPage = useRef<{ key: string; data: GalleryPage } | null>(
-		initialPage ? { key: galleryPageKey(firstPage), data: initialPage } : null,
+		initialPage ? { key: firstPageKey, data: initialPage } : null,
 	);
 	const [deleting, setDeleting] = useState(false);
 	const deletingRef = useRef(false);
@@ -287,19 +283,15 @@ function SitePhotoGallery({
 	const [totalPhotos, setTotalPhotos] = useState(
 		() => initialPage?.totalCount ?? 0,
 	);
-	const [groupByWeek, setGroupByWeek] = useState(false);
 	const [requestedWeek, setRequestedWeek] = useState<string | null>(null);
-	const [activeWeek, setActiveWeek] = useState<string | null>(null);
+	const [activeWeek, setActiveWeek] = useState(
+		() => initialPage?.activeWeek ?? null,
+	);
 	const [weekCollapsed, setWeekCollapsed] = useState(false);
 	const [weeks, setWeeks] = useState<PhotoWeekGroup[]>(
-		() => cache?.summaries.read(siteId, galleryRole) ?? [],
+		() =>
+			cache?.summaries.read(siteId, galleryRole) ?? initialPage?.weeks ?? [],
 	);
-	const lastFlatPage = useRef(1);
-	const lastWeeklyView = useRef({
-		week: null as string | null,
-		page: 1,
-		collapsed: false,
-	});
 
 	// Modal
 	const [selectedPhotoIndex, setSelectedPhotoIndex] = useState<number | null>(
@@ -352,7 +344,7 @@ function SitePhotoGallery({
 			? requestedWeek
 			: activeWeek;
 	const pageVisible = !groupByWeek || displayedWeek !== null;
-	const preloadPage = preloadAll && !allowWeekGrouping;
+	const preloadPage = preloadAll && !groupByWeek;
 	const { images: preloadedImages, loading: imagesLoading } =
 		useDiaryImagePreload(
 			photos.map((photo) => photo.fileUrl),
@@ -420,7 +412,7 @@ function SitePhotoGallery({
 	}, []);
 
 	const applyPage = useCallback(
-		(data: GalleryPage, key: string, grouped: boolean) => {
+		(data: GalleryPage, key: string) => {
 			const previous = appliedPage.current;
 			const unchanged =
 				previous?.data.photos.length === data.photos.length &&
@@ -454,7 +446,7 @@ function SitePhotoGallery({
 			appliedPage.current = { key, data };
 			setPhotos(data.photos);
 			setTotalPhotos(data.totalCount);
-			if (grouped) {
+			if (groupByWeek) {
 				const summary =
 					cache?.summaries.read(siteId, galleryRole) ?? data.weeks ?? [];
 				setWeeks(summary);
@@ -464,7 +456,7 @@ function SitePhotoGallery({
 			setLoading(false);
 			setError(null);
 		},
-		[cache, closeViewer, galleryRole, siteId],
+		[cache, closeViewer, galleryRole, groupByWeek, siteId],
 	);
 
 	const fetchPhotos = useCallback(
@@ -479,7 +471,7 @@ function SitePhotoGallery({
 			const summaryFresh =
 				!groupByWeek || !!cache?.summaries.readFresh(siteId, galleryRole);
 			const forceRead = force || Boolean(cache && !summaryFresh);
-			if (cached && !force) applyPage(cached, key, groupByWeek);
+			if (cached && !force) applyPage(cached, key);
 			else if (!cached) setLoading(true);
 			setError(null);
 			setRefreshing(
@@ -534,8 +526,7 @@ function SitePhotoGallery({
 							);
 					}
 				}
-				if (!controller.signal.aborted && result)
-					applyPage(result, key, groupByWeek);
+				if (!controller.signal.aborted && result) applyPage(result, key);
 			} catch (err) {
 				if (
 					err instanceof GalleryRequestError &&
@@ -629,7 +620,7 @@ function SitePhotoGallery({
 
 	useEffect(() => {
 		if (
-			allowWeekGrouping ||
+			groupByWeek ||
 			!active ||
 			selectedPhotoIndex === null ||
 			photos.length < 2 ||
@@ -647,7 +638,7 @@ function SitePhotoGallery({
 		});
 	}, [
 		active,
-		allowWeekGrouping,
+		groupByWeek,
 		photos,
 		preloadFullSizePhoto,
 		selectedPhotoIndex,
@@ -701,7 +692,7 @@ function SitePhotoGallery({
 			setRefreshing(false);
 			const key = galleryPageKey(query);
 			const cached = cache?.pages.read(siteId, galleryRole, key);
-			if (cached) applyPage(cached, key, query.groupByWeek);
+			if (cached) applyPage(cached, key);
 			else setLoading(true);
 		},
 		[applyPage, cache, closeViewer, galleryRole, siteId],
@@ -726,41 +717,6 @@ function SitePhotoGallery({
 			visiblePage,
 		],
 	);
-
-	function toggleWeekGrouping() {
-		if (groupByWeek) {
-			lastWeeklyView.current = {
-				week: activeWeek ?? requestedWeek,
-				page: visiblePage,
-				collapsed: weekCollapsed,
-			};
-			prepareQuery({
-				groupByWeek: false,
-				week: null,
-				page: lastFlatPage.current,
-			});
-			setGroupByWeek(false);
-			setRequestedWeek(null);
-			setCurrentPage(lastFlatPage.current);
-			setWeekCollapsed(false);
-			return;
-		}
-		lastFlatPage.current = visiblePage;
-		const remembered = lastWeeklyView.current;
-		const rememberedAvailable =
-			remembered.week &&
-			(!weeks.length || weeks.some((week) => week.start === remembered.week));
-		const week = rememberedAvailable
-			? remembered.week
-			: (weeks[0]?.start ?? null);
-		const page = rememberedAvailable ? remembered.page : 1;
-		setActiveWeek(null);
-		prepareQuery({ groupByWeek: true, week, page });
-		setGroupByWeek(true);
-		setRequestedWeek(week);
-		setCurrentPage(page);
-		setWeekCollapsed(Boolean(rememberedAvailable && remembered.collapsed));
-	}
 
 	function selectWeek(start: string) {
 		if (displayedWeek === start) {
@@ -928,9 +884,7 @@ function SitePhotoGallery({
 				const remainingOnPage = photos.filter(
 					(photo) => !ids.includes(photo.id),
 				).length;
-				if (groupByWeek) {
-					await fetchPhotos(true);
-				} else if (remainingOnPage === 0 && currentPage > 1) {
+				if (!groupByWeek && remainingOnPage === 0 && currentPage > 1) {
 					prepareQuery({
 						groupByWeek: false,
 						week: null,
@@ -977,14 +931,7 @@ function SitePhotoGallery({
 		return (
 			<div role="alert" className="space-y-2 p-4">
 				<p className="text-red-500">{error}</p>
-				<div className="flex flex-wrap gap-2">
-					<Button onClick={() => void fetchPhotos(true)}>Retry</Button>
-					{groupByWeek && (
-						<Button variant="outline" onClick={toggleWeekGrouping}>
-							{language === "lv" ? "Rādīt visus foto" : "Show all photos"}
-						</Button>
-					)}
-				</div>
+				<Button onClick={() => void fetchPhotos(true)}>Retry</Button>
 			</div>
 		);
 
@@ -1009,37 +956,18 @@ function SitePhotoGallery({
 						<CardTitle>
 							Project Photo Gallery ({totalPhotos} Total Photos)
 						</CardTitle>
-						{allowWeekGrouping || photos.length > 0 ? (
+						{photos.length > 0 && pageVisible && !loading && (
 							<div className="flex flex-wrap gap-2">
-								{allowWeekGrouping && (
-									<Button
-										type="button"
-										variant={groupByWeek ? "secondary" : "outline"}
-										size="sm"
-										aria-pressed={groupByWeek}
-										disabled={deleting}
-										title={
-											language === "lv"
-												? "Pēc foto pievienošanas datuma"
-												: "By photo addition date"
-										}
-										onClick={toggleWeekGrouping}
-									>
-										{language === "lv" ? "Grupēt pa nedēļām" : "Group by week"}
-									</Button>
-								)}
-								{photos.length > 0 && pageVisible && !loading && (
-									<Button
-										type="button"
-										variant="outline"
-										size="sm"
-										disabled={deleting}
-										onClick={selectAllCurrentPage}
-									>
-										Select page
-									</Button>
-								)}
-								{selectedPhotoIds.size > 0 && pageVisible && !loading ? (
+								<Button
+									type="button"
+									variant="outline"
+									size="sm"
+									disabled={deleting}
+									onClick={selectAllCurrentPage}
+								>
+									Select page
+								</Button>
+								{selectedPhotoIds.size > 0 && (
 									<>
 										<Button
 											type="button"
@@ -1060,9 +988,9 @@ function SitePhotoGallery({
 											Delete selected ({selectedPhotoIds.size})
 										</Button>
 									</>
-								) : null}
+								)}
 							</div>
-						) : null}
+						)}
 					</div>
 					{refreshing && !loading && (
 						<output className="text-xs text-muted-foreground">

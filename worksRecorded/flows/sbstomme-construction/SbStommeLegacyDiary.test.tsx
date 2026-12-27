@@ -785,17 +785,51 @@ it("keeps a failed new entry open for correction and can cancel without refreshi
   expect(mockUploadPhotos).toHaveBeenCalledTimes(1);
 });
 
-it.each([true, false])("exposes weekly photo grouping in the project gallery only for SB Stomme: %s", async (sbStommeReview) => {
+it.each([true, false])("opens the gallery directly in its project flow's view (SB Stomme: %s)", async (sbStommeReview) => {
   mockPage.mockResolvedValue({ rows: [], totalCount: 0, totalPages: 1, page: 1 });
+  const siteId = `gallery-scope-${sbStommeReview}`;
+  const week = { start: "2026-12-14", year: 2026, week: 51, count: 1 };
+  const photo = {
+    id: "gallery-photo",
+    fileUrl: "https://utfs.io/f/gallery-photo",
+    Comment: "Montāžas foto",
+    Date: "2026-12-16T00:00:00Z",
+    Location: null,
+  };
   const originalFetch = global.fetch;
-  global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ photos: [], totalCount: 0 }) })) as never;
+  const fetchGallery = jest.fn(async () => ({
+    ok: true,
+    json: async () => ({
+      photos: [photo],
+      totalCount: 1,
+      ...(sbStommeReview ? { weeks: [week], activeWeek: week.start, page: 1 } : {}),
+    }),
+  }));
+  global.fetch = fetchGallery as never;
   try {
-    render(<SiteDiaryList siteId={`gallery-scope-${sbStommeReview}`} sbStommeReview={sbStommeReview} bisEnabled={false} organizationLanguage="lv" />);
+    render(
+      <SiteDiaryList
+        siteId={siteId}
+        sbStommeReview={sbStommeReview}
+        bisEnabled={false}
+        organizationLanguage="lv"
+      />,
+    );
     fireEvent.mouseDown(await screen.findByRole("tab", { name: "Galerija" }), { button: 0, ctrlKey: false });
-    await screen.findByText("Project Photo Gallery (0 Total Photos)");
-    const grouping = screen.queryByRole("button", { name: "Grupēt pa nedēļām" });
-    if (sbStommeReview) expect(grouping).toBeVisible();
-    else expect(grouping).not.toBeInTheDocument();
+    await screen.findByText("Project Photo Gallery (1 Total Photos)");
+    expect(fetchGallery).toHaveBeenCalledTimes(1);
+    expect(fetchGallery).toHaveBeenCalledWith(
+      `/api/sites/${siteId}/photos?page=1${sbStommeReview ? "&groupBy=week" : ""}`,
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    const newestWeek = screen.queryByRole("button", { name: /2026. gada 51. nedēļa/ });
+    if (sbStommeReview) {
+      expect(newestWeek).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByAltText(photo.Comment)).toBeVisible();
+    } else {
+      expect(newestWeek).not.toBeInTheDocument();
+    }
+    expect(screen.queryByRole("button", { name: "Grupēt pa nedēļām" })).not.toBeInTheDocument();
   } finally {
     global.fetch = originalFetch;
   }
@@ -804,7 +838,10 @@ it.each([true, false])("exposes weekly photo grouping in the project gallery onl
 it("loads the SB Stomme gallery only on first opening and reuses it when returning from Days", async () => {
   mockPage.mockResolvedValue({ rows: [], totalCount: 0, totalPages: 1, page: 1 });
   const originalFetch = global.fetch;
-  const fetchGallery = jest.fn(async () => ({ ok: true, json: async () => ({ photos: [], totalCount: 0 }) }));
+  const fetchGallery = jest.fn(async () => ({
+    ok: true,
+    json: async () => ({ photos: [], totalCount: 0, weeks: [], activeWeek: null, page: 1 }),
+  }));
   global.fetch = fetchGallery as never;
   try {
     render(<SiteDiaryList siteId="gallery-cache-project" sbStommeReview sbStommeRole="foreman" bisEnabled={false} organizationLanguage="lv" />);

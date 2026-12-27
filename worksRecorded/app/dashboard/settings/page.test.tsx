@@ -7,7 +7,10 @@ import { getFlowModuleUi } from "@/lib/flows/registry";
 import { resolveFlowModuleKeyForRuntime } from "@/lib/flows/resolve-flow-module-server";
 import { DEFAULT_TGEM_NOTIFICATION_SETTINGS } from "@/lib/tgem-invoice-approval/notification-settings";
 import { requireUser } from "@/lib/utils/requireUser";
-import { getOrganizationMaterialConfigurationTemplates } from "@/server/actions/material-configuration-template-actions";
+import {
+	getOrganizationMaterialConfigurationTemplateOptions,
+	getOrganizationMaterialConfigurationTemplates,
+} from "@/server/actions/material-configuration-template-actions";
 import {
 	getOrganizationWorkers,
 	getWhatsappReminderLogs,
@@ -36,10 +39,10 @@ jest.mock("@/server/actions/settings-actions", () => ({
 }));
 jest.mock("@/server/actions/material-configuration-template-actions", () => ({
 	getOrganizationMaterialConfigurationTemplates: jest.fn(async () => []),
-	getOrganizationMaterialConfigurationTemplateOptions: async () => ({
+	getOrganizationMaterialConfigurationTemplateOptions: jest.fn(async () => ({
 		materialMeasures: [],
 		materialTypes: [],
-	}),
+	})),
 }));
 jest.mock("@/lib/flows/registry", () => ({
 	getFlowModuleUi: jest.fn(() => ({})),
@@ -195,14 +198,24 @@ it("preserves existing flow settings outside TGEM", async () => {
 	);
 });
 
-it("enables the WhatsApp language selector and hides project assignment for SB Stomme workers", async () => {
+it("hides BIS templates and worker project assignments for SB Stomme", async () => {
 	jest.mocked(getOrganizationIdByUserId).mockResolvedValue("myorg");
-	jest.mocked(resolveFlowModuleKeyForRuntime).mockResolvedValueOnce("sbstomme-construction");
-	jest.mocked(getFlowModuleUi).mockReturnValue({
-		showWorkerWhatsappLanguage: true,
-		hideWorkerProjectAssignment: true,
-	});
+	jest
+		.mocked(resolveFlowModuleKeyForRuntime)
+		.mockResolvedValueOnce("sbstomme-construction");
+	jest
+		.mocked(getFlowModuleUi)
+		.mockImplementationOnce(
+			jest.requireActual<typeof import("@/lib/flows/registry")>(
+				"@/lib/flows/registry",
+			).getFlowModuleUi,
+		);
 	render(<OrganizationSettingsView data={await loadOrganizationSettings()} />);
+	expect(screen.queryByText("BIS")).not.toBeInTheDocument();
+	expect(getOrganizationMaterialConfigurationTemplates).not.toHaveBeenCalled();
+	expect(
+		getOrganizationMaterialConfigurationTemplateOptions,
+	).not.toHaveBeenCalled();
 	expect(jest.mocked(WorkersSettingsTable).mock.calls[0][0]).toMatchObject({
 		showWhatsappLanguage: true,
 		hideProjectAssignment: true,
@@ -239,6 +252,7 @@ it("does not load or render TGEM notification controls for construction organiza
 		.mocked(resolveFlowModuleKeyForRuntime)
 		.mockResolvedValueOnce("default-construction");
 	render(<OrganizationSettingsView data={await loadOrganizationSettings()} />);
+	expect(screen.getByText("BIS")).toBeVisible();
 	expect(
 		screen.queryByText("TGEM approval notifications"),
 	).not.toBeInTheDocument();
