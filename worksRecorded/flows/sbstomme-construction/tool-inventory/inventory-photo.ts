@@ -10,8 +10,12 @@ export async function prepareToolPhoto(file: FormDataEntryValue | null) {
 			400,
 			"Izvēlieties JPG, PNG vai WebP foto līdz 4 MB.",
 		);
+	return prepareInventoryPhoto(Buffer.from(await file.arrayBuffer()));
+}
+
+export async function prepareInventoryPhoto(bytes: Buffer) {
 	try {
-		const image = sharp(Buffer.from(await file.arrayBuffer()), {
+		const image = sharp(bytes, {
 			limitInputPixels: 50_000_000,
 			failOn: "error",
 		});

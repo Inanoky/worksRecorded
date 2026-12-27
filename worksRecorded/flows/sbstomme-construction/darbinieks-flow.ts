@@ -2,13 +2,13 @@ import { localItem, pageItem } from "./darbinieks-navigation";
 import deviation from "./deviation-report.json";
 import inspection from "./inspection-flow.json";
 import {
-	instrumentMenuItems,
+	instrumentMenuScreen,
 	transferFlowRoutes,
 	transferFlowScreens,
 } from "./tool-inventory/transfer-flow";
 import work from "./work-report.lv.json";
 
-export const darbinieksFlowName = "SB Stomme Darbinieks 4";
+export const darbinieksFlowName = "SB Stomme Darbinieks 6";
 
 function stringField(example: string) {
 	return { type: "string", __example__: example };
@@ -436,13 +436,6 @@ export function buildDarbinieksFlow() {
 		project("INSPECTION_FORM"),
 		project("INSPECTION_REVIEW"),
 	);
-	const toolMenu = navigation(
-		"TOOL_MENU",
-		"Instrumenti",
-		"choices",
-		[],
-		instrumentMenuItems,
-	);
 	const menu = navigation(
 		"DARBINIEKS",
 		"Darba uzskaite",
@@ -453,7 +446,7 @@ export function buildDarbinieksFlow() {
 			details,
 			deviationProject,
 			inspectionProject,
-			toolMenu,
+			instrumentMenuScreen,
 		],
 		[
 			localItem("new", { title: "Iesniegt darbu" }, sample(workProject)),
@@ -468,7 +461,11 @@ export function buildDarbinieksFlow() {
 				{ title: "Pieņemšanas kontrole" },
 				sample(inspectionProject),
 			),
-			localItem("tools", { title: "Instrumenti" }, sample(toolMenu)),
+			localItem(
+				"tools",
+				{ title: "Instrumenti" },
+				sample(instrumentMenuScreen),
+			),
 		],
 	);
 	return {
@@ -505,7 +502,7 @@ export function buildDarbinieksFlow() {
 			details,
 			...forms,
 			...inspectionPhotos,
-			toolMenu,
+			instrumentMenuScreen,
 			...transferFlowScreens,
 		].map(withDarbinieksRequiredFields),
 	};

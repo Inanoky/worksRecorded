@@ -14,6 +14,8 @@ import {
 	previousDarbinieksId,
 	publishedDarbinieksId,
 	toolsDarbinieksId,
+	unifiedDarbinieksId,
+	webMoveDarbinieksId,
 } from "./darbinieks-session";
 import { deviationText } from "./deviation-copy";
 import { getDeviationFormConfig } from "./deviation-form-config";
@@ -31,8 +33,7 @@ import {
 } from "./inspection-fields";
 import { exchangeInspection } from "./inspection-flow";
 import { issueInspectionSession } from "./inspection-session";
-import { exchangeManagerTools } from "./tool-inventory/manager-endpoint";
-import { instrumentMenuItems } from "./tool-inventory/transfer-flow";
+import { exchangeManagerTools, toolMenu } from "./tool-inventory/manager-endpoint";
 import {
 	type WorkerLanguage,
 	workerLanguage,
@@ -344,7 +345,9 @@ async function menu(root: Session, config: Config, scope: MenuScope) {
 		);
 	}
 	if (manager)
-		choices.push(localItem("tools", { title: "Instrumenti" }, toolMenu()));
+		choices.push(
+			localItem("tools", { title: "Instrumenti" }, toolMenu(config.flowId)),
+		);
 	return {
 		screen: "DARBINIEKS",
 		data: {
@@ -352,13 +355,6 @@ async function menu(root: Session, config: Config, scope: MenuScope) {
 			items: legacyItems(choices),
 			choices,
 		},
-	};
-}
-
-function toolMenu() {
-	return {
-		screen: "TOOL_MENU",
-		data: { title: "Instrumenti", choices: instrumentMenuItems },
 	};
 }
 
@@ -385,6 +381,8 @@ export async function exchangeDarbinieks(
 	let root = readWorkFormToken(token, config);
 	if (!root && config.flowId === publishedDarbinieksId) {
 		for (const flowId of [
+			webMoveDarbinieksId,
+			unifiedDarbinieksId,
 			toolsDarbinieksId,
 			previousDarbinieksId,
 			legacyDarbinieksId,
@@ -415,7 +413,9 @@ export async function exchangeDarbinieks(
 		(!root.principalKind ||
 			(action === "data_exchange" && screen?.startsWith("TOOL_")))
 	)
-		return (await exchangeManagerTools(payload)) ?? rejected(language);
+		return (
+			(await exchangeManagerTools(payload, root, config)) ?? rejected(language)
+		);
 	if (action === "data_exchange" && screen) {
 		const branch = (Object.keys(branches) as Branch[]).find((key) =>
 			branches[key].screens.includes(screen),
@@ -441,7 +441,7 @@ export async function exchangeDarbinieks(
 
 	const choice = data.choice;
 	if (manager && screen === "DARBINIEKS" && choice === "tools")
-		return toolMenu();
+		return toolMenu(config.flowId);
 	if (screen?.startsWith("TOOL_") || choice === "tools")
 		return rejected(language);
 	if (

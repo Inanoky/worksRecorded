@@ -78,10 +78,53 @@ it("marks mandatory Darbinieks fields as required only when they apply", () => {
 			}),
 		]),
 	});
-	expect(form("TOOL_MOVE")).toMatchObject({
+	expect(form("TOOL_PHOTO")).toMatchObject({
+		children: [
+			expect.objectContaining({
+				type: "PhotoPicker",
+				name: "instrument_photo",
+				"max-uploaded-photos": 1,
+			}),
+			expect.objectContaining({
+				"on-click-action": expect.objectContaining({
+					name: "navigate",
+					next: { type: "screen", name: "TOOL_ADD" },
+					payload: { state: "${data.state}", message: expect.any(String) },
+				}),
+			}),
+		],
+	});
+	expect(form("TOOL_ADD")).toMatchObject({
 		children: expect.arrayContaining([
-			expect.objectContaining({ name: "tool", type: "Dropdown" }),
-			expect.objectContaining({ name: "destination", label: "Pārvietot" }),
+			expect.objectContaining({
+				type: "PhotoPicker",
+				name: "photos",
+				"max-uploaded-photos": 1,
+			}),
+			expect.objectContaining({
+				"on-click-action": {
+					name: "data_exchange",
+					payload: {
+						choice: "read-label",
+						state: "${data.state}",
+						photos: "${form.photos}",
+					},
+				},
+			}),
+		]),
+	});
+	expect(form("TOOL_REGISTER")).toMatchObject({
+		children: expect.arrayContaining([
+			expect.objectContaining({ name: "serial", required: true }),
+			expect.objectContaining({
+				"on-click-action": expect.objectContaining({
+					payload: expect.objectContaining({
+						choice: "register",
+						instrument_photo: "${screen.TOOL_PHOTO.form.instrument_photo}",
+					}),
+				}),
+			}),
+			expect.objectContaining({ name: "destination", required: true }),
 		]),
 	});
 });
@@ -161,7 +204,7 @@ it("creates the SB Stomme form as a draft and reads back its status", async () =
 it("creates Darbinieks separately and never connects or publishes it on creation", async () => {
 	const draft = {
 		id: "987654321",
-		name: "SB Stomme Darbinieks 4",
+		name: "SB Stomme Darbinieks 6",
 		status: "DRAFT",
 	};
 	const options = { ...configuration, darbinieks: true, createDraft: true };
@@ -297,7 +340,7 @@ describe("connecting a draft endpoint", () => {
 	it.each(["matching", "mismatched"])(
 		"checks the deployed Darbinieks sender key before connecting (%s)",
 		async (state) => {
-			const target = { ...draft, name: "SB Stomme Darbinieks 4" };
+			const target = { ...draft, name: "SB Stomme Darbinieks 6" };
 			const uri =
 				"https://www.worksrecorded.com/api/webhook/meta/flow/sbstomme/darbinieks";
 			metaDraft(target);

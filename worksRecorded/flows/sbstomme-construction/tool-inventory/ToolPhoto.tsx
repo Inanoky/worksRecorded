@@ -73,7 +73,7 @@ export function ToolThumbnail({
 							loading="lazy"
 							decoding="async"
 							alt=""
-							className="size-full object-cover"
+							className="size-full object-contain"
 							onError={() => setFailed(true)}
 						/>
 					)

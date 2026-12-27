@@ -7,9 +7,14 @@ import { approvedActor } from "../access";
 import {
 	darbinieksConfig,
 	managerTokenPrefix,
-	publishedDarbinieksId,
 	toolsDarbinieksId,
+	unifiedDarbinieksId,
+	webMoveDarbinieksId,
 } from "../darbinieks-session";
+import {
+	downloadWorkFormPhoto,
+	workFormPhotoSchema,
+} from "../work-form-photos";
 import { issueWorkFormToken, readWorkFormToken } from "../work-form-token";
 import {
 	bulkEditInventory,
@@ -17,6 +22,7 @@ import {
 	InventoryError,
 	saveInventoryTool,
 } from "./data";
+import { prepareInventoryPhoto, type ToolPhotoData } from "./inventory-photo";
 import {
 	locationLabel,
 	locationLabels,
@@ -42,6 +48,7 @@ export function managerToolsConfig() {
 }
 
 export type ManagerContext = {
+	separateInstrumentPhoto: boolean;
 	actor: InventoryActor;
 	siteId: string;
 	confirmation: NonNullable<ReturnType<typeof managerToolsConfig>>;
@@ -81,14 +88,12 @@ export async function readManagerActor(
 	};
 }
 
-export async function managerScope(token: string) {
-	let config = managerToolsConfig();
-	let root = config && readWorkFormToken(token, config);
-	if (!root && config?.flowId === publishedDarbinieksId) {
-		config = { ...config, flowId: toolsDarbinieksId };
-		root = readWorkFormToken(token, config);
-	}
-	if (!config || !root?.siteId || root.edit) return null;
+export async function managerScope(
+	root: NonNullable<ReturnType<typeof readWorkFormToken>>,
+	config: NonNullable<ReturnType<typeof darbinieksConfig>>,
+) {
+	if (config.tokenPrefix !== managerTokenPrefix || !root.siteId || root.edit)
+		return null;
 	const { organizationId, siteId, workerId: userId, nonce } = root;
 	const actor = await readManagerActor(prisma, organizationId, siteId, userId);
 	if (!actor) return null;
@@ -105,6 +110,11 @@ export async function managerScope(token: string) {
 		projects,
 		nonce,
 		manager: {
+			separateInstrumentPhoto: ![
+				toolsDarbinieksId,
+				unifiedDarbinieksId,
+				webMoveDarbinieksId,
+			].includes(config.flowId),
 			siteId,
 			actor,
 			confirmation: {
@@ -129,11 +139,33 @@ async function currentActor(
 	return actor;
 }
 
+const instrumentPhotos = z.array(workFormPhotoSchema).max(1);
+
+export async function readRegistrationPhoto(input: unknown) {
+	const photos = instrumentPhotos.safeParse(input ?? []);
+	if (!photos.success)
+		throw new InventoryError(400, "Izvēlieties vienu instrumenta foto.");
+	if (!photos.data.length) return undefined;
+	try {
+		const { bytes } = await downloadWorkFormPhoto(
+			photos.data[0],
+			AbortSignal.timeout(3500),
+		);
+		return await prepareInventoryPhoto(bytes);
+	} catch {
+		throw new InventoryError(
+			400,
+			"Neizdevās nolasīt instrumenta foto. Mēģiniet vēlreiz vai atgriezieties un izvēlieties citu foto.",
+		);
+	}
+}
+
 export async function registerManagerTool(
 	db: Prisma.TransactionClient,
 	manager: ManagerContext,
 	target: TransferTarget,
 	values: z.infer<typeof registrationFields>,
+	photo?: ToolPhotoData,
 ) {
 	const actor = await currentActor(db, manager);
 	await checkSerial(db, actor.organizationId, values.serial);
@@ -150,7 +182,7 @@ export async function registerManagerTool(
 		warrantyUntil: null,
 		responsiblePerson: null,
 	});
-	await saveInventoryTool(db, actor, input);
+	await saveInventoryTool(db, actor, input, undefined, photo);
 }
 
 export function previewManagerMove(

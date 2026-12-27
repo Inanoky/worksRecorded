@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import {
 	type FormEvent,
+	type ReactNode,
 	useCallback,
 	useEffect,
 	useId,
@@ -145,18 +146,53 @@ function assignmentHistoryName(
 	return `${name} (${key.startsWith("worker:") ? "Darbinieks" : "Vadītājs"}, ID ${key.slice(-8)})`;
 }
 
+function FilterSelect({
+	compact,
+	label,
+	allLabel,
+	className,
+	value,
+	onChange,
+	children,
+}: {
+	compact: boolean;
+	label: string;
+	allLabel: string;
+	className: string;
+	value: string;
+	onChange: (value: string) => void;
+	children: ReactNode;
+}) {
+	const empty = compact && value === "all";
+	return (
+		<label className={`${className} space-y-1.5 text-sm font-medium`}>
+			{!compact && label}
+			<select
+				aria-label={label}
+				className={
+					empty
+						? `${selectClass} text-gray-400 [&_option]:text-foreground [&_optgroup]:text-foreground`
+						: selectClass
+				}
+				value={value}
+				onChange={(event) => onChange(event.target.value)}
+			>
+				<option value="all">{empty ? label : allLabel}</option>
+				{children}
+			</select>
+		</label>
+	);
+}
+
 function LocationOptions({
 	projects,
-	includeAll = false,
 	allowUnmapped = true,
 }: {
 	projects: ToolProject[];
-	includeAll?: boolean;
 	allowUnmapped?: boolean;
 }) {
 	return (
 		<>
-			{includeAll && <option value="all">Visas atrašanās vietas</option>}
 			<optgroup label="Objekti">
 				{projects.map((project) => (
 					<option key={project.id} value={`project:${project.id}`}>
@@ -208,10 +244,7 @@ function InventoryTable({
 	const columns: InventoryColumn[] = Object.keys(
 		inventoryColumns,
 	) as InventoryColumn[];
-	if (direct) {
-		columns.unshift("photo");
-		columns.splice(2, 0, "history");
-	}
+	if (direct) columns.unshift("photo");
 	if (archived) columns.push("writtenOffAt");
 	const selectedCount = tools.filter((tool) => selectedIds.has(tool.id)).length;
 	return (
@@ -256,6 +289,9 @@ function InventoryTable({
 						<th scope="col" className="px-3 py-3">
 							<span className="sr-only">Darbības</span>
 						</th>
+						{direct && (
+							<SortHeader column="history" sort={sort} onSort={onSort} />
+						)}
 					</tr>
 				</thead>
 				<tbody className="divide-y">
@@ -306,23 +342,6 @@ function InventoryTable({
 										</div>
 									)}
 								</td>
-								{direct && (
-									<td className="px-3 py-2 align-middle">
-										<Button
-											type="button"
-											size="sm"
-											variant="ghost"
-											className="gap-1.5 text-muted-foreground tabular-nums hover:text-foreground"
-											aria-label={["Vēsture", tool.name, tool.serialNumber]
-												.filter(Boolean)
-												.join(" — ")}
-											onClick={() => onHistory(tool)}
-										>
-											<History className="size-4" />
-											{tool.historyCount ?? 0}
-										</Button>
-									</td>
-								)}
 								<td className={`${cellClass} whitespace-nowrap`}>
 									{tool.model ?? "—"}
 								</td>
@@ -398,6 +417,23 @@ function InventoryTable({
 										{archived ? "Apskatīt" : "Atvērt"}
 									</Button>
 								</td>
+								{direct && (
+									<td className="px-3 py-2 align-middle">
+										<Button
+											type="button"
+											size="sm"
+											variant="ghost"
+											className="gap-1.5 text-muted-foreground tabular-nums hover:text-foreground"
+											aria-label={["Vēsture", tool.name, tool.serialNumber]
+												.filter(Boolean)
+												.join(" — ")}
+											onClick={() => onHistory(tool)}
+										>
+											<History className="size-4" />
+											{tool.historyCount ?? 0}
+										</Button>
+									</td>
+								)}
 							</tr>
 						);
 					})}
@@ -1635,6 +1671,7 @@ export function SbStommeToolInventory({
 	const searchId = useId();
 	const endpoint = `/api/sites/${encodeURIComponent(siteId)}/sbstomme/tools`;
 	const [data, setData] = useState<InventoryData | null>(null);
+	const compact = !!data?.directInventory;
 	const [error, setError] = useState("");
 	const [notice, setNotice] = useState("");
 	const [sort, setSort] = useState<InventorySort | null>(null);
@@ -1644,7 +1681,8 @@ export function SbStommeToolInventory({
 	const [owner, setOwner] = useState("all");
 	const [personFilter, setPersonFilter] = useState("all");
 	const [archived, setArchived] = useState(false);
-	const [onlyIncomplete, setOnlyIncomplete] = useState(false);
+	const [incompleteFilter, setIncompleteFilter] = useState(false);
+	const onlyIncomplete = !compact && incompleteFilter;
 	const [importOpen, setImportOpen] = useState(false);
 	const [transferRequestsOpen, setTransferRequestsOpen] = useState(false);
 	const [editor, setEditor] = useState<{ tool: InventoryTool | null } | null>(
@@ -1828,19 +1866,44 @@ export function SbStommeToolInventory({
 		}
 	}
 
+	const clearFilters = (query ||
+		location !== "all" ||
+		owner !== "all" ||
+		personFilter !== "all" ||
+		onlyIncomplete) && (
+		<Button
+			variant="ghost"
+			size="sm"
+			onClick={() => {
+				setQuery("");
+				setLocation("all");
+				setOwner("all");
+				setPersonFilter("all");
+				setIncompleteFilter(false);
+				setSelectedIds(new Set());
+			}}
+		>
+			Notīrīt filtrus
+		</Button>
+	);
+
 	return (
 		<main className="mx-auto w-full max-w-[1600px] space-y-5 px-4 py-6 sm:px-6 sm:py-8">
 			<header className="flex flex-wrap items-end justify-between gap-4 border-b pb-5">
 				<div>
-					<p className="text-sm text-muted-foreground">
-						{projectName} / Organizācijas uzskaite
-					</p>
-					<h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">
+					{data && !compact && (
+						<p className="mb-1 text-sm text-muted-foreground">
+							{projectName} / Organizācijas uzskaite
+						</p>
+					)}
+					<h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
 						Instrumenti
 					</h1>
-					<p className="mt-2 text-sm text-muted-foreground">
-						Kopīgs instrumentu saraksts visiem organizācijas objektiem.
-					</p>
+					{data && !compact && (
+						<p className="mt-2 text-sm text-muted-foreground">
+							Kopīgs instrumentu saraksts visiem organizācijas objektiem.
+						</p>
+					)}
 				</div>
 				<div className="flex flex-wrap gap-2">
 					{data?.transferRequestsEnabled && !data.directInventory && (
@@ -1905,54 +1968,56 @@ export function SbStommeToolInventory({
 			)}
 			{data ? (
 				<>
-					<div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-						{[
-							{
-								label: "Aktīvi instrumenti",
-								value: activeTools.length,
-								filter: "all",
-							},
-							{
-								label: "Šajā objektā",
-								value: activeTools.filter(
-									(tool) => tool.locationSiteId === siteId,
-								).length,
-								filter: `project:${siteId}`,
-							},
-							{
-								label: "Noliktavā",
-								value: activeTools.filter(
-									(tool) => tool.locationKind === "warehouse",
-								).length,
-								filter: "warehouse",
-							},
-							{
-								label: "Remontā",
-								value: activeTools.filter(
-									(tool) => tool.locationKind === "repair",
-								).length,
-								filter: "repair",
-							},
-						].map((item) => (
-							<button
-								key={item.filter}
-								type="button"
-								aria-pressed={!archived && location === item.filter}
-								onClick={() => {
-									setArchived(false);
-									changeLocation(item.filter);
-								}}
-								className={`rounded-lg border bg-card p-4 text-left transition-colors hover:bg-muted/30 ${!archived && location === item.filter ? "border-primary" : ""}`}
-							>
-								<p className="text-sm font-medium text-muted-foreground">
-									{item.label}
-								</p>
-								<p className="mt-2 text-3xl font-semibold tabular-nums">
-									{item.value}
-								</p>
-							</button>
-						))}
-					</div>
+					{!compact && (
+						<div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+							{[
+								{
+									label: "Aktīvi instrumenti",
+									value: activeTools.length,
+									filter: "all",
+								},
+								{
+									label: "Šajā objektā",
+									value: activeTools.filter(
+										(tool) => tool.locationSiteId === siteId,
+									).length,
+									filter: `project:${siteId}`,
+								},
+								{
+									label: "Noliktavā",
+									value: activeTools.filter(
+										(tool) => tool.locationKind === "warehouse",
+									).length,
+									filter: "warehouse",
+								},
+								{
+									label: "Remontā",
+									value: activeTools.filter(
+										(tool) => tool.locationKind === "repair",
+									).length,
+									filter: "repair",
+								},
+							].map((item) => (
+								<button
+									key={item.filter}
+									type="button"
+									aria-pressed={!archived && location === item.filter}
+									onClick={() => {
+										setArchived(false);
+										changeLocation(item.filter);
+									}}
+									className={`rounded-lg border bg-card p-4 text-left transition-colors hover:bg-muted/30 ${!archived && location === item.filter ? "border-primary" : ""}`}
+								>
+									<p className="text-sm font-medium text-muted-foreground">
+										{item.label}
+									</p>
+									<p className="mt-2 text-3xl font-semibold tabular-nums">
+										{item.value}
+									</p>
+								</button>
+							))}
+						</div>
+					)}
 					<section
 						className="flex flex-wrap gap-2"
 						aria-label="Instrumentu statuss"
@@ -1976,7 +2041,7 @@ export function SbStommeToolInventory({
 								setArchived(true);
 								setImportOpen(false);
 								setSelectedIds(new Set());
-								setOnlyIncomplete(false);
+								setIncompleteFilter(false);
 							}}
 						>
 							Norakstītie ({archivedTools.length})
@@ -2000,14 +2065,22 @@ export function SbStommeToolInventory({
 								htmlFor={searchId}
 								className="min-w-52 flex-1 space-y-1.5 text-sm font-medium"
 							>
-								Meklēt instrumentu
+								<span className={compact ? "sr-only" : undefined}>
+									Meklēt instrumentu
+								</span>
 								<div className="relative">
 									<Search className="absolute top-2.5 left-3 size-4 text-muted-foreground" />
 									<Input
 										id={searchId}
-										className="pl-9"
+										className={
+											compact ? "pl-9 placeholder:text-gray-400" : "pl-9"
+										}
 										value={query}
-										placeholder="Nosaukums, modelis, sērijas nr.…"
+										placeholder={
+											compact
+												? "Meklēt instrumentu"
+												: "Nosaukums, modelis, sērijas nr.…"
+										}
 										onChange={(event) => {
 											setQuery(event.target.value);
 											setSelectedIds(new Set());
@@ -2015,100 +2088,83 @@ export function SbStommeToolInventory({
 									/>
 								</div>
 							</label>
-							<label className="min-w-48 space-y-1.5 text-sm font-medium">
-								Atrašanās vieta
-								<select
-									className={selectClass}
-									value={location}
-									onChange={(event) => changeLocation(event.target.value)}
-								>
-									<LocationOptions projects={data.projects} includeAll />
-								</select>
-							</label>
-							<label className="min-w-36 space-y-1.5 text-sm font-medium">
-								Īpašnieks
-								<select
-									className={selectClass}
-									value={owner}
-									onChange={(event) => {
-										setOwner(event.target.value);
-										setSelectedIds(new Set());
-									}}
-								>
-									<option value="all">Visi īpašnieki</option>
-									{owners.map((value) => (
-										<option key={value} value={value}>
-											{value}
-										</option>
-									))}
-									<option value="unassigned">Nav norādīts</option>
-								</select>
-							</label>
-							<label className="min-w-40 max-w-64 space-y-1.5 text-sm font-medium">
-								Atbildīgā persona
-								<select
-									className={selectClass}
-									value={personFilter}
-									onChange={(event) => {
-										setPersonFilter(event.target.value);
-										setSelectedIds(new Set());
-									}}
-								>
-									<option value="all">Visas atbildīgās personas</option>
-									{(data.people ?? []).map((person) => (
-										<option key={person.key} value={person.key}>
-											{toolPersonOptionLabel(
-												person,
-												data.people ?? [],
-												data.projects,
-											)}
-										</option>
-									))}
-									<option value="unassigned">Nav atbildīgās personas</option>
-									<option value="unlinked">Jāpiesaista persona</option>
-									<option value="unavailable">
-										Persona vairs nav pieejama
+							<FilterSelect
+								compact={compact}
+								label="Atrašanās vieta"
+								allLabel="Visas atrašanās vietas"
+								className="min-w-48 max-w-full"
+								value={location}
+								onChange={changeLocation}
+							>
+								<LocationOptions projects={data.projects} />
+							</FilterSelect>
+							<FilterSelect
+								compact={compact}
+								label="Īpašnieks"
+								allLabel="Visi īpašnieki"
+								className="min-w-36 max-w-full"
+								value={owner}
+								onChange={(value) => {
+									setOwner(value);
+									setSelectedIds(new Set());
+								}}
+							>
+								{owners.map((value) => (
+									<option key={value} value={value}>
+										{value}
 									</option>
-								</select>
-							</label>
-							<label className="flex h-9 items-center gap-2 text-sm font-medium">
-								<input
-									className="size-4 accent-primary"
-									type="checkbox"
-									checked={onlyIncomplete}
-									onChange={(event) => {
-										setOnlyIncomplete(event.target.checked);
-										setSelectedIds(new Set());
-									}}
-								/>
-								Jāpārbauda dati
-							</label>
-						</div>
-						<div className="flex items-center justify-between">
-							<p className="text-sm text-muted-foreground">
-								Rāda {filtered.length} no {listTools.length} instrumentiem
-							</p>
-							{(query ||
-								location !== "all" ||
-								owner !== "all" ||
-								personFilter !== "all" ||
-								onlyIncomplete) && (
-								<Button
-									variant="ghost"
-									size="sm"
-									onClick={() => {
-										setQuery("");
-										setLocation("all");
-										setOwner("all");
-										setPersonFilter("all");
-										setOnlyIncomplete(false);
-										setSelectedIds(new Set());
-									}}
-								>
-									Notīrīt filtrus
-								</Button>
+								))}
+								<option value="unassigned">Nav norādīts</option>
+							</FilterSelect>
+							<FilterSelect
+								compact={compact}
+								label="Atbildīgā persona"
+								allLabel="Visas atbildīgās personas"
+								className="min-w-40 max-w-64"
+								value={personFilter}
+								onChange={(value) => {
+									setPersonFilter(value);
+									setSelectedIds(new Set());
+								}}
+							>
+								{(data.people ?? []).map((person) => (
+									<option key={person.key} value={person.key}>
+										{toolPersonOptionLabel(
+											person,
+											data.people ?? [],
+											data.projects,
+										)}
+									</option>
+								))}
+								<option value="unassigned">Nav atbildīgās personas</option>
+								<option value="unlinked">Jāpiesaista persona</option>
+								<option value="unavailable">Persona vairs nav pieejama</option>
+							</FilterSelect>
+							{compact ? (
+								clearFilters
+							) : (
+								<label className="flex h-9 items-center gap-2 text-sm font-medium">
+									<input
+										className="size-4 accent-primary"
+										type="checkbox"
+										checked={onlyIncomplete}
+										onChange={(event) => {
+											setIncompleteFilter(event.target.checked);
+											setSelectedIds(new Set());
+										}}
+									/>
+									Jāpārbauda dati
+								</label>
 							)}
 						</div>
+						{!compact && (
+							<div className="flex items-center justify-between">
+								<p className="text-sm text-muted-foreground">
+									Rāda {filtered.length} no {listTools.length} instrumentiem
+								</p>
+								{clearFilters}
+							</div>
+						)}
 						{!archived && selectedTools.length > 0 && (
 							<section
 								className="sticky top-14 z-30 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary bg-card p-3 shadow-md lg:top-16"
