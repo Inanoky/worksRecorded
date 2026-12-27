@@ -1,17 +1,21 @@
 import Image from "next/image";
 
-export function LimeniSuiteLogo() {
+export function LimeniSuiteLogo({ sidebar = false }: { sidebar?: boolean }) {
 	return (
 		<span className="flex min-w-0 items-center gap-2 sm:gap-3">
-			<span className="hidden text-2xl font-semibold tracking-tight xl:inline">
-				Works<span className="text-[#f98d29]">Recorded</span>
-			</span>
-			<span
-				aria-hidden="true"
-				className="hidden text-xl font-light text-border xl:inline"
-			>
-				|
-			</span>
+			{!sidebar && (
+				<>
+					<span className="hidden text-2xl font-semibold tracking-tight xl:inline">
+						Works<span className="text-[#f98d29]">Recorded</span>
+					</span>
+					<span
+						aria-hidden="true"
+						className="hidden text-xl font-light text-border xl:inline"
+					>
+						|
+					</span>
+				</>
+			)}
 			<span className="flex flex-col items-start gap-1">
 				<span role="img" aria-label="Līmenī">
 					<Image

@@ -56,6 +56,7 @@ import { DiarySaveProvider } from "@/flows/default-construction/frontend/DiarySa
 import { LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
 import { SB_STOMME_ORGANIZATION_ID } from "@/flows/default-construction/sb-stomme-inline-plan/model";
 import { getSbStommeOwnerAccess } from "@/flows/sbstomme-construction/owner-access";
+import { ProjectSidebarFrame, type ProjectSidebarOptions } from "@/components/dashboard/ProjectSidebarFrame";
 import { type SbStommeFrameOptions, SbStommeProjectFrame } from "@/flows/sbstomme-construction/SbStommeProjectFrame";
 import { SbStommeProjectCacheProvider } from "@/flows/sbstomme-construction/SbStommeProjectCache";
 import { ZtcNavigationProvider, ZtcNavigationViewport } from "@/flows/ztc-production/frontend/ZtcNavigation";
@@ -111,6 +112,9 @@ export default async function DashboardLayout({
 	const sbStommeProjectIds = sbStommeOrganizationId
 		? allHeaderProjects.filter((project) => project.organizationId === sbStommeOrganizationId).map(({ id }) => id)
 		: undefined;
+	const limeniProjectIds = allHeaderProjects
+		.filter((project) => project.organizationId === LIMENI_ORGANIZATION_ID && !sbStommeProjectIds?.includes(project.id))
+		.map(({ id }) => id);
 	const sbStommeSuiteEnabled =
 		!isSuperUser && organizationId === SB_STOMME_ORGANIZATION_ID;
 	const brandingName =
@@ -196,9 +200,7 @@ export default async function DashboardLayout({
 				cacheScope={projectCacheScope}
 				fimaActPreloadSites={fimaActProjectIds}
 				fimaForma2PreloadSites={fimaForma2ProjectIds}
-				visualPreloadSites={allHeaderProjects
-					.filter((project) => project.organizationId === LIMENI_ORGANIZATION_ID && !sbStommeProjectIds?.includes(project.id))
-					.map((project) => project.id)}
+				visualPreloadSites={limeniProjectIds}
 			>
 			<ZtcNavigationProvider enabled={flowModuleKey === FLOW_MODULE_KEYS.ZTC_PRODUCTION} userId={userId} organizationId={organizationId} projects={allHeaderProjects.map(({ id, name, description, imageUrl }) => ({ id, name, description, imageUrl }))} language={organizationLanguage}>
 			<FimaWarehouseProvider key={`${userId}-${organizationId ?? ""}`}>
@@ -262,6 +264,14 @@ export default async function DashboardLayout({
         `}</style>
 
 				<DashboardFrame
+					limeni={limeniSuiteEnabled && flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION && limeniProjectIds.length ? {
+						projectIds: limeniProjectIds,
+						availableProjects: headerProjects,
+						organizationLanguage,
+						canAccessAiEvals,
+						canAccessFlowConfigAdmin: canAccessFlowConfigs,
+						canAccessSbStommeOwner: false,
+					} : undefined}
 					sbStomme={sbStommeSuiteEnabled && sbStommeProjectIds?.length ? {
 						projectIds: sbStommeProjectIds,
 						availableProjects: headerProjects,
@@ -482,7 +492,8 @@ export default async function DashboardLayout({
 	);
 }
 
-function DashboardFrame({ sbStomme, primary, controls, projectNavigation, children }: {
+function DashboardFrame({ limeni, sbStomme, primary, controls, projectNavigation, children }: {
+	limeni?: ProjectSidebarOptions;
 	sbStomme?: SbStommeFrameOptions;
 	primary: ReactNode;
 	controls: ReactNode;
@@ -497,6 +508,11 @@ function DashboardFrame({ sbStomme, primary, controls, projectNavigation, childr
 			</div>
 			{projectNavigation}
 		</header>
+	);
+	if (limeni) return (
+		<ProjectSidebarFrame suite="limeni" options={limeni} defaultHeader={header} controls={controls}>
+			{children}
+		</ProjectSidebarFrame>
 	);
 	if (!sbStomme) return <>{header}{children}</>;
 	return (

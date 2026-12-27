@@ -4,6 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { WorkspaceNavigationContext } from "@/components/projects/WorkspaceNavigation";
 import { useProject } from "@/components/providers/ProjectProvider";
+import { hasInlineDiaryPhotos } from "@/flows/default-construction/lib/diary-photos";
 import { getFlowModuleUi } from "@/lib/flows/registry";
 import { FLOW_MODULE_KEYS, type FlowModuleKey } from "@/lib/flows/types";
 import { getProjectNavigationRuntimeForSite } from "@/lib/production-flow/runtime-server";
@@ -78,8 +79,16 @@ export function useDashboardNavigation({
 	const knownProject = availableProjects?.find(
 		(project) => project.id === activeProjectId,
 	);
+	const loadingLimeniProject =
+		isProjectRoute &&
+		!!knownProject &&
+		!knownSbStomme &&
+		flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION &&
+		hasInlineDiaryPhotos(organizationId) &&
+		navigationRuntime?.siteId !== activeProjectId;
 	const preloadedProjectName =
 		knownSbStomme ||
+		loadingLimeniProject ||
 		knownProject?.fimaActsEnabled ||
 		knownProject?.fimaForma2Enabled
 			? (knownProject?.name ?? "")
@@ -92,7 +101,7 @@ export function useDashboardNavigation({
 	const activeFlowModuleKey = knownSbStomme
 		? FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION
 		: (runtime?.flowModuleKey ??
-			(knownProject?.fimaForma2Enabled
+			(knownProject?.fimaForma2Enabled || loadingLimeniProject
 				? FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION
 				: null));
 	const showAnalytics =
@@ -104,7 +113,7 @@ export function useDashboardNavigation({
 		isProjectRoute &&
 		canAccessSbStommeOwner &&
 		activeFlowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION;
-	const showVisual = runtime?.visualEnabled === true;
+	const showVisual = runtime?.visualEnabled === true || loadingLimeniProject;
 	const showFimaActs =
 		fimaCollaborationEnabled && knownProject?.fimaActsEnabled === true;
 	const activeProjectName =
