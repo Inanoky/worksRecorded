@@ -82,16 +82,16 @@ export function createWorkspaceStore(
 				: root;
 		},
 		registerRoot(href: string, content: ReactNode) {
-			const limeniComparison =
-				href === "/dashboard/project-comparison" &&
+			const limeniRoot =
+				(href === "/dashboard/project-comparison" || href === "/dashboard/grafiks") &&
 				organizationId === LIMENI_ORGANIZATION_ID;
 			if (
-				(!limeniComparison &&
+				(!limeniRoot &&
 					!["/dashboard", "/dashboard/fima"].includes(href)) ||
 				roots.get(href)?.content === content
 			)
 				return;
-			roots.set(href, { href, content, preload: limeniComparison });
+			roots.set(href, { href, content, preload: limeniRoot });
 			snapshot = [...snapshot];
 			notify();
 		},

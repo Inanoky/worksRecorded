@@ -36,6 +36,7 @@ export const visualPlanAreasSchema = z
 		mutationId: z.string().uuid().optional(),
 		quantitySource: z.enum(["area", "manual"]).optional(),
 		sharedZoneId: z.string().uuid().optional(),
+		predecessorIds: z.array(z.string().uuid()).max(200).optional(),
 		copiedFrom: z
 			.object({
 				planId: z.string().uuid(),

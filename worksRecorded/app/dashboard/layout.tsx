@@ -1,5 +1,6 @@
 import { FimaProjectProvider } from "@/components/fima/FimaProjectProvider";
 import { RegisterWorkspaceRoot } from "@/components/projects/ProjectRegistration";
+import { CachedLimeniGantt } from "@/flows/default-construction/frontend/CachedLimeniGantt";
 import { CachedLimeniProjectComparison } from "@/flows/default-construction/frontend/CachedLimeniProjectComparison";
 import { ProjectWorkspaceProvider, ProjectWorkspaceViewport } from "@/components/projects/ProjectWorkspaces";
 // worksRecorded\app\dashboard\layout.tsx
@@ -226,9 +227,14 @@ export default async function DashboardLayout({
 				sbStommeProjectIds={sbStommeProjectIds}
 			>
 			{organizationId === LIMENI_ORGANIZATION_ID && flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION && (
+				<>
+				<RegisterWorkspaceRoot href="/dashboard/grafiks">
+					<CachedLimeniGantt key={projectWorkspaceKey} scope={`${userId}:${organizationId}`} />
+				</RegisterWorkspaceRoot>
 				<RegisterWorkspaceRoot href="/dashboard/project-comparison">
 					<CachedLimeniProjectComparison key={projectWorkspaceKey} scope={`${userId}:${organizationId}`} />
 				</RegisterWorkspaceRoot>
+				</>
 			)}
 			{(isSuperUser || flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION) && (
 				<WorkspaceCatalogRefresh

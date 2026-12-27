@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import {
+	ChartGantt,
 	ChartNoAxesCombined,
 	Clock8,
 	FileCheck2,
@@ -67,6 +68,7 @@ export function getNavLinks(
 		...(isTgem
 			? []
 			: [{ name: t.projects, href: "/dashboard", icon: HardHat }]),
+		...(isLimeniConstruction ? [{ name: "Grafiks", href: "/dashboard/grafiks", icon: ChartGantt }] : []),
 		...(options?.flowModuleKey === FLOW_MODULE_KEYS.ZTC_PRODUCTION ||
 		isLimeniConstruction
 			? [
