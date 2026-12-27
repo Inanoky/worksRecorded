@@ -4,6 +4,7 @@ import { z } from "zod";
 import { organizationWorkerWhere } from "@/lib/flows/worker-organization-scope";
 import { prisma } from "@/lib/utils/db";
 import { hasValidMetaSignature } from "@/lib/utils/whatsapp-helpers/meta/flow-crypto";
+import { listSbStommeManagerProjects, projectInitialValues } from "./access";
 import {
 	type FlowPayload,
 	type FlowResult,
@@ -118,8 +119,13 @@ async function projectsForSession(root: InspectionSession) {
 			root.organizationId,
 			root.principal.id,
 		);
+	if (root.siteId === null)
+		return listSbStommeManagerProjects(
+			prisma,
+			root.organizationId,
+			root.principal.id,
+		);
 	if (
-		!root.siteId ||
 		!(await canSubmitInspection(
 			prisma,
 			root.siteId,
@@ -278,8 +284,7 @@ export async function exchangeInspection(
 						id,
 						title: shortenOptionText(name, 30),
 					})),
-					init_values:
-						projects.length === 1 ? { project_id: projects[0].id } : {},
+					init_values: projectInitialValues(projects),
 				},
 			};
 		const selected = projects.find(({ id }) => id === payload.data?.project_id);

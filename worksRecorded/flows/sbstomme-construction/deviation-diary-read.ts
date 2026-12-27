@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { mapCommonDiaryListRecord } from "@/lib/site-diary/list-record";
 import { deviationDiaryLabel, deviationTimeZone } from "./deviation-copy";
+import { deviationReporterLabel } from "./diary-person";
 import { diaryDateOnlyRange } from "./diary-register-read";
 
 export const deviationDiarySelect = {
@@ -75,10 +76,7 @@ export function mapDeviationDiaryRow(record: Deviation, canResolve: boolean) {
 		createdBy: record.reportedBy,
 		...(workerId
 			? {
-					sbStommePerson: {
-						key: `worker:${workerId}`,
-						label: record.reportedBy,
-					},
+					sbStommePerson: deviationReporterLabel(workerId, record.reportedBy),
 				}
 			: {}),
 		sbStommeDeviation: {

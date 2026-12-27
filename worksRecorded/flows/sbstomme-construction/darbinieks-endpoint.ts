@@ -18,14 +18,12 @@ import {
 	webMoveDarbinieksId,
 } from "./darbinieks-session";
 import { deviationText } from "./deviation-copy";
-import { getDeviationFormConfig } from "./deviation-form-config";
 import { exchangeDeviation } from "./deviation-report";
 import {
 	type FlowPayload,
 	type FlowResult,
 	handleSbStommeFlowEnvelope,
 } from "./flow-envelope";
-import { filterInspectionProjects } from "./inspection-access";
 import { inspectionText } from "./inspection-copy";
 import {
 	darbinieksInspectionProblemOptions,
@@ -108,33 +106,26 @@ function branchToken(
 				organizationId,
 				principal: { kind: root.principalKind ?? "worker", id: workerId },
 				language,
-				siteId: root.principalKind === "user" ? root.siteId : null,
+				siteId: null,
 			},
 			context,
 		);
 	}
-	if (root.principalKind === "user" && root.siteId)
-		return issueWorkFormToken(
-			{
-				organizationId,
-				workerId,
-				language,
-				siteId: root.siteId,
-				principalKind: "user",
-				edit: edit?.edit,
-			},
-			context,
-		);
-	const worker = { organizationId, workerId, language };
+	const actor = {
+		organizationId,
+		workerId,
+		language,
+		principalKind: root.principalKind,
+	};
 	return issueWorkFormToken(
 		edit
 			? {
-					...worker,
+					...actor,
 					language: edit.project.language,
 					siteId: edit.project.id,
 					edit: edit.edit,
 				}
-			: { ...worker, siteId: null },
+			: { ...actor, siteId: null },
 		context,
 	);
 }
@@ -188,10 +179,7 @@ async function exchangeBranch(
 	edit?: Edit,
 ): Promise<FlowResult> {
 	const language = workerLanguage(root.language);
-	if (
-		branch === "deviation" &&
-		(root.principalKind === "user" || !getDeviationFormConfig())
-	)
+	if (branch !== "work" && root.principalKind !== "user")
 		return rejected(language);
 	const token = payload
 		? payload.data?.branch_token
@@ -221,6 +209,7 @@ async function exchangeBranch(
 						...(startsDefectPhotos ? { photos: [] } : {}),
 					}
 				: input;
+	const context = branchContext(root, config, branch);
 	const result: FlowResult = await branches[branch].exchange(
 		{
 			...(payload ?? { action: "INIT" }),
@@ -232,8 +221,34 @@ async function exchangeBranch(
 			data: dataWithOutcome,
 			flow_token: token,
 		},
-		branchContext(root, config, branch),
+		context,
 	);
+	// Only a successful transition from a project picker to a new report changes the default.
+	if (
+		root.principalKind === "user" &&
+		payload?.action === "data_exchange" &&
+		typeof input?.project_id === "string" &&
+		!("status" in result) &&
+		((screen === "PROJECT_SELECT" &&
+			result.screen === "WORK_REPORT" &&
+			verifyWorkFormToken(token, context)?.siteId === null) ||
+			(screen === "DEVIATION_PROJECT" && result.screen === "DEVIATION_FORM") ||
+			(screen === "INSPECTION_PROJECT" && result.screen === "INSPECTION_FORM"))
+	) {
+		const siteId = input.project_id;
+		await prisma.user.updateMany({
+			where: {
+				id: root.workerId,
+				organizationId: root.organizationId,
+				status: "active",
+				OR: [
+					{ lastSelectedSiteIdforWhatsapp: null },
+					{ lastSelectedSiteIdforWhatsapp: { not: siteId } },
+				],
+			},
+			data: { lastSelectedSiteIdforWhatsapp: siteId },
+		});
+	}
 	if (
 		(startsDefectPhotos || fromDefectPhotos) &&
 		!("status" in result) &&
@@ -285,12 +300,9 @@ async function exchangeBranch(
 }
 
 async function menu(root: Session, config: Config, scope: MenuScope) {
-	const { language, projects, workerId } = scope;
+	const { language, projects } = scope;
 	const manager = root.principalKind === "user";
-	const [reports, inspections] = await Promise.all([
-		darbinieksReports(scope),
-		manager ? projects : filterInspectionProjects(prisma, workerId, projects),
-	]);
+	const reports = await darbinieksReports(scope);
 	const work = renderProjectChoice(projects, language);
 	const choices = [
 		localItem(
@@ -306,7 +318,7 @@ async function menu(root: Session, config: Config, scope: MenuScope) {
 		),
 		localItem("list", { title: workerText(language, "myReports") }, reports),
 	];
-	if (!manager && getDeviationFormConfig()) {
+	if (manager) {
 		choices.push(
 			localItem(
 				"deviation",
@@ -324,9 +336,6 @@ async function menu(root: Session, config: Config, scope: MenuScope) {
 				},
 			),
 		);
-	}
-	if (inspections.length) {
-		const allowed = renderProjectChoice(inspections, language);
 		choices.push(
 			localItem(
 				"inspection",
@@ -336,18 +345,17 @@ async function menu(root: Session, config: Config, scope: MenuScope) {
 					data: {
 						title: inspectionText(language, "project"),
 						next_label: inspectionText(language, "next"),
-						projects: allowed.data.projects,
-						init_values: allowed.data.init_values,
+						projects: work.data.projects,
+						init_values: work.data.init_values,
 						branch_token: branchToken(root, config, "inspection"),
 					},
 				},
 			),
 		);
-	}
-	if (manager)
 		choices.push(
 			localItem("tools", { title: "Instrumenti" }, toolMenu(config.flowId)),
 		);
+	}
 	return {
 		screen: "DARBINIEKS",
 		data: {
@@ -424,7 +432,7 @@ export async function exchangeDarbinieks(
 	}
 
 	const projects = manager
-		? await managerReportProjects(prisma, root)
+		? await managerReportProjects(prisma, { ...root, siteId: null })
 		: await listSbStommeWorkerProjects(prisma, organizationId, workerId);
 	if (!projects.length)
 		return rejected(language, workerText(language, "noAvailableProjects"));

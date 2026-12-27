@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { normalizeForma2QuantityUnit } from "@/flows/default-construction/lib/forma2-quantities";
 import { SB_STOMME_ORGANIZATION_ID } from "@/flows/default-construction/sb-stomme-inline-plan/model";
-import { approvedActor } from "./access";
+import { approvedActor, listSbStommeManagerProjects } from "./access";
 import { diaryOwnWorkWhere } from "./diary-person";
 import { readDiaryEditHistory } from "./diary-edit-history";
 import {
@@ -33,7 +33,9 @@ export async function managerReportProjects(
   scope: { organizationId: string; siteId: string | null; workerId: string },
 ) {
   const { organizationId, siteId, workerId: userId } = scope;
-  if (!siteId || organizationId !== SB_STOMME_ORGANIZATION_ID) return [];
+  if (organizationId !== SB_STOMME_ORGANIZATION_ID) return [];
+  if (siteId === null) return listSbStommeManagerProjects(db, organizationId, userId);
+  // Existing signed invitations and edits stay bound to the original project.
   const access = await approvedActor(db, siteId, { kind: "user", id: userId }, organizationId);
   if (!access || access.organizationId !== organizationId ||
     access.actor.role === "worker" || access.actor.userId !== userId ||

@@ -37,7 +37,7 @@ import { inspectionDiaryLabel } from "@/flows/sbstomme-construction/inspection-c
 import { inspectionProblemOptions, parseInspectionNumber } from "@/flows/sbstomme-construction/inspection-fields";
 import { inspectionDiarySelect, mapInspectionDiaryRow, type SbStommeDiaryInspection } from "@/flows/sbstomme-construction/inspection-diary-read";
 import { appendDiaryEdit, readDiaryEditHistory } from "@/flows/sbstomme-construction/diary-edit-history";
-import { diaryOwnWorkWhere, diaryPerson, parseDiaryPersonKey, readDiaryPeople } from "@/flows/sbstomme-construction/diary-person";
+import { deviationReporterId, diaryOwnWorkWhere, diaryPerson, parseDiaryPersonKey, readDiaryPeople } from "@/flows/sbstomme-construction/diary-person";
 import { readSbStommeDiaryPositionCodeLookup } from "@/flows/sbstomme-construction/diary-position-codes";
 import {
   createSbStommeDiaryPlanLookup,
@@ -2728,7 +2728,6 @@ function buildDeviationDiaryWhere(
   options: SiteDiaryRecordsPageOptions,
 ): Prisma.SbStommeDeviationWhereInput | null {
   const person = sbStommePersonFilter(options);
-  if (person?.kind === "user") return null;
   const works = diaryFilterCondition(options.workFilter, options.workFilters);
   const includesDeviation = !works || (typeof works === "string"
     ? works === deviationDiaryLabel
@@ -2743,7 +2742,7 @@ function buildDeviationDiaryWhere(
   const where: Prisma.SbStommeDeviationWhereInput = {
     siteId,
     organizationId,
-    ...(person ? { workerId: person.id } : {}),
+    ...(person ? { workerId: deviationReporterId(person.kind, person.id) } : {}),
     ...(Object.keys(range).length ? { createdAt: range } : {}),
     ...(status === "open" ? { resolvedAt: null } : {}),
     ...(status === "resolved" ? { resolvedAt: { not: null } } : {}),

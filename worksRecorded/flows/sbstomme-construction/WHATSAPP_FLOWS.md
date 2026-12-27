@@ -2,17 +2,18 @@
 
 ## Darba uzskaite SB STOMME darbiniekiem un vadītājiem
 
-Pirmais `INIT` pieprasījums ielādē izvēlni, organizācijas projektus un līdz astoņiem jaunākajiem darbinieka ierakstiem ar detaļām. Projektu sarakstu un šos ierakstus WhatsApp atver lokāli ar `navigate`. Vecākus ierakstus, izvēlētā projekta datus un labojumus ielādē no servera. Pirms labojuma un saglabāšanas serveris atkārtoti pārbauda piekļuvi un ieraksta versiju.
+Pirmais `INIT` pieprasījums ielādē izvēlni, lietotājam pieejamos projektus un līdz astoņiem jaunākajiem paša iesniegtajiem darbiem ar detaļām. Projektu sarakstu un šos ierakstus WhatsApp atver lokāli ar `navigate`. Vecākus ierakstus, izvēlētā projekta datus un labojumus ielādē no servera. Pirms labojuma un saglabāšanas serveris atkārtoti pārbauda piekļuvi un ieraksta versiju.
 
 Vienotās formas darba ekrāni vienmēr saņem `feedback_text`. To rāda tikai tad, ja `show_error` ir patiess. Pirms jaunā Meta JSON augšupielādes pārbauda, vai izvietotā galapunkta GET atbildē ir `preload` ar vērtību `8`. Atsevišķās darba formas datu lauki nemainās.
 
 **SB Stomme Darbinieks 6** (ID 2270486337218897) ir vienotā SB STOMME WhatsApp forma. Gan darbinieks, gan vadītājs saņem uzaicinājumu **SB STOMME**, **Darba uzskaite**, **Uzsākt**. Izvēlnes saturu nosaka serverī pārbaudītā loma.
 
-- Darbiniekam pieejama darba iesniegšana, savi ieraksti, neatbilstības un pieņemšanas kontrole projektos, kuros tā atļauta.
-- Darbu vadītājam un projekta vadītājam izvēlētajā projektā pieejama darba iesniegšana, savi ieraksti un pieņemšanas kontrole. Lai mainītu projektu, nosūta “Projekts”. Vadītāja iesniegumus un foto saglabā ar lietotāja ID. Darbinieka profils nav nepieciešams.
+- Darbiniekam pieejamas tikai divas izvēles — **Iesniegt darbu** un **Mani ieraksti**. Darbinieks var iesniegt darbu visos organizācijas projektos.
+- Darbu vadītājam un projekta vadītājam papildus pieejamas **Neatbilstības**, **Pieņemšanas kontrole** un **Instrumenti**. Iesniedzot darbu, neatbilstību vai pieņemšanas kontroli, vadītājs izvēlas kādu no projektiem, kuros viņam ir vadītāja tiesības. Nākamreiz forma automātiski atlasa pēdējo izvēlēto projektu, ja tas joprojām ir pieejams. Komanda “Projekts” joprojām darbojas.
+- Neatbilstību reģistra teksta laukā `workerId` vadītāja iesniegumiem saglabā `user:<lietotāja ID>`, bet agrākajiem darbinieku iesniegumiem saglabā sākotnējo darbinieka ID. Žurnāla un Excel filtros izmanto to pašu autora identitāti.
 - Tikai vadītāja izvēlnē pieejami **Instrumenti**. **Pievienot instrumentu** atver trīs ekrānus. Vispirms fotografē visu instrumentu saraksta priekšskatījumam, pēc tam etiķeti sērijas numura nolasīšanai. Ekrānā **Instrumenta dati** vadītājs pārbauda informāciju un apstiprina pievienošanu. **Pārvietot instrumentu** ar `open_url` atver [tīmekļa formu](https://www.worksrecorded.com/sb-stomme/instrumenti/parvietot). Saite nesatur sesijas datus. Serveris no jauna pārbauda pilnvaras katrā instrumentu darbībā un pirms saglabāšanas. Skatīt [instrumentu uzskaiti](./tool-inventory/IMPLEMENTATION.md).
 
-[Formas apraksts](./darbinieks-flow.ts) apvieno trīs esošo formu ekrānus ar izvēlni, ierakstu sarakstu un detaļām. **Mani ieraksti** rāda pa astoņiem darbinieka paša ierakstiem no organizācijas projektiem. **Labot** pieejams līdz apstiprināšanai. **Pieņemšanas kontrole** ir pieejama norīkotiem darbiniekiem. Pārvietojoties un izmantojot WhatsApp atpakaļpogu, jaunas čata ziņas netiek sūtītas. Pēc formas noslēgšanas serveris izvēlni atkārtoti nesūta.
+[Formas apraksts](./darbinieks-flow.ts) apvieno trīs esošo formu ekrānus ar izvēlni, ierakstu sarakstu un detaļām. **Mani ieraksti** rāda pa astoņiem paša iesniegtajiem darbiem no visiem pieejamajiem projektiem. **Labot** pieejams līdz apstiprināšanai. Labojot ierakstu, tā projekts un pēdējā izvēle nemainās. Pārvietojoties un izmantojot WhatsApp atpakaļpogu, jaunas čata ziņas netiek sūtītas. Pēc formas noslēgšanas serveris izvēlni atkārtoti nesūta.
 
 Vienotās formas **Pieņemšanas kontrole** izmanto Darbinieks sesiju. Pēc izvēles **Ir defekti** lauks **Defektu veids** saņem tikai projekta sarakstu **Darbu žurnāls → Lokācijas/Darbi → Biežākās problēmas**, saglabātajā secībā. Pirms pārskatīšanas serveris pārbauda izvēlētās problēmas pret projekta sarakstu.
 

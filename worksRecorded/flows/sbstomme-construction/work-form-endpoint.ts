@@ -10,6 +10,7 @@ import {
   type SbStommeWorkerProject,
   approvedActor,
   listSbStommeWorkerProjects,
+  projectInitialValues,
 } from "./access";
 import { summarizeDiaryChanges } from "./diary-change-display";
 import { diaryChanges, readDiaryEditHistory } from "./diary-edit-history";
@@ -221,7 +222,7 @@ export function renderProjectChoice(
           30,
         ),
       })),
-      init_values: projects.length === 1 ? { project_id: projects[0].id } : {},
+      init_values: projectInitialValues(projects),
       ...formFeedback(error),
     },
   };

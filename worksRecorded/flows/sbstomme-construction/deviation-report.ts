@@ -5,7 +5,14 @@ import { z } from "zod";
 import { organizationWorkerWhere } from "@/lib/flows/worker-organization-scope";
 import { prisma } from "@/lib/utils/db";
 import { hasValidMetaSignature } from "@/lib/utils/whatsapp-helpers/meta/flow-crypto";
-import { approvedActor, listSbStommeWorkerProjects } from "./access";
+import {
+	approvedActor,
+	listSbStommeManagerProjects,
+	listSbStommeWorkerProjects,
+	projectInitialValues,
+} from "./access";
+import { deviationReporterId } from "./diary-person";
+import { roleNames } from "./permissions";
 import {
 	deviationNumber,
 	deviationText,
@@ -88,11 +95,18 @@ async function projectDetails(
 	const access = await approvedActor(
 		db,
 		session.siteId,
-		{ kind: "worker", id: session.workerId },
+		{ kind: session.principalKind ?? "worker", id: session.workerId },
 		session.organizationId,
 	);
-	if (!access) return null;
-	const [site, worker, analytics] = await Promise.all([
+	if (
+		!access ||
+		(session.principalKind === "user"
+			? access.actor.role === "worker" ||
+				access.actor.userId !== session.workerId
+			: access.actor.role !== "worker")
+	)
+		return null;
+	const [site, reporter, analytics] = await Promise.all([
 		db.site.findFirst({
 			where: { id: session.siteId, organizationId: session.organizationId },
 			select: {
@@ -101,16 +115,28 @@ async function projectDetails(
 				sbStommeDeviationCurrency: true,
 			},
 		}),
-		db.workers.findFirst({
-			where: { id: session.workerId, ...organizationWorkerWhere(session.organizationId) },
-			select: { name: true, surname: true },
-		}),
+		session.principalKind === "user"
+			? db.user.findFirst({
+					where: {
+						id: session.workerId,
+						organizationId: session.organizationId,
+						status: "active",
+					},
+					select: { firstName: true, lastName: true },
+				})
+			: db.workers.findFirst({
+					where: {
+						id: session.workerId,
+						...organizationWorkerWhere(session.organizationId),
+					},
+					select: { name: true, surname: true },
+				}),
 		db.analytics.findUnique({
 			where: { siteId: session.siteId },
 			select: { currentWeekProgress: true },
 		}),
 	]);
-	if (!site || !worker) return null;
+	if (!site || !reporter) return null;
 	const language = access.language ?? workerLanguage(session.language);
 	const stored = analytics?.currentWeekProgress;
 	const nonconformities = readSbStommeForma2Nonconformities(
@@ -125,8 +151,13 @@ async function projectDetails(
 		currency: site.sbStommeDeviationCurrency ?? "SEK",
 		nonconformities,
 		reportedBy:
-			[worker.name, worker.surname].filter(Boolean).join(" ").trim() ||
-			deviationText(language, "worker"),
+			"firstName" in reporter
+				? [reporter.firstName, reporter.lastName]
+						.filter(Boolean)
+						.join(" ")
+						.trim() || roleNames[access.actor.role]
+				: [reporter.name, reporter.surname].filter(Boolean).join(" ").trim() ||
+					deviationText(language, "worker"),
 	};
 }
 
@@ -283,7 +314,10 @@ function reportWhere(session: SiteWorkFormSession) {
 		id: session.nonce,
 		organizationId: session.organizationId,
 		siteId: session.siteId,
-		workerId: session.workerId,
+		workerId: deviationReporterId(
+			session.principalKind ?? "worker",
+			session.workerId,
+		),
 	};
 }
 
@@ -392,11 +426,18 @@ export async function exchangeDeviation(
 	}
 	const language = workerLanguage(root.language);
 	if (payload.action === "INIT" || payload.screen === "DEVIATION_PROJECT") {
-		const projects = await listSbStommeWorkerProjects(
-			prisma,
-			root.organizationId,
-			root.workerId,
-		);
+		const projects =
+			root.principalKind === "user"
+				? await listSbStommeManagerProjects(
+						prisma,
+						root.organizationId,
+						root.workerId,
+					)
+				: await listSbStommeWorkerProjects(
+						prisma,
+						root.organizationId,
+						root.workerId,
+					);
 		if (!projects.length)
 			return payload.action === "INIT"
 				? {
@@ -418,7 +459,7 @@ export async function exchangeDeviation(
 				: unavailable(language);
 		}
 		if (payload.action !== "INIT") return unavailable(language);
-		const projectId = projects.length === 1 ? projects[0].id : "";
+		const projectId = projectInitialValues(projects).project_id ?? "";
 		return {
 			screen: "DEVIATION_PROJECT",
 			data: {

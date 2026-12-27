@@ -28,6 +28,22 @@ export function parseDiaryPersonKey(key: string | null) {
 	return { kind: match[1] as PersonKind, id: match[2] };
 }
 
+// The existing deviation register stores a text key in workerId. Preserve historical
+// worker UUIDs and use the diary's user:<id> namespace for manager submissions.
+export function deviationReporterId(kind: PersonKind, id: string) {
+	return kind === "user" ? `user:${id}` : id;
+}
+
+export function deviationReporterLabel(
+	workerId: string,
+	reportedBy: string,
+	lv = true,
+) {
+	return workerId.startsWith("user:")
+		? personLabel("user", workerId.slice("user:".length), reportedBy, lv)
+		: personLabel("worker", workerId, reportedBy, lv);
+}
+
 function personLabel(
 	kind: PersonKind,
 	id: string,
@@ -118,7 +134,7 @@ export async function readDiaryPeople(
 	]);
 	const people = [
 		...deviations.map(({ workerId, reportedBy }) =>
-			personLabel("worker", workerId, reportedBy, lv),
+			deviationReporterLabel(workerId, reportedBy, lv),
 		),
 		...inspections.flatMap(({ submittedByKind, submittedById, submittedBy }) =>
 			submittedByKind === "worker" || submittedByKind === "user"

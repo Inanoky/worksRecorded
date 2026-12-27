@@ -1,5 +1,6 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
+import { SB_STOMME_ORGANIZATION_ID } from "@/flows/default-construction/sb-stomme-inline-plan/model";
 import { organizationWorkerWhere } from "@/lib/flows/worker-organization-scope";
 import { canAccessFlowConfigAdmin } from "@/lib/production-flow/config";
 import type { ProjectActor } from "./permissions";
@@ -12,6 +13,7 @@ export type SbStommeWorkerProject = {
   id: string;
   name: string;
   language: WorkerLanguage;
+  selected?: boolean;
 };
 
 type ProjectAccess = {
@@ -29,6 +31,62 @@ function readOrganizationWorker(
     where: { id: workerId, ...organizationWorkerWhere(organizationId) },
     select: { whatsappLanguage: true },
   });
+}
+
+export function projectInitialValues(projects: SbStommeWorkerProject[]) {
+  const selected = projects.length === 1 ? projects[0] : projects.find((project) => project.selected);
+  return selected ? { project_id: selected.id } : {};
+}
+
+export async function listSbStommeManagerProjects(
+  db: Prisma.TransactionClient,
+  organizationId: string,
+  userId: string,
+): Promise<SbStommeWorkerProject[]> {
+  if (organizationId !== SB_STOMME_ORGANIZATION_ID || !userId) return [];
+  // Match readApprovedProjectActor in one project query. An explicit membership
+  // (even a pending one) takes precedence over ownership or admin access.
+  const member = { userId, workerId: null };
+  const [assignment, manager] = await Promise.all([
+    db.flowAssignment.findUnique({ where: { organizationId } }),
+    db.user.findFirst({
+      where: { id: userId, organizationId, status: "active" },
+      select: {
+        lastSelectedSiteIdforWhatsapp: true,
+        organization: {
+          select: {
+            sites: {
+              where: {
+                organizationId,
+                OR: [
+                  {
+                    sbStommeProjectMembers: {
+                      some: {
+                        ...member,
+                        role: { in: ["project_manager", "foreman"] },
+                        approvedAt: { not: null },
+                        approvedByUserId: { not: null },
+                      },
+                    },
+                  },
+                  {
+                    ...(canAccessFlowConfigAdmin(userId) ? {} : { userId }),
+                    sbStommeProjectMembers: { none: member },
+                  },
+                ],
+              },
+              orderBy: [{ name: "asc" }, { id: "asc" }],
+              select: { id: true, name: true },
+            },
+          },
+        },
+      },
+    }),
+  ]);
+  if (!manager?.organization || !hasSbStommeAssignment(assignment, organizationId)) return [];
+  return manager.organization.sites.map(({ id, name }) => ({
+    id, name, language: "lv", selected: id === manager.lastSelectedSiteIdforWhatsapp,
+  }));
 }
 
 export async function listSbStommeWorkerProjects(

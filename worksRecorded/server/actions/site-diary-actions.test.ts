@@ -269,7 +269,10 @@ describe("SB Stomme reviews in the standard diary page", () => {
       { id: "historical-worker", name: "Jānis", surname: "Bērziņš" },
     ]);
     usersFindManyMock.mockResolvedValueOnce([{ id: "foreman-1", firstName: "Anna", lastName: "Testa" }]);
-    deviationFindManyMock.mockResolvedValueOnce([{ workerId: "deviation-worker", reportedBy: "Vēsturiskais darbinieks" }]);
+    deviationFindManyMock.mockResolvedValueOnce([
+      { workerId: "deviation-worker", reportedBy: "Vēsturiskais darbinieks" },
+      { workerId: "user:manager-2", reportedBy: "Vadītājs Testa" },
+    ]);
     inspectionFindManyMock.mockResolvedValueOnce([{ submittedByKind: "user", submittedById: "inspector-1", submittedBy: "Pēteris Testa" }]);
     await expect(getConstructionDiaryFilterOptions(siteId, { sbStommeReview: true })).resolves.toEqual({
       works: ["Betonēšana", "Vecāks montāžas darbs"],
@@ -279,6 +282,7 @@ describe("SB Stomme reviews in the standard diary page", () => {
         { key: "worker:historical-worker", label: "Jānis Bērziņš" },
         { key: "user:foreman-1", label: "Anna Testa" },
         { key: "worker:deviation-worker", label: "Vēsturiskais darbinieks" },
+        { key: "user:manager-2", label: "Vadītājs Testa" },
         { key: "user:inspector-1", label: "Pēteris Testa" },
       ]),
     });
@@ -586,6 +590,20 @@ describe("SB Stomme reviews in the standard diary page", () => {
     });
     expect(first.rows[1]).not.toHaveProperty("sbStommeReview");
     expect(deviationFindManyMock).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ siteId, organizationId }) }));
+  });
+
+  it("filters manager nonconformities separately from historical worker submissions", async () => {
+    const person = { key: "user:foreman-1", label: "Anna Testa" };
+    deviationCountMock.mockResolvedValue(1);
+    deviationFindManyMock.mockResolvedValue([{
+      id: "manager-report", number: 12, createdAt: date, description: "Plaisa", proposedFix: "Labot",
+      workerId: person.key, reportedBy: person.label, estimatedCost: null, currency: "SEK", resolvedAt: null, photos: [],
+    }]);
+    const page = await getSiteDiaryRecordsPage(siteId, {
+      ...options, page: 1, workFilter: "Neatbilstības", sbStommeWorkerFilter: person.key,
+    });
+    expect(page.rows).toMatchObject([{ id: "deviation:manager-report", sbStommePerson: person, createdBy: person.label }]);
+    expect(deviationCountMock).toHaveBeenCalledWith({ where: { siteId, organizationId, workerId: person.key } });
   });
 
   it("filters nonconformities by their Stockholm report date and selected status", async () => {

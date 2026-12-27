@@ -1,10 +1,11 @@
 import "server-only";
+import { SB_STOMME_ORGANIZATION_ID } from "@/flows/default-construction/sb-stomme-inline-plan/model";
 import { prisma } from "@/lib/utils/db";
 import { sendMetaGraphMessage } from "@/lib/utils/whatsapp-helpers/meta/sender";
 import { getMetaReplyContext } from "@/lib/utils/whatsapp-helpers/shared/sender";
 import type { SbStommeWorkerProject, Principal } from "./access";
 import { managerToolsConfig } from "./tool-inventory/manager-tools";
-import { darbinieksInvitation } from "./darbinieks-session";
+import { darbinieksInvitation, isSbStommeSession } from "./darbinieks-session";
 import { deviationText } from "./deviation-copy";
 import { getDeviationFormConfig } from "./deviation-form-config";
 import { inspectionText } from "./inspection-copy";
@@ -99,11 +100,14 @@ export async function sendDarbinieksMenu(
 
 export function sendWorkerMenu(
   recipient: string,
+  organizationId: string,
   language: WorkerLanguage,
   text = workerText(language, "chooseAction"),
   canInspect = false,
 ) {
   const buttons = replies(language);
+  if (organizationId === SB_STOMME_ORGANIZATION_ID)
+    return sendButtons(recipient, text, [buttons.new, buttons.list]);
   const choices = [
     buttons.new,
     buttons.list,
@@ -242,6 +246,7 @@ function sendDeviationForm(recipient: string, scope: MenuScope) {
   if (!config)
     return sendWorkerMenu(
       recipient,
+      organizationId,
       language,
       workerText(language, "formUnavailable"),
     );
@@ -406,12 +411,15 @@ export async function handleWorkerMenuAction(
   action: Exclude<WorkerMenuAction, { kind: "reportComplete" }>,
 ) {
   const { language } = scope;
+  if (isSbStommeSession(scope) && (action.kind === "inspection" || action.kind === "deviation"))
+    return sendWorkerMenu(recipient, scope.organizationId, language);
   switch (action.kind) {
     case "managerTools":
       return;
     case "menu":
       return sendWorkerMenu(
         recipient,
+        scope.organizationId,
         language,
         action.showAccess
           ? `${workerText(language, "accessApproved")} ${workerText(language, "chooseAction")}`
@@ -430,6 +438,7 @@ export async function handleWorkerMenuAction(
           })
         : sendWorkerMenu(
             recipient,
+            scope.organizationId,
             language,
             inspectionText(language, "unavailable"),
           );
@@ -484,6 +493,7 @@ export async function handleWorkerMenuAction(
         return;
       return sendWorkerMenu(
         recipient,
+        scope.organizationId,
         replyLanguage,
         text,
         scope.canInspect,

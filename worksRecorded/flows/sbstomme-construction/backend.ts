@@ -7,6 +7,7 @@ import { handleProjectSelector } from "@/lib/utils/whatsapp-helpers/shared/proje
 import { sendMessage } from "@/lib/utils/whatsapp-helpers/shared/sender";
 import {
   approvedActor,
+  listSbStommeManagerProjects,
   listSbStommeWorkerProjects,
   type Principal,
 } from "./access";
@@ -144,10 +145,10 @@ export async function handleSbStommeReportCompletion(args: {
     if (await sendDarbinieksMenu(recipient, { organizationId, workerId: principal.id, language }, text))
       return true;
     const canInspect = Boolean(
-      getInspectionFormConfig() &&
+      organizationId !== SB_STOMME_ORGANIZATION_ID && getInspectionFormConfig() &&
       (await listInspectionProjects(prisma, organizationId, principal.id)).length,
     );
-    await sendWorkerMenu(recipient, language, text, canInspect);
+    await sendWorkerMenu(recipient, organizationId, language, text, canInspect);
   }
   return true;
 }
@@ -196,7 +197,7 @@ export async function handleSbStommeWhatsapp(args: {
         })
       ) return;
       const canInspect = Boolean(
-        getInspectionFormConfig() &&
+        organizationId !== SB_STOMME_ORGANIZATION_ID && getInspectionFormConfig() &&
           ["inspection", "menu", "complete"].includes(workerAction.kind) &&
           (await listInspectionProjects(prisma, organizationId, principal.id))
             .length,
@@ -219,6 +220,7 @@ export async function handleSbStommeWhatsapp(args: {
       });
       await sendWorkerMenu(
         recipient,
+        organizationId,
         language,
         `${workerText(language, "actionFailed")} ${workerText(language, "chooseAction")}`,
       ).catch(() =>
@@ -248,12 +250,16 @@ export async function handleSbStommeWhatsapp(args: {
       ? await approvedActor(prisma, siteId, principal, organizationId)
       : null;
   const role = access?.actor.role;
-  if (
-    organizationId && siteId && canOpenManagerMenu(organizationId, role) &&
-    await sendDarbinieksMenu(recipient, {
-      organizationId, userId: principal.id, siteId, language: "lv",
-    })
-  ) return;
+  if (organizationId === SB_STOMME_ORGANIZATION_ID) {
+    // Keep an authorized site on the invitation for Instrumenti, even on first use
+    // or when access to the previously selected project was removed.
+    const anchor = siteId && canOpenManagerMenu(organizationId, role)
+      ? siteId
+      : (await listSbStommeManagerProjects(prisma, organizationId, principal.id))[0]?.id;
+    if (anchor && await sendDarbinieksMenu(recipient, {
+      organizationId, userId: principal.id, siteId: anchor, language: "lv",
+    })) return;
+  }
   if (access && organizationId && siteId && getInspectionFormConfig()) {
     return sendManagerInspectionMenu(
       recipient,
@@ -318,7 +324,7 @@ export async function handleSbStommeManager(args: {
   if (
     formData.get("NumMedia") === "0" &&
     (/^(change|project|projekts)$/i.test(body) ||
-      (user.organizationId === SB_STOMME_ORGANIZATION_ID && !user.lastSelectedSiteIdforWhatsapp))
+      (user.organizationId === SB_STOMME_ORGANIZATION_ID && !user.lastSelectedSiteIdforWhatsapp && /^\d+$/.test(body)))
   ) {
     await handleProjectSelector({
       user,
