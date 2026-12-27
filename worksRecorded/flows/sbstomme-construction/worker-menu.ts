@@ -88,7 +88,7 @@ function sendButtons(
 
 export async function sendDarbinieksMenu(
   recipient: string,
-  scope: Pick<MenuScope, "organizationId" | "workerId" | "language">,
+  scope: Parameters<typeof darbinieksInvitation>[0],
   text?: string,
 ) {
   const invitation = darbinieksInvitation(scope, text);
@@ -163,14 +163,11 @@ export function sendInspectionForm(
   });
 }
 
-export function sendManagerInspectionMenu(recipient: string, text: string, tools = false) {
-  return sendButtons(recipient, text, [
-    ...(getInspectionFormConfig() ? [{
-      id: workerMenuReplies.inspection.id,
-      title: inspectionText("lv", "title"),
-    }] : []),
-    ...(tools ? [workerMenuReplies.managerTools] : []),
-  ]);
+export function sendManagerInspectionMenu(recipient: string, text: string) {
+  return sendButtons(recipient, text, [{
+    id: workerMenuReplies.inspection.id,
+    title: inspectionText("lv", "title"),
+  }]);
 }
 
 export async function sendManagerTools(recipient: string, organizationId: string, siteId: string, userId: string) {

@@ -19,13 +19,16 @@ export function isDarbinieksReply(response: unknown) {
 
 export const legacyDarbinieksId = "1597839968819044";
 export const previousDarbinieksId = "1055287970952741";
-export const publishedDarbinieksId = "2048836212452033";
+export const toolsDarbinieksId = "2048836212452033";
+export const publishedDarbinieksId = "1592324089594462";
+export const managerTokenPrefix = `${DARBINIEKS_TOKEN_PREFIX}manager.`;
 export function darbinieksConfig() {
 	const override = process.env.SBSTOMME_WHATSAPP_DARBINIEKS_FLOW_ID?.trim();
 	const flowId =
 		override === undefined ||
 		override === legacyDarbinieksId ||
-		override === previousDarbinieksId
+		override === previousDarbinieksId ||
+		override === toolsDarbinieksId
 			? publishedDarbinieksId
 			: override;
 	const appSecret = process.env.META_APP_SECRET?.trim();
@@ -47,7 +50,7 @@ export function darbinieksConfig() {
 	};
 }
 
-export function isDarbinieksWorker(scope: {
+export function isSbStommeSession(scope: {
 	organizationId: string;
 	workerId: string;
 }) {
@@ -58,17 +61,33 @@ export function isDarbinieksWorker(scope: {
 }
 
 export function darbinieksInvitation(
-	scope: {
-		organizationId: string;
-		workerId: string;
-		language: WorkerLanguage;
-	},
+	scope: { organizationId: string; language: WorkerLanguage } & (
+		| { workerId: string }
+		| { userId: string; siteId: string }
+	),
 	confirmation?: string,
 ) {
-	if (!isDarbinieksWorker(scope)) return null;
+	if (scope.organizationId !== SB_STOMME_ORGANIZATION_ID) return null;
 	const config = darbinieksConfig();
 	if (!config) return null;
-	const { organizationId, workerId, language } = scope;
+	const { organizationId, language } = scope;
+	const manager = "userId" in scope;
+	if (manager ? !scope.userId || !scope.siteId : !scope.workerId) return null;
+	const token = manager
+		? issueWorkFormToken(
+				{
+					organizationId,
+					language,
+					workerId: scope.userId,
+					siteId: scope.siteId,
+					principalKind: "user",
+				},
+				{ ...config, tokenPrefix: managerTokenPrefix },
+			)
+		: issueWorkFormToken(
+				{ organizationId, language, workerId: scope.workerId, siteId: null },
+				config,
+			);
 	return {
 		type: "flow",
 		body: {
@@ -81,10 +100,7 @@ export function darbinieksInvitation(
 			parameters: {
 				flow_message_version: "3",
 				flow_id: config.flowId,
-				flow_token: issueWorkFormToken(
-					{ organizationId, workerId, language, siteId: null },
-					config,
-				),
+				flow_token: token,
 				flow_cta: workerText(language, confirmation ? "openMenu" : "start"),
 				flow_action: "data_exchange",
 				mode: config.mode,

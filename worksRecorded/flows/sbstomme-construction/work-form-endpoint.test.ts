@@ -13,7 +13,7 @@ import { GET as checkDarbinieks, POST as postDarbinieks } from "@/app/api/webhoo
 import { senderKeyId } from "./whatsapp-flow-provision";
 import { SB_STOMME_ORGANIZATION_ID } from "@/flows/default-construction/sb-stomme-inline-plan/model";
 import { buildDarbinieksFlow } from "./darbinieks-flow";
-import { DARBINIEKS_TOKEN_PREFIX } from "./darbinieks-session";
+import { DARBINIEKS_TOKEN_PREFIX, publishedDarbinieksId, toolsDarbinieksId, managerTokenPrefix } from "./darbinieks-session";
 import { POST as postDeviation } from "@/app/api/webhook/meta/flow/sbstomme/deviation/route";
 import { POST } from "@/app/api/webhook/meta/flow/sbstomme/route";
 import { DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY } from "@/flows/default-construction/lib/forma2-analytics";
@@ -362,7 +362,8 @@ type TestDiaryEntry = {
   diaryNumber: number;
   siteId: string;
   organizationId: string;
-  workerId: string;
+  workerId: string | null;
+  userId?: string;
   Date: Date;
   Works: string;
   Amounts: number;
@@ -384,6 +385,8 @@ function captureDiary() {
     return Object.entries(where).every(([key, value]) => {
       if (key === "OR" && Array.isArray(value))
         return value.some((condition) => matching(entry, condition));
+      if (key === "AND" && Array.isArray(value))
+        return value.every((condition) => matching(entry, condition));
       if (key === "evalMetadata") return true;
       if (key === "diaryNumber" && typeof value === "object" && value)
         return entry.diaryNumber < (value as { lt: number }).lt;
@@ -2235,7 +2238,7 @@ describe("SB Stomme Darbinieks draft", () => {
     });
   }
 
-  it.each(["1597839968819044", "1055287970952741", "2048836212452033"])(
+  it.each(["1597839968819044", "1055287970952741", toolsDarbinieksId, publishedDarbinieksId])(
     "blocks the instruments menu and every instrument action on worker invitation %s",
     async (flowId) => {
       delete process.env.SBSTOMME_WHATSAPP_DARBINIEKS_FLOW_ID;
@@ -2267,7 +2270,7 @@ describe("SB Stomme Darbinieks draft", () => {
     },
   );
 
-  async function launchManager() {
+  async function launchManager(role: "foreman" | "project_manager" = "foreman") {
     instrumentMocks([]);
     const manager = {
       id: "manager",
@@ -2275,7 +2278,7 @@ describe("SB Stomme Darbinieks draft", () => {
       lastSelectedSiteIdforWhatsapp: pilot.siteId,
     };
     mockAccess.mockResolvedValue({
-      actor: { role: "foreman", userId: manager.id, siteId: pilot.siteId },
+      actor: { role, userId: manager.id, siteId: pilot.siteId },
       organizationId: pilot.organizationId,
     });
     mockTx.user.findFirst.mockResolvedValue({ firstName: "Jānis", lastName: "Liepa" });
@@ -2292,16 +2295,10 @@ describe("SB Stomme Darbinieks draft", () => {
         recipient,
       });
       expect(jest.mocked(sendMetaGraphMessage).mock.lastCall?.[0].body.interactive).toMatchObject({
-        action: {
-          buttons: expect.arrayContaining([
-            { type: "reply", reply: { id: "sbstomme:manager-tools", title: "Instrumenti" } },
-          ]),
-        },
+        type: "flow",
+        body: { text: "*SB STOMME*\n\nDarba uzskaite" },
+        action: { parameters: { flow_cta: "Uzsākt", flow_id: pilotConfig.flowId } },
       });
-      expect(readWorkerMenuAction(tap("button_reply", "sbstomme:manager-tools"))).toEqual({
-        kind: "managerTools",
-      });
-      expect(await tryOpenManagerTools(manager, recipient)).toBe(true);
     });
     const token = (
       jest.mocked(sendMetaGraphMessage).mock.lastCall?.[0].body.interactive as {
@@ -2310,15 +2307,123 @@ describe("SB Stomme Darbinieks draft", () => {
     ).action.parameters.flow_token;
     expect(token).toMatch(/^sbstomme-darbinieks\.manager\./);
     const menu = await exchange({ action: "INIT" }, token, 200, postDarbinieks);
-    expect(menu.screen).toBe("TOOL_MENU");
-    expect(menu.data.choices.map((item: { id: string }) => item.id)).toEqual([
-      "register-tool",
-      "move-tools",
+    expect(menu.screen).toBe("DARBINIEKS");
+    expect(menu.data.title).toBe("Darba uzskaite");
+    checkFields(menu.screen, menu.data);
+    expect(menu.data.choices.map((item: { id: string }) => item.id)).toEqual(["new", "list", "inspection", "tools"]);
+    const tools = follow(menu.data.choices, "tools");
+    expect(tools.screen).toBe("TOOL_MENU");
+    expect(tools.data.choices).toMatchObject([
+      { id: "register-tool" },
+      { id: "move-tools" },
     ]);
     const step = (screen: string, data: Record<string, unknown>, status = 200) =>
       exchange({ action: "data_exchange", screen, data }, token, status, postDarbinieks);
-    return { step, token };
+    return { step, token, menu };
   }
+
+  it("keeps earlier instrument-only invitations usable for approved managers", async () => {
+    await launchManager();
+    delete process.env.SBSTOMME_WHATSAPP_DARBINIEKS_FLOW_ID;
+    const token = issueWorkFormToken(
+      { ...pilot, workerId: "manager" },
+      { ...pilotConfig, tokenPrefix: managerTokenPrefix, flowId: toolsDarbinieksId },
+    );
+    expect((await exchange({ action: "INIT" }, token, 200, postDarbinieks)).screen).toBe("TOOL_MENU");
+    mockAccess.mockResolvedValue(null);
+    await exchange({ action: "INIT" }, token, 427, postDarbinieks);
+  });
+
+  it("keeps the manager inspection project-bound and denies worker-only branches and revoked grants", async () => {
+    mockTx.site.findUnique.mockResolvedValue({ id: pilot.siteId, name: "Testa projekts" });
+    const { step, token, menu } = await launchManager("project_manager");
+    const inspection = follow(menu.data.choices, "inspection");
+    expect(inspection.data.projects).toEqual([{ id: pilot.siteId, title: "Testa projekts" }]);
+    const inspect = (project_id: string) => step(inspection.screen, {
+      project_id, branch_token: inspection.data.branch_token, inspection_outcome: "pending",
+    });
+    const form = await inspect(pilot.siteId);
+    expect(form.screen).toBe("INSPECTION_FORM");
+    mockTx.sbStommeInspection.findFirst.mockResolvedValue(null);
+    mockTx.sbStommeInspection.create.mockResolvedValue({ number: 42 });
+    const data = {
+      branch_token: form.data.branch_token, project_token: form.data.project_token,
+      inspection_date: inspectionToday(), supplier: "Test", inspection_outcome: "none", photos: [],
+    };
+    const review = await step(form.screen, data);
+    expect(review.screen).toBe("INSPECTION_REVIEW");
+    expect((await step(review.screen, { ...data, confirmation: review.data.confirmation })).screen).toBe("INSPECTION_SAVED");
+    expect(mockTx.sbStommeInspection.create.mock.calls[0][0].data).toMatchObject({
+      submittedByKind: "user", submittedById: "manager", siteId: pilot.siteId, organizationId: pilot.organizationId,
+    });
+    expect((await inspect("another-site")).screen).toBe("INSPECTION_UNAVAILABLE");
+    await step("DARBINIEKS", { choice: "deviation" }, 427);
+    expect((await exchange({ action: "BACK" }, token, 200, postDarbinieks)).screen).toBe("DARBINIEKS");
+    expect(sendMetaGraphMessage).toHaveBeenCalledTimes(1);
+    mockAccess.mockResolvedValue(null);
+    await exchange({ action: "INIT" }, token, 427, postDarbinieks);
+    await step("DARBINIEKS", { choice: "list" }, 427);
+    await step("TOOL_MENU", { choice: "move-tools" }, 427);
+    expect((await inspect(pilot.siteId)).screen).toBe("INSPECTION_UNAVAILABLE");
+  });
+
+  it("saves manager work and photos as their own and isolates personal history", async () => {
+    const entries = captureDiary();
+    const { step, token, menu } = await launchManager();
+    const project = follow(menu.data.choices, "new");
+    const branch_token = project.data.branch_token;
+    expect((await step(project.screen, { branch_token, project_id: "another-site" })).screen).toBe("PROJECT_SELECT");
+    const form = await step(project.screen, { branch_token, project_id: pilot.siteId });
+    expect(form.screen).toBe("WORK_REPORT");
+    const fields = {
+      branch_token, project_token: form.data.project_token, work_date: "2026-12-14",
+      work: form.data.works[0].id, location: form.data.locations[0].id, time_input: "range",
+      start_time: "08:00", end_time: "11:30", quantity: "3,5", quantity_kind: "units",
+      photos: [{ media_id: "photo" }],
+    };
+    mockUploadPhotos.mockResolvedValueOnce([{ key: "photo", url: "https://utfs.io/f/photo" }]);
+    const review = await step(form.screen, fields);
+    expect(review.screen).toBe("REPORT_PREVIEW");
+    const confirm = { ...fields, confirmation: review.data.confirmation };
+    expect((await step(review.screen, confirm)).screen).toBe("REPORT_SAVED");
+    expect((await step(review.screen, confirm)).screen).toBe("REPORT_SAVED");
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      userId: "manager", workerId: null, siteId: pilot.siteId, organizationId: pilot.organizationId,
+      evalMetadata: { sbStommeManagement: { ownWork: true } },
+      photoAttachments: { create: [{ userId: "manager" }] },
+    });
+    entries.push({ ...entries[0], userId: "someone-else", diaryNumber: 9000 },
+      { ...entries[0], workerId: "manager", diaryNumber: 9001 },
+      { ...entries[0], siteId: "another-site", diaryNumber: 9002 });
+    const refreshed = await exchange({ action: "INIT" }, token, 200, postDarbinieks);
+    const list = follow(refreshed.data.choices, "list");
+    expect(list.data.records).toMatchObject([{ id: "view:8123" }]);
+    const view = follow(list.data.records as Parameters<typeof follow>[0], "view:8123");
+    expect(view.data.choice).toBe("edit:8123");
+    const edit = () => step(view.screen, { choice: view.data.choice, revision: view.data.revision });
+    const editProject = await edit();
+    expect(editProject.screen).toBe("PROJECT_SELECT");
+    const editForm = await step(editProject.screen, {
+      project_id: pilot.siteId, branch_token: editProject.data.branch_token,
+    });
+    const changes = {
+      ...fields, branch_token: editForm.data.branch_token, project_token: editForm.data.project_token,
+      comments: "Labots", photos: [],
+    };
+    const preview = await step(editForm.screen, changes);
+    expect((await step(preview.screen, { ...changes, confirmation: preview.data.confirmation })).screen).toBe("REPORT_SAVED");
+    expect(entries[0]).toMatchObject({
+      Comments: "Labots",
+      evalMetadata: { sbStommeEditHistory: [{ actor: { kind: "user", id: "manager" } }] },
+    });
+    entries[0].sbStommeApprovedAt = new Date();
+    expect((await edit()).data.choice).toBe("new");
+    mockAccess.mockResolvedValue(null);
+    expect((await step(review.screen, confirm)).screen).toBe("REPORT_UNAVAILABLE");
+    expect(mockTx.sitediaryrecords.create).toHaveBeenCalledTimes(1);
+    expect(sendMetaGraphMessage).toHaveBeenCalledTimes(1);
+  });
 
   it.each(["warehouse", "repair", "project:another-site"])(
     "moves directly to %s only on signed manager confirmation",
@@ -3134,10 +3239,10 @@ describe("SB Stomme Darbinieks draft", () => {
     );
   });
 
-  it.each(["1597839968819044", "1055287970952741"])("upgrades the previous Darbinieks ID %s for new invitations", async (flowId) => {
+  it.each(["1597839968819044", "1055287970952741", toolsDarbinieksId])("upgrades the previous Darbinieks ID %s for new invitations", async (flowId) => {
     process.env.SBSTOMME_WHATSAPP_DARBINIEKS_FLOW_ID = flowId;
     expect(await sendWorkerMessage(command, pilot)).toMatchObject({
-      action: { parameters: { flow_id: "2048836212452033", mode: "published" } },
+      action: { parameters: { flow_id: publishedDarbinieksId, mode: "published" } },
     });
   });
 
@@ -3154,7 +3259,7 @@ describe("SB Stomme Darbinieks draft", () => {
         type: "flow",
         body: { text: "*SB STOMME*\n\nDarba uzskaite" },
         action: { parameters: {
-          flow_id: "2048836212452033", mode: "published", flow_cta: "Uzsākt",
+          flow_id: publishedDarbinieksId, mode: "published", flow_cta: "Uzsākt",
         } },
       });
     }

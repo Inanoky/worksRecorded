@@ -2,6 +2,9 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { normalizeForma2QuantityUnit } from "@/flows/default-construction/lib/forma2-quantities";
+import { SB_STOMME_ORGANIZATION_ID } from "@/flows/default-construction/sb-stomme-inline-plan/model";
+import { approvedActor } from "./access";
+import { diaryOwnWorkWhere } from "./diary-person";
 import { readDiaryEditHistory } from "./diary-edit-history";
 import {
   type DiaryPosition,
@@ -22,7 +25,25 @@ export type WorkerReportScope = {
   organizationId: string;
   siteId: string;
   workerId: string;
+  principalKind?: "user";
 };
+
+export async function managerReportProjects(
+  db: Prisma.TransactionClient,
+  scope: { organizationId: string; siteId: string | null; workerId: string },
+) {
+  const { organizationId, siteId, workerId: userId } = scope;
+  if (!siteId || organizationId !== SB_STOMME_ORGANIZATION_ID) return [];
+  const access = await approvedActor(db, siteId, { kind: "user", id: userId }, organizationId);
+  if (!access || access.organizationId !== organizationId ||
+    access.actor.role === "worker" || access.actor.userId !== userId ||
+    access.actor.siteId !== siteId) return [];
+  const site = await db.site.findUnique({
+    where: { id: siteId, organizationId },
+    select: { name: true },
+  });
+  return site ? [{ id: siteId, name: site.name, language: "lv" as const }] : [];
+}
 
 type WorkerReportProjects = Omit<WorkerReportScope, "siteId"> & {
   siteId: string | string[];
@@ -45,7 +66,15 @@ export function projectWorkerReportsWhere(
 }
 
 export function workerReportWhere(scope: WorkerReportProjects) {
-  return { ...projectWorkerReportsWhere(scope), workerId: scope.workerId };
+  const reports = projectWorkerReportsWhere(scope);
+  if (scope.principalKind === "user")
+    return {
+      ...reports,
+      workerId: null,
+      userId: scope.workerId,
+      AND: [diaryOwnWorkWhere],
+    };
+  return { ...reports, workerId: scope.workerId };
 }
 
 export function findWorkerReport(

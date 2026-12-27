@@ -12,6 +12,7 @@ const sessionBase = z.object({
   expiresAt: z.number().int(),
   nonce: z.string().uuid(),
   language: workerLanguageSchema.optional(),
+  principalKind: z.literal("user").optional(),
 });
 
 const projectSessionSchema = sessionBase.extend({
@@ -101,7 +102,8 @@ export function getSelectedWorkFormSession(
     selected.nonce !== root.nonce ||
     selected.expiresAt !== root.expiresAt ||
     selected.organizationId !== root.organizationId ||
-    selected.workerId !== root.workerId
+    selected.workerId !== root.workerId ||
+    selected.principalKind !== root.principalKind
   )
     return null;
   return { ...selected, projectToken };

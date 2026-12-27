@@ -15,9 +15,19 @@ export type MenuScope = Omit<WorkerReportScope, "siteId"> & {
 	canInspect?: boolean;
 };
 
-export function reportScope({ organizationId, workerId, projects }: MenuScope) {
+export function reportScope({
+	organizationId,
+	workerId,
+	projects,
+	principalKind,
+}: MenuScope) {
 	const ids = projects.map(({ id }) => id);
-	return { organizationId, workerId, siteId: ids.length === 1 ? ids[0] : ids };
+	return {
+		organizationId,
+		workerId,
+		principalKind,
+		siteId: ids.length === 1 ? ids[0] : ids,
+	};
 }
 
 export function shorten(text: string, limit: number) {

@@ -46,6 +46,7 @@ import {
   approvedReportMessage,
   findWorkerReport,
   lastReportEdit,
+  managerReportProjects,
   type WorkerReport,
   workerReportMetadata,
   workerReportWhere,
@@ -91,8 +92,10 @@ function submissionKey({
   siteId,
   organizationId,
   workerId,
+  principalKind,
 }: WorkFormSession) {
-  return { id: nonce, siteId, organizationId, workerId };
+  const owner = principalKind === "user" ? { userId: workerId, workerId: null } : { workerId };
+  return { id: nonce, siteId, organizationId, ...owner };
 }
 
 function receipt(
@@ -138,10 +141,12 @@ async function checkReportSession(
   const access = await approvedActor(
     tx,
     siteId,
-    { kind: "worker", id: workerId },
+    { kind: session.principalKind ?? "worker", id: workerId },
     organizationId,
   );
-  if (access?.actor.role !== "worker")
+  if (!access || (session.principalKind === "user"
+    ? access.actor.role === "worker" || access.actor.userId !== workerId
+    : access.actor.role !== "worker"))
     return {
       reply: unavailable(language, workerText(language, "accessRevoked")),
     };
@@ -154,7 +159,7 @@ async function checkReportSession(
       };
     if (checkReceipt && lastReportEdit(entry)?.nonce === session.nonce)
       return { reply: receipt(entry, session) };
-    if (!canChangeEntry(access.actor, { ...entry, siteId }, "edit"))
+    if (entry.sbStommeApprovedAt || !canChangeEntry(access.actor, { ...entry, siteId }, "edit"))
       return {
         reply: unavailable(
           language,
@@ -401,7 +406,7 @@ async function persistWorkReport(
   const photoAttachments = uploaded.map(({ url }) => ({
     siteId: key.siteId,
     organizationId: key.organizationId,
-    workerId: key.workerId,
+    ...(key.workerId === null ? { userId: key.userId } : { workerId: key.workerId }),
     Date: fields.Date,
     Location: submission.location,
     URL: url,
@@ -418,7 +423,10 @@ async function persistWorkReport(
         createdAt: now,
         WorkersInvolved: 1,
         sbStommeApprovedAt: null,
-        evalMetadata: { sbStommeWorkForm: { ...formMetadata, firstToday } },
+        evalMetadata: {
+          sbStommeWorkForm: { ...formMetadata, firstToday },
+          ...(key.workerId === null ? { sbStommeManagement: { ownWork: true, weather: null, position } } : {}),
+        },
         Photos: photoUrls,
         photoAttachments: { create: photoAttachments },
       },
@@ -444,14 +452,16 @@ async function persistWorkReport(
   const savedAt = now.toISOString();
   const history = readDiaryEditHistory(entry);
   if (changes.length) {
-    const worker = await tx.workers.findFirst({
+    const worker = key.workerId === null ? null : await tx.workers.findFirst({
       where: { id: key.workerId, ...organizationWorkerWhere(key.organizationId) },
       select: { name: true, surname: true },
     });
     const name = [worker?.name, worker?.surname].filter(Boolean).join(" ").trim();
     history.push({
       at: savedAt,
-      actor: { kind: "worker", id: key.workerId, ...(name ? { name } : {}) },
+      actor: key.workerId === null
+        ? { kind: "user", id: key.userId }
+        : { kind: "worker", id: key.workerId, ...(name ? { name } : {}) },
       changes,
     });
   }
@@ -675,13 +685,12 @@ export async function exchangeWorkForm(
     async (tx) => {
       let session: WorkFormSession | null;
       if (opensProjectPicker || selectsProject) {
-        const projects = (
-          await listSbStommeWorkerProjects(
-            tx,
-            root.organizationId,
-            root.workerId,
-          )
-        ).filter(({ id }) => root.siteId === null || id === root.siteId);
+        const available = root.principalKind === "user"
+          ? await managerReportProjects(tx, root)
+          : await listSbStommeWorkerProjects(tx, root.organizationId, root.workerId);
+        const projects = available.filter(
+          ({ id }) => root.siteId === null || id === root.siteId,
+        );
         if (!projects.length) {
           const message = workerText(
             rootLanguage,
