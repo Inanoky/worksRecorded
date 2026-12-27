@@ -84,6 +84,11 @@ jest.mock("@/components/fima/FimaProjectProvider", () => ({
 		<>{children}</>
 	),
 }));
+jest.mock("@/flows/default-construction/frontend/CachedLimeniGantt", () => ({
+	CachedLimeniGantt: ({ scope }: { scope: string }) => (
+		<div data-testid="limeni-grafiks" data-scope={scope} />
+	),
+}));
 jest.mock(
 	"@/flows/default-construction/frontend/CachedLimeniProjectComparison",
 	() => ({
@@ -240,6 +245,7 @@ describe("DashboardLayout project visibility", () => {
 				"Hidden project",
 			);
 		}
+		expect(screen.queryByTestId("limeni-grafiks")).not.toBeInTheDocument();
 		expect(screen.queryByTestId("limeni-comparison")).not.toBeInTheDocument();
 		expect(
 			screen.queryByRole("img", { name: "Līmenī" }),
@@ -317,6 +323,7 @@ describe("DashboardLayout project visibility", () => {
 		).toBeInTheDocument();
 		expect(screen.getByRole("img", { name: "Līmenī" })).toBeInTheDocument();
 		expect(screen.getByText("business suite")).toBeInTheDocument();
+		expect(screen.getByTestId("limeni-grafiks")).toHaveAttribute("data-scope", `user-1:${LIMENI_ORGANIZATION_ID}`);
 		expect(screen.getByTestId("limeni-comparison")).toHaveAttribute(
 			"data-scope",
 			`user-1:${LIMENI_ORGANIZATION_ID}`,

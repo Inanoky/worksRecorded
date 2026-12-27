@@ -190,6 +190,7 @@ async function canonicalizeInput(
 	const geometry = { ...input.geometry };
 	delete geometry.organizationContact;
 	delete geometry.mutationId;
+	delete geometry.predecessorIds;
 	if (organizationContact.success)
 		geometry.organizationContact = organizationContact.data;
 	return {
@@ -204,7 +205,7 @@ async function canonicalizeInput(
 	};
 }
 
-async function createRevision(
+export async function createRevision(
 	tx: Prisma.TransactionClient,
 	row: StoredVisualPlan,
 	action: "create" | "update" | "archive" | "restore",
@@ -420,6 +421,19 @@ export async function listVisualPlans(
 	);
 }
 
+async function checkDatesAgainstLinks(tx: Prisma.TransactionClient, siteId: string, id: string, before: string[], start: string, end: string) {
+	const conflicts = await tx.constructionPlan.findFirst({
+		where: {
+			siteId, planType: VISUAL_PLAN_TYPE, archivedAt: null,
+			OR: [
+				{ id: { in: before }, date: { gte: new Date(start) } },
+				{ visualAreas: { path: ["predecessorIds"], array_contains: [id] }, startDate: { lte: new Date(end) } },
+			],
+		}, select: { id: true },
+	});
+	if (conflicts) throw Error("Saistīto darbu termiņus mainiet sadaļā Grafiks.");
+}
+
 export async function persistVisualPlan(userId: string, rawInput: unknown) {
 	const input = visualPlanInputSchema.parse(rawInput);
 	const { row: drawingRow, drawing } = await loadVisualDrawing(
@@ -475,6 +489,12 @@ export async function persistVisualPlan(userId: string, rawInput: unknown) {
 						})
 					: null;
 			const previous = previousRow ? serializeVisualPlan(previousRow) : null;
+			if (previous && input.id) {
+				if (previous.geometry.predecessorIds)
+					geometry.predecessorIds = previous.geometry.predecessorIds;
+				if (previous.startDate !== input.startDate || previous.endDate !== input.endDate)
+					await checkDatesAgainstLinks(tx, input.siteId, previous.id, geometry.predecessorIds ?? [], input.startDate, input.endDate);
+			}
 			if (input.id && previous?.geometry.sharedZoneId !== sharedZoneId)
 				throw new Error(
 					"Kopīgās zonas piesaiste ir mainīta. Atjaunojiet skatu.",
@@ -741,7 +761,7 @@ export async function persistVisualPlan(userId: string, rawInput: unknown) {
 	return { plan, linkedPlans };
 }
 
-async function updatePlanningRow(
+export async function updatePlanningRow(
 	tx: Prisma.TransactionClient,
 	where: Prisma.ConstructionPlanWhereInput & { id: string },
 	data: Prisma.ConstructionPlanUpdateManyMutationInput,
@@ -818,6 +838,7 @@ export async function restoreVisualPlan(userId: string, rawInput: unknown) {
 				},
 			});
 			const archived = serializeVisualPlan(row);
+			await checkDatesAgainstLinks(tx, input.siteId, archived.id, archived.geometry.predecessorIds ?? [], archived.startDate, archived.endDate);
 			const conflict = findVisualPlanConflict(
 				archived,
 				(active as unknown as StoredVisualPlan[]).map(serializeVisualPlan),

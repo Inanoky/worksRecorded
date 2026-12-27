@@ -663,14 +663,31 @@ export default function VisualView({
 		},
 		[index, drawing, mode, resourceCache, loadDrawing],
 	);
+	const linkedTask = useRef<{ drawing: string; plan: string } | null>(null);
+	const [openTask, setOpenTask] = useState<{ drawing: string; plan: string } | null>(null);
 	const firstLocation =
 		(preload && index ? firstAssignedDrawing(index)?.location : undefined) ??
 		index?.locations[0] ??
 		"";
 	useEffect(() => {
+		if (active && index && !navigationLocked && !hasUnsavedPolygons && !linkedTask.current) {
+			const params = new URLSearchParams(window.location.hash.slice(1));
+			const target = params.get("drawing");
+			const plan = params.get("plan");
+			const assigned = index.drawings.find(item => item.id === target);
+			if (assigned && target && plan) {
+				linkedTask.current = { drawing: target, plan };
+				setOpenTask(linkedTask.current);
+				setMode("planning");
+				setSidebarOpen(true);
+				setLocation(assigned.location);
+				void loadDrawing(target);
+				return;
+			}
+		}
 		if ((!active && !preload) || location || !firstLocation) return;
 		selectLocation(firstLocation);
-	}, [active, preload, firstLocation, location, selectLocation]);
+	}, [active, preload, firstLocation, location, selectLocation, index, navigationLocked, hasUnsavedPolygons, loadDrawing]);
 	async function analyze(id: string, run: number, request: number) {
 		++analysisVersion.current;
 		try {
@@ -1587,6 +1604,8 @@ export default function VisualView({
 							className="absolute inset-0"
 						>
 							<VisualPlanningPanel
+								initialTaskId={openTask?.drawing === drawing.id ? openTask.plan : undefined}
+								onTaskOpened={() => setOpenTask(null)}
 								showSaveStatus={false}
 								active={active && mode === "planning"}
 								overlayOpacityScale={overlayOpacityScale}

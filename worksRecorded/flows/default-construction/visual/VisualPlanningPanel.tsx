@@ -276,6 +276,8 @@ function formatActualPlanDates(progress: VisualPlanProgress) {
 }
 
 export function VisualPlanningPanel({
+	initialTaskId,
+	onTaskOpened,
 	active = true,
 	siteId,
 	drawing,
@@ -287,6 +289,8 @@ export function VisualPlanningPanel({
 	overlayOpacityScale,
 }: {
 	active?: boolean;
+	initialTaskId?: string;
+	onTaskOpened?: () => void;
 	siteId: string;
 	drawing: VisualDrawing;
 	sidebarOpen: boolean;
@@ -1043,6 +1047,13 @@ export function VisualPlanningPanel({
 		() => visualPlanningTimelineRange(timelinePlans),
 		[timelinePlans],
 	);
+	useEffect(() => {
+		if (!active || !initialTaskId || !index || dirty || areaEditing) return;
+		const task = index.plans.find(item => item.id === initialTaskId && !item.archivedAt && item.drawingId === drawing.id);
+		if (!task) return;
+		selectPlan(task, task.geometry.areas[0]?.id);
+		onTaskOpened?.();
+	}, [active, initialTaskId, index, dirty, areaEditing, drawing.id, onTaskOpened]);
 	const selectedPlanningDay =
 		planningTimeline.firstDay !== null && planningTimeline.lastDay !== null
 			? Math.max(

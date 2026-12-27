@@ -796,7 +796,10 @@ it("archives without deleting and restores only when no active item conflicts", 
 	);
 	jest
 		.mocked(prisma.constructionPlan.findFirst)
-		.mockResolvedValue(stored({ version: 2, archivedAt: new Date() }) as never);
+		.mockResolvedValueOnce(
+			stored({ version: 2, archivedAt: new Date() }) as never,
+		)
+		.mockResolvedValueOnce(null);
 	jest.mocked(prisma.constructionPlan.findMany).mockResolvedValue([]);
 	const restored = await restoreVisualPlan("user", {
 		siteId,
@@ -927,4 +930,39 @@ it("persists a reported start separately and validates dates against progress", 
 		persistPlanProgress("user", { ...request, actualStartDate: "2026-10-15" }),
 	).rejects.toThrow("Faktiskais sākums ir pēc pabeigšanas datuma.");
 	expect(prisma.constructionPlan.update).toHaveBeenCalledTimes(2);
+});
+
+it("preserves schedule dependencies during a drawing edit and prevents bypassing linked dates", async () => {
+	const previous = stored({
+		visualAreas: { ...geometry, predecessorIds: [linkedId] },
+	});
+	jest
+		.mocked(prisma.constructionPlan.findFirst)
+		.mockResolvedValueOnce(previous as never);
+	await persistVisualPlan("user", {
+		...input,
+		id: planId,
+		version: 1,
+		geometry: { ...geometry, predecessorIds: [siteId] },
+	});
+	expect(prisma.constructionPlan.updateMany).toHaveBeenCalledWith(
+		expect.objectContaining({
+			data: expect.objectContaining({
+				visualAreas: expect.objectContaining({ predecessorIds: [linkedId] }),
+			}),
+		}),
+	);
+	jest
+		.mocked(prisma.constructionPlan.findFirst)
+		.mockResolvedValueOnce(previous as never)
+		.mockResolvedValueOnce({ id: linkedId } as never);
+	await expect(
+		persistVisualPlan("user", {
+			...input,
+			id: planId,
+			version: 1,
+			startDate: "2026-10-10",
+		}),
+	).rejects.toThrow("Grafiks");
+	expect(prisma.constructionPlan.updateMany).toHaveBeenCalledTimes(1);
 });

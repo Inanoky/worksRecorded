@@ -1,0 +1,466 @@
+.gg {
+	--edge: var(--border, #e6e2db);
+	--paper: var(--card, #fff);
+	--soft: var(--muted, #f6f5f2);
+	--ink: var(--foreground, #272724);
+	--dim: var(--muted-foreground, #736f69);
+	--accent: #e96913;
+	--pale: color-mix(in srgb, var(--accent) 10%, var(--paper));
+	--danger: #c54036;
+	--green: #188258;
+	width: 100%;
+	min-width: 0;
+	color: var(--ink);
+	font-size: 13px;
+	line-height: 1.4;
+}
+.gg * {
+	box-sizing: border-box;
+}
+.gg button,
+.gg input,
+.gg summary {
+	font: inherit;
+	color: inherit;
+	margin: 0;
+}
+.gg button,
+.gg summary {
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	border: 0;
+	background: transparent;
+	padding: 0;
+	white-space: nowrap;
+	border-radius: 6px;
+}
+.gg button:disabled {
+	opacity: 0.52;
+	cursor: default;
+}
+.gg button:focus-visible,
+.gg input:focus-visible,
+.gg summary:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}
+.gg input[type="checkbox"] {
+	accent-color: var(--accent);
+	width: 15px;
+	height: 15px;
+	flex-shrink: 0;
+	cursor: pointer;
+}
+.gg svg {
+	height: 16px;
+	width: 16px;
+	flex: none;
+	stroke-width: 1.7;
+}
+.gg h1,
+.gg h2,
+.gg h3,
+.gg p {
+	margin: 0;
+}
+.gg-head,
+.gg-tools,
+.gg-filters,
+.gg-legend,
+.gg-time,
+.gg-tabs,
+.gg-counts,
+.gg-all,
+.gg-dialog footer,
+.gg-dialog h3 {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+.gg-head {
+	margin: 2px 0 12px;
+}
+.gg-head > div:first-child {
+	margin-right: auto;
+}
+.gg h1 {
+	font-size: 26px;
+	font-weight: 600;
+	letter-spacing: -0.04em;
+}
+.gg-head p {
+	font-size: 13px;
+	color: var(--dim);
+	margin-top: 3px;
+}
+.gg-head span {
+	margin: 0 3px;
+}
+.gg-tabs {
+	gap: 2px;
+	padding: 3px;
+	border-radius: 8px;
+	background: var(--soft);
+	border: 1px solid var(--edge);
+}
+.gg-tabs button,
+.gg-time button {
+	padding: 6px 11px;
+	font-size: 12px;
+	min-height: 29px;
+	font-weight: 500;
+}
+.gg-tabs button[aria-pressed="true"] {
+	background: var(--paper);
+	box-shadow: 0 1px 3px #24170020;
+	color: var(--accent);
+}
+.gg-tabs button:hover,
+.gg-time button:hover,
+.gg-control:hover,
+.gg summary:hover {
+	background: var(--soft);
+	color: var(--accent);
+}
+.gg .gg-control,
+.gg summary,
+.gg-time {
+	border: 1px solid var(--edge);
+	background: var(--paper);
+	border-radius: 7px;
+	min-height: 34px;
+	padding: 6px 10px;
+	font-size: 12px;
+	font-weight: 500;
+}
+.gg-head .gg-control {
+	height: 37px;
+}
+.gg-time {
+	padding: 2px;
+	gap: 0;
+	flex-wrap: nowrap;
+}
+.gg-time button {
+	padding: 4px 7px;
+}
+.gg-card {
+	margin-bottom: 12px;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	border: 1px solid var(--edge);
+	border-radius: 12px;
+	background: var(--paper);
+	box-shadow: 0 1px 3px #211b1010;
+}
+.gg-filters {
+	padding: 14px 16px;
+	gap: 8px;
+	flex: 1 1 auto;
+}
+.gg-filters > svg {
+	color: var(--dim);
+	margin-right: 4px;
+}
+.gg details {
+	position: relative;
+}
+.gg summary::-webkit-details-marker {
+	display: none;
+}
+.gg summary svg {
+	width: 13px;
+	color: var(--dim);
+}
+.gg summary.chosen,
+.gg details[open] summary {
+	color: var(--accent);
+	background: var(--pale);
+	border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.gg-all {
+	margin-left: auto;
+	cursor: pointer;
+	font-size: 12px;
+	gap: 7px;
+}
+.gg-menu {
+	position: absolute;
+	left: 0;
+	top: calc(100% + 6px);
+	z-index: 20;
+	width: 305px;
+	max-width: 90vw;
+	background: var(--paper);
+	padding: 8px;
+	border: 1px solid var(--edge);
+	border-radius: 9px;
+	box-shadow: 0 8px 26px #251d1124;
+}
+.gg-menu > div,
+.gg-before {
+	overflow: auto;
+	max-height: min(320px, 40dvh);
+	overscroll-behavior: contain;
+}
+.gg-menu label,
+.gg-before label {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	font-size: 13px;
+	cursor: pointer;
+	border-radius: 5px;
+	padding: 8px;
+}
+.gg-menu label:hover,
+.gg-before label:hover {
+	background: var(--soft);
+}
+.gg-search {
+	border: 1px solid var(--edge);
+	margin: 0 0 5px;
+}
+.gg-search input {
+	border: none;
+	background: none;
+	min-width: 0;
+	width: 100%;
+	outline-offset: 3px;
+}
+.gg-menu footer {
+	display: flex;
+	justify-content: space-between;
+	border-top: 1px solid var(--edge);
+	padding: 9px 5px 3px;
+	color: var(--accent);
+}
+.gg-tools {
+	padding: 10px 16px;
+	gap: 12px;
+}
+.gg-counts {
+	margin-right: auto;
+	gap: 14px;
+	font-size: 12px;
+	color: var(--dim);
+}
+.gg-expired:before,
+.gg-overlap:before {
+	content: "";
+	display: inline-block;
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: #df963a;
+	margin-right: 6px;
+}
+.gg .gg-overlap[aria-pressed="true"] {
+	background: var(--pale);
+	padding: 4px 7px;
+}
+.gg .gg-overlap {
+	color: var(--danger);
+	gap: 0;
+}
+.gg-overlap:before {
+	background: var(--danger);
+}
+.gg .gg-legend {
+	font-size: 11px;
+	gap: 17px;
+	color: var(--dim);
+	padding: 12px 16px;
+}
+.gg-legend span {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+.gg-legend span:last-child {
+	margin-left: auto;
+}
+.gg-legend i {
+	width: 16px;
+	height: 9px;
+	background: var(--color-emerald-700, #047857);
+	border-radius: 3px;
+}
+.gg-legend span:nth-child(2) i {
+	background: var(--color-sky-700, #0369a1);
+}
+.gg-legend span:nth-child(3) i {
+	background: var(--color-emerald-500, #10b981);
+	height: 4px;
+}
+.gg-legend span:nth-child(4) i {
+	background: var(--color-amber-500, #f59e0b);
+}
+.gg-legend span:nth-child(5) i {
+	width: 0;
+	height: 14px;
+	border-left: 2px dashed var(--color-orange-500, #f97316);
+	background: none;
+}
+.gg .gg-dialog {
+	position: fixed;
+	inset: 0;
+	margin: auto;
+	padding: 21px;
+	width: min(470px, 94vw);
+	max-height: 92dvh;
+	overflow: auto;
+	border-radius: 14px;
+	border: 1px solid var(--edge);
+	background: var(--paper);
+	color: var(--ink);
+	box-shadow: 0 16px 60px #0002;
+}
+.gg-dialog::backdrop {
+	background: #1b22296b;
+}
+.gg-dialog h2 {
+	line-height: 1.4;
+	font-size: 16px;
+	font-weight: 600;
+	margin: 6px 20px 4px 0;
+}
+.gg-dialog p,
+.gg-dialog small {
+	font-size: 12px;
+	color: var(--dim);
+}
+.gg-dialog h3 {
+	font-size: 13px;
+	font-weight: 600;
+	margin-bottom: 3px;
+}
+.gg-dialog .gg-tabs {
+	margin: 18px 0 14px;
+	width: fit-content;
+}
+.gg-dialog .gg-x {
+	position: absolute;
+	right: 13px;
+	top: 13px;
+}
+.gg-pair {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 10px;
+	margin: 12px 0;
+}
+.gg-pair label {
+	min-width: 0;
+}
+.gg-pair input {
+	display: block;
+	width: 100%;
+	height: 36px;
+	border-radius: 6px;
+	border: 1px solid var(--edge);
+	background: var(--paper);
+	padding: 6px;
+	margin-top: 4px;
+}
+.gg-before {
+	margin-top: 10px;
+	max-height: 180px;
+	border: 1px solid var(--edge);
+	border-radius: 8px;
+}
+.gg-before label {
+	border-bottom: 1px solid var(--edge);
+	font-size: 12px;
+}
+.gg-before small {
+	margin-left: auto;
+	white-space: nowrap;
+}
+.gg-dialog footer {
+	justify-content: end;
+	margin-top: 18px;
+	border-top: 1px solid var(--edge);
+	padding-top: 16px;
+	gap: 16px;
+}
+.gg-dialog a {
+	margin-right: auto;
+	display: inline-flex;
+	align-items: center;
+	color: var(--accent);
+	gap: 3px;
+}
+.gg button.gg-action {
+	background: var(--accent);
+	color: white;
+	font-weight: 500;
+	padding: 8px 14px;
+}
+.gg .gg-alert,
+.gg-dialog [role="alert"] {
+	color: var(--danger);
+	padding: 8px 16px;
+	white-space: normal;
+}
+.gg-none {
+	padding: 56px 16px;
+	text-align: center;
+	color: var(--dim);
+}
+@media (max-width: 900px) {
+	.gg-tools,
+	.gg-filters {
+		gap: 6px;
+		padding: 10px;
+	}
+	.gg-counts {
+		order: 5;
+		width: 100%;
+		padding: 5px 3px;
+	}
+	.gg-time {
+		margin-left: auto;
+	}
+	.gg-head {
+		gap: 6px;
+	}
+	.gg-legend span:last-child {
+		display: none;
+	}
+	.gg-filters {
+		position: relative;
+	}
+	.gg-filters details {
+		position: static;
+	}
+	.gg-menu {
+		top: 100%;
+		left: 5px;
+		max-width: calc(100% - 10px);
+	}
+}
+@media (max-width: 620px) {
+	.gg-head > div:first-child {
+		width: 100%;
+	}
+	.gg-all {
+		width: 100%;
+		padding: 4px 2px;
+	}
+	.gg-head .gg-tabs {
+		margin-right: auto;
+	}
+	.gg-counts {
+		font-size: 11px;
+	}
+	.gg .gg-legend {
+		gap: 8px;
+	}
+}
