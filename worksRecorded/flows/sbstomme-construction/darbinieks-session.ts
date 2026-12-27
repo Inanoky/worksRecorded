@@ -94,11 +94,15 @@ export function darbinieksInvitation(
 			);
 	return {
 		type: "flow",
-		body: {
-			text:
-				confirmation ??
-				`*SB STOMME*\n\n${workerText(language, "workTracking")}`,
-		},
+		...(confirmation
+			? {}
+			: {
+					header: {
+						type: "image",
+						image: { link: "https://www.worksrecorded.com/sb-stomme-logo.png" },
+					},
+				}),
+		body: { text: confirmation ?? workerText(language, "workTracking") },
 		action: {
 			name: "flow",
 			parameters: {

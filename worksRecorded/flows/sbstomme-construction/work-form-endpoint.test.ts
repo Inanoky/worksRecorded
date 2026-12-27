@@ -14,7 +14,7 @@ import { GET as checkDarbinieks, POST as postDarbinieks } from "@/app/api/webhoo
 import { senderKeyId } from "./whatsapp-flow-provision";
 import { SB_STOMME_ORGANIZATION_ID } from "@/flows/default-construction/sb-stomme-inline-plan/model";
 import { buildDarbinieksFlow } from "./darbinieks-flow";
-import { DARBINIEKS_TOKEN_PREFIX, publishedDarbinieksId, toolsDarbinieksId, unifiedDarbinieksId, webMoveDarbinieksId, managerTokenPrefix } from "./darbinieks-session";
+import { DARBINIEKS_TOKEN_PREFIX, darbinieksInvitation, publishedDarbinieksId, toolsDarbinieksId, unifiedDarbinieksId, webMoveDarbinieksId, managerTokenPrefix } from "./darbinieks-session";
 import { POST as postDeviation } from "@/app/api/webhook/meta/flow/sbstomme/deviation/route";
 import { POST } from "@/app/api/webhook/meta/flow/sbstomme/route";
 import { DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY } from "@/flows/default-construction/lib/forma2-analytics";
@@ -2087,6 +2087,10 @@ describe("SB Stomme Darbinieks draft", () => {
   const pilot = { ...scope, organizationId: SB_STOMME_ORGANIZATION_ID };
   const command = { type: "text", text: { body: "Sveiki" } };
   const pilotConfig = { ...config, flowId: "777", tokenPrefix: DARBINIEKS_TOKEN_PREFIX };
+  const invitationLogo = {
+    type: "image",
+    image: { link: "https://www.worksrecorded.com/sb-stomme-logo.png" },
+  };
   const definition = buildDarbinieksFlow();
 
   function checkFields(screen: string, data: Record<string, unknown>) {
@@ -2306,7 +2310,8 @@ describe("SB Stomme Darbinieks draft", () => {
       });
       expect(jest.mocked(sendMetaGraphMessage).mock.lastCall?.[0].body.interactive).toMatchObject({
         type: "flow",
-        body: { text: "*SB STOMME*\n\nDarba uzskaite" },
+        header: invitationLogo,
+        body: { text: "Darba uzskaite" },
         action: { parameters: { flow_cta: "Uzsākt", flow_id: pilotConfig.flowId } },
       });
     });
@@ -3358,6 +3363,13 @@ describe("SB Stomme Darbinieks draft", () => {
     });
   });
 
+  it("keeps the invitation logo off confirmations and out of other organizations", () => {
+    const confirmation = darbinieksInvitation({ ...pilot, language: "lv" }, "Saglabāts");
+    expect(confirmation).toMatchObject({ body: { text: "Saglabāts" } });
+    expect(confirmation).not.toHaveProperty("header");
+    expect(darbinieksInvitation({ ...scope, language: "lv" })).toBeNull();
+  });
+
   it("replaces worker invitations for SB STOMME only, including existing chat buttons", async () => {
     delete process.env.SBSTOMME_WHATSAPP_DARBINIEKS_FLOW_ID;
     for (const message of [
@@ -3369,7 +3381,8 @@ describe("SB Stomme Darbinieks draft", () => {
       const invitation = await sendWorkerMessage(message, { ...pilot, workerId: "another" });
       expect(invitation).toMatchObject({
         type: "flow",
-        body: { text: "*SB STOMME*\n\nDarba uzskaite" },
+        header: invitationLogo,
+        body: { text: "Darba uzskaite" },
         action: { parameters: {
           flow_id: publishedDarbinieksId, mode: "published", flow_cta: "Uzsākt",
         } },
@@ -3388,7 +3401,8 @@ describe("SB Stomme Darbinieks draft", () => {
   ])("localizes the Darbinieks invitation in %s", async (language, title, button) => {
     mockProjects.mockResolvedValue([{ id: pilot.siteId, name: "Test", language }]);
     expect(await sendWorkerMessage(command, pilot)).toMatchObject({
-      body: { text: `*SB STOMME*\n\n${title}` },
+      header: invitationLogo,
+      body: { text: title },
       action: { parameters: { flow_cta: button } },
     });
   });

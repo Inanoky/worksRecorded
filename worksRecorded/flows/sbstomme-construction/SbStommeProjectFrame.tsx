@@ -176,7 +176,7 @@ function ProjectNavigation({
 					project
 					href={item.href}
 					icon={<Icon />}
-					label={item.displayName}
+					label={item.path === "analytics" ? "Budget" : item.displayName}
 					active={item.isActive || diary}
 					tour={item.dataTour}
 					prefetch={() => router.prefetch(item.href)}
