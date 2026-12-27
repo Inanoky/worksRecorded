@@ -87,6 +87,10 @@ it("shows the organization list and filters by current project, owner and serial
 	render(<SbStommeToolInventory siteId="project-a" projectName="Objekts A" />);
 	expect(await screen.findByRole("button", { name: "Urbis" })).toBeVisible();
 	expect(screen.getByRole("button", { name: "Lādētājs" })).toBeVisible();
+	expect(
+		screen.getByRole("checkbox", { name: "Jāpārbauda dati" }),
+	).toBeVisible();
+	expect(screen.getByText("Rāda 2 no 2 instrumentiem")).toBeVisible();
 	fireEvent.click(screen.getByRole("button", { name: /Šajā objektā/ }));
 	expect(screen.queryByRole("button", { name: "Lādētājs" })).toBeNull();
 	fireEvent.click(screen.getByRole("button", { name: "Notīrīt filtrus" }));
@@ -118,6 +122,10 @@ it("uses in-field filters and puts history last for active and written-off SB ST
 	const table = await screen.findByRole("table");
 	expect(screen.getByRole("heading", { name: "Instrumenti" })).toBeVisible();
 	expect(
+		screen.queryByRole("checkbox", { name: "Jāpārbauda dati" }),
+	).toBeNull();
+	expect(screen.queryByText(/Rāda .* instrumentiem/)).toBeNull();
+	expect(
 		screen.queryByText(/Organizācijas uzskaite|Kopīgs instrumentu saraksts/),
 	).toBeNull();
 	for (const label of [
@@ -139,6 +147,7 @@ it("uses in-field filters and puts history last for active and written-off SB ST
 	const location = screen.getByRole("combobox", { name: "Atrašanās vieta" });
 	fireEvent.change(location, { target: { value: "warehouse" } });
 	expect(location).toHaveDisplayValue("Noliktava");
+	expect(screen.queryByText(/Rāda .* instrumentiem/)).toBeNull();
 	expect(location).not.toHaveClass("text-gray-400");
 	expect(within(table).queryByRole("button", { name: "Urbis" })).toBeNull();
 	fireEvent.click(screen.getByRole("button", { name: "Notīrīt filtrus" }));
@@ -156,6 +165,8 @@ it("uses in-field filters and puts history last for active and written-off SB ST
 	expectHistoryLast();
 	fireEvent.click(screen.getByRole("button", { name: "Norakstītie (1)" }));
 	expect(within(table).getByText("Arhīvs")).toBeVisible();
+	expect(screen.queryByText("Jāpārbauda dati")).toBeNull();
+	expect(screen.queryByText(/Rāda .* instrumentiem/)).toBeNull();
 	expectHistoryLast();
 });
 

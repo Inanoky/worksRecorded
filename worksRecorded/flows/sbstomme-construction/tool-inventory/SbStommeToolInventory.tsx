@@ -1681,7 +1681,8 @@ export function SbStommeToolInventory({
 	const [owner, setOwner] = useState("all");
 	const [personFilter, setPersonFilter] = useState("all");
 	const [archived, setArchived] = useState(false);
-	const [onlyIncomplete, setOnlyIncomplete] = useState(false);
+	const [incompleteFilter, setIncompleteFilter] = useState(false);
+	const onlyIncomplete = !compact && incompleteFilter;
 	const [importOpen, setImportOpen] = useState(false);
 	const [transferRequestsOpen, setTransferRequestsOpen] = useState(false);
 	const [editor, setEditor] = useState<{ tool: InventoryTool | null } | null>(
@@ -1865,6 +1866,27 @@ export function SbStommeToolInventory({
 		}
 	}
 
+	const clearFilters = (query ||
+		location !== "all" ||
+		owner !== "all" ||
+		personFilter !== "all" ||
+		onlyIncomplete) && (
+		<Button
+			variant="ghost"
+			size="sm"
+			onClick={() => {
+				setQuery("");
+				setLocation("all");
+				setOwner("all");
+				setPersonFilter("all");
+				setIncompleteFilter(false);
+				setSelectedIds(new Set());
+			}}
+		>
+			Notīrīt filtrus
+		</Button>
+	);
+
 	return (
 		<main className="mx-auto w-full max-w-[1600px] space-y-5 px-4 py-6 sm:px-6 sm:py-8">
 			<header className="flex flex-wrap items-end justify-between gap-4 border-b pb-5">
@@ -2019,7 +2041,7 @@ export function SbStommeToolInventory({
 								setArchived(true);
 								setImportOpen(false);
 								setSelectedIds(new Set());
-								setOnlyIncomplete(false);
+								setIncompleteFilter(false);
 							}}
 						>
 							Norakstītie ({archivedTools.length})
@@ -2118,44 +2140,31 @@ export function SbStommeToolInventory({
 								<option value="unlinked">Jāpiesaista persona</option>
 								<option value="unavailable">Persona vairs nav pieejama</option>
 							</FilterSelect>
-							<label className="flex h-9 items-center gap-2 text-sm font-medium">
-								<input
-									className="size-4 accent-primary"
-									type="checkbox"
-									checked={onlyIncomplete}
-									onChange={(event) => {
-										setOnlyIncomplete(event.target.checked);
-										setSelectedIds(new Set());
-									}}
-								/>
-								Jāpārbauda dati
-							</label>
-						</div>
-						<div className="flex items-center justify-between">
-							<p className="text-sm text-muted-foreground">
-								Rāda {filtered.length} no {listTools.length} instrumentiem
-							</p>
-							{(query ||
-								location !== "all" ||
-								owner !== "all" ||
-								personFilter !== "all" ||
-								onlyIncomplete) && (
-								<Button
-									variant="ghost"
-									size="sm"
-									onClick={() => {
-										setQuery("");
-										setLocation("all");
-										setOwner("all");
-										setPersonFilter("all");
-										setOnlyIncomplete(false);
-										setSelectedIds(new Set());
-									}}
-								>
-									Notīrīt filtrus
-								</Button>
+							{compact ? (
+								clearFilters
+							) : (
+								<label className="flex h-9 items-center gap-2 text-sm font-medium">
+									<input
+										className="size-4 accent-primary"
+										type="checkbox"
+										checked={onlyIncomplete}
+										onChange={(event) => {
+											setIncompleteFilter(event.target.checked);
+											setSelectedIds(new Set());
+										}}
+									/>
+									Jāpārbauda dati
+								</label>
 							)}
 						</div>
+						{!compact && (
+							<div className="flex items-center justify-between">
+								<p className="text-sm text-muted-foreground">
+									Rāda {filtered.length} no {listTools.length} instrumentiem
+								</p>
+								{clearFilters}
+							</div>
+						)}
 						{!archived && selectedTools.length > 0 && (
 							<section
 								className="sticky top-14 z-30 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary bg-card p-3 shadow-md lg:top-16"
