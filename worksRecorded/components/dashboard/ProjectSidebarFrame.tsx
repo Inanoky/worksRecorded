@@ -59,6 +59,34 @@ export type ProjectSidebarProps = {
 };
 
 type Suite = "sb-stomme" | "limeni";
+
+const limeniMainLinks = new Set([
+	"/dashboard",
+	"/dashboard/grafiks",
+	"/dashboard/project-comparison",
+	"/dashboard/material-consumption",
+]);
+
+function dashboardTitle(pathname: string, lv: boolean) {
+	switch (pathname) {
+		case "/dashboard/sites/new":
+			return lv ? "Jauns projekts" : "New project";
+		case "/dashboard/all-projects":
+			return lv ? "Visi projekti" : "All projects";
+		case "/dashboard/pricing":
+			return lv ? "Cenas" : "Pricing";
+		case "/dashboard/payment/success":
+		case "/dashboard/payment/cancelled":
+			return lv ? "Maksājums" : "Payment";
+		case "/dashboard/welcome/language":
+			return lv ? "Valoda" : "Language";
+		case "/dashboard/welcome":
+			return lv ? "Laipni lūdzam" : "Welcome";
+		default:
+			return undefined;
+	}
+}
+
 function NavItem({
 	href,
 	label,
@@ -129,6 +157,8 @@ function ProjectNavigation({
 	const scope = useProjectCacheScope();
 	const {
 		globalNavLinks,
+		isProjectRoute,
+		projectNavLinks,
 		primaryProjectNavLinks,
 		utilityProjectNavLinks,
 		projectId,
@@ -137,6 +167,7 @@ function ProjectNavigation({
 		router,
 	} = useDashboardNavigation({
 		...options,
+		retainProject: limeni,
 		flowModuleKey: limeni
 			? FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION
 			: FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION,
@@ -145,15 +176,44 @@ function ProjectNavigation({
 	const { setProject } = useProject();
 	const labels = getProjectNavigationLabels(organizationLanguage);
 	const lv = organizationLanguage === "lv";
-	const sections = lv ? "Projekta sadaļas" : "Project sections";
+	const sections = limeni
+		? lv
+			? "Navigācija"
+			: "Navigation"
+		: lv
+			? "Projekta sadaļas"
+			: "Project sections";
 	const [mobileOpen, setMobileOpen] = useState(false);
 	const close = () => setMobileOpen(false);
 	const section = pathname.split("/")[4];
 	const home = globalNavLinks.find((item) => item.href === "/dashboard");
+	const activeGlobal =
+		globalNavLinks.find((item) => item.isActive) ??
+		([
+			"/dashboard/sites",
+			"/dashboard/sites/new",
+			"/dashboard/all-projects",
+		].includes(pathname)
+			? home
+			: undefined);
+	const diarySection =
+		isProjectRoute &&
+		(["siteDiary", "legacy-diary", "deviations", "inspections"].includes(
+			section,
+		) ||
+			(limeni && section === "diary-review"));
+	const activeSection = projectNavLinks.find(
+		(item) => item.isActive || (diarySection && item.path === "dashboard"),
+	);
 	const currentName =
 		projectName ||
 		availableProjects.find((project) => project.id === projectId)?.name ||
-		labels.project;
+		(limeni ? (lv ? "Izvēlēties projektu" : "Select project") : labels.project);
+	const title = !limeni
+		? currentName
+		: isProjectRoute
+			? (activeSection?.displayName ?? currentName)
+			: (dashboardTitle(pathname, lv) ?? activeGlobal?.name ?? "Līmenī");
 	useEffect(() => {
 		if (!mobileOpen) return;
 		const desktop = window.matchMedia?.("(min-width: 64rem)");
@@ -172,6 +232,18 @@ function ProjectNavigation({
 	}, [mobileOpen]);
 	function navigation(compact: boolean, mobile: boolean) {
 		const linkProps = { compact, close };
+		const globalLink = (item: (typeof globalNavLinks)[number]) => (
+			<NavItem
+				key={item.href}
+				{...linkProps}
+				label={item.name}
+				icon={
+					item.href === "/dashboard/settings" ? <Settings /> : <item.icon />
+				}
+				href={item.href}
+				active={limeni && item === activeGlobal}
+			/>
+		);
 		const projectLink = (item: (typeof primaryProjectNavLinks)[number]) => {
 			const Icon =
 				item.path === "owner"
@@ -179,11 +251,6 @@ function ProjectNavigation({
 					: item.path === "settings"
 						? Settings2
 						: item.icon;
-			const diary =
-				item.path === "dashboard" &&
-				["siteDiary", "legacy-diary", "deviations", "inspections"].includes(
-					section,
-				);
 			return (
 				<NavItem
 					key={item.path}
@@ -194,7 +261,7 @@ function ProjectNavigation({
 					label={
 						!limeni && item.path === "analytics" ? "Budget" : item.displayName
 					}
-					active={item.isActive || diary}
+					active={item === activeSection}
 					tour={item.dataTour}
 					prefetch={() => router.prefetch(item.href)}
 				/>
@@ -214,7 +281,9 @@ function ProjectNavigation({
 					{!compact && (
 						<DashboardSettingsLink
 							href="/dashboard"
-							aria-label={limeni ? "Līmenī" : "SB STOMME"}
+							aria-label={
+								limeni ? "WorksRecorded — Līmenī business suite" : "SB STOMME"
+							}
 							onNavigate={close}
 						>
 							{limeni ? (
@@ -244,60 +313,61 @@ function ProjectNavigation({
 						</Button>
 					)}
 				</div>
-				<div className="flex flex-col gap-1 p-3">
-					{home && (
-						<NavItem
-							{...linkProps}
-							href={home.href}
-							icon={<ArrowLeft />}
-							label={home.name}
+				{limeni && (
+					<div className="mx-3 flex shrink-0 flex-col gap-1 border-b py-3">
+						{globalNavLinks
+							.filter((item) => limeniMainLinks.has(item.href))
+							.map(globalLink)}
+					</div>
+				)}
+				{(!limeni || availableProjects.length > 0) && (
+					<div className="flex shrink-0 flex-col gap-1 p-3">
+						{!limeni && home && (
+							<NavItem
+								{...linkProps}
+								href={home.href}
+								icon={<ArrowLeft />}
+								label={home.name}
+							/>
+						)}
+						<ProjectSwitcher
+							sidebar={compact ? "compact" : "expanded"}
+							activeProjectId={projectId}
+							activeProjectName={currentName}
+							availableProjects={availableProjects}
+							isActive={false}
+							labels={labels}
+							onSelectProject={(id, name) => {
+								if (!limeni) setProject(id, name);
+								close();
+							}}
+							pathname={pathname}
+							recentScope={limeni ? (scope ?? undefined) : undefined}
+							onProjectIntent={
+								limeni
+									? (siteId) => {
+											void prefetchConstructionProjectBootstrap(siteId, scope);
+										}
+									: undefined
+							}
+							searchable
 						/>
-					)}
-					<ProjectSwitcher
-						sidebar={compact ? "compact" : "expanded"}
-						activeProjectId={projectId}
-						activeProjectName={currentName}
-						availableProjects={availableProjects}
-						isActive={false}
-						labels={labels}
-						onSelectProject={(id, name) => {
-							setProject(id, name);
-							close();
-						}}
-						pathname={pathname}
-						recentScope={limeni ? (scope ?? undefined) : undefined}
-						onProjectIntent={
-							limeni
-								? (siteId) => {
-										void prefetchConstructionProjectBootstrap(siteId, scope);
-									}
-								: undefined
-						}
-						searchable
-					/>
-				</div>
-				<div className="mx-3 flex flex-col gap-1 border-t py-3">
-					{primaryProjectNavLinks.map(projectLink)}
-				</div>
-				<div className="mx-3 mt-auto flex flex-col gap-1 border-t py-3">
+					</div>
+				)}
+				{primaryProjectNavLinks.length > 0 && (
+					<div className="mx-3 flex shrink-0 flex-col gap-1 border-t py-3">
+						{primaryProjectNavLinks.map(projectLink)}
+					</div>
+				)}
+				<div className="mx-3 mt-auto flex shrink-0 flex-col gap-1 border-t py-3">
 					{utilityProjectNavLinks.map(projectLink)}
 					{globalNavLinks
-						.filter((item) => item.href !== "/dashboard")
-						.map((item) => (
-							<NavItem
-								key={item.href}
-								{...linkProps}
-								label={item.name}
-								icon={
-									item.href === "/dashboard/settings" ? (
-										<Settings />
-									) : (
-										<item.icon />
-									)
-								}
-								href={item.href}
-							/>
-						))}
+						.filter((item) =>
+							limeni
+								? !limeniMainLinks.has(item.href)
+								: item.href !== "/dashboard",
+						)
+						.map(globalLink)}
 				</div>
 			</nav>
 		);
@@ -345,12 +415,16 @@ function ProjectNavigation({
 					</Dialog>
 				</div>
 				<div className="flex min-w-0 flex-1 items-center gap-2 font-sans text-sm">
-					<span className="hidden text-muted-foreground lg:inline">
-						{labels.project}
-					</span>
-					<ChevronRight className="hidden size-3.5 shrink-0 text-muted-foreground lg:inline" />
-					<span className="truncate font-medium" title={currentName}>
-						{currentName}
+					{(!limeni || (isProjectRoute && activeSection)) && (
+						<>
+							<span className="hidden max-w-[50%] truncate text-muted-foreground lg:inline">
+								{limeni ? currentName : labels.project}
+							</span>
+							<ChevronRight className="hidden size-3.5 shrink-0 text-muted-foreground lg:inline" />
+						</>
+					)}
+					<span className="truncate font-medium" title={title}>
+						{title}
 					</span>
 				</div>
 				{controls}
@@ -369,7 +443,8 @@ export function ProjectSidebarFrame({
 	const preference = `${suite}:sidebar-collapsed`;
 	const pathname = usePathname();
 	const id = /^\/dashboard\/sites\/([^/]+)/.exec(pathname)?.[1];
-	const active = id && options.projectIds.includes(id);
+	const active =
+		id && id !== "new" ? options.projectIds.includes(id) : suite === "limeni";
 	const [collapsed, setCollapsed] = useState(false);
 	useEffect(() => {
 		try {

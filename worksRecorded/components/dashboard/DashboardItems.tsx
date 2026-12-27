@@ -469,7 +469,7 @@ export function ProjectSwitcher({
 	useEffect(() => {
 		if (!recentScope) return;
 		const key = `project-switcher:recent:${recentScope}`;
-		let ids: string[] = [activeProjectId];
+		let ids: string[] = activeProjectId ? [activeProjectId] : [];
 		try {
 			const stored: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
 			if (Array.isArray(stored)) {
@@ -482,7 +482,7 @@ export function ProjectSwitcher({
 					)
 					.slice(0, 20);
 			}
-			localStorage.setItem(key, JSON.stringify(ids));
+			if (activeProjectId) localStorage.setItem(key, JSON.stringify(ids));
 		} catch {}
 		setRecent({ scope: recentScope, ids });
 	}, [activeProjectId, recentScope]);
@@ -586,7 +586,7 @@ export function ProjectSwitcher({
 		"h-10 w-full max-w-full gap-2 rounded-md border-border bg-background px-2.5 text-sm text-foreground hover:bg-accent focus-visible:ring-ring/40 [&>span]:flex-1 [&>span]:text-left",
 		sidebar === "compact" && "justify-center px-0 [&>span]:sr-only [&>svg:last-child]:hidden",
 	);
-	if (projects.length <= 1) {
+	if (projects.length === 0 || (projects.length === 1 && (!sidebar || activeProjectId))) {
 		return (
 			<div
 				className={cn(

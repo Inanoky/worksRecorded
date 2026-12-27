@@ -264,9 +264,9 @@ export default async function DashboardLayout({
         `}</style>
 
 				<DashboardFrame
-					limeni={limeniSuiteEnabled && flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION && limeniProjectIds.length ? {
+					limeni={limeniSuiteEnabled && flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION ? {
 						projectIds: limeniProjectIds,
-						availableProjects: headerProjects,
+						availableProjects: headerProjects.filter(({ id }) => limeniProjectIds.includes(id)),
 						organizationLanguage,
 						canAccessAiEvals,
 						canAccessFlowConfigAdmin: canAccessFlowConfigs,

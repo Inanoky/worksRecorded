@@ -35,7 +35,14 @@ jest.mock("@kinde-oss/kinde-auth-nextjs/components", () => ({
 jest.mock("next/headers", () => ({
 	headers: async () => ({ get: () => "worksrecorded.com" }),
 }));
+jest.mock("next/navigation", () => ({
+	...jest.requireActual("next/navigation"),
+	usePathname: () => "/dashboard",
+	useRouter: () => ({ prefetch: jest.fn() }),
+}));
 jest.mock("@/components/dashboard/DashboardItems", () => ({
+	getProjectNavigationLabels: () => ({ project: "Projekts" }),
+	ProjectSwitcher: () => <div data-testid="project-picker" />,
 	DashboardItems: () => null,
 	DashboardProjectNavigation: ({
 		availableProjects = [],
@@ -75,6 +82,7 @@ jest.mock("@/components/dashboard/ThemeToggle", () => ({
 	ThemeToggle: () => <div>Theme</div>,
 }));
 jest.mock("@/components/providers/ProjectProvider", () => ({
+	useProject: () => ({ projectId: "", projectName: "", setProject: jest.fn() }),
 	ProjectProvider: ({ children }: { children: React.ReactNode }) => (
 		<>{children}</>
 	),
@@ -117,6 +125,7 @@ jest.mock("@/flows/ztc-production/frontend/ZtcNavigation", () => ({
 	),
 }));
 jest.mock("@/components/providers/ProjectLoadingProgressProvider", () => ({
+	useProjectCacheScope: () => "layout-test",
 	ProjectLoadingProgressProvider: ({
 		children,
 	}: {
@@ -145,6 +154,7 @@ jest.mock("@/flows/sbstomme-construction/owner-access", () => ({
 		mockGetSbStommeOwnerAccess(...args),
 }));
 jest.mock("@/lib/dashboard-i18n", () => ({
+	...jest.requireActual("@/lib/dashboard-i18n"),
 	getDashboardMessages: () => ({ logOut: "Log out" }),
 }));
 jest.mock("@/lib/dashboard/dashboard-request-data", () => ({
@@ -323,6 +333,10 @@ describe("DashboardLayout project visibility", () => {
 		).toBeInTheDocument();
 		expect(screen.getByRole("img", { name: "Līmenī" })).toBeInTheDocument();
 		expect(screen.getByText("business suite")).toBeInTheDocument();
+		expect(screen.getByRole("complementary")).toBeVisible();
+		expect(screen.getByRole("link", { name: "Grafiks" })).toHaveAttribute("href", "/dashboard/grafiks");
+		expect(screen.queryByTestId("project-picker")).toBeNull();
+		expect(screen.queryByTestId("desktop-projects")).toBeNull();
 		expect(screen.getByTestId("limeni-grafiks")).toHaveAttribute("data-scope", `user-1:${LIMENI_ORGANIZATION_ID}`);
 		expect(screen.getByTestId("limeni-comparison")).toHaveAttribute(
 			"data-scope",

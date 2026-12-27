@@ -33,6 +33,7 @@ type ResolvedProjectNavLink = ProjectNavLink & {
 };
 
 type DashboardNavigationOptions = {
+	retainProject?: boolean;
 	fimaCollaborationEnabled?: boolean;
 	availableProjects?: readonly DashboardNavigationProject[];
 	organizationId?: string | null;
@@ -53,6 +54,7 @@ const projectNavigationRuntimeCache = new Map<
 >();
 
 export function useDashboardNavigation({
+	retainProject = false,
 	fimaCollaborationEnabled = false,
 	availableProjects,
 	organizationId,
@@ -65,8 +67,15 @@ export function useDashboardNavigation({
 	const { projectId, projectName, setProject } = useProject();
 	const pathname = usePathname();
 	const router = useRouter();
-	const pathProjectId = getProjectIdFromPathname(pathname);
-	const activeProjectId = pathProjectId || projectId;
+	const pathProjectId =
+		retainProject && pathname === "/dashboard/sites/new"
+			? ""
+			: getProjectIdFromPathname(pathname);
+	const candidateId = pathProjectId || projectId;
+	const knownProject = availableProjects?.find(
+		(project) => project.id === candidateId,
+	);
+	const activeProjectId = retainProject && !knownProject ? "" : candidateId;
 	const workspace = useContext(WorkspaceNavigationContext);
 	const knownSbStomme =
 		workspace?.sbStommeProjectIds?.includes(activeProjectId) === true;
@@ -74,13 +83,11 @@ export function useDashboardNavigation({
 		siteId: string;
 		data: ProjectNavigationRuntime;
 	} | null>(null);
-	const isProjectRoute = /^\/dashboard\/sites\/[^/]+/.test(pathname);
+	const isProjectRoute = !!pathProjectId;
+	const showProjectLinks = retainProject ? !!knownProject : isProjectRoute;
 	const languageLabel = normalizeLanguageLabel(organizationLanguage);
-	const knownProject = availableProjects?.find(
-		(project) => project.id === activeProjectId,
-	);
 	const loadingLimeniProject =
-		isProjectRoute &&
+		showProjectLinks &&
 		!!knownProject &&
 		!knownSbStomme &&
 		flowModuleKey === FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION &&
@@ -116,8 +123,9 @@ export function useDashboardNavigation({
 	const showVisual = runtime?.visualEnabled === true || loadingLimeniProject;
 	const showFimaActs =
 		fimaCollaborationEnabled && knownProject?.fimaActsEnabled === true;
-	const activeProjectName =
-		activeProjectId === projectId && projectName
+	const activeProjectName = retainProject
+		? (knownProject?.name ?? "")
+		: activeProjectId === projectId && projectName
 			? projectName
 			: runtime?.siteName || preloadedProjectName;
 
@@ -207,7 +215,7 @@ export function useDashboardNavigation({
 		() =>
 			baseProjectNavLinks
 				.filter(
-					({ path }) => isProjectRoute && !hiddenProjectNavPaths.has(path),
+					({ path }) => showProjectLinks && !hiddenProjectNavPaths.has(path),
 				)
 				.map((item) => {
 					const href = `/dashboard/sites/${activeProjectId}/${item.path}`;
@@ -241,7 +249,7 @@ export function useDashboardNavigation({
 			configuredProductionJournalLabel,
 			flowProjectNavigation,
 			hiddenProjectNavPaths,
-			isProjectRoute,
+			showProjectLinks,
 			languageLabel,
 			pathname,
 			activeProjectId,
@@ -259,12 +267,30 @@ export function useDashboardNavigation({
 	);
 
 	useEffect(() => {
+		if (retainProject) {
+			if (
+				pathProjectId &&
+				knownProject &&
+				(projectId !== pathProjectId || projectName !== knownProject.name)
+			) {
+				setProject(pathProjectId, knownProject.name);
+			}
+			return;
+		}
 		const isAboveProject =
 			pathname === "/dashboard" ||
 			pathname === "/dashboard/sites" ||
 			pathname === "/dashboard/owner";
 		if (isAboveProject && (projectId || projectName)) setProject("", "");
-	}, [pathname, projectId, projectName, setProject]);
+	}, [
+		pathname,
+		projectId,
+		projectName,
+		setProject,
+		retainProject,
+		pathProjectId,
+		knownProject,
+	]);
 
 	return {
 		globalNavLinks,
