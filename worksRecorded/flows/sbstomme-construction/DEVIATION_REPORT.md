@@ -62,8 +62,8 @@ Darbu žurnāls
 [ Darba veids: Neatbilstības ] [ Visas ]
 
 Nr.       Datums     Apraksts                   Statuss
-N-0004    17.12.     Plaisa sienas panelī         Atvērta
-N-0003    16.12.     Bojāta paneļa mala           Atrisināta
+N-0004    17.12.     Plaisa sienas panelī         Gaida apstiprinājumu
+N-0003    16.12.     Bojāta paneļa mala           Apstiprināts
 ```
 
 Saraksts sākas ar jaunākajiem ierakstiem. Datu avots ir esošais `SbStommeDeviation` modelis, lai neatbilstībai nepieskaitītu darba apjomu un stundas. Detaļu virsrakstā ir ziņojuma numurs un statuss. Zem tā ir sastādītājs un projekta dati, apraksts, piedāvātais risinājums, izmaksas un foto. Poga **Atzīmēt kā atrisinātu** saglabā vadītāju un laiku un uzreiz atjauno statusu. Izmaksas rāda kā summu ar valūtu vai **Tiks precizētas**. Žurnāla nolasīšanai un statusa maiņai pārbauda projekta piekļuvi un lomu.

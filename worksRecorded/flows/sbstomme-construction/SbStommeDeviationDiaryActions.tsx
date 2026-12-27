@@ -20,7 +20,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { normalizeDiaryPhotoUrls } from "@/flows/default-construction/lib/diary-photos";
 import { resolveSbStommeDeviation } from "@/server/actions/sbstomme-deviations";
-import { deviationNumber, deviationTimeZone } from "./deviation-copy";
+import {
+	deviationDiaryStatusLabels,
+	deviationNumber,
+	deviationTimeZone,
+} from "./deviation-copy";
 import type { SbStommeDiaryDeviation } from "./deviation-diary-read";
 import { SbStommeDeviationExportDialog } from "./SbStommeDeviationExportDialog";
 import { SbStommeDiaryStatusBadge } from "./SbStommeDiaryStatusBadge";
@@ -32,8 +36,6 @@ const labels = {
 		view: "Skatīt",
 		viewDeviation: "Skatīt neatbilstību",
 		export: "Eksportēt",
-		open: "Atvērta",
-		resolved: "Atrisināta",
 		title: "Neatbilstība",
 		author: "Sastādītājs",
 		address: "Projekta adrese",
@@ -54,8 +56,6 @@ const labels = {
 		view: "View",
 		viewDeviation: "View deviation",
 		export: "Export",
-		open: "Open",
-		resolved: "Resolved",
 		title: "Deviation",
 		author: "Report made by",
 		address: "Project address",
@@ -93,7 +93,7 @@ export function SbStommeDeviationDiaryActions({
 	const t = labels[language];
 	const resolved = Boolean(report.resolvedAt);
 	const status = resolved ? "resolved" : "open";
-	const statusLabel = t[status];
+	const statusLabel = deviationDiaryStatusLabels[language][status];
 	const number = deviationNumber(report.number);
 	const photos = normalizeDiaryPhotoUrls(report.photos);
 	const dateFormat = new Intl.DateTimeFormat(t.locale, {

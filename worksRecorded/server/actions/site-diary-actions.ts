@@ -5,6 +5,7 @@ import { recordDiaryHumanEdit } from "@/flows/default-construction/lib/diary-hum
 import { validateBisDiaryReferences } from "@/server/actions/bis-diary-references";
 import { requireConstructionProjectAccess } from "@/flows/default-construction/backend/construction-project-access";
 import { readConstructionDiarySnapshot, type ConstructionDiarySnapshotOptions } from "@/flows/default-construction/backend/construction-diary-snapshot";
+import { readStoredState } from "@/flows/default-construction/backend/forma2-data-read";
 import { BisDiarySyncCache, syncLinkedBisRecords } from "@/lib/bis/diary-record-sync";
 import { buildDefaultConstructionDiaryConfig } from "@/flows/default-construction/lib/diary-config";
 import { withFimaExampleSources } from "@/flows/default-construction/backend/fima-example-sources";
@@ -19,7 +20,8 @@ import {
   type ConstructionDiaryListRow,
 } from "@/flows/default-construction/backend/diary-list-record";
 import { requireSbStommeDiaryAccess } from "@/flows/sbstomme-construction/diary-access";
-import { deviationDiaryLabel, parseDeviationNumber } from "@/flows/sbstomme-construction/deviation-copy";
+import { readSbStommeDiaryCosts } from "@/flows/sbstomme-construction/diary-cost";
+import { deviationDiaryLabel, deviationDiaryStatusLabels, parseDeviationNumber } from "@/flows/sbstomme-construction/deviation-copy";
 import {
   deviationDiaryDate,
   deviationDiaryDateRange,
@@ -38,9 +40,8 @@ import { inspectionProblemOptions, parseInspectionNumber } from "@/flows/sbstomm
 import { inspectionDiarySelect, mapInspectionDiaryRow, type SbStommeDiaryInspection } from "@/flows/sbstomme-construction/inspection-diary-read";
 import { appendDiaryEdit, readDiaryEditHistory } from "@/flows/sbstomme-construction/diary-edit-history";
 import { deviationReporterId, diaryOwnWorkWhere, diaryPerson, parseDiaryPersonKey, readDiaryPeople } from "@/flows/sbstomme-construction/diary-person";
-import { readSbStommeDiaryPositionCodeLookup } from "@/flows/sbstomme-construction/diary-position-codes";
+import { createSbStommeDiaryPositionLookup } from "@/flows/sbstomme-construction/diary-position-codes";
 import {
-  createSbStommeDiaryPlanLookup,
   diaryMetadata,
   diaryRecordScope,
   diaryRecordVisibility,
@@ -52,7 +53,10 @@ import {
 } from "@/flows/sbstomme-construction/diary-record";
 import { hasSbStommeAssignment } from "@/flows/sbstomme-construction/scope";
 import type { WorkDiaryLabel } from "@/flows/sbstomme-construction/work-diary-analysis";
-import type { SbStommeWorkPlan } from "@/flows/sbstomme-construction/work-plan";
+import {
+  readSbStommeForma2WorkPlan,
+  type SbStommeWorkPlan,
+} from "@/flows/sbstomme-construction/work-plan";
 import {
   sbStommePhotoAuthorSelect,
   withSbStommePhotoAuthor,
@@ -2494,6 +2498,7 @@ type SiteDiaryRecordsPageOptions = SiteDiaryFlowHint & FimaDiaryFilters & {
   elementFilter?: string;
   workerFilter?: string;
   sbStommeWorkerFilter?: string;
+  sbStommeWorkerFilters?: string[];
   keyword?: string;
   sbStommeReview?: boolean;
   sbStommeDeviationStatus?: "open" | "resolved";
@@ -2504,6 +2509,7 @@ type SiteDiaryPageRow = ConstructionDiaryListRow & {
   sbStommePerson?: WorkDiaryLabel;
   sbStommeReview?: SbStommeLegacyReview;
   sbStommePlan?: SbStommeWorkPlan;
+  sbStommeActualCost?: number | null;
   sbStommePositionCode?: string;
   sbStommeTimeRange?: string;
   sbStommeDeviation?: SbStommeDiaryDeviation;
@@ -2533,10 +2539,6 @@ function compactFilterValue(value?: string | null) {
   return trimmed && trimmed !== "__ALL__" ? trimmed : null;
 }
 
-function sbStommePersonFilter(options: SiteDiaryRecordsPageOptions) {
-  return options.sbStommeReview ? parseDiaryPersonKey(compactFilterValue(options.sbStommeWorkerFilter)) : null;
-}
-
 function diaryFilterCondition(value?: string, values?: string[]) {
   if (!Array.isArray(values)) return compactFilterValue(value);
   const selected = values.flatMap((item) => {
@@ -2544,6 +2546,17 @@ function diaryFilterCondition(value?: string, values?: string[]) {
     return option ? [option] : [];
   });
   return selected.length ? { in: [...new Set(selected)] } : compactFilterValue(value);
+}
+
+function sbStommePersonFilters(options: SiteDiaryRecordsPageOptions) {
+  if (!options.sbStommeReview) return [];
+  const selected = diaryFilterCondition(options.sbStommeWorkerFilter, options.sbStommeWorkerFilters);
+  const keys = typeof selected === "string" ? [selected] : (selected?.in ?? []);
+  return keys.map(parseDiaryPersonKey).filter((person) => person !== null);
+}
+
+function isOrdinaryDiaryWork(work: string) {
+  return work !== deviationDiaryLabel && work !== inspectionDiaryLabel;
 }
 
 async function loadZtcFilterRates(siteId: string): Promise<ZtcRateProject[]> {
@@ -2626,7 +2639,11 @@ function buildSiteDiaryListWhere(
     if (work) andFilters.push(buildZtcWorkFilterWhere(work));
   } else {
     const works = diaryFilterCondition(options.workFilter, options.workFilters);
-    if (works) andFilters.push({ Works: works });
+    if (works) andFilters.push({
+      Works: options.sbStommeReview && typeof works !== "string"
+        ? { in: works.in.filter(isOrdinaryDiaryWork) }
+        : works,
+    });
   }
   const floorFilter = diaryFilterCondition(
     options.floorFilter,
@@ -2662,11 +2679,11 @@ function buildSiteDiaryListWhere(
       ],
     });
   }
-  const person = !useZtcRecords ? sbStommePersonFilter(options) : null;
-  if (person) {
-    andFilters.push(person.kind === "worker"
-      ? { workerId: person.id }
-      : { userId: person.id, ...diaryOwnWorkWhere });
+  const people = useZtcRecords ? [] : sbStommePersonFilters(options).map(({ kind, id }) =>
+    kind === "worker" ? { workerId: id } : { userId: id, ...diaryOwnWorkWhere },
+  );
+  if (people.length) {
+    andFilters.push(people.length === 1 ? people[0] : { OR: people });
   }
 
   const keyword = compactFilterValue(options.keyword);
@@ -2730,7 +2747,6 @@ function buildDeviationDiaryWhere(
   organizationId: string,
   options: SiteDiaryRecordsPageOptions,
 ): Prisma.SbStommeDeviationWhereInput | null {
-  const person = sbStommePersonFilter(options);
   const works = diaryFilterCondition(options.workFilter, options.workFilters);
   const includesDeviation = !works || (typeof works === "string"
     ? works === deviationDiaryLabel
@@ -2742,10 +2758,12 @@ function buildDeviationDiaryWhere(
   const status = options.sbStommeDeviationStatus;
   const keyword = compactFilterValue(options.keyword);
   const normalizedKeyword = keyword?.toLocaleLowerCase("lv");
+  const authorIds = sbStommePersonFilters(options).map(({ kind, id }) => deviationReporterId(kind, id));
+  const workerId = authorIds.length > 1 ? { in: authorIds } : authorIds[0];
   const where: Prisma.SbStommeDeviationWhereInput = {
     siteId,
     organizationId,
-    ...(person ? { workerId: deviationReporterId(person.kind, person.id) } : {}),
+    ...(workerId ? { workerId } : {}),
     ...(Object.keys(range).length ? { createdAt: range } : {}),
     ...(status === "open" ? { resolvedAt: null } : {}),
     ...(status === "resolved" ? { resolvedAt: { not: null } } : {}),
@@ -2760,8 +2778,10 @@ function buildDeviationDiaryWhere(
       { reportedBy: contains },
       { projectAddress: contains },
       ...(number !== null ? [{ number }] : []),
-      ...("atvērta".includes(normalizedKeyword) ? [{ resolvedAt: null }] : []),
-      ...("atrisināta".includes(normalizedKeyword) ? [{ resolvedAt: { not: null } }] : []),
+      ...(deviationDiaryStatusLabels.lv.open.toLocaleLowerCase("lv").includes(normalizedKeyword)
+        ? [{ resolvedAt: null }] : []),
+      ...(deviationDiaryStatusLabels.lv.resolved.toLocaleLowerCase("lv").includes(normalizedKeyword)
+        ? [{ resolvedAt: { not: null } }] : []),
     ];
   }
   return where;
@@ -2770,9 +2790,7 @@ function buildDeviationDiaryWhere(
 function includesDiaryWorkRecords(options: SiteDiaryRecordsPageOptions) {
   const works = diaryFilterCondition(options.workFilter, options.workFilters);
   const selected = typeof works === "string" ? [works] : works?.in;
-  return !selected || selected.some(work =>
-    work !== deviationDiaryLabel && work !== inspectionDiaryLabel,
-  );
+  return !selected || selected.some(isOrdinaryDiaryWork);
 }
 
 function buildInspectionDiaryWhere(
@@ -2780,7 +2798,6 @@ function buildInspectionDiaryWhere(
   organizationId: string,
   options: SiteDiaryRecordsPageOptions,
 ): Prisma.SbStommeInspectionWhereInput | null {
-  const person = sbStommePersonFilter(options);
   const works = diaryFilterCondition(options.workFilter, options.workFilters);
   const includesInspection = !works || (typeof works === "string"
     ? works === inspectionDiaryLabel
@@ -2791,10 +2808,11 @@ function buildInspectionDiaryWhere(
   const status = options.sbStommeInspectionStatus;
   const keyword = compactFilterValue(options.keyword);
   const normalizedKeyword = keyword?.toLocaleLowerCase("lv");
+  const people = sbStommePersonFilters(options).map(({ kind, id }) => ({ submittedByKind: kind, submittedById: id }));
   const where: Prisma.SbStommeInspectionWhereInput = {
     siteId,
     organizationId,
-    ...(person ? { submittedByKind: person.kind, submittedById: person.id } : {}),
+    ...(people.length > 1 ? { AND: [{ OR: people }] } : people[0]),
     ...(Object.keys(range).length ? { inspectionDate: range } : {}),
     ...(status === "pending" ? { approvedAt: null } : {}),
     ...(status === "approved" ? { approvedAt: { not: null } } : {}),
@@ -2982,11 +3000,8 @@ export async function getSiteDiaryRecordsPage(
           ...diaryRecordVisibility(sbStommeAccess.site.organizationId),
         }
       : where;
-    const sbStommePlanFor = sbStommeAccess
-      ? createSbStommeDiaryPlanLookup(sbStommeAccess.site.siteDiaryRecordsMap)
-      : undefined;
     const readWorkRows = async (offset: number, take: number): Promise<SiteDiaryPageRow[]> => {
-      const [records, positionCodeFor] = await Promise.all([
+      const [records, state] = await Promise.all([
         prisma.sitediaryrecords.findMany({
           where: scopedWhere,
           orderBy,
@@ -2998,27 +3013,32 @@ export async function getSiteDiaryRecordsPage(
           },
         }),
         sbStommeAccess
-          ? trace.measure("forma2PositionCodes", () =>
-              readSbStommeDiaryPositionCodeLookup(siteId, sbStommeAccess.site.siteDiaryRecordsMap),
-            )
+          ? trace.measure("forma2Positions", () => readStoredState(siteId))
           : undefined,
       ]);
-      return records.map((record) => {
+      if (!sbStommeAccess || !state) return records.map(mapConstructionDiaryListRecord);
+      const positionFor = createSbStommeDiaryPositionLookup(state, sbStommeAccess.site.siteDiaryRecordsMap);
+      const entries = records.map((record) => {
+        const position = positionFor(record);
+        return { record, position, plan: readSbStommeForma2WorkPlan(position) };
+      });
+      const costs = await trace.measure("diaryCosts", () =>
+        readSbStommeDiaryCosts(prisma, sbStommeAccess.site, state, entries),
+      );
+      return entries.map(({ record, position, plan }) => {
         const row = mapConstructionDiaryListRecord(record);
-        if (!sbStommeAccess) return row;
         const review = readSbStommeLegacyReview(record, sbStommeAccess.canManageTeam);
-        const plan = sbStommePlanFor?.(record);
-        const positionCode = positionCodeFor?.(record);
         const timeRange = diaryWorkTimeRange(record);
         const person = diaryPerson(record,
           !sbStommeAccess.site.organization?.orgLanguage || sbStommeAccess.site.organization.orgLanguage === "lv");
         return {
           ...row,
+          sbStommeActualCost: costs.get(record.id) ?? null,
           createdBy: record.workerId && person ? person.label : row.createdBy,
           ...(person ? { sbStommePerson: person } : {}),
           ...(review ? { sbStommeReview: review } : {}),
           ...(plan ? { sbStommePlan: plan } : {}),
-          ...(positionCode ? { sbStommePositionCode: positionCode } : {}),
+          ...(position?.code ? { sbStommePositionCode: position.code } : {}),
           ...(timeRange
             ? { sbStommeTimeRange: `${timeRange.start}–${timeRange.end}` }
             : {}),
@@ -3160,7 +3180,7 @@ export async function getSiteDiaryMediaOnlyDays(
     const sbStommeAccess = !useZtcRecords && options.sbStommeReview === true
       ? await requireSbStommeDiaryAccess(prisma, siteId, (await requireUser()).id, trace)
       : null;
-    if (sbStommeAccess && sbStommePersonFilter(options)) {
+    if (sbStommeAccess && sbStommePersonFilters(options).length) {
       trace.end({ status: 200, extra: { returnedCount: 0 } });
       return [];
     }

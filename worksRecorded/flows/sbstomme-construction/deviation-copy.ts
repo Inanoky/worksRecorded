@@ -2,6 +2,10 @@ import type { WorkerLanguage } from "./whatsapp-language";
 
 export const deviationTimeZone = "Europe/Stockholm";
 export const deviationDiaryLabel = "Neatbilstības";
+export const deviationDiaryStatusLabels = {
+	lv: { open: "Gaida apstiprinājumu", resolved: "Apstiprināts" },
+	en: { open: "Pending approval", resolved: "Approved" },
+} as const;
 
 const copy = {
 	title: [deviationDiaryLabel, "Nonconformity report", "Несоответствия"],

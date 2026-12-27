@@ -339,7 +339,43 @@ describe("SB Stomme reviews in the standard diary page", () => {
     } }] });
   });
 
-  it("applies the employee identity to work, nonconformity and inspection rows in both diary and Excel queries", async () => {
+  it("combines the selected works, locations and people before paging or exporting", async () => {
+    siteDiaryFindManyMock.mockResolvedValue([]);
+    const filters = {
+      ...options,
+      workFilters: ["Betonēšana", "Montāža"],
+      floorFilters: ["1. stāvs", "2. stāvs"],
+      sbStommeWorkerFilters: ["worker:worker-1", "user:foreman-1"],
+    };
+    const where = expect.objectContaining({
+      siteId,
+      archivedAt: null,
+      OR: [{ organizationId }, { organizationId: null }],
+      AND: expect.arrayContaining([
+        { Works: { in: filters.workFilters } },
+        { Location: { in: filters.floorFilters } },
+        { OR: [
+          { workerId: "worker-1" },
+          { userId: "foreman-1", workerId: null, evalMetadata: { path: ["sbStommeManagement", "ownWork"], equals: true } },
+        ] },
+      ]),
+    });
+    await expect(getSiteDiaryRecordsPage(siteId, filters)).resolves.toMatchObject({ page: 2, totalCount: 24 });
+    expect(siteDiaryCountMock).toHaveBeenCalledWith({ where });
+    expect(siteDiaryFindManyMock).toHaveBeenCalledWith(expect.objectContaining({ where, skip: 10, take: 10 }));
+    expect(deviationCountMock).not.toHaveBeenCalled();
+    expect(inspectionCountMock).not.toHaveBeenCalled();
+
+    jest.mocked(requireUser).mockResolvedValueOnce({ id: "foreman-1" } as never);
+    siteFindFirstMock.mockResolvedValueOnce({ id: siteId, organizationId });
+    flowAssignmentFindUniqueMock.mockResolvedValueOnce(assignment);
+    projectMemberFindFirstMock.mockResolvedValueOnce({ role: "foreman", approvedAt: date, approvedByUserId: "manager-1" });
+    await getSitediaryRecordsBySiteIdForExcel(siteId, filters);
+    expect(siteDiaryFindManyMock).toHaveBeenLastCalledWith(expect.objectContaining({ where }));
+    expect(siteDiaryFindManyMock.mock.lastCall?.[0]).not.toHaveProperty("take");
+  });
+
+  it("applies multiple employee identities to work, nonconformity and inspection rows in diary and Excel queries", async () => {
     const workerId = "worker-1";
     const worker = { key: `worker:${workerId}`, label: "Jānis Bērziņš" };
     const row = { ...report, Worker: { name: "Jānis", surname: "Bērziņš" }, User: { firstName: "Anna", lastName: "Testa" } };
@@ -351,7 +387,15 @@ describe("SB Stomme reviews in the standard diary page", () => {
     siteDiaryFindManyMock.mockResolvedValue([row]);
     deviationFindManyMock.mockResolvedValue([deviation]);
     inspectionFindManyMock.mockResolvedValue([inspected]);
-    const workerOptions = { ...options, page: 1, sbStommeWorkerFilter: worker.key };
+    const workerOptions = {
+      ...options,
+      page: 1,
+      workFilters: ["Neatbilstības", "Betonēšana", "Pieņemšanas kontrole"],
+      sbStommeWorkerFilters: [worker.key, "user:foreman-1"],
+      sbStommeDeviationStatus: "open" as const,
+      sbStommeInspectionStatus: "pending" as const,
+      keyword: "mala",
+    };
     const filtered = await getSiteDiaryRecordsPage(siteId, workerOptions);
     expect(filtered.totalCount).toBe(3);
     expect(filtered.rows).toEqual(expect.arrayContaining([
@@ -359,9 +403,36 @@ describe("SB Stomme reviews in the standard diary page", () => {
       expect.objectContaining({ id: "deviation:dev-1", sbStommePerson: worker }),
       expect.objectContaining({ id: "inspection:inspection-12", sbStommePerson: worker }),
     ]));
-    const workWhere = expect.objectContaining({ siteId, archivedAt: null, OR: [{ organizationId }, { organizationId: null }], AND: expect.arrayContaining([{ workerId }]) });
-    const deviationWhere = { siteId, organizationId, workerId };
-    const inspectionWhere = { siteId, organizationId, submittedByKind: "worker", submittedById: workerId };
+    const workWhere = expect.objectContaining({
+      siteId,
+      archivedAt: null,
+      OR: [{ organizationId }, { organizationId: null }],
+      AND: expect.arrayContaining([
+        { Works: { in: ["Betonēšana"] } },
+        { OR: [
+          { workerId },
+          { userId: "foreman-1", workerId: null, evalMetadata: { path: ["sbStommeManagement", "ownWork"], equals: true } },
+        ] },
+      ]),
+    });
+    const keyword = { contains: "mala", mode: "insensitive" };
+    const deviationWhere = expect.objectContaining({
+      siteId,
+      organizationId,
+      workerId: { in: [workerId, "user:foreman-1"] },
+      resolvedAt: null,
+      OR: expect.arrayContaining([{ description: keyword }]),
+    });
+    const inspectionWhere = expect.objectContaining({
+      siteId,
+      organizationId,
+      approvedAt: null,
+      AND: [{ OR: [
+        { submittedByKind: "worker", submittedById: workerId },
+        { submittedByKind: "user", submittedById: "foreman-1" },
+      ] }],
+      OR: expect.arrayContaining([{ description: keyword }]),
+    });
     expect(siteDiaryCountMock).toHaveBeenCalledWith({ where: workWhere });
     expect(deviationCountMock).toHaveBeenCalledWith({ where: deviationWhere });
     expect(inspectionCountMock).toHaveBeenCalledWith({ where: inspectionWhere });
@@ -384,7 +455,7 @@ describe("SB Stomme reviews in the standard diary page", () => {
   it("does not add unrelated photo-only days to an employee's filtered diary", async () => {
     photosFindManyMock.mockResolvedValue([{ Date: date, Comment: "Cits projekts", Location: null }]);
     siteDiaryFindManyMock.mockResolvedValue([]);
-    await expect(getSiteDiaryMediaOnlyDays(siteId, { ...options, sbStommeWorkerFilter: "worker:worker-1" })).resolves.toEqual([]);
+    await expect(getSiteDiaryMediaOnlyDays(siteId, { ...options, sbStommeWorkerFilters: ["worker:worker-1", "user:foreman-1"] })).resolves.toEqual([]);
     expect(photosFindManyMock).not.toHaveBeenCalled();
   });
 
@@ -656,6 +727,16 @@ describe("SB Stomme reviews in the standard diary page", () => {
     }));
   });
 
+  it.each([
+    ["Gaida apstiprinājumu", null],
+    ["Apstiprināts", { not: null }],
+  ])("matches nonconformities by the displayed status %s", async (keyword, resolvedAt) => {
+    await getSiteDiaryRecordsPage(siteId, { ...options, workFilter: "Neatbilstības", keyword });
+    expect(deviationCountMock).toHaveBeenCalledWith({
+      where: expect.objectContaining({ OR: expect.arrayContaining([{ resolvedAt }]) }),
+    });
+  });
+
   it("interleaves acceptance inspections with works and deviations by inspection date across pages", async () => {
     jest.mocked(requireUser).mockResolvedValue({ id: "foreman-1" } as never);
     siteFindFirstMock.mockResolvedValue({ id: siteId, organizationId });
@@ -769,14 +850,16 @@ describe("SB Stomme reviews in the standard diary page", () => {
     });
   });
 
-  it("matches planning fields to the submitted Forma 2 position and leaves unconfigured work blank", async () => {
-    const planned = { laborNormHoursPerUnit: 0.75, hourlyCost: 21.5 };
+  it("reads diary planning values from the matched Forma 2 position", async () => {
     siteFindFirstMock.mockReset().mockResolvedValueOnce({
       id: siteId,
       organizationId,
       siteDiaryRecordsMap: {
         otherSettings: {
-          sbStommeWorkPlans: { "2 betonēšana": planned, "betonēšana": { laborNormHoursPerUnit: 3, hourlyCost: 15 } },
+          sbStommeWorkPlans: {
+            "2 betonēšana": { laborNormHoursPerUnit: 4, hourlyCost: 30 },
+            "betonēšana": { laborNormHoursPerUnit: 3, hourlyCost: 15 },
+          },
           defaultConstructionForma2WorkSync: {
             documentId: "forma2",
             entries: [{ positionId: "p1", work: "1 Betonēšana" }, { positionId: "p2", work: "2 Betonēšana" }],
@@ -784,16 +867,98 @@ describe("SB Stomme reviews in the standard diary page", () => {
         },
       },
     });
+    analyticsFindUniqueMock.mockResolvedValueOnce({
+      currentWeekProgress: {
+        defaultConstructionForma2: {
+          document: {
+            id: "forma2",
+            positions: [
+              { id: "p1", code: "1", name: "Betonēšana", kind: "work", laborNormHoursPerUnit: 0.5, hourlyRate: 16 },
+              { id: "p2", code: "2", name: "Betonēšana", kind: "work", laborNormHoursPerUnit: 0.75, hourlyRate: 21.5 },
+              { id: "p3", code: "PD-1", name: "Papildu darbi", kind: "work", laborNormHoursPerUnit: null, hourlyRate: 0 },
+              { id: "p4", code: "PD-2", name: "Apdare", kind: "work", laborNormHoursPerUnit: null, hourlyRate: null },
+            ],
+          },
+        },
+      },
+    });
     siteDiaryFindManyMock.mockResolvedValueOnce([
       report,
       { ...report, id: "planned-report", evalMetadata: { sbStommeWorkForm: { documentId: "forma2", positionId: "p2" } } },
+      { ...report, id: "historical-report", Works: "2 Betonēšana", evalMetadata: null },
       { ...report, id: "manual-report", evalMetadata: null },
+      { ...report, id: "stale-report", evalMetadata: { sbStommeWorkForm: { documentId: "old-estimate", positionId: "p1" } } },
+      { ...report, id: "rate-only", evalMetadata: { sbStommeWorkForm: { documentId: "forma2", positionId: "p3" } } },
+      { ...report, id: "unpriced", evalMetadata: { sbStommeWorkForm: { documentId: "forma2", positionId: "p4" } } },
     ]);
 
     const page = await getSiteDiaryRecordsPage(siteId, options);
 
-    expect(page.rows.map((row) => row.sbStommePlan)).toEqual([undefined, planned, { laborNormHoursPerUnit: 3, hourlyCost: 15 }]);
+    expect(page.rows.map((row) => row.sbStommePlan)).toEqual([
+      { laborNormHoursPerUnit: 0.5, hourlyCost: 16 },
+      { laborNormHoursPerUnit: 0.75, hourlyCost: 21.5 },
+      { laborNormHoursPerUnit: 0.75, hourlyCost: 21.5 },
+      undefined,
+      undefined,
+      { laborNormHoursPerUnit: null, hourlyCost: 0 },
+      undefined,
+    ]);
+    expect(analyticsFindUniqueMock).toHaveBeenCalledTimes(1);
     expect(siteDiaryFindManyMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("calculates diary pay using the assigned work's mode and all reports of shared output", async () => {
+    const hourly = { id: "p1", code: "1", name: "Betonēšana", kind: "work", unit: "m3", hourlyRate: 16 };
+    const output = { ...hourly, id: "p2", code: "2", hourlyRate: 20, laborNormHoursPerUnit: 0.5 };
+    const config = {
+      Works: { DropDownOptions: { hourly: "1 Betonēšana", output: "2 Betonēšana" } },
+      otherSettings: {
+        defaultConstructionForma2WorkSync: {
+          documentId: "forma2",
+          entries: [{ positionId: "p1", work: "1 Betonēšana" }, { positionId: "p2", work: "2 Betonēšana" }],
+        },
+        defaultConstructionProductivity: {
+          version: 4,
+          works: [
+            { work: "1 Betonēšana", costCalculationMode: "hourly" },
+            { work: "2 Betonēšana", costCalculationMode: "output" },
+          ],
+        },
+      },
+    };
+    siteFindFirstMock.mockReset().mockResolvedValueOnce({ id: siteId, organizationId, siteDiaryRecordsMap: config });
+    analyticsFindUniqueMock.mockResolvedValueOnce({
+      currentWeekProgress: {
+        defaultConstructionForma2: { document: { id: "forma2", positions: [hourly, output] } },
+      },
+    });
+    const first = { ...report, WorkersInvolved: 2, Amounts: null };
+    const second = {
+      ...report,
+      id: "shared-output",
+      Amounts: 12,
+      TimeInvolved: 2,
+      evalMetadata: { sbStommeWorkForm: { documentId: "forma2", positionId: "p2" } },
+    };
+    const peer = { ...second, id: "another-worker", workerId: "worker-2", TimeInvolved: 1 };
+    const wrongUnit = { ...second, id: "wrong-unit", Units: "m2" };
+    const missingHours = { ...first, id: "missing-hours", TimeInvolved: null };
+    siteDiaryFindManyMock
+      .mockResolvedValueOnce([first, second, wrongUnit, missingHours])
+      .mockResolvedValueOnce([peer]);
+
+    const { rows } = await getSiteDiaryRecordsPage(siteId, { ...options, sbStommeWorkerFilter: "worker:worker-1" });
+
+    expect(rows.map((row) => row.sbStommeActualCost)).toEqual([96, 80, null, null]);
+    expect(siteDiaryFindManyMock).toHaveBeenCalledTimes(2);
+    expect(siteDiaryFindManyMock).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        siteId,
+        archivedAt: null,
+        workerId: { not: null },
+        Amounts: { in: [12] },
+      }),
+    }));
   });
 
   it("rejects review reads before querying rows if the assignment is disabled", async () => {

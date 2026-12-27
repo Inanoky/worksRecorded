@@ -48,6 +48,7 @@ import { useDiaryRevalidation } from "@/flows/default-construction/frontend/useD
 import { FORMA2_CHANGED, type Forma2ChangeDetail } from "@/flows/default-construction/frontend/forma2-client-refresh";
 import {
   deviationDiaryLabel,
+  deviationDiaryStatusLabels,
   deviationNumber,
   parseDeviationNumber,
 } from "@/flows/sbstomme-construction/deviation-copy";
@@ -59,6 +60,7 @@ import { inspectionFilters } from "@/flows/sbstomme-construction/register-query"
 import type { SbStommeLegacyReview } from "@/flows/sbstomme-construction/diary-record";
 import type { ManagerRole } from "@/flows/sbstomme-construction/permissions";
 import { SbStommeCreateDiaryEntry } from "@/flows/sbstomme-construction/SbStommeCreateDiaryEntry";
+import { clientProgressHref } from "@/flows/sbstomme-construction/client-progress-report";
 import { useSbStommeProjectCache } from "@/flows/sbstomme-construction/SbStommeProjectCache";
 import { workDiaryLabelOptions, type WorkDiaryLabel } from "@/flows/sbstomme-construction/work-diary-analysis";
 import { sbStommeWorkPlanLabels, type SbStommeWorkPlan } from "@/flows/sbstomme-construction/work-plan";
@@ -366,6 +368,7 @@ type DiaryRow = {
   sbStommeDeviation?: SbStommeDiaryDeviation;
   sbStommeInspection?: SbStommeDiaryInspection;
   sbStommePlan?: SbStommeWorkPlan;
+  sbStommeActualCost?: number | null;
   sbStommePositionCode?: string;
   sbStommeTimeRange?: string;
   externalBisRecordUrl?: string;
@@ -708,7 +711,7 @@ function getDiaryRowSearchableText(row: DiaryRow) {
       deviation.forma2NonconformityDescription,
       deviation.proposedFix,
       deviation.projectAddress,
-      deviation.resolvedAt ? "Atrisināta" : "Atvērta",
+      deviationDiaryStatusLabels.lv[deviation.resolvedAt ? "resolved" : "open"],
     ] : []),
     ...(inspection ? [
       inspectionNumber(inspection.number),
@@ -811,7 +814,7 @@ export default function SiteDiaryCalendar({
   const toastMessages = getToastMessages(language);
   const dateLocale = language === "lv" ? "lv-LV" : "en-GB";
   const timeNormFormatter = React.useMemo(
-    () => new Intl.NumberFormat(dateLocale, { maximumFractionDigits: 4 }),
+    () => new Intl.NumberFormat(dateLocale, { maximumFractionDigits: 2 }),
     [dateLocale],
   );
   const costFormatter = React.useMemo(
@@ -939,7 +942,7 @@ export default function SiteDiaryCalendar({
   const [dateTo, setDateTo] = React.useState<Date | null>(() =>
     initialInspectionWeek ? diaryInspectionWeek(initialInspectionWeek).to : null,
   );
-  const [workFilters, setWorkFilters] = React.useState<string[]>(
+  const [workFilters, setSelectedWorks] = React.useState<string[]>(
     sbStommeReview && initialInspectionStatus
       ? [inspectionDiaryLabel]
       : sbStommeReview && initialDeviationStatus ? [deviationDiaryLabel] : [],
@@ -957,15 +960,25 @@ export default function SiteDiaryCalendar({
   const [floorFilters, setFloorFilters] = React.useState<string[]>([]);
   const workFilter = workFilters[0] ?? "__ALL__";
   const floorFilter = floorFilters[0] ?? "__ALL__";
-  const setWorkFilter = React.useCallback((value: string) => {
-    setWorkFilters(value === "__ALL__" ? [] : [value]);
-    if (value !== deviationDiaryLabel) setDeviationStatus("all");
-    if (value !== inspectionDiaryLabel) setInspectionStatus("all");
+  const includesDeviations = sbStommeReview && workFilters.includes(deviationDiaryLabel);
+  const includesInspections = sbStommeReview && workFilters.includes(inspectionDiaryLabel);
+  const setWorkFilters = React.useCallback((values: string[]) => {
+    setSelectedWorks(values);
+    if (!values.includes(deviationDiaryLabel)) setDeviationStatus("all");
+    if (!values.includes(inspectionDiaryLabel)) setInspectionStatus("all");
   }, []);
+  const setWorkFilter = React.useCallback(
+    (value: string) => setWorkFilters(value === "__ALL__" ? [] : [value]),
+    [setWorkFilters],
+  );
   const setFloorFilter = React.useCallback((value: string) => setFloorFilters(value === "__ALL__" ? [] : [value]), []);
   const [elementFilter, setElementFilter] = React.useState<string>("__ALL__");
   const [workerFilter, setWorkerFilter] = React.useState<string>("__ALL__");
-  const [sbStommeWorkerFilter, setSbStommeWorkerFilter] = React.useState<WorkDiaryLabel | null>(null);
+  const [sbStommeWorkerFilters, setSbStommeWorkerFilters] = React.useState<WorkDiaryLabel[]>([]);
+  const sbStommeWorkerKeys = React.useMemo(
+    () => sbStommeWorkerFilters.map(({ key }) => key),
+    [sbStommeWorkerFilters],
+  );
   const [keywordFilter, setKeywordFilter] = React.useState<string>("");
   const [fimaFilters, setFimaFilters] = React.useState<FimaFilters>({});
   const [listPage, setListPage] = React.useState(1);
@@ -1023,9 +1036,10 @@ export default function SiteDiaryCalendar({
     (showRecordIds || prodevBisReview) && !fimaDiary && !isZtcFlow;
   const compactDiaryTable = recordIdsEnabled &&
     (prodevBisReview || !defaultMap?.otherSettings?.inlineDiaryPhotos);
-  const multiSelectDiaryFilters = !sbStommeReview && compactDiaryTable &&
+  const multiSelectStandardFilters = !sbStommeReview && compactDiaryTable &&
     initialLimeniProject?.settings.organizationId !== LIMENI_ORGANIZATION_ID;
-  const filterNeedsDiaryHistory = multiSelectDiaryFilters && clientDiary && initialLimeniProject?.bootstrap === true &&
+  const multiSelectDiaryFilters = sbStommeReview || multiSelectStandardFilters;
+  const filterNeedsDiaryHistory = multiSelectStandardFilters && clientDiary && initialLimeniProject?.bootstrap === true &&
     Boolean(dateFrom || dateTo || workFilters.length || floorFilters.length || keywordFilter.trim());
   const loadDiaryHistory = siteId !== null && historyRequestSiteId === siteId;
   React.useEffect(() => {
@@ -1038,7 +1052,7 @@ export default function SiteDiaryCalendar({
   } | null>(null);
   const [filterOptionsRevision, setFilterOptionsRevision] = React.useState(0);
   const loadConstructionFilterOptions = active && configSiteId === siteId && (
-    sbStommeReview ? viewMode === "list" : multiSelectDiaryFilters &&
+    sbStommeReview ? viewMode === "list" : multiSelectStandardFilters &&
     (!clientDiary || (initialLimeniProject?.bootstrap === true && historyLoadedSiteId !== siteId))
   );
   React.useEffect(() => {
@@ -1138,10 +1152,11 @@ export default function SiteDiaryCalendar({
     onFimaRowsChange?.([{ id, [field]: value }]);
   }, [fimaPages, onFimaRowsChange]);
   const fitDiaryTable = !isZtcFlow && configSiteId === siteId && defaultMap?.otherSettings?.fitDiaryTableToWidth === true;
-  const calculateDefaultConstructionRecordCost = React.useMemo(
-    () => createDefaultConstructionRecordCostCalculator(defaultMap),
-    [defaultMap],
-  );
+  const calculateDiaryRecordCost = React.useMemo(() => {
+    if (sbStommeReview) return (row: DiaryRow) => row.sbStommeActualCost ?? null;
+    const calculateCost = createDefaultConstructionRecordCostCalculator(defaultMap);
+    return (row: DiaryRow) => calculateCost(row).actualCost;
+  }, [defaultMap, sbStommeReview]);
   const [tableHeads, setTableHeads] = React.useState<string[]>([]);
   const [tableRows, setTableRows] = React.useState<any[]>([]);
   const [screenWidth, setScreenWidth] = React.useState<number>(150);
@@ -1785,16 +1800,34 @@ export default function SiteDiaryCalendar({
     dateFrom || dateTo || workFilter !== "__ALL__" || floorFilter !== "__ALL__" ||
     keywordFilter.trim() || Object.values(fimaFilters).some(Boolean)
   );
+  const diarySelectionFilters = React.useMemo(
+    () => ({
+      ...(multiSelectDiaryFilters ? { workFilters, floorFilters } : { workFilter, floorFilter }),
+      ...(sbStommeReview ? { sbStommeWorkerFilters: sbStommeWorkerKeys } : {}),
+      ...(includesDeviations && deviationStatus !== "all" ? { sbStommeDeviationStatus: deviationStatus } : {}),
+      ...(includesInspections && inspectionStatus !== "all" ? { sbStommeInspectionStatus: inspectionStatus } : {}),
+    }),
+    [
+      multiSelectDiaryFilters,
+      workFilter,
+      workFilters,
+      floorFilter,
+      floorFilters,
+      sbStommeReview,
+      sbStommeWorkerKeys,
+      includesDeviations,
+      deviationStatus,
+      includesInspections,
+      inspectionStatus,
+    ],
+  );
   const remoteQueryKey = JSON.stringify(clientDiary || isZtcSite ? {} : {
+    ...diarySelectionFilters,
     dateFrom: dateFrom ? toLocalDateKey(dateFrom) : undefined,
     dateTo: dateTo ? toLocalDateKey(dateTo) : undefined,
-    ...(multiSelectDiaryFilters ? { workFilters, floorFilters } : { workFilter, floorFilter }),
     elementFilter: isZtcSite ? elementFilter : undefined,
     workerFilter: isZtcSite ? workerFilter : undefined,
-    sbStommeWorkerFilter: sbStommeReview ? sbStommeWorkerFilter?.key : undefined,
     keyword: keywordFilter, page: listPage,
-    ...(sbStommeReview && workFilter === deviationDiaryLabel && deviationStatus !== "all" ? { sbStommeDeviationStatus: deviationStatus } : {}),
-    ...(sbStommeReview && workFilter === inspectionDiaryLabel && inspectionStatus !== "all" ? { sbStommeInspectionStatus: inspectionStatus } : {}),
     ...(fimaDiary ? fimaFilters : {}),
   });
   const refreshRowsWithBisSync = React.useCallback(
@@ -1859,7 +1892,7 @@ export default function SiteDiaryCalendar({
       };
       const canShowMediaOnlyDays =
         !remoteFilters.workFilters?.length && (!remoteFilters.workFilter || remoteFilters.workFilter === "__ALL__") &&
-        !remoteFilters.sbStommeWorkerFilter &&
+        !remoteFilters.sbStommeWorkerFilters?.length &&
         (!isZtcSite || remoteFilters.elementFilter === "__ALL__") &&
         (!isZtcSite || remoteFilters.workerFilter === "__ALL__") &&
         (!isZtcSite || remoteFilters.floorFilter === "__ALL__");
@@ -2065,7 +2098,7 @@ export default function SiteDiaryCalendar({
               setRows((current) => current.map((item) =>
                 item.id === id ? applyDeviationResolution(item, resolvedAt) : item,
               ));
-              if (workFilter === deviationDiaryLabel && deviationStatus === "open") {
+              if (includesDeviations && deviationStatus === "open") {
                 void refreshRowsWithBisSync({ skipSync: true }).catch(() => {
                   toast.error("Neizdevās atjaunot ierakstus.");
                 });
@@ -2097,7 +2130,7 @@ export default function SiteDiaryCalendar({
               const next = updated.sbStommeInspection;
               if (
                 new Date(report.inspectionDate).getTime() !== new Date(next.inspectionDate).getTime() ||
-                (workFilter === inspectionDiaryLabel && inspectionStatus !== "all" &&
+                (includesInspections && inspectionStatus !== "all" &&
                   Boolean(next.approvedAt) !== (inspectionStatus === "approved")) ||
                 (keywordFilter && !diaryRowMatchesKeyword(updated, keywordFilter))
               ) reload();
@@ -2206,7 +2239,7 @@ export default function SiteDiaryCalendar({
     floorFilters,
     elementFilter,
     workerFilter,
-    sbStommeWorkerFilter,
+    sbStommeWorkerFilters,
     keywordFilter,
     fimaFilters,
     fimaDiary,
@@ -2492,12 +2525,12 @@ export default function SiteDiaryCalendar({
     () => {
       if (isZtcSite) return ztcFilterOptions.works;
       if (fimaDiary) return withSelectedOption(fimaFilterOptions?.works ?? pageWorksOptions, workFilter);
-      if (sbStommeReview || multiSelectDiaryFilters) return sortDefaultConstructionSiteDiaryWorks([...new Set([
+      if (multiSelectDiaryFilters) return sortDefaultConstructionSiteDiaryWorks([...new Set([
         ...(projectFilterOptions?.works ?? []), ...pageWorksOptions, ...workFilters,
       ])]);
       return pageWorksOptions;
     },
-    [isZtcSite, fimaDiary, fimaFilterOptions, pageWorksOptions, multiSelectDiaryFilters, sbStommeReview, projectFilterOptions, workFilter, workFilters, ztcFilterOptions.works],
+    [isZtcSite, fimaDiary, fimaFilterOptions, pageWorksOptions, multiSelectDiaryFilters, projectFilterOptions, workFilter, workFilters, ztcFilterOptions.works],
   );
   const groupedWorksOptions = React.useMemo(
     () => groupDefaultConstructionSiteDiaryWorks(
@@ -2534,14 +2567,14 @@ export default function SiteDiaryCalendar({
     () => {
       if (isZtcSite) return withSelectedOption(ztcFilterOptions.projects, floorFilter);
       if (fimaDiary) return withSelectedOption(fimaFilterOptions?.locations ?? pageFloorOptions, floorFilter);
-      if (sbStommeReview) return [...withSelectedOption(sbStommeLocations, floorFilter)]
+      if (sbStommeReview) return [...new Set([...sbStommeLocations, ...floorFilters])]
         .sort((a, b) => a.localeCompare(b, dateLocale, { numeric: true, sensitivity: "base" }));
-      if (multiSelectDiaryFilters) return [...new Set([
+      if (multiSelectStandardFilters) return [...new Set([
         ...(projectFilterOptions?.locations ?? []), ...pageFloorOptions, ...floorFilters,
       ])].sort((a, b) => a.localeCompare(b, dateLocale));
       return pageFloorOptions;
     },
-    [floorFilter, floorFilters, isZtcSite, fimaDiary, fimaFilterOptions, pageFloorOptions, multiSelectDiaryFilters, sbStommeReview, sbStommeLocations, projectFilterOptions, dateLocale, ztcFilterOptions.projects],
+    [floorFilter, floorFilters, isZtcSite, fimaDiary, fimaFilterOptions, pageFloorOptions, multiSelectStandardFilters, sbStommeReview, sbStommeLocations, projectFilterOptions, dateLocale, ztcFilterOptions.projects],
   );
 
   const pageElementOptions = React.useMemo(() => {
@@ -2597,10 +2630,10 @@ export default function SiteDiaryCalendar({
     [isZtcSite, pageWorkerOptions, workerFilter, ztcFilterOptions.workers],
   );
   const sbStommeWorkerOptions = React.useMemo(() => sbStommeReview ? workDiaryLabelOptions([
-    ...(sbStommeWorkerFilter ? [sbStommeWorkerFilter] : []),
+    ...sbStommeWorkerFilters,
     ...rows.flatMap((row) => row.sbStommePerson ? [row.sbStommePerson] : []),
     ...(projectFilterOptions?.workers ?? []),
-  ]) : [], [sbStommeReview, sbStommeWorkerFilter, rows, projectFilterOptions]);
+  ]) : [], [sbStommeReview, sbStommeWorkerFilters, rows, projectFilterOptions]);
 
   // Rows after applying structured filters (date, works, floor)
   const filteredRows: DiaryRow[] = React.useMemo(() => {
@@ -2619,19 +2652,21 @@ export default function SiteDiaryCalendar({
       if (startMs !== null && t < startMs) return false;
       if (endMs !== null && t > endMs) return false;
 
-      if (sbStommeReview && workFilter === deviationDiaryLabel) {
-        if (!r.sbStommeDeviation) return false;
+      if (includesDeviations && r.sbStommeDeviation) {
         if (deviationStatus === "open" && r.sbStommeDeviation.resolvedAt) return false;
         if (deviationStatus === "resolved" && !r.sbStommeDeviation.resolvedAt) return false;
       }
-      if (sbStommeReview && workFilter === inspectionDiaryLabel) {
-        if (!r.sbStommeInspection) return false;
+      if (includesInspections && r.sbStommeInspection) {
         if (inspectionStatus === "pending" && r.sbStommeInspection.approvedAt) return false;
         if (inspectionStatus === "approved" && !r.sbStommeInspection.approvedAt) return false;
       }
 
       if (multiSelectDiaryFilters) {
-        if (workFilters.length && !workFilters.includes(String(r.Works ?? "").trim())) return false;
+        const work = String(r.Works ?? "").trim();
+        if (workFilters.length && (
+          !workFilters.includes(work) ||
+          (sbStommeReview && SB_STOMME_REPORT_WORK_TYPES.includes(work) && !isSbStommeRegisterRow(r))
+        )) return false;
         if (floorFilters.length && !floorFilters.includes(String(r.Location ?? "").trim())) return false;
       } else {
         if (workFilter !== "__ALL__" && !ztcRowMatchesConfiguredWorkFilter(r, workFilter, ztc.defaultRates)) return false;
@@ -2646,7 +2681,7 @@ export default function SiteDiaryCalendar({
       if (isZtcSite && workerFilter !== "__ALL__") {
         if (!r.createdBy || r.createdBy !== workerFilter) return false;
       }
-      if (sbStommeReview && sbStommeWorkerFilter && r.sbStommePerson?.key !== sbStommeWorkerFilter.key) return false;
+      if (sbStommeReview && sbStommeWorkerKeys.length && !sbStommeWorkerKeys.includes(r.sbStommePerson?.key ?? "")) return false;
 
       return true;
     });
@@ -2658,6 +2693,8 @@ export default function SiteDiaryCalendar({
     multiSelectDiaryFilters,
     workFilter,
     workFilters,
+    includesDeviations,
+    includesInspections,
     deviationStatus,
     inspectionStatus,
     sbStommeReview,
@@ -2665,7 +2702,7 @@ export default function SiteDiaryCalendar({
     floorFilters,
     elementFilter,
     workerFilter,
-    sbStommeWorkerFilter,
+    sbStommeWorkerKeys,
     isZtcSite,
     ztc.defaultRates,
   ]);
@@ -2690,11 +2727,11 @@ export default function SiteDiaryCalendar({
     ? (workFilter === "__ALL__" && floorFilter === "__ALL__" && elementFilter === "__ALL__" && workerFilter === "__ALL__"
       ? (ztcWorkspace.data?.mediaOnlyDays ?? []).filter(day => (!dateFrom || day.key >= toLocalDateKey(dateFrom)) && (!dateTo || day.key <= toLocalDateKey(dateTo)))
       : [])
-    : sbStommeReview && sbStommeWorkerFilter ? []
+    : sbStommeReview && sbStommeWorkerKeys.length ? []
     : clientDiary
-    ? getClientDiaryMediaDays(clientMediaPhotos, filteredRows.filter(row => diaryRowMatchesKeyword(row, keywordFilter)).map(row => row.Date), { dateFrom, dateTo, work: workFilter, location: multiSelectDiaryFilters ? floorFilters : floorFilter, keyword: keywordFilter })
+    ? getClientDiaryMediaDays(clientMediaPhotos, filteredRows.filter(row => diaryRowMatchesKeyword(row, keywordFilter)).map(row => row.Date), { dateFrom, dateTo, work: workFilter, location: multiSelectStandardFilters ? floorFilters : floorFilter, keyword: keywordFilter })
     : serverMediaOnlyDays,
-    [isZtcSite, ztcWorkspace.data, elementFilter, workerFilter, sbStommeReview, sbStommeWorkerFilter, clientDiary, clientMediaPhotos, filteredRows, keywordFilter, dateFrom, dateTo, workFilter, floorFilter, floorFilters, multiSelectDiaryFilters, serverMediaOnlyDays]);
+    [isZtcSite, ztcWorkspace.data, elementFilter, workerFilter, sbStommeReview, sbStommeWorkerKeys, clientDiary, clientMediaPhotos, filteredRows, keywordFilter, dateFrom, dateTo, workFilter, floorFilter, floorFilters, multiSelectStandardFilters, serverMediaOnlyDays]);
 
   // Group filtered rows by day
   const dayGroups: DayGroup[] = React.useMemo(() => {
@@ -2778,7 +2815,7 @@ export default function SiteDiaryCalendar({
 
   const allKeywordMatchedDayGroups: DayGroup[] = React.useMemo(() => {
     const normalizedKeyword = keywordFilter.trim().toLowerCase();
-    const recordGroups = !normalizedKeyword || fimaDiary || (multiSelectDiaryFilters && !clientDiary)
+    const recordGroups = !normalizedKeyword || fimaDiary || (multiSelectStandardFilters && !clientDiary)
       ? dayGroups
       : dayGroups
           .map((group) => ({
@@ -2814,7 +2851,7 @@ export default function SiteDiaryCalendar({
     return combinedGroups.sort(
       (a, b) => b.date.getTime() - a.date.getTime(),
     );
-  }, [dayGroups, keywordFilter, mediaOnlyDayGroups, beginHours.enabled, beginHours.days, beginHours.diaryDates, listPage, workFilter, floorFilter, dateFrom, dateTo, isZtcSite, fimaDiary, multiSelectDiaryFilters, clientDiary, planner.show, visiblePlanRows]);
+  }, [dayGroups, keywordFilter, mediaOnlyDayGroups, beginHours.enabled, beginHours.days, beginHours.diaryDates, listPage, workFilter, floorFilter, dateFrom, dateTo, isZtcSite, fimaDiary, multiSelectStandardFilters, clientDiary, planner.show, visiblePlanRows]);
 
   const clientPagination = useDiaryDayPagination(allKeywordMatchedDayGroups, JSON.stringify([siteId, dateFrom, dateTo, workFilters, floorFilters, keywordFilter, planner.show]), undefined, constructionClientDiary ? 3 : undefined);
   const clientPaginationRecordCount = React.useMemo(
@@ -3083,7 +3120,7 @@ export default function SiteDiaryCalendar({
     setFloorFilter("__ALL__");
     setElementFilter("__ALL__");
     setWorkerFilter("__ALL__");
-    setSbStommeWorkerFilter(null);
+    setSbStommeWorkerFilters([]);
     clearKeywordFilter();
     if (sbStommeReview) setListPage(1);
     defaultConstructionSummary.clearSummary();
@@ -3112,31 +3149,33 @@ export default function SiteDiaryCalendar({
         onRemove: () => { setDateTo(null); setListPage(1); },
       });
     }
-    if (workFilter !== "__ALL__") {
+    if (workFilters.length) {
       activeDailyFilters.push({
         key: "work",
         label: dailyWorkLabel,
-        value: workFilter,
+        value: workFilters.join(", "),
         onRemove: () => { setWorkFilter("__ALL__"); setListPage(1); },
       });
     }
-    if (floorFilter !== "__ALL__") {
+    if (floorFilters.length) {
       activeDailyFilters.push({
         key: "floor",
         label: dailyLocationLabel,
-        value: floorFilter,
+        value: floorFilters.join(", "),
         onRemove: () => { setFloorFilter("__ALL__"); setListPage(1); },
       });
     }
-    if (sbStommeWorkerFilter) {
+    if (sbStommeWorkerFilters.length) {
       activeDailyFilters.push({
         key: "worker",
         label: dailyWorkerLabel,
-        value: sbStommeWorkerOptions.find(({ value }) => value === sbStommeWorkerFilter.key)?.label ?? sbStommeWorkerFilter.label,
-        onRemove: () => { setSbStommeWorkerFilter(null); setListPage(1); },
+        value: sbStommeWorkerFilters.map((person) =>
+          sbStommeWorkerOptions.find(({ value }) => value === person.key)?.label ?? person.label,
+        ).join(", "),
+        onRemove: () => { setSbStommeWorkerFilters([]); setListPage(1); },
       });
     }
-    if (workFilter === deviationDiaryLabel && deviationStatus !== "all") {
+    if (includesDeviations && deviationStatus !== "all") {
       activeDailyFilters.push({
         key: "deviation",
         label: "Neatbilstību statuss",
@@ -3144,7 +3183,7 @@ export default function SiteDiaryCalendar({
         onRemove: () => { setDeviationStatus("all"); setListPage(1); },
       });
     }
-    if (workFilter === inspectionDiaryLabel && inspectionStatus !== "all") {
+    if (includesInspections && inspectionStatus !== "all") {
       activeDailyFilters.push({
         key: "inspection",
         label: "Pārbaudes statuss",
@@ -3170,28 +3209,22 @@ export default function SiteDiaryCalendar({
       flowId: siteDiaryFlowId,
       dateFrom: dateFrom ? toLocalDateKey(dateFrom) : undefined,
       dateTo: dateTo ? toLocalDateKey(dateTo) : undefined,
-      ...(multiSelectDiaryFilters ? { workFilters, floorFilters } : { workFilter, floorFilter }),
+      ...diarySelectionFilters,
       elementFilter: isZtcSite ? elementFilter : undefined,
       workerFilter: isZtcSite ? workerFilter : undefined,
-      sbStommeWorkerFilter: sbStommeReview ? sbStommeWorkerFilter?.key : undefined,
       keyword: keywordFilter || undefined,
       ...(sbStommeReview ? { sbStommeReview: true } : {}),
-      ...(sbStommeReview && workFilter === deviationDiaryLabel && deviationStatus !== "all"
-        ? { sbStommeDeviationStatus: deviationStatus }
-        : {}),
-      ...(sbStommeReview && workFilter === inspectionDiaryLabel && inspectionStatus !== "all"
-        ? { sbStommeInspectionStatus: inspectionStatus }
-        : {}),
     })) as DiaryRow[];
-    if (multiSelectDiaryFilters) return allRows;
+    if (multiSelectStandardFilters) return allRows;
     const normalizedKeyword = keywordFilter.trim().toLowerCase();
     return allRows.filter((row) => {
       if (
+        !sbStommeReview &&
         workFilter !== "__ALL__" &&
         !ztcRowMatchesConfiguredWorkFilter(row, workFilter, ztc.defaultRates)
       )
         return false;
-      if (floorFilter !== "__ALL__" && row.Location !== floorFilter)
+      if (!sbStommeReview && floorFilter !== "__ALL__" && row.Location !== floorFilter)
         return false;
       if (
         isZtcSite &&
@@ -3211,26 +3244,22 @@ export default function SiteDiaryCalendar({
   }, [
     dateFrom,
     dateTo,
+    diarySelectionFilters,
     elementFilter,
     floorFilter,
-    floorFilters,
     isZtcSite,
     keywordFilter,
     siteDiaryFlowId,
     siteId,
     ztc.defaultRates,
     workFilter,
-    workFilters,
-    multiSelectDiaryFilters,
+    multiSelectStandardFilters,
     workerFilter,
-    sbStommeWorkerFilter,
     fimaDiary,
     fimaFilters,
     fimaClientData,
     remoteQueryKey,
     sbStommeReview,
-    deviationStatus,
-    inspectionStatus,
   ]);
 
   const runExcelExport = React.useCallback(
@@ -3266,7 +3295,9 @@ export default function SiteDiaryCalendar({
                 return {
                   ID: deviationNumber(sbStommeDeviation.number),
                   ...row,
-                  "Neatbilstības statuss": sbStommeDeviation.resolvedAt ? "Atrisināta" : "Atvērta",
+                  "Neatbilstības statuss": deviationDiaryStatusLabels.lv[
+                    sbStommeDeviation.resolvedAt ? "resolved" : "open"
+                  ],
                   "Forma 2 neatbilstība": sbStommeDeviation.forma2NonconformityDescription ?? "",
                   "Iespējamais risinājums": sbStommeDeviation.proposedFix,
                   "Aptuvenās izmaksas": sbStommeDeviation.estimatedCost ?? "Tiks precizētas",
@@ -4911,7 +4942,7 @@ export default function SiteDiaryCalendar({
                           className="sm:w-[190px]"
                         />
                       </>
-                    ) : multiSelectDiaryFilters ? (
+                    ) : multiSelectStandardFilters ? (
                       <>
                         <SearchableFilterSelect
                           multiple
@@ -4943,8 +4974,9 @@ export default function SiteDiaryCalendar({
                           <div className={cn(dailyFilterField, "sm:w-[240px]")}>
                             <span className={dailyFilterLabelClass}>{dailyWorkLabel}</span>
                             <SearchableFilterSelect
-                              value={workFilter}
-                              onValueChange={(value) => { setWorkFilter(value); setListPage(1); }}
+                              multiple
+                              value={workFilters}
+                              onValueChange={(values) => { setWorkFilters(values); setListPage(1); }}
                               options={[
                                 ...SB_STOMME_REPORT_WORK_TYPES.map((value) => ({ value, label: value })),
                                 ...groupedWorksOptions.customWorks.map((value) => ({ value, label: value, group: t.customWorksGroup })),
@@ -4992,7 +5024,7 @@ export default function SiteDiaryCalendar({
                           </SelectContent>
                         </Select>}
 
-                        {sbStommeReview && workFilter === deviationDiaryLabel ? (
+                        {includesDeviations ? (
                           <Select value={deviationStatus} onValueChange={(value: "all" | "open" | "resolved") => setDeviationStatus(value)}>
                             <SelectTrigger aria-label="Neatbilstību statuss" className="h-9 w-full text-sm sm:w-40">
                               <SelectValue />
@@ -5004,7 +5036,7 @@ export default function SiteDiaryCalendar({
                             </SelectContent>
                           </Select>
                         ) : null}
-                        {sbStommeReview && workFilter === inspectionDiaryLabel ? (
+                        {includesInspections ? (
                           <>
                             <Select value={inspectionStatus} onValueChange={(value: "all" | "pending" | "approved") => setInspectionStatus(value)}>
                               <SelectTrigger aria-label="Pārbaudes statuss" className="h-9 w-full text-sm sm:w-48">
@@ -5041,8 +5073,9 @@ export default function SiteDiaryCalendar({
                           <div className={cn(dailyFilterField, "sm:w-[190px]")}>
                             <span className={dailyFilterLabelClass}>{dailyLocationLabel}</span>
                             <SearchableFilterSelect
-                              value={floorFilter}
-                              onValueChange={(value) => { setFloorFilter(value); setListPage(1); }}
+                              multiple
+                              value={floorFilters}
+                              onValueChange={(values) => { setFloorFilters(values); setListPage(1); }}
                               options={floorOptions.map((value) => ({ value, label: value }))}
                               allLabel={t.allFloorsLocations}
                               placeholder={dailyLocationLabel}
@@ -5075,10 +5108,11 @@ export default function SiteDiaryCalendar({
                         {sbStommeReview && <div className={cn(dailyFilterField, "sm:w-[200px]")}>
                           <span className={dailyFilterLabelClass}>{dailyWorkerLabel}</span>
                           <SearchableFilterSelect
-                            value={sbStommeWorkerFilter?.key ?? "__ALL__"}
-                            onValueChange={(value) => {
-                              const person = sbStommeWorkerOptions.find((option) => option.value === value);
-                              setSbStommeWorkerFilter(person ? { key: person.value, label: person.label } : null);
+                            multiple
+                            value={sbStommeWorkerKeys}
+                            onValueChange={(values) => {
+                              const labels = new Map(sbStommeWorkerOptions.map(({ value, label }) => [value, label]));
+                              setSbStommeWorkerFilters(values.map((key) => ({ key, label: labels.get(key) ?? key })));
                               setListPage(1);
                             }}
                             options={sbStommeWorkerOptions}
@@ -5777,20 +5811,12 @@ export default function SiteDiaryCalendar({
                         (sum, r) => sum + getZtcPayrollValues(r).sum,
                         0,
                       );
-                      const defaultConstructionDayCosts = group.rows
-                        .map(
-                          (row) =>
-                            calculateDefaultConstructionRecordCost(row)
-                              .actualCost,
-                        )
+                      const diaryDayCosts = group.rows
+                        .map(calculateDiaryRecordCost)
                         .filter((cost): cost is number => cost != null);
-                      const defaultConstructionDayCost =
-                        defaultConstructionDayCosts.length > 0
-                          ? defaultConstructionDayCosts.reduce(
-                              (sum, cost) => sum + cost,
-                              0,
-                            )
-                          : null;
+                      const diaryDayCost = diaryDayCosts.length > 0
+                        ? diaryDayCosts.reduce((sum, cost) => sum + cost, 0)
+                        : null;
 
                       const dataTour =
                         !firstFilledMarked && totalTasks > 0
@@ -5869,6 +5895,13 @@ export default function SiteDiaryCalendar({
                                       t.pdfReport
                                     )}
                                   </Button>
+                                  {sbStommeReview && siteId && (
+                                    <Button asChild size="sm" variant="outline">
+                                      <a href={clientProgressHref(siteId, { mode: "day", date: group.key })} download>
+                                        {language === "lv" ? "Dienas Excel klientam" : "Client daily Excel"}
+                                      </a>
+                                    </Button>
+                                  )}
                                 </>
                               ) : null}
                             </>
@@ -5921,11 +5954,7 @@ export default function SiteDiaryCalendar({
                                 ) : (
                                   <span>
                                     <span title={defaultMap.otherSettings?.beginSalaryAllocation?.costSource === "begin-report" ? "Begin darba atskaite: Cena kopā (N)." : beginHours.enabled ? "Dienas darbu summu kopsumma pēc esošā aprēķina." : undefined}>{beginHours.enabled && defaultMap.otherSettings?.beginSalaryAllocation?.costSource !== "begin-report" ? "Ieņēmumi" : t.dailyCost}</span>:{" "}
-                                    {defaultConstructionDayCost == null
-                                      ? "—"
-                                      : costFormatter.format(
-                                          defaultConstructionDayCost,
-                                        )}
+                                    {diaryDayCost == null ? "—" : costFormatter.format(diaryDayCost)}
                                   </span>
                                 )}
                                 {beginHours.enabled && defaultMap.otherSettings?.beginSalaryAllocation?.costSource !== "begin-report" ? <BeginHoursCost day={beginHours.days.find(day => day.date === group.key)} /> : null}
@@ -6264,10 +6293,7 @@ export default function SiteDiaryCalendar({
                                         {t.cost}:{" "}
                                         <span className="font-medium text-foreground">
                                           {(() => {
-                                            const cost =
-                                              calculateDefaultConstructionRecordCost(
-                                                r,
-                                              ).actualCost;
+                                            const cost = calculateDiaryRecordCost(r);
                                             return cost == null
                                               ? "—"
                                               : costFormatter.format(cost);
@@ -7675,10 +7701,7 @@ export default function SiteDiaryCalendar({
                                                       style={{ width: 120 }}
                                                     >
                                                       {(() => {
-                                                        const cost =
-                                                          calculateDefaultConstructionRecordCost(
-                                                            originalRow,
-                                                          ).actualCost;
+                                                        const cost = calculateDiaryRecordCost(originalRow);
                                                         return cost == null
                                                           ? "—"
                                                           : costFormatter.format(

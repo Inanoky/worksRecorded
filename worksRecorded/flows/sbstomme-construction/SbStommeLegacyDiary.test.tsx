@@ -88,7 +88,7 @@ async function chooseDiaryWork(dialog: ReturnType<typeof within>, label: string)
   fireEvent.click(await screen.findByRole("button", { name: label, exact: true }));
 }
 
-it("shows work ranges below person-hours and keeps worker counts on desktop and mobile", async () => {
+it("shows work ranges, rounded norms and pay on desktop and mobile", async () => {
   const record = {
     id: "manual-diary-record",
     diaryNumber: 8380,
@@ -106,6 +106,8 @@ it("shows work ranges below person-hours and keeps worker counts on desktop and 
     WorkersInvolved: "2",
     TimeInvolved: "2.75",
     sbStommeTimeRange: "09:30–12:15",
+    sbStommePlan: { laborNormHoursPerUnit: 25.97402597402597, hourlyCost: 16 },
+    sbStommeActualCost: 88,
   };
   mockGetConfig.mockResolvedValue({
     ...constructionConfig,
@@ -134,10 +136,13 @@ it("shows work ranges below person-hours and keeps worker counts on desktop and 
   const idColumn = headers.indexOf(desktop.getByRole("columnheader", { name: "ID" }));
   const workersColumn = headers.indexOf(desktop.getByRole("columnheader", { name: "Strādnieki" }));
   const hoursColumn = headers.indexOf(desktop.getByRole("columnheader", { name: "Stundas" }));
+  const costColumn = headers.indexOf(desktop.getByRole("columnheader", { name: "Izmaksas" }));
   expect(desktop.queryByRole("columnheader", { name: "Laiks" })).not.toBeInTheDocument();
   const ranged = within(desktop.getByRole("row", { name: /WR-008381/ }));
   const cells = ranged.getAllByRole("cell");
   expect(cells[workersColumn]).toHaveTextContent(/^2$/);
+  expect(cells[costColumn]).toHaveTextContent(/88,00\s*€/);
+  expect(ranged.getByText("25,97")).toBeVisible();
   const id = within(cells[idColumn]);
   expect(id.getByText("16:42")).toBeVisible();
   expect(id.queryByText(withRange.sbStommeTimeRange)).not.toBeInTheDocument();
@@ -148,6 +153,7 @@ it("shows work ranges below person-hours and keeps worker counts on desktop and 
   expect(range).toHaveClass("block");
   const durationOnly = within(desktop.getByRole("row", { name: /WR-008380/ }));
   expect(durationOnly.getAllByRole("cell")[idColumn]).toHaveTextContent(/^WR-008380$/);
+  expect(durationOnly.getAllByRole("cell")[costColumn]).toHaveTextContent(/^—$/);
   expect(durationOnly.getByText("1,02")).toBeVisible();
 
   const mobileRange = screen.getAllByText(withRange.sbStommeTimeRange).find(
@@ -156,6 +162,14 @@ it("shows work ranges below person-hours and keeps worker counts on desktop and 
   expect(mobileRange?.parentElement).toHaveTextContent("Cilvēkstundas: 5,5 h");
   expect(mobileRange?.previousElementSibling).toHaveTextContent(/^5,5 h$/);
   expect(mobileRange).toHaveClass("block");
+  expect(
+    screen.getAllByText(/88,00\s*€/).some((value) =>
+      !table.contains(value) && value.parentElement?.textContent?.startsWith("Izmaksas:"),
+    ),
+  ).toBe(true);
+  expect(screen.getByText("Dienas izmaksas").parentElement).toHaveTextContent(
+    /Dienas izmaksas:\s*88,00\s*€/,
+  );
   expect(screen.getAllByText(/^Darbinieki:/).map((label) => label.textContent)).toEqual([
     "Darbinieki: 2",
     "Darbinieki: 1",
@@ -200,7 +214,7 @@ it.each(["desktop", "mobile"] as const)("groups nonconformity details and PDF ex
   const action = actions.find((button) => table.contains(button) === (layout === "desktop"));
   if (!action?.parentElement) throw new Error("Missing nonconformity action");
   const actionGroup = within(action.parentElement);
-  expect(actionGroup.getByText("Atvērta")).toHaveClass(...pendingStatusClasses);
+  expect(actionGroup.getByText("Gaida apstiprinājumu")).toHaveClass(...pendingStatusClasses);
   const before = mockPage.mock.calls.length;
   fireEvent.keyDown(action, { key: "Enter" });
   const exportMenu = within(await screen.findByRole("menu"));
@@ -224,7 +238,7 @@ it.each(["desktop", "mobile"] as const)("groups nonconformity details and PDF ex
   fireEvent.click(dialog.getByRole("button", { name: "Atzīmēt kā atrisinātu" }));
   await waitFor(() => expect(resolveSbStommeDeviation).toHaveBeenCalledWith("myorg-project", "dev-1"));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  expect(actionGroup.getByText("Atrisināta")).toHaveClass(...approvedStatusClasses);
+  expect(actionGroup.getByText("Apstiprināts")).toHaveClass(...approvedStatusClasses);
   expect(mockPage).toHaveBeenCalledTimes(before);
 });
 
@@ -345,7 +359,7 @@ it("filters to open nonconformities and lets a read-only owner browse their phot
   render(<SiteDiaryList siteId="myorg-project" showRecordIds sbStommeReview initialDeviationStatus="open" bisEnabled={false} organizationLanguage="lv" />);
 
   const table = await screen.findByRole("table");
-  expect(mockPage).toHaveBeenCalledWith("myorg-project", expect.objectContaining({ sbStommeReview: true, workFilter: "Neatbilstības", sbStommeDeviationStatus: "open" }));
+  expect(mockPage).toHaveBeenCalledWith("myorg-project", expect.objectContaining({ sbStommeReview: true, workFilters: ["Neatbilstības"], sbStommeDeviationStatus: "open" }));
   expect(screen.getByRole("combobox", { name: "Neatbilstību statuss" })).toHaveTextContent("Atvērtas");
   const action = await within(table).findByRole("button", { name: "Neatbilstības darbības" });
   fireEvent.keyDown(action, { key: "Enter" });
@@ -382,21 +396,27 @@ it("exports the filtered nonconformity with its readable number and report field
     photos: [], canResolve: true,
   };
   const person = { key: "worker:anna", label: report.reportedBy };
+  const secondPerson = { key: "user:manager", label: "Jānis Testa" };
   const row = { id: "deviation:dev-1", Date: "2026-12-17T00:00:00Z", Works: "Neatbilstības", Comments: report.description, createdBy: report.reportedBy, sbStommeDeviation: report, sbStommePerson: person };
-  mockConstructionFilterOptions.mockResolvedValueOnce({ works: [], locations: [], workers: [person] });
+  mockConstructionFilterOptions.mockResolvedValueOnce({ works: [], locations: [], workers: [person, secondPerson] });
   mockPage.mockResolvedValue({ rows: [row], totalCount: 1, totalPages: 1, page: 1 });
   mockExcelRecords.mockResolvedValue([row]);
   render(<SiteDiaryList siteId="myorg-project" showRecordIds sbStommeReview sbStommeRole="foreman" initialDeviationStatus="open" bisEnabled={false} organizationLanguage="lv" />);
 
   await screen.findByRole("table");
-  fireEvent.click(screen.getByRole("combobox", { name: "Darbinieks" }));
-  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: person.label }));
-  await waitFor(() => expect(mockPage).toHaveBeenLastCalledWith("myorg-project", expect.objectContaining({ sbStommeWorkerFilter: person.key })));
+  const workers = screen.getByRole("combobox", { name: "Darbinieks" });
+  fireEvent.click(workers);
+  const choices = within(screen.getByRole("dialog"));
+  fireEvent.click(choices.getByRole("button", { name: person.label }));
+  fireEvent.click(await choices.findByRole("button", { name: secondPerson.label }));
+  fireEvent.click(workers);
+  const sbStommeWorkerFilters = [person.key, secondPerson.key];
+  await waitFor(() => expect(mockPage).toHaveBeenLastCalledWith("myorg-project", expect.objectContaining({ sbStommeWorkerFilters })));
   fireEvent.click(screen.getByRole("button", { name: "Eksportēt uz Excel" }));
   await waitFor(() => expect(writeFile).toHaveBeenCalledTimes(1));
-  expect(mockExcelRecords).toHaveBeenCalledWith("myorg-project", expect.objectContaining({ sbStommeReview: true, workFilter: "Neatbilstības", sbStommeDeviationStatus: "open", sbStommeWorkerFilter: person.key }));
+  expect(mockExcelRecords).toHaveBeenCalledWith("myorg-project", expect.objectContaining({ sbStommeReview: true, workFilters: ["Neatbilstības"], sbStommeDeviationStatus: "open", sbStommeWorkerFilters }));
   const [exportRows] = jest.mocked(utils.json_to_sheet).mock.calls[0];
-  expect(exportRows).toMatchObject([{ ID: "N-0007", Works: "Neatbilstības", "Neatbilstības statuss": "Atvērta", "Iespējamais risinājums": "Salabot paneli", "Aptuvenās izmaksas": 125 }]);
+  expect(exportRows).toMatchObject([{ ID: "N-0007", Works: "Neatbilstības", "Neatbilstības statuss": "Gaida apstiprinājumu", "Iespējamais risinājums": "Salabot paneli", "Aptuvenās izmaksas": 125 }]);
   expect(exportRows[0]).not.toHaveProperty("sbStommeDeviation");
   expect(exportRows[0]).not.toHaveProperty("sbStommePerson");
 });
@@ -427,7 +447,7 @@ const inspectionDiaryRow = {
   sbStommeInspection: inspectionReport,
 };
 
-it("puts the two report types after all works and opens each register directly", async () => {
+it("keeps both selected report types and their status controls in the work filter", async () => {
   const deviation = {
     id: "dev-1",
     number: 7,
@@ -466,10 +486,10 @@ it("puts the two report types after all works and opens each register directly",
     ],
     locations: [],
   });
-  mockPage.mockImplementation(async (_siteId, { workFilter }) => {
-    const matches = workFilter === "__ALL__"
-      ? rows
-      : rows.filter((row) => row.Works === workFilter);
+  mockPage.mockImplementation(async (_siteId, { workFilters }) => {
+    const matches = workFilters?.length
+      ? rows.filter((row) => workFilters.includes(row.Works))
+      : rows;
     return { rows: matches, totalCount: matches.length, totalPages: 1, page: 1 };
   });
   render(
@@ -496,25 +516,32 @@ it("puts the two report types after all works and opens each register directly",
     "Uzkopšanas darbi",
   ]);
 
-  fireEvent.click(choices.getByRole("button", { name: "Neatbilstības" }));
+  const deviationChoice = choices.getByRole("button", { name: "Neatbilstības" });
+  fireEvent.click(deviationChoice);
   const deviations = within(await screen.findByRole("table"));
   expect(await deviations.findByText("N-0007")).toBeVisible();
   expect(deviations.queryByText("PK-0012")).not.toBeInTheDocument();
   expect(screen.getByRole("combobox", { name: "Neatbilstību statuss" })).toBeVisible();
 
-  fireEvent.click(workFilter);
   fireEvent.click(
-    within(screen.getByRole("dialog")).getByRole("button", { name: "Pieņemšanas kontrole" }),
+    choices.getByRole("button", { name: "Pieņemšanas kontrole" }),
   );
+  const reports = within(await screen.findByRole("table"));
+  expect(await reports.findByText("PK-0012")).toBeVisible();
+  expect(reports.getByText("N-0007")).toBeVisible();
+  expect(reports.queryByText("Betonēšana")).not.toBeInTheDocument();
+  expect(deviationChoice).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("combobox", { name: "Neatbilstību statuss" })).toBeVisible();
+  expect(screen.getByRole("combobox", { name: "Pārbaudes statuss" })).toBeVisible();
+
+  fireEvent.click(deviationChoice);
   const inspections = within(await screen.findByRole("table"));
   expect(await inspections.findByText("PK-0012")).toBeVisible();
   expect(inspections.queryByText("N-0007")).not.toBeInTheDocument();
   expect(screen.getByRole("combobox", { name: "Pārbaudes statuss" })).toBeVisible();
 
+  fireEvent.click(choices.getByRole("button", { name: "Visi darbi" }));
   fireEvent.click(workFilter);
-  fireEvent.click(
-    within(screen.getByRole("dialog")).getByRole("button", { name: "Visi darbi" }),
-  );
   expect(await within(await screen.findByRole("table")).findByText("Betonēšana")).toBeVisible();
 });
 
@@ -570,7 +597,7 @@ it("filters pending acceptance inspections and lets read-only users view their p
   mockPage.mockResolvedValue({ rows: [{ ...inspectionDiaryRow, Photos: photos, sbStommeInspection: { ...inspectionReport, photos, canReview: false } }], totalCount: 1, totalPages: 1, page: 1 });
   render(<SiteDiaryList siteId="myorg-project" showRecordIds sbStommeReview initialInspectionStatus="pending" bisEnabled={false} organizationLanguage="lv" />);
   const table = await screen.findByRole("table");
-  expect(mockPage).toHaveBeenCalledWith("myorg-project", expect.objectContaining({ workFilter: "Pieņemšanas kontrole", sbStommeInspectionStatus: "pending" }));
+  expect(mockPage).toHaveBeenCalledWith("myorg-project", expect.objectContaining({ workFilters: ["Pieņemšanas kontrole"], sbStommeInspectionStatus: "pending" }));
   expect(screen.getByRole("combobox", { name: "Pārbaudes statuss" })).toHaveTextContent("Gaida apstiprinājumu");
   const dialog = await openInspectionDetails(await within(table).findByRole("button", { name: "Pieņemšanas kontroles darbības" }));
   expect(dialog.queryByRole("button", { name: "Saglabāt un apstiprināt" })).not.toBeInTheDocument();
@@ -605,7 +632,7 @@ it("keeps the approved weekly XLSX and exports the filtered acceptance inspectio
   expect(mockPage).toHaveBeenCalledWith("myorg-project", expect.objectContaining({ dateFrom: "2026-12-14", dateTo: "2026-12-20", sbStommeInspectionStatus: "approved" }));
   fireEvent.click(screen.getByRole("button", { name: "Eksportēt uz Excel" }));
   await waitFor(() => expect(writeFile).toHaveBeenCalledTimes(1));
-  expect(mockExcelRecords).toHaveBeenCalledWith("myorg-project", expect.objectContaining({ workFilter: "Pieņemšanas kontrole", sbStommeInspectionStatus: "approved" }));
+  expect(mockExcelRecords).toHaveBeenCalledWith("myorg-project", expect.objectContaining({ workFilters: ["Pieņemšanas kontrole"], sbStommeInspectionStatus: "approved" }));
   const [exportRows] = jest.mocked(utils.json_to_sheet).mock.calls[0];
   expect(exportRows).toMatchObject([{ ID: "PK-0012", Piegādātājs: inspectionReport.supplier, "Pārbaudes rezultāts": "Bojājumi", "Pārbaudes statuss": "Apstiprināta", "Foto saites": inspectionReport.photos.join("\n") }]);
   expect(exportRows[0]).not.toHaveProperty("sbStommeInspection");

@@ -1,8 +1,5 @@
 import "server-only";
-import {
-	getCurrentForma2WorkSelections,
-	readStoredState,
-} from "@/flows/default-construction/backend/forma2-data-read";
+import { getCurrentForma2WorkSelections } from "@/flows/default-construction/backend/forma2-data-read";
 import {
 	type DefaultConstructionForma2State,
 	resolveForma2PositionId,
@@ -55,16 +52,4 @@ export function createSbStommeDiaryPositionLookup(
 		);
 		return positionId ? positions.get(positionId) : undefined;
 	};
-}
-
-export async function readSbStommeDiaryPositionCodeLookup(
-	siteId: string,
-	config: unknown,
-) {
-	const resolve = createSbStommeDiaryPositionLookup(
-		await readStoredState(siteId),
-		config,
-	);
-	return (record: { id: string; Works: string | null } & DiaryReviewMetadata) =>
-		resolve(record)?.code || undefined;
 }

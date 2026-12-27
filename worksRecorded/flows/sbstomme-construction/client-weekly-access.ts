@@ -95,6 +95,18 @@ export function withClientAdditionalAccess<T>(
 	);
 }
 
+export function withClientProgressAccess<T>(
+	siteId: string,
+	action: (tx: Prisma.TransactionClient, access: Access) => Promise<T>,
+) {
+	return withClientReportAccess(
+		siteId,
+		action,
+		"/api/sites/[siteId]/sbstomme/reports/client-progress",
+		false,
+	);
+}
+
 export function withDeviationExportAccess<T>(
 	siteId: string,
 	action: (tx: Prisma.TransactionClient, access: Access) => Promise<T>,

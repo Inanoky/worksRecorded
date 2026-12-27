@@ -11,6 +11,7 @@ import { projectIdFromHref } from "@/components/projects/workspace-store";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { inspectionWeek } from "./inspection-fields";
 import type { ReportPerson } from "./internal-report-query";
+import { SbStommeClientProgressReport } from "./SbStommeClientProgressReport";
 import { SbStommeInternalReports } from "./SbStommeInternalReports";
 
 const SbStommeClientWeeklyReport = lazy(() =>
@@ -49,6 +50,7 @@ export function SbStommeReports({
 }) {
 	const [active, setActive] = useState("internal");
 	const [clientOpened, setClientOpened] = useState(false);
+	const [progressOpened, setProgressOpened] = useState(false);
 	const [additionalOpened, setAdditionalOpened] = useState(false);
 	const [month] = useState(
 		() =>
@@ -65,6 +67,7 @@ export function SbStommeReports({
 			onValueChange={(value) => {
 				setActive(value);
 				if (value === "client") setClientOpened(true);
+				if (value === "progress") setProgressOpened(true);
 				if (value === "additional") setAdditionalOpened(true);
 			}}
 			className="mx-auto w-full max-w-6xl gap-0"
@@ -79,6 +82,9 @@ export function SbStommeReports({
 					</TabsTrigger>
 					<TabsTrigger value="client" disabled={loadingShell}>
 						Klienta PDF
+					</TabsTrigger>
+					<TabsTrigger value="progress" disabled={loadingShell}>
+						Izpilde Excel
 					</TabsTrigger>
 					<TabsTrigger value="additional" disabled={loadingShell}>
 						Papildu darbi klientam
@@ -139,6 +145,19 @@ export function SbStommeReports({
 							initialWeek={week}
 						/>
 					</Suspense>
+				)}
+			</TabsContent>
+			<TabsContent
+				value="progress"
+				forceMount
+				hidden={active !== "progress"}
+				className="data-[state=inactive]:hidden"
+			>
+				{progressOpened && (
+					<SbStommeClientProgressReport
+						siteId={siteId}
+						projectName={projectName}
+					/>
 				)}
 			</TabsContent>
 			<TabsContent

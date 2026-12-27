@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Forma2Position } from "@/flows/default-construction/lib/forma2-analytics";
 import { normalizeForma2WorkOptionKey } from "@/flows/default-construction/lib/forma2-work-options-manifest";
 
 export const SB_STOMME_WORK_PLANS_KEY = "sbStommeWorkPlans";
@@ -20,6 +21,22 @@ export const sbStommeWorkPlanLabels = {
     hourlyCost: "Planned hourly cost",
   },
 } as const;
+
+export function readSbStommeForma2WorkPlan(
+  position?: Pick<Forma2Position, "laborNormHoursPerUnit" | "hourlyRate">,
+): SbStommeWorkPlan | undefined {
+  if (!position) return undefined;
+  const laborNormHoursPerUnit =
+    sbStommeWorkPlanSchema.shape.laborNormHoursPerUnit.safeParse(
+      position.laborNormHoursPerUnit,
+    ).data ?? null;
+  const hourlyCost =
+    sbStommeWorkPlanSchema.shape.hourlyCost.safeParse(position.hourlyRate).data ??
+    null;
+  return laborNormHoursPerUnit !== null || hourlyCost !== null
+    ? { laborNormHoursPerUnit, hourlyCost }
+    : undefined;
+}
 
 export function readSbStommeWorkPlans(
   config: unknown,

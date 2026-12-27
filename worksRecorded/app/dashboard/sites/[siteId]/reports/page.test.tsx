@@ -55,6 +55,26 @@ beforeEach(() => {
 
 afterEach(() => jest.restoreAllMocks());
 
+it("offers both customer Excel periods using the selected date and active project", async () => {
+	render(await ProjectReportsPage({ params }));
+	fireEvent.mouseDown(screen.getByRole("tab", { name: "Izpilde Excel" }), {
+		button: 0,
+		ctrlKey: false,
+	});
+	const date = await screen.findByLabelText("Atskaites datums");
+	fireEvent.change(date, { target: { value: "2026-01-05" } });
+	expect(screen.getByRole("link", { name: "Dienas Excel" })).toHaveAttribute(
+		"href",
+		"/api/sites/project/sbstomme/reports/client-progress?mode=day&date=2026-01-05",
+	);
+	expect(screen.getByRole("link", { name: "Nedēļas Excel" })).toHaveAttribute(
+		"href",
+		"/api/sites/project/sbstomme/reports/client-progress?mode=week&date=2026-01-05",
+	);
+	fireEvent.change(date, { target: { value: "" } });
+	expect(screen.getByRole("button", { name: "Dienas Excel" })).toBeDisabled();
+});
+
 it.each(["foreman", "project_manager"] as const)(
 	"shows the report builder to an authorized %s and loads only this project's participants",
 	async (role) => {

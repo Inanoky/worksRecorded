@@ -148,7 +148,7 @@ it("searches all project works and locations in Dienas, including older work out
 	});
 	mockPage.mockImplementation(async (_siteId, options) => ({
 		rows:
-			options.workFilter === olderWork
+			options.workFilters?.includes(olderWork)
 				? [
 						{
 							id: "older",
@@ -203,10 +203,11 @@ it("searches all project works and locations in Dienas, including older work out
 	).not.toBeInTheDocument();
 	expect(mockPage).toHaveBeenCalledTimes(requests);
 	await user.click(older);
+	await user.keyboard("{Escape}");
 	await waitFor(() =>
 		expect(mockPage).toHaveBeenLastCalledWith(
 			"myorg-project",
-			expect.objectContaining({ workFilter: olderWork }),
+			expect.objectContaining({ workFilters: [olderWork] }),
 		),
 	);
 	await waitFor(() =>
@@ -224,12 +225,13 @@ it("searches all project works and locations in Dienas, including older work out
 			name: "Pagraba zona",
 		}),
 	);
+	await user.keyboard("{Escape}");
 	await waitFor(() =>
 		expect(mockPage).toHaveBeenLastCalledWith(
 			"myorg-project",
 			expect.objectContaining({
-				workFilter: olderWork,
-				floorFilter: "Pagraba zona",
+				workFilters: [olderWork],
+				floorFilters: ["Pagraba zona"],
 			}),
 		),
 	);
@@ -240,8 +242,8 @@ it("searches all project works and locations in Dienas, including older work out
 		expect(mockPage).toHaveBeenLastCalledWith(
 			"myorg-project",
 			expect.objectContaining({
-				workFilter: "__ALL__",
-				floorFilter: "Pagraba zona",
+				workFilters: [],
+				floorFilters: ["Pagraba zona"],
 			}),
 		),
 	);
@@ -263,6 +265,7 @@ it("searches all project works and locations in Dienas, including older work out
 			name: "Neatbilstības",
 		}),
 	);
+	await user.keyboard("{Escape}");
 	expect(
 		filters.getByRole("combobox", { name: "Neatbilstību statuss" }),
 	).toBeVisible();
@@ -275,7 +278,7 @@ it("searches all project works and locations in Dienas, including older work out
 	expect(mockConstructionFilterOptions).toHaveBeenCalledTimes(1);
 });
 
-it("filters Dienas by a historical employee, separates identical names and combines with the other filters", async () => {
+it("combines multiple works, locations and people in Dienas while keeping identical names distinct", async () => {
 	const user = userEvent.setup();
 	const current = { key: "worker:00000001", label: "Jānis Bērziņš" };
 	const older = { key: "worker:00000002", label: "Jānis Bērziņš" };
@@ -286,7 +289,7 @@ it("filters Dienas by a historical employee, separates identical names and combi
 		workers: [current, older, manager],
 	});
 	mockPage.mockImplementation(async (_siteId, options) => {
-		const selected = options.sbStommeWorkerFilter === older.key;
+		const selected = options.sbStommeWorkerFilters?.includes(older.key);
 		return {
 			rows: selected ? [{
 				id: "historical-work",
@@ -314,28 +317,48 @@ it("filters Dienas by a historical employee, separates identical names and combi
 	await waitFor(() => expect(mockPage).toHaveBeenLastCalledWith("myorg-project", expect.objectContaining({ page: 2 })));
 	const filters = within(screen.getByRole("region", { name: "Žurnāla filtri" }));
 	await user.click(filters.getByRole("combobox", { name: "Darbinieks" }));
-	await user.type(screen.getByPlaceholderText("Meklēt darbinieku…"), "janis berzins");
+	const peopleSearch = screen.getByPlaceholderText("Meklēt darbinieku…");
+	await user.type(peopleSearch, "janis berzins");
 	const choices = within(screen.getByRole("dialog"));
 	expect(choices.getByRole("button", { name: "Jānis Bērziņš · 00000001" })).toBeVisible();
 	expect(choices.queryByRole("button", { name: manager.label })).not.toBeInTheDocument();
-	await user.click(choices.getByRole("button", { name: "Jānis Bērziņš · 00000002" }));
-	await waitFor(() => expect(mockPage).toHaveBeenLastCalledWith("myorg-project", expect.objectContaining({ sbStommeWorkerFilter: older.key, page: 1 })));
+	const historicalPerson = choices.getByRole("button", { name: "Jānis Bērziņš · 00000002" });
+	await user.click(historicalPerson);
+	expect(historicalPerson).toHaveAttribute("aria-pressed", "true");
+	expect(choices.getByRole("button", { name: "Jānis Bērziņš · 00000001" })).toHaveAttribute("aria-pressed", "false");
+	await user.clear(peopleSearch);
+	await user.click(choices.getByRole("button", { name: manager.label }));
+	await user.keyboard("{Escape}");
+	await waitFor(() => expect(mockPage).toHaveBeenLastCalledWith("myorg-project", expect.objectContaining({ sbStommeWorkerFilters: [older.key, manager.key], page: 1 })));
 	await waitFor(() => expect(within(screen.getByRole("table")).getByText("Montāža")).toBeVisible());
 	expect(within(screen.getByRole("table")).queryByText("Betonēšana")).not.toBeInTheDocument();
 	expect(filters.getByRole("button", { name: "Noņemt filtru Darbinieks" })).toBeVisible();
 	await user.click(filters.getByRole("combobox", { name: "Filtrēt pēc stāva/lokācijas" }));
-	await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "2. stāvs" }));
-	await waitFor(() => expect(mockPage).toHaveBeenLastCalledWith("myorg-project", expect.objectContaining({ sbStommeWorkerFilter: older.key, floorFilter: "2. stāvs" })));
+	const locations = within(screen.getByRole("dialog"));
+	await user.click(locations.getByRole("button", { name: "2. stāvs" }));
+	await user.click(locations.getByRole("button", { name: "1. stāvs" }));
+	expect(locations.getByRole("button", { name: "2. stāvs" })).toHaveAttribute("aria-pressed", "true");
+	await user.keyboard("{Escape}");
+	await user.click(filters.getByRole("combobox", { name: "Filtrēt pēc darbiem" }));
+	const works = within(screen.getByRole("dialog"));
+	await user.click(works.getByRole("button", { name: "Montāža" }));
+	await user.click(works.getByRole("button", { name: "Betonēšana" }));
+	expect(works.getByRole("button", { name: "Montāža" })).toHaveAttribute("aria-pressed", "true");
+	await user.keyboard("{Escape}");
+	await waitFor(() => expect(mockPage).toHaveBeenLastCalledWith("myorg-project", expect.objectContaining({
+		sbStommeWorkerFilters: [older.key, manager.key],
+		floorFilters: ["2. stāvs", "1. stāvs"],
+		workFilters: ["Montāža", "Betonēšana"],
+	})));
 	await user.click(filters.getByRole("button", { name: "Noņemt filtru Darbinieks" }));
-	await waitFor(() => expect(mockPage.mock.lastCall?.[1]).toMatchObject({ floorFilter: "2. stāvs", page: 1 }));
-	expect(mockPage.mock.lastCall?.[1].sbStommeWorkerFilter).toBeUndefined();
+	await waitFor(() => expect(mockPage.mock.lastCall?.[1]).toMatchObject({ floorFilters: ["2. stāvs", "1. stāvs"], sbStommeWorkerFilters: [], page: 1 }));
 	expect(filters.getByRole("combobox", { name: "Darbinieks" })).toHaveTextContent("Visi darbinieki");
 	await user.click(filters.getByRole("combobox", { name: "Darbinieks" }));
 	await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: manager.label }));
-	await waitFor(() => expect(mockPage).toHaveBeenLastCalledWith("myorg-project", expect.objectContaining({ sbStommeWorkerFilter: manager.key })));
+	await user.keyboard("{Escape}");
+	await waitFor(() => expect(mockPage).toHaveBeenLastCalledWith("myorg-project", expect.objectContaining({ sbStommeWorkerFilters: [manager.key] })));
 	await user.click(filters.getByRole("button", { name: "Notīrīt filtrus" }));
-	await waitFor(() => expect(mockPage.mock.lastCall?.[1]).toMatchObject({ floorFilter: "__ALL__", page: 1 }));
-	expect(mockPage.mock.lastCall?.[1].sbStommeWorkerFilter).toBeUndefined();
+	await waitFor(() => expect(mockPage.mock.lastCall?.[1]).toMatchObject({ workFilters: [], floorFilters: [], sbStommeWorkerFilters: [], page: 1 }));
 	mockConstructionFilterOptions.mockResolvedValue({
 		works: ["Montāža", "Betonēšana"],
 		locations: ["1. stāvs", "2. stāvs"],
