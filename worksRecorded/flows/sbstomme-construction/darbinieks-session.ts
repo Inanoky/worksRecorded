@@ -20,7 +20,8 @@ export function isDarbinieksReply(response: unknown) {
 export const legacyDarbinieksId = "1597839968819044";
 export const previousDarbinieksId = "1055287970952741";
 export const toolsDarbinieksId = "2048836212452033";
-export const publishedDarbinieksId = "1592324089594462";
+export const unifiedDarbinieksId = "1592324089594462";
+export const publishedDarbinieksId = "1988703425183993";
 export const managerTokenPrefix = `${DARBINIEKS_TOKEN_PREFIX}manager.`;
 export function darbinieksConfig() {
 	const override = process.env.SBSTOMME_WHATSAPP_DARBINIEKS_FLOW_ID?.trim();
@@ -28,7 +29,8 @@ export function darbinieksConfig() {
 		override === undefined ||
 		override === legacyDarbinieksId ||
 		override === previousDarbinieksId ||
-		override === toolsDarbinieksId
+		override === toolsDarbinieksId ||
+		override === unifiedDarbinieksId
 			? publishedDarbinieksId
 			: override;
 	const appSecret = process.env.META_APP_SECRET?.trim();

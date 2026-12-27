@@ -1,5 +1,5 @@
 import { pageItem } from "../darbinieks-navigation";
-import { photoBatchLimit, photoSerialLength } from "./photo-model";
+import { photoSerialLength } from "./photo-model";
 
 export const instrumentMenuItems = [
 	pageItem("register-tool", "Pievienot instrumentu"),
@@ -10,12 +10,7 @@ const textField = (__example__: string) => ({ type: "string", __example__ });
 const boolField = (__example__: boolean) => ({ type: "boolean", __example__ });
 
 const project = { id: "project", title: "Testa objekts", description: "" };
-const tool = {
-	id: "tool:1",
-	title: "Urbjmašīna",
-	description: "1234 · Noliktava",
-};
-function options(...examples: (typeof tool)[]) {
+function options(...examples: (typeof project)[]) {
 	return {
 		type: "array",
 		items: {
@@ -30,36 +25,58 @@ function options(...examples: (typeof tool)[]) {
 	};
 }
 
-function footer(
-	label: string,
-	payload: Record<string, string>,
-	enabled?: string,
-) {
+function footer(label: string, payload: Record<string, string>) {
 	return {
 		type: "Footer",
 		label,
-		...(enabled ? { enabled } : {}),
 		"on-click-action": { name: "data_exchange", payload },
 	};
 }
 
+export const instrumentMenuScreen = {
+	id: "TOOL_MENU",
+	title: "${data.title}",
+	data: { title: textField("Instrumenti") },
+	layout: {
+		type: "SingleColumnLayout",
+		children: [
+			{
+				type: "EmbeddedLink",
+				text: "Pievienot instrumentu",
+				"on-click-action": {
+					name: "data_exchange",
+					payload: { choice: "register-tool" },
+				},
+			},
+			{
+				type: "EmbeddedLink",
+				text: "Pārvietot instrumentu",
+				"on-click-action": {
+					name: "open_url",
+					url: "https://www.worksrecorded.com/sb-stomme/instrumenti/parvietot",
+				},
+			},
+		],
+	},
+};
+
 export const transferFlowRoutes = {
-	TOOL_MENU: ["TOOL_ADD", "TOOL_MOVE"],
+	TOOL_MENU: ["TOOL_ADD"],
 	TOOL_ADD: ["TOOL_REGISTER", "TOOL_CHECK"],
-	TOOL_MOVE: ["TOOL_CHECK", "TOOL_REVIEW"],
-	TOOL_CHECK: ["TOOL_REGISTER", "TOOL_REVIEW"],
+	TOOL_CHECK: ["TOOL_REGISTER"],
 	TOOL_REGISTER: ["TOOL_SUBMITTED"],
-	TOOL_REVIEW: ["TOOL_SUBMITTED"],
 	TOOL_SUBMITTED: [],
 };
 
 const state = textField("{}");
-const message = textField("Izvēlieties instrumentu vai pievienojiet foto.");
+const message = textField(
+	"Pievienojiet instrumenta etiķetes foto vai turpiniet bez foto.",
+);
 const caption = { type: "TextBody", text: "${data.message}" };
 const destination = {
 	type: "Dropdown",
 	name: "destination",
-	label: "Pārvietot",
+	label: "Atrašanās vieta",
 	"data-source": "${data.destinations}",
 	required: true,
 };
@@ -80,25 +97,7 @@ const field = (name: string, label: string, max = 80) => ({
 	"max-chars": max,
 	required: false,
 });
-const link = (
-	text: string,
-	payload: Record<string, string>,
-	visible?: string,
-) => ({
-	type: "EmbeddedLink",
-	text,
-	...(visible ? { visible } : {}),
-	"on-click-action": { name: "data_exchange", payload },
-});
 const base = { state: "${data.state}" };
-const selection = {
-	...base,
-	tool: "${form.tool}",
-	query: "${form.query}",
-	kept: "${form.kept}",
-	destination: "${form.destination}",
-	photos: "${form.photos}",
-};
 const registerFields = [
 	"name",
 	"manufacturer",
@@ -165,7 +164,7 @@ export const transferFlowScreens = [
 							...field("serial", "Sērijas numurs", photoSerialLength),
 							required: true,
 						},
-						{ ...destination, label: "Atrašanās vieta" },
+						destination,
 						footer("Pievienot", {
 							choice: "register",
 							...base,
@@ -179,154 +178,19 @@ export const transferFlowScreens = [
 		},
 	},
 	{
-		id: "TOOL_MOVE",
-		title: "Pārvietot instrumentu",
-		data: {
-			state,
-			message,
-			tools: options(tool),
-			destinations: options(project),
-			has_tools: boolField(true),
-			search_label: textField("Meklēt"),
-			selected: options(tool),
-			has_selected: boolField(false),
-			init_values: {
-				type: "object",
-				properties: {
-					query: { type: "string" },
-					destination: { type: "string" },
-					kept: { type: "array", items: { type: "string" } },
-				},
-				__example__: { kept: ["tool:1"] },
-			},
-		},
-		layout: {
-			type: "SingleColumnLayout",
-			children: [
-				{
-					type: "Form",
-					name: "move",
-					"init-values": "${data.init_values}",
-					children: [
-						caption,
-						{
-							...picker,
-							label: "Instrumentu foto",
-							"max-uploaded-photos": photoBatchLimit,
-							description: "Līdz 10 foto ar salasāmiem sērijas numuriem.",
-						},
-						{
-							type: "CheckboxGroup",
-							name: "kept",
-							label: "Atlasītie instrumenti",
-							"data-source": "${data.selected}",
-							visible: "${data.has_selected}",
-						},
-						{
-							type: "Dropdown",
-							name: "tool",
-							label: "Pievienot manuāli",
-							required: false,
-							visible: "${data.has_tools}",
-							"data-source": "${data.tools}",
-						},
-						link(
-							"+ Pievienot vēl vienu",
-							{ choice: "append-tool", ...selection },
-							"${data.has_tools}",
-						),
-						{
-							...field("query", "Meklēt instrumentu"),
-							"helper-text": "Nosaukums, modelis vai sērijas numurs",
-						},
-						link("${data.search_label}", {
-							choice: "filter-tools",
-							...selection,
-						}),
-						{ ...destination, required: false },
-						footer("Turpināt", { choice: "continue-move", ...selection }),
-					],
-				},
-			],
-		},
-	},
-	{
 		id: "TOOL_CHECK",
 		title: "${data.title}",
 		data: {
 			state,
 			message,
-			title: textField("Precizēt instrumentu"),
-			button: textField("Turpināt"),
-			checking: boolField(false),
-			can_skip: boolField(false),
-			can_add: boolField(false),
-			can_pick: boolField(false),
-			matches: options(tool),
-			init_values: init(["serial"]),
+			title: textField("Apstrādā foto"),
+			button: textField("Atjaunot"),
 		},
 		layout: {
 			type: "SingleColumnLayout",
 			children: [
-				{
-					type: "Form",
-					name: "check",
-					"init-values": "${data.init_values}",
-					children: [
-						caption,
-						{
-							type: "Dropdown",
-							label: "Izvēlieties instrumentu",
-							name: "match",
-							visible: "${data.can_pick}",
-							"data-source": "${data.matches}",
-						},
-						{
-							...field("serial", "Sērijas numurs", photoSerialLength),
-							visible: "${data.checking}",
-						},
-						link(
-							"Pievienot instrumentu",
-							{ choice: "add-unmatched", ...base, serial: "${form.serial}" },
-							"${data.can_add}",
-						),
-						link(
-							"Izlaist šo instrumentu",
-							{ choice: "skip-match", ...base },
-							"${data.can_skip}",
-						),
-						footer("${data.button}", {
-							choice: "resolve",
-							...base,
-							serial: "${form.serial}",
-							match: "${form.match}",
-						}),
-					],
-				},
-			],
-		},
-	},
-	{
-		id: "TOOL_REVIEW",
-		title: "Pārskatīt pārvietošanu",
-		data: {
-			draft_id: textField("draft"),
-			destination: textField("Uz Testa objektu"),
-			items: textField("Urbjmašīna · 1234 · Noliktava"),
-			message: textField("Apstipriniet pārvietošanu."),
-			can_submit: boolField(true),
-		},
-		layout: {
-			type: "SingleColumnLayout",
-			children: [
-				{ type: "TextSubheading", text: `\${data.destination}` },
-				{ type: "TextBody", text: `\${data.items}` },
-				{ type: "TextBody", text: `\${data.message}` },
-				footer(
-					"Pārvietot",
-					{ choice: "submit", draft_id: `\${data.draft_id}` },
-					`\${data.can_submit}`,
-				),
+				caption,
+				footer("${data.button}", { choice: "resolve", ...base }),
 			],
 		},
 	},
@@ -335,7 +199,7 @@ export const transferFlowScreens = [
 		title: "Instrumenti",
 		terminal: true,
 		success: true,
-		data: { message: textField("Pārvietoti instrumenti: 1.") },
+		data: { message: textField("Instruments pievienots · Urbjmašīna") },
 		layout: {
 			type: "SingleColumnLayout",
 			children: [

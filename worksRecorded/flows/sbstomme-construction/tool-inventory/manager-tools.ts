@@ -4,12 +4,7 @@ import { z } from "zod";
 import { SB_STOMME_ORGANIZATION_ID } from "@/flows/default-construction/sb-stomme-inline-plan/model";
 import { prisma } from "@/lib/utils/db";
 import { approvedActor } from "../access";
-import {
-	darbinieksConfig,
-	managerTokenPrefix,
-	publishedDarbinieksId,
-	toolsDarbinieksId,
-} from "../darbinieks-session";
+import { darbinieksConfig, managerTokenPrefix } from "../darbinieks-session";
 import { issueWorkFormToken, readWorkFormToken } from "../work-form-token";
 import {
 	bulkEditInventory,
@@ -81,14 +76,12 @@ export async function readManagerActor(
 	};
 }
 
-export async function managerScope(token: string) {
-	let config = managerToolsConfig();
-	let root = config && readWorkFormToken(token, config);
-	if (!root && config?.flowId === publishedDarbinieksId) {
-		config = { ...config, flowId: toolsDarbinieksId };
-		root = readWorkFormToken(token, config);
-	}
-	if (!config || !root?.siteId || root.edit) return null;
+export async function managerScope(
+	root: NonNullable<ReturnType<typeof readWorkFormToken>>,
+	config: NonNullable<ReturnType<typeof darbinieksConfig>>,
+) {
+	if (config.tokenPrefix !== managerTokenPrefix || !root.siteId || root.edit)
+		return null;
 	const { organizationId, siteId, workerId: userId, nonce } = root;
 	const actor = await readManagerActor(prisma, organizationId, siteId, userId);
 	if (!actor) return null;

@@ -551,9 +551,11 @@ export async function exchangeInstruments(
 	scope: Scope,
 	screen: string,
 	data: Form,
+	{ registrationOnly = false } = {},
 ): Promise<FlowResult | null> {
 	if (screen === "TOOL_MENU") {
 		const adding = data.choice === "register-tool";
+		if (registrationOnly && !adding) return null;
 		const state = start(adding ? "add" : "move");
 		return adding
 			? {
@@ -567,7 +569,9 @@ export async function exchangeInstruments(
 			: moveScreen(scope, state);
 	}
 	const state = parseState(data.state);
-	if (!state) return null;
+	if (!state || (registrationOnly && state.mode !== "add")) return null;
+	if (registrationOnly && screen === "TOOL_CHECK" && data.choice !== "resolve")
+		return null;
 	try {
 		return await exchange(scope, screen, data, state);
 	} catch (error) {

@@ -1,23 +1,39 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
+import { toolsDarbinieksId, unifiedDarbinieksId } from "../darbinieks-session";
 import type { FlowPayload, FlowResult } from "../flow-envelope";
 import { InventoryError } from "./data";
 import { exchangeInstruments } from "./instrument-endpoint";
 import { confirmManagerMove, managerScope } from "./manager-tools";
 import { instrumentMenuItems } from "./transfer-flow";
 
+function nativeMove(flowId: string) {
+	return flowId === toolsDarbinieksId || flowId === unifiedDarbinieksId;
+}
+
+export function toolMenu(flowId: string) {
+	return {
+		screen: "TOOL_MENU",
+		data: {
+			title: "Instrumenti",
+			...(nativeMove(flowId) ? { choices: instrumentMenuItems } : {}),
+		},
+	};
+}
+
 export async function exchangeManagerTools(
 	payload: FlowPayload,
+	root: Parameters<typeof managerScope>[0],
+	config: Parameters<typeof managerScope>[1],
 ): Promise<FlowResult | null> {
-	const scope = await managerScope(payload.flow_token ?? "");
+	const scope = await managerScope(root, config);
 	if (!scope) return null;
 	const { screen, data, action } = payload;
-	if (action === "INIT" || action === "BACK")
-		return {
-			screen: "TOOL_MENU",
-			data: { title: "Instrumenti", choices: instrumentMenuItems },
-		};
+	if (action === "INIT" || action === "BACK") return toolMenu(config.flowId);
 	if (action !== "data_exchange" || !screen || !data) return null;
+	if (!nativeMove(config.flowId)) {
+		return exchangeInstruments(scope, screen, data, { registrationOnly: true });
+	}
 	if (screen === "TOOL_REVIEW" && data.choice === "submit") {
 		try {
 			return await confirmManagerMove(scope, data.draft_id);
