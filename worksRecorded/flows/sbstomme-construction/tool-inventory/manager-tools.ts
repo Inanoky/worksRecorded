@@ -4,7 +4,17 @@ import { z } from "zod";
 import { SB_STOMME_ORGANIZATION_ID } from "@/flows/default-construction/sb-stomme-inline-plan/model";
 import { prisma } from "@/lib/utils/db";
 import { approvedActor } from "../access";
-import { darbinieksConfig, managerTokenPrefix } from "../darbinieks-session";
+import {
+	darbinieksConfig,
+	managerTokenPrefix,
+	toolsDarbinieksId,
+	unifiedDarbinieksId,
+	webMoveDarbinieksId,
+} from "../darbinieks-session";
+import {
+	downloadWorkFormPhoto,
+	workFormPhotoSchema,
+} from "../work-form-photos";
 import { issueWorkFormToken, readWorkFormToken } from "../work-form-token";
 import {
 	bulkEditInventory,
@@ -12,6 +22,7 @@ import {
 	InventoryError,
 	saveInventoryTool,
 } from "./data";
+import { prepareInventoryPhoto, type ToolPhotoData } from "./inventory-photo";
 import {
 	locationLabel,
 	locationLabels,
@@ -37,6 +48,7 @@ export function managerToolsConfig() {
 }
 
 export type ManagerContext = {
+	separateInstrumentPhoto: boolean;
 	actor: InventoryActor;
 	siteId: string;
 	confirmation: NonNullable<ReturnType<typeof managerToolsConfig>>;
@@ -98,6 +110,11 @@ export async function managerScope(
 		projects,
 		nonce,
 		manager: {
+			separateInstrumentPhoto: ![
+				toolsDarbinieksId,
+				unifiedDarbinieksId,
+				webMoveDarbinieksId,
+			].includes(config.flowId),
 			siteId,
 			actor,
 			confirmation: {
@@ -122,11 +139,33 @@ async function currentActor(
 	return actor;
 }
 
+const instrumentPhotos = z.array(workFormPhotoSchema).max(1);
+
+export async function readRegistrationPhoto(input: unknown) {
+	const photos = instrumentPhotos.safeParse(input ?? []);
+	if (!photos.success)
+		throw new InventoryError(400, "Izvēlieties vienu instrumenta foto.");
+	if (!photos.data.length) return undefined;
+	try {
+		const { bytes } = await downloadWorkFormPhoto(
+			photos.data[0],
+			AbortSignal.timeout(3500),
+		);
+		return await prepareInventoryPhoto(bytes);
+	} catch {
+		throw new InventoryError(
+			400,
+			"Neizdevās nolasīt instrumenta foto. Mēģiniet vēlreiz vai atgriezieties un izvēlieties citu foto.",
+		);
+	}
+}
+
 export async function registerManagerTool(
 	db: Prisma.TransactionClient,
 	manager: ManagerContext,
 	target: TransferTarget,
 	values: z.infer<typeof registrationFields>,
+	photo?: ToolPhotoData,
 ) {
 	const actor = await currentActor(db, manager);
 	await checkSerial(db, actor.organizationId, values.serial);
@@ -143,7 +182,7 @@ export async function registerManagerTool(
 		warrantyUntil: null,
 		responsiblePerson: null,
 	});
-	await saveInventoryTool(db, actor, input);
+	await saveInventoryTool(db, actor, input, undefined, photo);
 }
 
 export function previewManagerMove(

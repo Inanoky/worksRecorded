@@ -8,12 +8,13 @@ import {
   publicEncrypt,
   randomBytes,
 } from "node:crypto";
+import sharp from "sharp";
 import { POST as postInspection } from "@/app/api/webhook/meta/flow/sbstomme/inspection/route";
 import { GET as checkDarbinieks, POST as postDarbinieks } from "@/app/api/webhook/meta/flow/sbstomme/darbinieks/route";
 import { senderKeyId } from "./whatsapp-flow-provision";
 import { SB_STOMME_ORGANIZATION_ID } from "@/flows/default-construction/sb-stomme-inline-plan/model";
 import { buildDarbinieksFlow } from "./darbinieks-flow";
-import { DARBINIEKS_TOKEN_PREFIX, publishedDarbinieksId, toolsDarbinieksId, unifiedDarbinieksId, managerTokenPrefix } from "./darbinieks-session";
+import { DARBINIEKS_TOKEN_PREFIX, publishedDarbinieksId, toolsDarbinieksId, unifiedDarbinieksId, webMoveDarbinieksId, managerTokenPrefix } from "./darbinieks-session";
 import { POST as postDeviation } from "@/app/api/webhook/meta/flow/sbstomme/deviation/route";
 import { POST } from "@/app/api/webhook/meta/flow/sbstomme/route";
 import { DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY } from "@/flows/default-construction/lib/forma2-analytics";
@@ -45,6 +46,8 @@ const mockTx = {
   sbStommeInspection: { findFirst: jest.fn(), create: jest.fn() },
   sbStommeDeviation: { findFirst: jest.fn(), create: jest.fn() },
   sbStommeTool: { findMany: jest.fn(), updateMany:jest.fn(),create:jest.fn() },
+  sbStommeToolPhoto: { upsert: jest.fn() },
+  sbStommeToolChange: { createMany: jest.fn() },
   sbStommeToolMovement:{createMany:jest.fn(),create:jest.fn()},
   sbStommeToolTransferRequest: {
     create: jest.fn(),
@@ -63,6 +66,7 @@ const mockTx = {
 const mockAccess = jest.fn();
 const mockProjects = jest.fn();
 const mockUploadPhotos = jest.fn();
+const mockDownloadInstrument = jest.fn();
 const mockDeletePhotos = jest.fn();
 const mockStartToolPhotoWorkflow = jest.fn();
 const mockPhotoBatches = {
@@ -118,6 +122,7 @@ jest.mock("./access", () => ({
 
 jest.mock("./work-form-photos", () => ({
   ...jest.requireActual("./work-form-photos"),
+  downloadWorkFormPhoto: (...args: unknown[]) => mockDownloadInstrument(...args),
   uploadWorkFormPhotos: (...args: unknown[]) => mockUploadPhotos(...args),
   deleteWorkFormPhotos: (...args: unknown[]) => mockDeletePhotos(...args),
 }));
@@ -2171,9 +2176,10 @@ describe("SB Stomme Darbinieks draft", () => {
     const sources = [flow, deviationFlow, inspectionFlow];
     const original = JSON.stringify(sources);
     const json = buildDarbinieksFlow();
-    expect(json.screens).toHaveLength(25);
+    expect(json.screens).toHaveLength(26);
     expect(new Set(json.screens.map(s => s.id))).toEqual(new Set(Object.keys(json.routing_model)));
-    expect(json.routing_model.TOOL_MENU).toEqual(["TOOL_ADD"]);
+    expect(json.routing_model.TOOL_MENU).toEqual(["TOOL_PHOTO"]);
+    expect(json.routing_model.TOOL_PHOTO).toEqual(["TOOL_ADD"]);
     expect(json.routing_model.TOOL_CHECK).toEqual(["TOOL_REGISTER"]);
     expect(JSON.stringify(json)).not.toMatch(/Mani pieprasījumi|TOOL_MOVE|TOOL_REVIEW|move-tools/);
     const menu = json.screens.find(({ id }) => id === "TOOL_MENU");
@@ -2239,7 +2245,7 @@ describe("SB Stomme Darbinieks draft", () => {
     });
   }
 
-  it.each(["1597839968819044", "1055287970952741", toolsDarbinieksId, unifiedDarbinieksId, publishedDarbinieksId])(
+  it.each(["1597839968819044", "1055287970952741", toolsDarbinieksId, unifiedDarbinieksId, webMoveDarbinieksId, publishedDarbinieksId])(
     "blocks the instruments menu and every instrument action on worker invitation %s",
     async (flowId) => {
       delete process.env.SBSTOMME_WHATSAPP_DARBINIEKS_FLOW_ID;
@@ -2252,6 +2258,8 @@ describe("SB Stomme Darbinieks draft", () => {
         "TOOL_MOVE",
         "TOOL_REVIEW",
         "TOOL_PHOTO_REVIEW",
+        "TOOL_PHOTO",
+        "TOOL_ADD",
         "TOOL_REGISTER",
       ]) {
         await exchange(
@@ -2519,11 +2527,79 @@ describe("SB Stomme Darbinieks draft", () => {
     expect(mockTx.sbStommeTool.updateMany).not.toHaveBeenCalled();
   });
 
+  it("keeps one-photo registration for active invitations issued before version 6", async () => {
+    await launchManager();
+    delete process.env.SBSTOMME_WHATSAPP_DARBINIEKS_FLOW_ID;
+    const token = issueWorkFormToken(
+      { ...pilot, workerId: "manager", principalKind: "user", language: "lv" },
+      { ...pilotConfig, tokenPrefix: managerTokenPrefix, flowId: webMoveDarbinieksId },
+    );
+    const step = (screen: string, data: Record<string, unknown>) =>
+      exchange({ action: "data_exchange", screen, data }, token, 200, postDarbinieks);
+    const add = await step("TOOL_MENU", { choice: "register-tool" });
+    expect(add.screen).toBe("TOOL_ADD");
+    const form = await step(add.screen, { choice: "read-label", state: add.data.state, photos: [] });
+    expect(form.screen).toBe("TOOL_REGISTER");
+    expect(mockDownloadInstrument).not.toHaveBeenCalled();
+  });
+
+  it("saves the full instrument as private thumbnail and preview and reads only the separate label", async () => {
+    const { step } = await launchManager();
+    instrumentMocks(["0007"]);
+    const instrument = { ...photo, cdn_url: "https://mmg.whatsapp.net/full-tool" };
+    const start = await step("TOOL_MENU", { choice: "register-tool" });
+    expect(start.screen).toBe("TOOL_PHOTO");
+    const form = await step("TOOL_ADD", { choice: "read-label", state: start.data.state, photos: [photo] });
+    expect(form.screen).toBe("TOOL_REGISTER");
+    expect(form.data.init_values.serial).toBe("0007");
+    expect(mockPhotoBatches.createMany.mock.calls[0][0].data.media).toEqual([photo]);
+    expect(mockDownloadInstrument).not.toHaveBeenCalled();
+    const bytes = await sharp({ create: { width: 1600, height: 800, channels: 3, background: "yellow" } }).jpeg().toBuffer();
+    mockDownloadInstrument.mockResolvedValueOnce({ bytes });
+    mockTx.sbStommeTool.create.mockResolvedValueOnce({ id: catalog[0].id });
+    const done = await step(form.screen, {
+      choice: "register", state: form.data.state, name: "Urbis", serial: "0007",
+      destination: "warehouse", instrument_photo: [instrument],
+    });
+    expect(done.screen).toBe("TOOL_SUBMITTED");
+    expect(mockDownloadInstrument).toHaveBeenCalledWith(instrument, expect.any(AbortSignal));
+    expect(mockTx.sbStommeToolPhoto.upsert).toHaveBeenCalledTimes(1);
+    const saved = mockTx.sbStommeToolPhoto.upsert.mock.calls[0][0].create;
+    expect(saved.toolId).toBe(catalog[0].id);
+    expect(await sharp(saved.thumbnail).metadata()).toMatchObject({ format: "webp", width: 144, height: 72 });
+    expect(await sharp(saved.preview).metadata()).toMatchObject({ format: "webp", width: 1280, height: 640 });
+    expect(mockTx.sbStommeToolChange.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ field: "photo", toolId: catalog[0].id })],
+    });
+  });
+
+  it("preserves registration fields on a failed instrument photo and rechecks access before retry", async () => {
+    const { step } = await launchManager();
+    const start = await step("TOOL_MENU", { choice: "register-tool" });
+    const form = await step("TOOL_ADD", { choice: "read-label", state: start.data.state, photos: [] });
+    const fields = { choice: "register", state: form.data.state, name: "Zāģis", serial: "999", destination: "repair" };
+    const invalid = await step(form.screen, { ...fields, instrument_photo: [photo, photo] });
+    expect(invalid.screen).toBe("TOOL_REGISTER");
+    expect(mockDownloadInstrument).not.toHaveBeenCalled();
+    mockDownloadInstrument.mockRejectedValueOnce(new Error("download failed"));
+    const failed = await step(form.screen, { ...fields, instrument_photo: [photo] });
+    expect(failed).toMatchObject({ screen: "TOOL_REGISTER", data: {
+      message: expect.stringContaining("instrumenta foto"),
+      init_values: { name: "Zāģis", serial: "999", destination: "repair" },
+    } });
+    mockAccess.mockResolvedValue(null);
+    await step(form.screen, { ...fields, instrument_photo: [photo] }, 427);
+    expect(mockDownloadInstrument).toHaveBeenCalledTimes(1);
+    expect(mockTx.sbStommeTool.create).not.toHaveBeenCalled();
+    expect(mockTx.sbStommeToolPhoto.upsert).not.toHaveBeenCalled();
+  });
+
   it("keeps label recognition and manual confirmation for new instruments in WhatsApp", async () => {
     const { step } = await launchManager("project_manager");
     instrumentMocks(["0007"]);
     const start = await step("TOOL_MENU", { choice: "register-tool" });
-    const form = await step(start.screen, { choice: "read-label", state: start.data.state, photos: [photo] });
+    expect(start.screen).toBe("TOOL_PHOTO");
+    const form = await step("TOOL_ADD", { choice: "read-label", state: start.data.state, photos: [photo] });
     expect(form.screen).toBe("TOOL_REGISTER");
     checkFields(form.screen, form.data);
     expect(form.data.init_values).toMatchObject({ serial: "0007", manufacturer: "Hilti", model: "TE-6" });
@@ -2535,7 +2611,8 @@ describe("SB Stomme Darbinieks draft", () => {
     const { step } = await launchManager();
     mockTx.sbStommeTool.create.mockResolvedValue({ id: catalog[0].id });
     const start = await step("TOOL_MENU", { choice: "register-tool" });
-    const form = await step(start.screen, { choice: "read-label", state: start.data.state, photos: [] });
+    expect(start.screen).toBe("TOOL_PHOTO");
+    const form = await step("TOOL_ADD", { choice: "read-label", state: start.data.state, photos: [] });
     expect(form.data.multiple).toBe(false);
     const result = await step(form.screen, {
       choice: "register",
@@ -3274,7 +3351,7 @@ describe("SB Stomme Darbinieks draft", () => {
     );
   });
 
-  it.each(["1597839968819044", "1055287970952741", toolsDarbinieksId, unifiedDarbinieksId])("upgrades the previous Darbinieks ID %s for new invitations", async (flowId) => {
+  it.each(["1597839968819044", "1055287970952741", toolsDarbinieksId, unifiedDarbinieksId, webMoveDarbinieksId])("upgrades the previous Darbinieks ID %s for new invitations", async (flowId) => {
     process.env.SBSTOMME_WHATSAPP_DARBINIEKS_FLOW_ID = flowId;
     expect(await sendWorkerMessage(command, pilot)).toMatchObject({
       action: { parameters: { flow_id: publishedDarbinieksId, mode: "published" } },

@@ -63,6 +63,9 @@ it("searches unlocated tools, combines selections and skips tools already at the
 	jest.mocked(submitMove).mockResolvedValueOnce(1);
 	render(<MoveForm inventory={inventory} />);
 	expect(screen.getByRole("button", { name: "Pārvietot" })).toBeDisabled();
+	expect(
+		screen.queryByRole("link", { name: "Atpakaļ uz WhatsApp" }),
+	).toBeNull();
 	click("Meklēt instrumentu");
 	const dialog = within(screen.getByRole("dialog"));
 	const search = dialog.getByRole("searchbox");
@@ -89,6 +92,10 @@ it("searches unlocated tools, combines selections and skips tools already at the
 		payload,
 	);
 	expect(await screen.findByText("Pārvietošana pabeigta")).toBeInTheDocument();
+	expect(screen.getByRole("button", { name: "Pārvietot vēl" })).toBeEnabled();
+	expect(
+		screen.getByRole("link", { name: "Atpakaļ uz WhatsApp" }),
+	).toHaveAttribute("href", "https://wa.me/37127445304");
 });
 
 it("reads labels before choosing a destination and preserves selections on conflict", async () => {

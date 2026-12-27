@@ -5,7 +5,11 @@ import { z } from "zod";
 import { prisma } from "@/lib/utils/db";
 import type { FlowResult } from "../flow-envelope";
 import { InventoryError } from "./data";
-import { previewManagerMove, registerManagerTool } from "./manager-tools";
+import {
+	previewManagerMove,
+	readRegistrationPhoto,
+	registerManagerTool,
+} from "./manager-tools";
 import { locationLabel } from "./model";
 import {
 	type PhotoReading,
@@ -179,8 +183,12 @@ async function submitRegistration(scope: Scope, state: State, data: Form) {
 	try {
 		const manager = scope.manager;
 		if (manager) {
+			// Only the label goes through OCR. Prepare the separate inventory photo before opening the transaction.
+			const photo = manager.separateInstrumentPhoto
+				? await readRegistrationPhoto(data.instrument_photo)
+				: undefined;
 			await prisma.$transaction(
-				(db) => registerManagerTool(db, manager, target, input.data),
+				(db) => registerManagerTool(db, manager, target, input.data, photo),
 				{ isolationLevel: "Serializable" },
 			);
 			return {
@@ -557,6 +565,8 @@ export async function exchangeInstruments(
 		const adding = data.choice === "register-tool";
 		if (registrationOnly && !adding) return null;
 		const state = start(adding ? "add" : "move");
+		if (adding && scope.manager?.separateInstrumentPhoto)
+			return { screen: "TOOL_PHOTO", data: { state: JSON.stringify(state) } };
 		return adding
 			? {
 					screen: "TOOL_ADD",

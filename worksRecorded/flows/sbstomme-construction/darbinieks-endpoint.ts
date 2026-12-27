@@ -15,6 +15,7 @@ import {
 	publishedDarbinieksId,
 	toolsDarbinieksId,
 	unifiedDarbinieksId,
+	webMoveDarbinieksId,
 } from "./darbinieks-session";
 import { deviationText } from "./deviation-copy";
 import { getDeviationFormConfig } from "./deviation-form-config";
@@ -385,6 +386,7 @@ export async function exchangeDarbinieks(
 	let root = readWorkFormToken(token, config);
 	if (!root && config.flowId === publishedDarbinieksId) {
 		for (const flowId of [
+			webMoveDarbinieksId,
 			unifiedDarbinieksId,
 			toolsDarbinieksId,
 			previousDarbinieksId,

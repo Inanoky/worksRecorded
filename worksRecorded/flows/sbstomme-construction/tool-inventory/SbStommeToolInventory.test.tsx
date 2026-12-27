@@ -100,6 +100,65 @@ it("shows the organization list and filters by current project, owner and serial
 	expect(screen.getByRole("button", { name: "Urbis" })).toBeVisible();
 });
 
+it("uses in-field filters and puts history last for active and written-off SB STOMME tools", async () => {
+	const archived = {
+		...baseTool,
+		name: "Arhīvs",
+		id: "archive",
+		writtenOffAt: "2026-03-01T10:00:00Z",
+	};
+	mockFetch.mockResolvedValueOnce(
+		json({
+			directInventory: true,
+			projects,
+			tools: [baseTool, otherTool, archived],
+		}),
+	);
+	render(<SbStommeToolInventory siteId="project-a" projectName="Objekts A" />);
+	const table = await screen.findByRole("table");
+	expect(screen.getByRole("heading", { name: "Instrumenti" })).toBeVisible();
+	expect(
+		screen.queryByText(/Organizācijas uzskaite|Kopīgs instrumentu saraksts/),
+	).toBeNull();
+	for (const label of [
+		"Aktīvi instrumenti",
+		"Šajā objektā",
+		"Noliktavā",
+		"Remontā",
+	]) {
+		expect(screen.queryByText(label)).toBeNull();
+	}
+	const search = screen.getByRole("textbox", { name: "Meklēt instrumentu" });
+	expect(search).toHaveAttribute("placeholder", "Meklēt instrumentu");
+	expect(search).toHaveClass("placeholder:text-gray-400");
+	for (const name of ["Atrašanās vieta", "Īpašnieks", "Atbildīgā persona"]) {
+		const filter = screen.getByRole("combobox", { name });
+		expect(filter).toHaveDisplayValue(name);
+		expect(filter).toHaveClass("text-gray-400");
+	}
+	const location = screen.getByRole("combobox", { name: "Atrašanās vieta" });
+	fireEvent.change(location, { target: { value: "warehouse" } });
+	expect(location).toHaveDisplayValue("Noliktava");
+	expect(location).not.toHaveClass("text-gray-400");
+	expect(within(table).queryByRole("button", { name: "Urbis" })).toBeNull();
+	fireEvent.click(screen.getByRole("button", { name: "Notīrīt filtrus" }));
+	expect(location).toHaveDisplayValue("Atrašanās vieta");
+	function expectHistoryLast() {
+		const [head, ...rows] = within(table).getAllByRole("row");
+		expect(head.lastElementChild).toHaveTextContent("Vēsture");
+		for (const row of rows) {
+			expect(row.lastElementChild).toContainElement(
+				within(row).getByRole("button", { name: /^Vēsture —/ }),
+			);
+			expect(row.children).toHaveLength(head.children.length);
+		}
+	}
+	expectHistoryLast();
+	fireEvent.click(screen.getByRole("button", { name: "Norakstītie (1)" }));
+	expect(within(table).getByText("Arhīvs")).toBeVisible();
+	expectHistoryLast();
+});
+
 it("identifies pending registrations in the manager queue", async () => {
 	mockFetch.mockImplementation(async (url) =>
 		url === endpoint + "?transferRequests=1"
@@ -348,6 +407,7 @@ it("shows a private photo preview and the complete ordered tool history in separ
 	const thumb = await screen.findByRole("button", {
 		name: /Apskatīt foto — Urbis/,
 	});
+	expect(thumb.querySelector("img")).toHaveClass("object-contain");
 	expect(thumb.querySelector("img")).toHaveAttribute(
 		"src",
 		expect.stringContaining("?toolId=" + tool.id + "&photo=thumbnail"),

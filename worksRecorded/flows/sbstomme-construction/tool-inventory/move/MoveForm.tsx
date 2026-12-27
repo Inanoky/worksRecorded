@@ -1,6 +1,7 @@
 "use client";
 
 import {
+	ArrowLeft,
 	ArrowRight,
 	Building2,
 	Camera,
@@ -377,6 +378,14 @@ export function MoveForm({ inventory }: { inventory: MoveInventory }) {
 					>
 						Pārvietot vēl
 					</button>
+					<a
+						className="sm-whatsapp"
+						href="https://wa.me/37127445304"
+						referrerPolicy="no-referrer"
+					>
+						<ArrowLeft size={19} aria-hidden="true" />
+						Atpakaļ uz WhatsApp
+					</a>
 				</section>
 			) : (
 				<>

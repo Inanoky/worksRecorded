@@ -61,7 +61,8 @@ export const instrumentMenuScreen = {
 };
 
 export const transferFlowRoutes = {
-	TOOL_MENU: ["TOOL_ADD"],
+	TOOL_MENU: ["TOOL_PHOTO"],
+	TOOL_PHOTO: ["TOOL_ADD"],
 	TOOL_ADD: ["TOOL_REGISTER", "TOOL_CHECK"],
 	TOOL_CHECK: ["TOOL_REGISTER"],
 	TOOL_REGISTER: ["TOOL_SUBMITTED"],
@@ -115,8 +116,44 @@ const init = (fields: string[]) => ({
 
 export const transferFlowScreens = [
 	{
+		id: "TOOL_PHOTO",
+		title: "Fotografēt instrumentu",
+		data: { state },
+		layout: {
+			type: "SingleColumnLayout",
+			children: [
+				{
+					type: "Form",
+					name: "instrument",
+					children: [
+						{
+							...picker,
+							name: "instrument_photo",
+							label: "Instrumenta foto",
+							description:
+								"Nofotografējiet visu instrumentu. Šis foto būs redzams instrumentu sarakstā.",
+						},
+						{
+							type: "Footer",
+							label: "Turpināt",
+							"on-click-action": {
+								name: "navigate",
+								next: { type: "screen", name: "TOOL_ADD" },
+								payload: {
+									...base,
+									message:
+										"Nofotografējiet etiķeti tuvplānā, lai nolasītu sērijas numuru, vai turpiniet bez foto un ievadiet numuru manuāli.",
+								},
+							},
+						},
+					],
+				},
+			],
+		},
+	},
+	{
 		id: "TOOL_ADD",
-		title: "Pievienot instrumentu",
+		title: "Fotografēt sērijas numuru",
 		data: { state, message },
 		layout: {
 			type: "SingleColumnLayout",
@@ -139,7 +176,7 @@ export const transferFlowScreens = [
 	},
 	{
 		id: "TOOL_REGISTER",
-		title: "Pievienot instrumentu",
+		title: "Instrumenta dati",
 		data: {
 			state,
 			message,
@@ -168,6 +205,7 @@ export const transferFlowScreens = [
 						footer("Pievienot", {
 							choice: "register",
 							...base,
+							instrument_photo: "${screen.TOOL_PHOTO.form.instrument_photo}",
 							...Object.fromEntries(
 								registerFields.map((key) => [key, "${form." + key + "}"]),
 							),
