@@ -4,7 +4,9 @@ import { PDFDocument, PDFPage } from "pdf-lib";
 import sharp from "sharp";
 import {
 	contentFingerprint,
+	translateClientReportTexts,
 	translateClientWeeklyContent,
+	translateDeviationReportTexts,
 } from "./client-report-translation";
 import {
 	buildClientWeeklySource,
@@ -535,6 +537,34 @@ it("translates only editable client text, preserves numerical facts and validate
 				text: item.text.replace("WR-000101", "AR-000101"),
 			})),
 		),
+	).rejects.toThrow();
+});
+
+it("translates the worker's two deviation fields together while preserving codes, durations and estimates", async () => {
+	const source = [
+		{ key: "description", text: "Plaisa N-0012, panelis V6007" },
+		{ key: "proposedFix", text: "Remonts aptuveni 2 stundas, 125 SEK" },
+	];
+	const translated = [
+		{ key: "description", text: "Spricka N-0012, panel V6007" },
+		{ key: "proposedFix", text: "Reparationen tar cirka 2 timmar, 125 SEK" },
+	];
+	const transport = jest.fn().mockResolvedValue(translated);
+	await expect(
+		translateDeviationReportTexts("sv", source, transport),
+	).resolves.toEqual(translated);
+	expect(transport).toHaveBeenCalledTimes(1);
+	expect(transport).toHaveBeenCalledWith("sv", source);
+	await expect(
+		translateClientReportTexts("sv", source, transport),
+	).rejects.toThrow();
+	expect(transport).toHaveBeenCalledTimes(1);
+	transport.mockResolvedValueOnce([
+		translated[0],
+		{ ...translated[1], text: "1250 SEK" },
+	]);
+	await expect(
+		translateDeviationReportTexts("sv", source, transport),
 	).rejects.toThrow();
 });
 

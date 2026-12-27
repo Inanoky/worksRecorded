@@ -25,12 +25,12 @@ import {
 } from "./flow-envelope";
 import { filterInspectionProjects } from "./inspection-access";
 import { inspectionText } from "./inspection-copy";
-import { inspectionProblemOptions } from "./inspection-fields";
-import { exchangeInspection } from "./inspection-flow";
 import {
-	getInspectionFormConfig,
-	issueInspectionSession,
-} from "./inspection-session";
+	darbinieksInspectionProblemOptions,
+	inspectionNoDefectsOption,
+} from "./inspection-fields";
+import { exchangeInspection } from "./inspection-flow";
+import { issueInspectionSession } from "./inspection-session";
 import { exchangeManagerTools } from "./tool-inventory/manager-endpoint";
 import { instrumentMenuItems } from "./tool-inventory/transfer-flow";
 import {
@@ -71,7 +71,8 @@ const branches = {
 			"INSPECTION_DEFECT_PHOTOS",
 			"INSPECTION_DEFECT_REVIEW",
 		],
-		exchange: exchangeInspection,
+		exchange: (payload: FlowPayload, config: Config) =>
+			exchangeInspection(payload, config, darbinieksInspectionProblemOptions),
 	},
 };
 type Branch = keyof typeof branches;
@@ -153,10 +154,9 @@ function inspectionOutcomeData(
 	language: WorkerLanguage,
 	outcome: "pending" | "none" | "defects",
 ) {
-	const options = inspectionProblemOptions(language);
 	const projectOptions = Array.isArray(data.problem_options)
 		? data.problem_options
-		: options;
+		: [];
 	const init = data.init_values;
 	const { problems, ...initValues } =
 		init && typeof init === "object" ? (init as Record<string, unknown>) : {};
@@ -165,7 +165,7 @@ function inspectionOutcomeData(
 		problem_options: projectOptions.filter(({ id }) => id !== "none"),
 		defect_label: inspectionText(language, "defectTypes"),
 		outcome_options: [
-			options[0],
+			inspectionNoDefectsOption(language),
 			{
 				id: "defects",
 				title: inspectionText(language, "hasDefects"),
@@ -188,9 +188,8 @@ async function exchangeBranch(
 ): Promise<FlowResult> {
 	const language = workerLanguage(root.language);
 	if (
-		(branch === "deviation" &&
-			(root.principalKind === "user" || !getDeviationFormConfig())) ||
-		(branch === "inspection" && !getInspectionFormConfig())
+		branch === "deviation" &&
+		(root.principalKind === "user" || !getDeviationFormConfig())
 	)
 		return rejected(language);
 	const token = payload
@@ -289,11 +288,7 @@ async function menu(root: Session, config: Config, scope: MenuScope) {
 	const manager = root.principalKind === "user";
 	const [reports, inspections] = await Promise.all([
 		darbinieksReports(scope),
-		getInspectionFormConfig()
-			? manager
-				? projects
-				: filterInspectionProjects(prisma, workerId, projects)
-			: [],
+		manager ? projects : filterInspectionProjects(prisma, workerId, projects),
 	]);
 	const work = renderProjectChoice(projects, language);
 	const choices = [

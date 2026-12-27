@@ -4,6 +4,7 @@ import constructionConfig from "@/components/sitediary/configs/defaultConfig.jso
 import { FORMA2_CHANGED } from "@/flows/default-construction/frontend/forma2-client-refresh";
 import { resolveSbStommeDeviation } from "@/server/actions/sbstomme-deviations";
 import { reviewSbStommeInspection } from "@/server/actions/sbstomme-inspections";
+import { SbStommeDeviationDiaryActions } from "./SbStommeDeviationDiaryActions";
 import { SbStommeInspectionDiaryActions } from "./SbStommeInspectionDiaryActions";
 import { SbStommeNavigationScope } from "./SbStommeNavigationScope";
 import {
@@ -98,7 +99,7 @@ it("rounds fractional hours in the day table and mobile cards", async () => {
   expect(screen.queryByText(record.TimeInvolved)).not.toBeInTheDocument();
 });
 
-it.each(["desktop", "mobile"] as const)("shows a nonconformity on its diary date with its own details and resolution action in %s", async (layout) => {
+it.each(["desktop", "mobile"] as const)("groups nonconformity details and PDF export in the %s row menu", async (layout) => {
   const report = {
     id: "dev-1", number: 7, createdAt: new Date("2026-12-17T09:00:00Z"),
     description: "Bojāta paneļa mala", reportedBy: "Anna Testa", projectAddress: "Objekts A",
@@ -120,12 +121,26 @@ it.each(["desktop", "mobile"] as const)("shows a nonconformity on its diary date
   expect(within(row).getByText(report.description)).toBeVisible();
   expect(within(row).queryByRole("checkbox")).not.toBeInTheDocument();
   expect(within(row).queryByRole("button", { name: "Ieraksta darbības" })).not.toBeInTheDocument();
-  const actions = await screen.findAllByRole("button", { name: "Skatīt neatbilstību" });
+  expect(within(row).queryByRole("button", { name: "Skatīt neatbilstību" })).not.toBeInTheDocument();
+  const actions = await screen.findAllByRole("button", { name: "Neatbilstības darbības" });
   const action = actions.find((button) => table.contains(button) === (layout === "desktop"));
   if (!action) throw new Error("Missing nonconformity action");
   const before = mockPage.mock.calls.length;
-  fireEvent.click(action);
-  const dialog = within(screen.getByRole("dialog", { name: /Neatbilstība N-0007/ }));
+  fireEvent.keyDown(action, { key: "Enter" });
+  const exportMenu = within(await screen.findByRole("menu"));
+  fireEvent.click(exportMenu.getByRole("menuitem", { name: "Eksportēt" }));
+  const exportDialog = within(await screen.findByRole("dialog", { name: /Eksportēt neatbilstību N-0007/ }));
+  expect(exportDialog.getByRole("textbox", { name: "Problēmas apraksts" })).toHaveValue(report.description);
+  expect(exportDialog.getByRole("combobox", { name: "PDF valoda" })).toHaveValue("en");
+  expect(exportDialog.getByRole("option", { name: "Svenska" })).toBeVisible();
+  expect(exportDialog.getByRole("button", { name: "Lejupielādēt PDF" })).toBeEnabled();
+  fireEvent.click(exportDialog.getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(action).toHaveFocus());
+
+  fireEvent.keyDown(action, { key: "Enter" });
+  const detailsMenu = within(await screen.findByRole("menu"));
+  fireEvent.click(detailsMenu.getByRole("menuitem", { name: "Skatīt neatbilstību" }));
+  const dialog = within(await screen.findByRole("dialog", { name: /Neatbilstība N-0007/ }));
   expect(dialog.getByText("Salabot paneli")).toBeVisible();
   expect(dialog.getByText("Objekts A")).toBeVisible();
   expect(dialog.getByText(/125,00/)).toBeVisible();
@@ -135,6 +150,56 @@ it.each(["desktop", "mobile"] as const)("shows a nonconformity on its diary date
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(within(row).getByText("Atrisināta")).toBeVisible();
   expect(mockPage).toHaveBeenCalledTimes(before);
+});
+
+it("translates the worker's deviation details on demand and uses the selected translation in the PDF draft", async () => {
+  const report = {
+    id: "dev-1", number: 7, createdAt: new Date("2026-12-17T09:00:00Z"),
+    description: "Bojāta paneļa mala", reportedBy: "Anna Testa", projectAddress: null,
+    estimatedCost: null, currency: "SEK", resolvedAt: null, proposedFix: "Salabot paneli",
+    photos: [], canResolve: true,
+  };
+  const originalFetch = global.fetch;
+  const fetcher = jest.fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ description: "Skadad panelkant", proposedFix: "Reparera panelen" }) })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ description: "Damaged panel edge", proposedFix: "Repair the panel" }) });
+  global.fetch = fetcher;
+  try {
+    render(<SbStommeDeviationDiaryActions siteId="project" report={report} language="en" onResolved={jest.fn()} />);
+    const trigger = screen.getByRole("button", { name: "Deviation actions" });
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "View deviation" }));
+    const details = within(await screen.findByRole("dialog", { name: "Deviation N-0007" }));
+    expect(details.getByText(report.description)).toBeVisible();
+    expect(fetcher).not.toHaveBeenCalled();
+
+    fireEvent.click(details.getByRole("button", { name: "Svenska" }));
+    expect(await details.findByText("Skadad panelkant")).toHaveAttribute("lang", "sv");
+    expect(details.getByText("Reparera panelen")).toBeVisible();
+    fireEvent.click(details.getByRole("button", { name: "English" }));
+    expect(await details.findByText("Damaged panel edge")).toHaveAttribute("lang", "en");
+    expect(details.getByText("Repair the panel")).toBeVisible();
+    fireEvent.click(details.getByRole("button", { name: "Original" }));
+    expect(details.getByText(report.description)).toBeVisible();
+    fireEvent.click(details.getByRole("button", { name: "Svenska" }));
+    expect(details.getByText("Skadad panelkant")).toBeVisible();
+    expect(fetcher.mock.calls.map(([url, init]) => [url, JSON.parse(init.body)])).toEqual([
+      ["/api/sites/project/sbstomme/deviations/dev-1/export", { action: "translate-original", language: "sv" }],
+      ["/api/sites/project/sbstomme/deviations/dev-1/export", { action: "translate-original", language: "en" }],
+    ]);
+
+    fireEvent.click(details.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(trigger).toHaveFocus());
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Export" }));
+    const pdf = within(await screen.findByRole("dialog", { name: "Export deviation N-0007" }));
+    expect(pdf.getByRole("combobox", { name: "PDF language" })).toHaveValue("sv");
+    expect(pdf.getByRole("textbox", { name: "Description" })).toHaveValue("Skadad panelkant");
+    expect(pdf.getByRole("textbox", { name: "Solution proposal" })).toHaveValue("Reparera panelen");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  } finally {
+    global.fetch = originalFetch;
+  }
 });
 
 it("keeps all SB STOMME views and lets managers search, remove filters and use grouped actions", async () => {
@@ -201,8 +266,17 @@ it("filters to open nonconformities and lets a read-only owner browse their phot
   const table = await screen.findByRole("table");
   expect(mockPage).toHaveBeenCalledWith("myorg-project", expect.objectContaining({ sbStommeReview: true, workFilter: "Neatbilstības", sbStommeDeviationStatus: "open" }));
   expect(screen.getByRole("combobox", { name: "Neatbilstību statuss" })).toHaveTextContent("Atvērtas");
-  fireEvent.click(await within(table).findByRole("button", { name: "Skatīt neatbilstību" }));
-  const details = within(screen.getByRole("dialog", { name: /Neatbilstība N-0007/ }));
+  const action = await within(table).findByRole("button", { name: "Neatbilstības darbības" });
+  fireEvent.keyDown(action, { key: "Enter" });
+  fireEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Neatbilstības foto" }));
+  const gallery = within(await screen.findByRole("dialog", { name: "Neatbilstības foto" }));
+  expect(gallery.getByRole("img")).toHaveAttribute("src", report.photos[0]);
+  fireEvent.click(gallery.getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(action).toHaveFocus());
+
+  fireEvent.keyDown(action, { key: "Enter" });
+  fireEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Skatīt neatbilstību" }));
+  const details = within(await screen.findByRole("dialog", { name: /Neatbilstība N-0007/ }));
   expect(details.queryByRole("button", { name: "Atzīmēt kā atrisinātu" })).not.toBeInTheDocument();
   fireEvent.click(details.getByRole("button", { name: "Foto 2" }));
   const photos = within(screen.getByRole("dialog", { name: "Neatbilstības foto" }));

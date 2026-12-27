@@ -21,6 +21,7 @@ export function SbStommeReportPhotos({
   compact = false,
   language = "lv",
   className,
+  openGallery,
 }: {
   photos: unknown;
   title?: string;
@@ -28,9 +29,10 @@ export function SbStommeReportPhotos({
   compact?: boolean;
   language?: string;
   className?: string;
+  openGallery?: { onClose: () => void; restoreFocus: () => void };
 }) {
   const urls = normalizeDiaryPhotoUrls(photos);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(() => openGallery ? urls[0] ?? null : null);
   const trigger = useRef<HTMLButtonElement>(null);
   const index = selected === null ? -1 : urls.indexOf(selected);
   const lv = language.startsWith("lv");
@@ -62,8 +64,11 @@ export function SbStommeReportPhotos({
     : `${urls.length} ${urls.length === 1 ? "photo" : "photos"}`;
 
   useEffect(() => {
-    if (selected !== null && index < 0) setSelected(null);
-  }, [selected, index]);
+    if (selected !== null && index < 0) {
+      setSelected(null);
+      openGallery?.onClose();
+    }
+  }, [selected, index, openGallery]);
 
   const move = (offset: -1 | 1) => {
     setSelected((current) => {
@@ -78,36 +83,44 @@ export function SbStommeReportPhotos({
 
   return (
     <>
-      <ul aria-label={label} className={cn("flex flex-wrap gap-2", className)}>
-        {(compact ? urls.slice(0, 1) : urls).map((url, photoIndex) => (
-          <li key={url}>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              aria-haspopup="dialog"
-              onClick={(event) => {
-                trigger.current = event.currentTarget;
-                setSelected(url);
-              }}
-            >
-              <Camera aria-hidden="true" />
-              {compact ? countLabel : `${copy.photo} ${photoIndex + 1}`}
-            </Button>
-          </li>
-        ))}
-      </ul>
+      {!openGallery && (
+        <ul aria-label={label} className={cn("flex flex-wrap gap-2", className)}>
+          {(compact ? urls.slice(0, 1) : urls).map((url, photoIndex) => (
+            <li key={url}>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                aria-haspopup="dialog"
+                onClick={(event) => {
+                  trigger.current = event.currentTarget;
+                  setSelected(url);
+                }}
+              >
+                <Camera aria-hidden="true" />
+                {compact ? countLabel : `${copy.photo} ${photoIndex + 1}`}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
       {index >= 0 && (
         <Dialog
           open
           onOpenChange={(open) => {
-            if (!open) setSelected(null);
+            if (!open) {
+              setSelected(null);
+              openGallery?.onClose();
+            }
           }}
         >
           <DialogContent
             className="max-h-[95dvh] max-w-[95vw] gap-3 overflow-y-auto p-4 sm:max-w-5xl sm:p-5"
             onCloseAutoFocus={(event) => {
-              if (trigger.current?.isConnected) {
+              if (openGallery) {
+                event.preventDefault();
+                openGallery.restoreFocus();
+              } else if (trigger.current?.isConnected) {
                 event.preventDefault();
                 trigger.current.focus();
               }

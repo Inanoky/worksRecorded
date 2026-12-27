@@ -95,6 +95,18 @@ export function withClientAdditionalAccess<T>(
 	);
 }
 
+export function withDeviationExportAccess<T>(
+	siteId: string,
+	action: (tx: Prisma.TransactionClient, access: Access) => Promise<T>,
+) {
+	return withClientReportAccess(
+		siteId,
+		action,
+		"/api/sites/[siteId]/sbstomme/deviations/[reportId]/export",
+		false,
+	);
+}
+
 export function clientWeeklyErrorResponse(error: unknown) {
 	const status = error instanceof ClientWeeklyError ? error.status : 503;
 	const message =

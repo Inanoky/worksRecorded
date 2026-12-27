@@ -49,12 +49,11 @@ const options: Awaited<
 it("adds, edits and deletes individual WhatsApp inspection problem rows", async () => {
   jest.mocked(getDefaultConstructionSiteDiaryOptions).mockResolvedValue({
     ...options,
-    sbStommeInspectionProblems: ["Bojāta palete", "Nepareizs marķējums"],
+    sbStommeInspectionProblems: ["Bojājumi", "Nepareizs marķējums"],
   });
   const save = jest
     .mocked(saveSbStommeInspectionProblems)
-    .mockResolvedValueOnce({ ok: true, titles: ["Nepareiza etiķete", "Atlīmēta etiķete"] })
-    .mockResolvedValueOnce({ ok: true, titles: [] });
+    .mockResolvedValueOnce({ ok: true, titles: ["Nepareiza etiķete", "Atlīmēta etiķete"] });
   const onSaved = jest.fn();
   render(
     <SiteDiaryOptionsManager
@@ -69,7 +68,7 @@ it("adds, edits and deletes individual WhatsApp inspection problem rows", async 
   fireEvent.mouseDown(dialog.getByRole("tab", { name: "Biežākās problēmas" }), { button: 0 });
   const first = await dialog.findByRole("textbox", { name: "Problēma 1" });
   const second = dialog.getByRole("textbox", { name: "Problēma 2" });
-  expect(first).toHaveValue("Bojāta palete");
+  expect(first).toHaveValue("Bojājumi");
   expect(second).toHaveValue("Nepareizs marķējums");
   const saveButton = dialog.getByRole("button", { name: "Saglabāt problēmas" });
   expect(saveButton).toBeDisabled();
@@ -89,7 +88,7 @@ it("adds, edits and deletes individual WhatsApp inspection problem rows", async 
     1,
     "myorg-project",
     ["Nepareiza etiķete", "Atlīmēta etiķete"],
-    ["Bojāta palete", "Nepareizs marķējums"],
+    ["Bojājumi", "Nepareizs marķējums"],
   );
   expect(second).toHaveValue("Nepareiza etiķete");
   expect(saveButton).toBeDisabled();
@@ -97,14 +96,8 @@ it("adds, edits and deletes individual WhatsApp inspection problem rows", async 
   fireEvent.click(dialog.getByRole("button", { name: "Dzēst problēmu 1" }));
   fireEvent.click(dialog.getByRole("button", { name: "Dzēst problēmu 1" }));
   expect(dialog.queryAllByRole("textbox")).toHaveLength(0);
-  fireEvent.click(saveButton);
-  await waitFor(() => expect(saveButton).toBeDisabled());
-  expect(save).toHaveBeenNthCalledWith(
-    2,
-    "myorg-project",
-    [],
-    ["Nepareiza etiķete", "Atlīmēta etiķete"],
-  );
+  expect(saveButton).toBeDisabled();
+  expect(save).toHaveBeenCalledTimes(1);
   expect(saveDefaultConstructionSiteDiaryOptions).not.toHaveBeenCalled();
   expect(onSaved).not.toHaveBeenCalled();
 });

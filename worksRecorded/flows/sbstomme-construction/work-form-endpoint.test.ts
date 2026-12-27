@@ -3503,38 +3503,47 @@ describe("SB Stomme Darbinieks draft", () => {
     expect(sendMetaGraphMessage).toHaveBeenCalledTimes(1);
   });
 
-  it("loads the selected project's inspection problems and saves the chosen label with the defect", async () => {
-    const second = { id: "second-site", name: "Otrs projekts", language: "lv" };
-    const site = (name: string, problems: string[]) => ({
-      name, siteDiaryRecordsMap: { otherSettings: { sbStommeInspectionProblems: problems } },
+  it("uses the saved Darbinieks inspection choices without a standalone inspection flow ID", async () => {
+    delete process.env.SBSTOMME_WHATSAPP_INSPECTION_FLOW_ID;
+    const second = { id: "second-site", name: "Otrs projekts", language: "en" };
+    const site = (name: string, otherSettings: Record<string, string[]>) => ({
+      name, siteDiaryRecordsMap: { otherSettings },
     });
-    const firstOptions = ["Bojāta palete"];
+    let firstSettings: Record<string, string[]> = { sbStommeInspectionProblems: ["Bojāta palete"] };
     mockProjects.mockResolvedValue([{ id: pilot.siteId, name: "Test", language: "lv" }, second]);
     mockTx.sbStommeProjectMember.findMany.mockResolvedValue([{ siteId: pilot.siteId }, { siteId: second.id }]);
     mockTx.site.findUnique.mockImplementation(async ({ where }) =>
       where.organizationId !== pilot.organizationId
         ? null
         : where.id === pilot.siteId
-          ? site("Test", firstOptions)
-          : where.id === second.id ? site(second.name, ["Atlīmēta etiķete"]) : null,
+          ? site("Test", firstSettings)
+          : where.id === second.id
+            ? site(second.name, { sbStommeDarbinieksInspectionProblems: ["Trūkst vienību", "Atlīmēta etiķete"] })
+            : null,
     );
     mockTx.sbStommeInspection.findFirst.mockResolvedValue(null);
     mockTx.sbStommeInspection.create.mockResolvedValue({ number: 12 });
     mockUploadPhotos.mockResolvedValue([{ key: "test-photo", url: "https://utfs.io/f/test-photo" }]);
-    const { send, step } = await launch();
+    const { send, step, select } = await launch();
     const menu = await send({ action: "INIT" });
     const project = follow(menu.data.choices, "inspection");
+    expect(await select("inspection")).toMatchObject({ screen: "INSPECTION_PROJECT" });
     const choose = (project_id: string) => step(project.screen, {
       project_id, branch_token: project.data.branch_token, inspection_outcome: "pending",
     });
     const first = await choose(pilot.siteId);
     const secondForm = await choose(second.id);
     const [palete] = first.data.problem_options;
-    const [etikete] = secondForm.data.problem_options;
+    const [, etikete] = secondForm.data.problem_options;
     expect(palete.title).toBe("Bojāta palete");
     expect(etikete.title).toBe("Atlīmēta etiķete");
     expect(first.data.problem_options).not.toContainEqual(etikete);
-    expect(first.data.problem_options).toContainEqual({ id: "other", title: "Cits defekts" });
+    expect(first.data.problem_options.map(({ id }: { id: string }) => id)).toEqual([
+      "custom:Bojāta palete", "damage", "quantity", "specification", "quality", "documents", "other",
+    ]);
+    expect(secondForm.data.problem_options).toEqual([
+      { id: "quantity", title: "Quantity mismatch" }, etikete,
+    ]);
 
     const input = {
       branch_token: first.data.branch_token, project_token: first.data.project_token,
@@ -3554,8 +3563,12 @@ describe("SB Stomme Darbinieks draft", () => {
     const review = await step(photoStep.screen, withPhoto);
     expect(review.screen).toBe("INSPECTION_DEFECT_REVIEW");
     expect(review.data.summary).toContain("Bojāta palete");
-    firstOptions.splice(0, 1);
-    expect((await choose(pilot.siteId)).data.problem_options).not.toContainEqual(palete);
+    firstSettings = { ...firstSettings, sbStommeDarbinieksInspectionProblems: ["Kvalitātes neatbilstība"] };
+    expect((await choose(pilot.siteId)).data.problem_options).toEqual([
+      { id: "quality", title: "Kvalitātes neatbilstība" },
+    ]);
+    const removed = await step(first.screen, { ...input, problems: ["damage"] });
+    expect(removed.data.field_errors).toHaveProperty("problems");
     const confirmed = { ...withPhoto, confirmation: review.data.confirmation };
     expect((await step(review.screen, { ...confirmed, problems: [etikete.id] })).screen).toBe("INSPECTION_UNAVAILABLE");
     expect(mockTx.sbStommeInspection.create).not.toHaveBeenCalled();
@@ -3972,6 +3985,26 @@ it.each(["worker", "user"] as const)("accepts an inspection from a designated wo
     supplier: expect.any(String),
     photos: "Pievieno vismaz vienu defekta foto.",
   });
+  mockTx.site.findUnique.mockResolvedValue({
+    id: scope.siteId,
+    name: "Testa projekts",
+    siteDiaryRecordsMap: {
+      otherSettings: {
+        sbStommeInspectionProblems: ["Bojāta palete"],
+        sbStommeDarbinieksInspectionProblems: ["Atlīmēta etiķete"],
+      },
+    },
+  });
+  const configured = await send({ action: "data_exchange", screen: project.screen, data: { project_id: scope.siteId } });
+  expect(configured.data.problem_options).toEqual([
+    { id: "none", title: "Bez defektiem" },
+    { id: "custom:Bojāta palete", title: "Bojāta palete" },
+    ...inspectionProblemOptions().slice(1),
+  ]);
+  const darbinieksOnly = await send({
+    action: "data_exchange", screen: form.screen, data: { ...fields, problems: ["custom:Atlīmēta etiķete"] },
+  });
+  expect(darbinieksOnly.data.field_errors).toHaveProperty("problems");
   expect((await send({ action: "data_exchange", screen: form.screen, data: { ...fields, problems: ["none"], photos: [] } })).screen).toBe("INSPECTION_REVIEW");
   const data = { ...fields, photos: [{ cdn_url: "https://mmg.whatsapp.net/test-photo", encryption_metadata: { encryption_key: "key", hmac_key: "hmac", iv: "iv", encrypted_hash: "encrypted", plaintext_hash: "plaintext" } }] };
   const review = await send({ action: "data_exchange", screen: form.screen, data });

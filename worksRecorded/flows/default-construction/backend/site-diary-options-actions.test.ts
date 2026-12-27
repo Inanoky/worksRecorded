@@ -112,7 +112,16 @@ it("denies SB Stomme planning writes without an approved project role", async ()
 	expect(prisma.site.update).not.toHaveBeenCalled();
 });
 
-it("saves and clears a scoped inspection problem list without changing other project options", async () => {
+const initialInspectionProblems = [
+	"Bojājumi",
+	"Trūkst vienību",
+	"Specifikācijas neatbilstība",
+	"Kvalitātes neatbilstība",
+	"Trūkst dokumentu",
+	"Cits defekts",
+];
+
+it("starts the web list with the current WhatsApp choices and saves the edited project list", async () => {
 	const siteId = "myorg-project";
 	const updatedAt = new Date("2026-12-17T12:00:00Z");
 	const config = {
@@ -128,12 +137,33 @@ it("saves and clears a scoped inspection problem list without changing other pro
 	} as never);
 	jest.mocked(prisma.site.updateMany).mockResolvedValue({ count: 1 });
 	await expect(getDefaultConstructionSiteDiaryOptions(siteId, { sbStommePlanning: true }))
-		.resolves.toMatchObject({ sbStommeInspectionProblems: [] });
-	const titles = ["Nepareizs marķējums"];
-	await expect(saveSbStommeInspectionProblems(siteId, [" Nepareizs marķējums "], []))
+		.resolves.toMatchObject({ sbStommeInspectionProblems: initialInspectionProblems });
+	const editedTitles = ["Nepareiza etiķete", "Bojājumi"];
+	jest.mocked(prisma.site.findUnique).mockResolvedValueOnce({
+		siteDiaryRecordsMap: {
+			otherSettings: { sbStommeInspectionProblems: { version: 2, titles: editedTitles } },
+		},
+		updatedAt,
+	} as never);
+	await expect(getDefaultConstructionSiteDiaryOptions(siteId, { sbStommePlanning: true }))
+		.resolves.toMatchObject({ sbStommeInspectionProblems: editedTitles });
+	const legacyTitles = ["Nepareizs marķējums"];
+	const previous = [...legacyTitles, ...initialInspectionProblems];
+	const legacyConfig = {
+		...config,
+		otherSettings: { ...config.otherSettings, sbStommeInspectionProblems: legacyTitles },
+	};
+	jest.mocked(prisma.site.findUnique).mockResolvedValue({
+		siteDiaryRecordsMap: legacyConfig, updatedAt,
+	} as never);
+	await expect(getDefaultConstructionSiteDiaryOptions(siteId, { sbStommePlanning: true }))
+		.resolves.toMatchObject({ sbStommeInspectionProblems: previous });
+	const titles = ["Bojājumi", "Nepareizs marķējums"];
+	await expect(saveSbStommeInspectionProblems(siteId, [" Bojājumi ", "Nepareizs marķējums"], previous))
 		.resolves.toEqual({ ok: true, titles });
 	const saved = {
-		...config, otherSettings: { ...config.otherSettings, sbStommeInspectionProblems: titles },
+		...legacyConfig,
+		otherSettings: { ...legacyConfig.otherSettings, sbStommeDarbinieksInspectionProblems: titles },
 	};
 	expect(prisma.site.updateMany).toHaveBeenCalledWith({
 		where: { id: siteId, organizationId: "org", updatedAt },
@@ -142,11 +172,9 @@ it("saves and clears a scoped inspection problem list without changing other pro
 	jest.mocked(prisma.site.findUnique).mockResolvedValue({ siteDiaryRecordsMap: saved, updatedAt } as never);
 	await expect(getDefaultConstructionSiteDiaryOptions(siteId, { sbStommePlanning: true }))
 		.resolves.toMatchObject({ sbStommeInspectionProblems: titles });
-	await expect(saveSbStommeInspectionProblems(siteId, [], titles)).resolves.toEqual({ ok: true, titles: [] });
-	expect(prisma.site.updateMany).toHaveBeenLastCalledWith({
-		where: { id: siteId, organizationId: "org", updatedAt },
-		data: { siteDiaryRecordsMap: { ...config, otherSettings: { ...config.otherSettings, sbStommeInspectionProblems: [] } } },
-	});
+	await expect(saveSbStommeInspectionProblems(siteId, [], titles))
+		.resolves.toEqual({ ok: false, notice: "invalid" });
+	expect(prisma.site.updateMany).toHaveBeenCalledTimes(1);
 });
 
 it("rejects unauthorized, duplicate, oversized and concurrent inspection problem changes", async () => {
@@ -159,14 +187,16 @@ it("rejects unauthorized, duplicate, oversized and concurrent inspection problem
 		actor: { role: "project_manager", siteId, userId: "user" },
 	});
 	jest.mocked(prisma.site.findUnique).mockResolvedValue({
-		siteDiaryRecordsMap: { otherSettings: { sbStommeInspectionProblems: ["Bojāta palete"] } },
+		siteDiaryRecordsMap: {
+			otherSettings: { sbStommeDarbinieksInspectionProblems: ["Bojāta palete"] },
+		},
 		updatedAt: new Date("2026-12-17T12:00:00Z"),
 	} as never);
 	for (const titles of [
 		["Bojāta palete", "BOJĀTA PALETE"],
-		["Cits defekts"],
+		["Bez defektiem"],
 		["x".repeat(31)],
-		Array.from({ length: 14 }, (_, index) => `Problēma ${index}`),
+		Array.from({ length: 20 }, (_, index) => `Problēma ${index}`),
 	]) {
 		await expect(saveSbStommeInspectionProblems(siteId, titles, ["Bojāta palete"]))
 			.resolves.toEqual({ ok: false, notice: "invalid" });

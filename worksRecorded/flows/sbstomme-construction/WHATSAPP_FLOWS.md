@@ -14,6 +14,8 @@ Vienotās formas darba ekrāni vienmēr saņem `feedback_text`. To rāda tikai t
 
 [Formas apraksts](./darbinieks-flow.ts) apvieno trīs esošo formu ekrānus ar izvēlni, ierakstu sarakstu un detaļām. **Mani ieraksti** rāda pa astoņiem darbinieka paša ierakstiem no organizācijas projektiem. **Labot** pieejams līdz apstiprināšanai. **Pieņemšanas kontrole** ir pieejama norīkotiem darbiniekiem. Pārvietojoties un izmantojot WhatsApp atpakaļpogu, jaunas čata ziņas netiek sūtītas. Pēc formas noslēgšanas serveris izvēlni atkārtoti nesūta.
 
+Vienotās formas **Pieņemšanas kontrole** izmanto Darbinieks sesiju. Pēc izvēles **Ir defekti** lauks **Defektu veids** saņem tikai projekta sarakstu **Darbu žurnāls → Lokācijas/Darbi → Biežākās problēmas**, saglabātajā secībā. Pirms pārskatīšanas serveris pārbauda izvēlētās problēmas pret projekta sarakstu.
+
 Forma lieto `mode=published`. Iepriekšējo formu (`2048836212452033`, `1055287970952741` un `1597839968819044`) derīgie uzaicinājumi paliek spēkā līdz sesijas beigām ar aktuālajām piekļuves tiesībām. Ja `SBSTOMME_WHATSAPP_DARBINIEKS_FLOW_ID` nav iestatīts vai satur kādu no iepriekšējo formu ID, jauniem uzaicinājumiem izmanto publicēto formu. Cits konfigurēts ID paredzēts melnraksta pārbaudei. Tukša vērtība izslēdz vienoto formu. Arī melnraksta iesniegumi raksta izvēlētā projekta datos.
 
 [Galapunkta](../../app/api/webhook/meta/flow/sbstomme/darbinieks/route.ts) GET pārbaude serverī izpilda parakstītu, šifrētu `ping` ar to pašu POST apstrādātāju. Produkcijas piesaistes komanda salīdzina formas ID un publiskās atslēgas nospiedumu ar Meta datiem, ja lokāli nav `META_APP_SECRET`. Citos domēnos piesaistei nepieciešams lokāli parakstīts pieprasījums.

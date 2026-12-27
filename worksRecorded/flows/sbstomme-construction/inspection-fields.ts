@@ -16,8 +16,7 @@ const problems = {
 	documents: ["Trūkst dokumentu", "Missing documents", "Нет документов"],
 	other: ["Cits defekts", "Other defect", "Другой дефект"],
 } as const;
-const problemIds = [
-	"none",
+const initialDefectIds = [
 	"damage",
 	"quantity",
 	"specification",
@@ -25,11 +24,14 @@ const problemIds = [
 	"documents",
 	"other",
 ] as const;
+const problemIds = ["none", ...initialDefectIds] as const;
 
-export const SB_STOMME_INSPECTION_PROBLEMS_KEY = "sbStommeInspectionProblems";
+const legacyInspectionProblemsKey = "sbStommeInspectionProblems";
+export const SB_STOMME_DARBINIEKS_INSPECTION_PROBLEMS_KEY =
+	"sbStommeDarbinieksInspectionProblems";
 export const MAX_INSPECTION_PROBLEM_OPTIONS = 20;
-export const MAX_CUSTOM_INSPECTION_PROBLEMS =
-	MAX_INSPECTION_PROBLEM_OPTIONS - problemIds.length;
+export const MAX_PROJECT_INSPECTION_PROBLEMS =
+	MAX_INSPECTION_PROBLEM_OPTIONS - 1;
 export const MAX_INSPECTION_PROBLEM_TITLE_LENGTH = 30;
 const customProblemPrefix = "custom:";
 const problemTitle = z
@@ -40,43 +42,97 @@ const problemTitle = z
 	.regex(/^[^\p{Cc}\p{Cs}\p{Zl}\p{Zp}]+$/u)
 	.transform((title) => title.normalize("NFC"));
 const normalizeTitle = (title: string) => title.toLocaleLowerCase("lv");
-const standardTitles = new Set(
-	Object.values(problems).flat().map(normalizeTitle),
-);
+const noDefectsTitles = problems.none.map(normalizeTitle);
 
 export const inspectionProblemSettingsSchema = z
 	.array(problemTitle)
-	.max(MAX_CUSTOM_INSPECTION_PROBLEMS)
+	.min(1)
+	.max(MAX_PROJECT_INSPECTION_PROBLEMS)
 	.refine((titles) => {
 		const normalized = titles.map(normalizeTitle);
 		return (
 			new Set(normalized).size === titles.length &&
-			normalized.every((title) => !standardTitles.has(title))
+			normalized.every((title) => !noDefectsTitles.includes(title))
 		);
 	});
 
+const previousProjectProblems = z.object({
+	version: z.literal(2),
+	titles: inspectionProblemSettingsSchema,
+});
+const legacyProblemAdditions = z
+	.array(problemTitle)
+	.max(MAX_PROJECT_INSPECTION_PROBLEMS - initialDefectIds.length);
+
+function inspectionSettings(config: unknown) {
+	return (config as { otherSettings?: Record<string, unknown> } | null)
+		?.otherSettings;
+}
+
 export function readSbStommeInspectionProblems(config: unknown) {
-	const options = (config as { otherSettings?: Record<string, unknown> } | null)
-		?.otherSettings?.[SB_STOMME_INSPECTION_PROBLEMS_KEY];
-	return inspectionProblemSettingsSchema.safeParse(options).data ?? [];
+	const settings = inspectionSettings(config);
+	const saved = inspectionProblemSettingsSchema.safeParse(
+		settings?.[SB_STOMME_DARBINIEKS_INSPECTION_PROBLEMS_KEY],
+	);
+	if (saved.success) return saved.data;
+	const legacy = settings?.[legacyInspectionProblemsKey];
+	const previous = previousProjectProblems.safeParse(legacy);
+	if (previous.success) return previous.data.titles;
+	const additions = legacyProblemAdditions.safeParse(legacy).data ?? [];
+	return [
+		...new Set([
+			...additions,
+			...initialDefectIds.map((id) => problems[id][0]),
+		]),
+	];
+}
+
+function localizedProblemOption(
+	id: (typeof problemIds)[number],
+	language: WorkerLanguage,
+) {
+	const position = language === "en" ? 1 : language === "ru" ? 2 : 0;
+	return { id, title: problems[id][position] };
+}
+
+function customProblemOption(title: string) {
+	return { id: `${customProblemPrefix}${title}`, title };
+}
+
+export function inspectionNoDefectsOption(language: WorkerLanguage) {
+	return localizedProblemOption("none", language);
+}
+
+export function darbinieksInspectionProblemOptions(
+	config: unknown,
+	language: WorkerLanguage,
+) {
+	const choices = readSbStommeInspectionProblems(config).map((title) => {
+		const id = initialDefectIds.find((id) => problems[id][0] === title);
+		return id
+			? localizedProblemOption(id, language)
+			: customProblemOption(title);
+	});
+	return [inspectionNoDefectsOption(language), ...choices];
+}
+
+export function standaloneInspectionProblemOptions(
+	config: unknown,
+	language: WorkerLanguage,
+) {
+	const legacy = inspectionSettings(config)?.[legacyInspectionProblemsKey];
+	const additions = legacyProblemAdditions.safeParse(legacy).data ?? [];
+	return inspectionProblemOptions(language, additions);
 }
 
 export function inspectionProblemOptions(
 	language: WorkerLanguage = "lv",
 	customTitles: readonly string[] = [],
 ) {
-	const position = language === "en" ? 1 : language === "ru" ? 2 : 0;
-	const [noDefects, ...defects] = problemIds.map((id) => ({
-		id,
-		title: problems[id][position],
-	}));
 	return [
-		noDefects,
-		...customTitles.map((title) => ({
-			id: `${customProblemPrefix}${title}`,
-			title,
-		})),
-		...defects,
+		inspectionNoDefectsOption(language),
+		...customTitles.map(customProblemOption),
+		...initialDefectIds.map((id) => localizedProblemOption(id, language)),
 	];
 }
 

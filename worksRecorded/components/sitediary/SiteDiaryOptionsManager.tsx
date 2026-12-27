@@ -34,8 +34,8 @@ import { matchesPersistedWorkSearch } from "@/flows/default-construction/lib/sit
 import { groupDefaultConstructionSiteDiaryWorks } from "@/flows/default-construction/lib/site-diary-work-order";
 import {
   inspectionProblemSettingsSchema,
-  MAX_CUSTOM_INSPECTION_PROBLEMS,
   MAX_INSPECTION_PROBLEM_TITLE_LENGTH,
+  MAX_PROJECT_INSPECTION_PROBLEMS,
 } from "@/flows/sbstomme-construction/inspection-fields";
 import {
   sbStommeWorkPlanLabels,
@@ -135,13 +135,13 @@ const PRODUCTIVITY_MESSAGES = {
 const INSPECTION_PROBLEM_MESSAGES = {
   en: {
     title: "Common problems",
-    hint: "Saved problems appear before the standard options in this project's WhatsApp acceptance inspections.",
-    limits: `Use up to ${MAX_CUSTOM_INSPECTION_PROBLEMS} distinct problems, each up to ${MAX_INSPECTION_PROBLEM_TITLE_LENGTH} characters.`,
-    invalid: "Check for duplicate names, including standard inspection options, and the length of each line.",
+    hint: "The Darbinieks WhatsApp flow shows this project's saved inspection problems in this order.",
+    limits: `Keep 1 to ${MAX_PROJECT_INSPECTION_PROBLEMS} distinct names, each up to ${MAX_INSPECTION_PROBLEM_TITLE_LENGTH} characters.`,
+    invalid: "Check name lengths and duplicates. “No defects” is an inspection result.",
     name: "Problem",
     add: "Add problem",
     remove: "Delete problem",
-    empty: "This project has no added problems.",
+    empty: "Add at least one problem to save the list.",
     save: "Save problems",
     close: "Close",
     saved: "Inspection problems saved.",
@@ -150,13 +150,13 @@ const INSPECTION_PROBLEM_MESSAGES = {
   },
   lv: {
     title: "Biežākās problēmas",
-    hint: "Saglabātās problēmas šī projekta WhatsApp pieņemšanas kontrolē parādās pirms standarta izvēlēm.",
-    limits: `Līdz ${MAX_CUSTOM_INSPECTION_PROBLEMS} dažādiem nosaukumiem, katrs līdz ${MAX_INSPECTION_PROBLEM_TITLE_LENGTH} rakstzīmēm.`,
-    invalid: "Pārbaudiet nosaukumu garumu un dublikātus, arī starp standarta problēmām.",
+    hint: "WhatsApp formā «Darbinieks» šī projekta problēmas parādās te saglabātajā secībā.",
+    limits: `No 1 līdz ${MAX_PROJECT_INSPECTION_PROBLEMS} dažādiem nosaukumiem, katrs līdz ${MAX_INSPECTION_PROBLEM_TITLE_LENGTH} rakstzīmēm.`,
+    invalid: "Pārbaudiet nosaukumu garumu un dublikātus. “Bez defektiem” ir pārbaudes rezultāts.",
     name: "Problēma",
     add: "Pievienot problēmu",
     remove: "Dzēst problēmu",
-    empty: "Projektam vēl nav pievienotu problēmu.",
+    empty: "Pievienojiet vismaz vienu problēmu, lai saglabātu sarakstu.",
     save: "Saglabāt problēmas",
     close: "Aizvērt",
     saved: "Biežākās problēmas saglabātas.",
@@ -369,6 +369,7 @@ export function SiteDiaryOptionsManager({
   const inspectionTitles = inspectionRows.map(({ title }) => title.trim());
   const canSaveInspection =
     inspectionDraft !== null &&
+    inspectionTitles.length > 0 &&
     inspectionTitles.every(Boolean) &&
     (inspectionTitles.length !== inspectionDraft.savedTitles.length ||
       inspectionTitles.some(
@@ -642,7 +643,7 @@ export function SiteDiaryOptionsManager({
                   loading ||
                   saving ||
                   inspectionDraft === null ||
-                  inspectionRows.length >= MAX_CUSTOM_INSPECTION_PROBLEMS
+                  inspectionRows.length >= MAX_PROJECT_INSPECTION_PROBLEMS
                 }
                 onClick={addInspectionProblem}
               >
@@ -671,9 +672,15 @@ export function SiteDiaryOptionsManager({
               </div>
             ) : editingProblems ? (
               inspectionRows.length ? (
-                <ul aria-label={inspectionCopy.title} className="grid max-w-xl gap-2">
+                <ul
+                  aria-label={inspectionCopy.title}
+                  className="grid max-w-xl gap-2"
+                >
                   {inspectionRows.map(({ id, title }, index) => (
-                    <li key={id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+                    <li
+                      key={id}
+                      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2"
+                    >
                       <Input
                         ref={(input) => {
                           if (input && inspectionFocus.current === id) {
@@ -687,9 +694,11 @@ export function SiteDiaryOptionsManager({
                         maxLength={MAX_INSPECTION_PROBLEM_TITLE_LENGTH}
                         disabled={saving}
                         onChange={(event) => {
-                          const title = event.target.value;
+                          const nextTitle = event.target.value;
                           updateInspectionRows((rows) =>
-                            rows.map((row) => row.id === id ? { ...row, title } : row),
+                            rows.map((row) =>
+                              row.id === id ? { ...row, title: nextTitle } : row,
+                            ),
                           );
                         }}
                       />

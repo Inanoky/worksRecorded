@@ -19,7 +19,7 @@ import { approvedActor } from "@/flows/sbstomme-construction/access";
 import {
   inspectionProblemSettingsSchema,
   readSbStommeInspectionProblems,
-  SB_STOMME_INSPECTION_PROBLEMS_KEY,
+  SB_STOMME_DARBINIEKS_INSPECTION_PROBLEMS_KEY,
 } from "@/flows/sbstomme-construction/inspection-fields";
 import {
   readSbStommeWorkPlans,
@@ -133,20 +133,23 @@ export async function saveSbStommeInspectionProblems(
 ) {
   const { config, where } = await readAuthorizedConfig(siteId, true);
   const parsed = inspectionProblemSettingsSchema.safeParse(titles);
-  const previous = inspectionProblemSettingsSchema.safeParse(previousTitles);
-  if (!parsed.success || !previous.success) {
+  if (!parsed.success) {
     return { ok: false, notice: "invalid" } as const;
   }
-  const current = JSON.stringify(readSbStommeInspectionProblems(config));
-  if (current === JSON.stringify(parsed.data)) {
+  const current = readSbStommeInspectionProblems(config);
+  const matchesCurrent = (candidate: string[]) =>
+    Array.isArray(candidate) &&
+    candidate.length === current.length &&
+    current.every((title, index) => title === candidate[index]);
+  if (matchesCurrent(parsed.data)) {
     return { ok: true, titles: parsed.data } as const;
   }
-  if (current !== JSON.stringify(previous.data)) {
+  if (!matchesCurrent(previousTitles)) {
     return { ok: false, notice: "conflict" } as const;
   }
   config.otherSettings = {
     ...config.otherSettings,
-    [SB_STOMME_INSPECTION_PROBLEMS_KEY]: parsed.data,
+    [SB_STOMME_DARBINIEKS_INSPECTION_PROBLEMS_KEY]: parsed.data,
   };
   const { count } = await prisma.site.updateMany({
     where,

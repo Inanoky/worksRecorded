@@ -2054,6 +2054,7 @@ export default function SiteDiaryCalendar({
           <SbStommeDeviationDiaryActions
             siteId={siteId}
             report={row.sbStommeDeviation}
+            language={language}
             onResolved={(resolvedAt) => {
               deviationResolutionsDuringLoad.current.set(id, resolvedAt);
               setRows((current) => current.map((item) =>

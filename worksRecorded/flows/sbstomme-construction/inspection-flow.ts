@@ -18,10 +18,9 @@ import {
 	inspectionFields,
 	inspectionNumber,
 	inspectionProblemNames,
-	inspectionProblemOptions,
 	inspectionToday,
 	MAX_INSPECTION_PROBLEM_OPTIONS,
-	readSbStommeInspectionProblems,
+	standaloneInspectionProblemOptions,
 } from "./inspection-fields";
 import {
 	getInspectionFormConfig,
@@ -66,7 +65,7 @@ function editScreen(
 	language: WorkerLanguage,
 	token: string,
 	project: string,
-	options: ReturnType<typeof inspectionProblemOptions>,
+	options: ReturnType<typeof standaloneInspectionProblemOptions>,
 	input?: unknown,
 	error?: string,
 	fieldErrors: Record<string, string> = {},
@@ -241,6 +240,7 @@ async function persist(
 export async function exchangeInspection(
 	payload: FlowPayload,
 	config = getInspectionFormConfig(),
+	problemOptions = standaloneInspectionProblemOptions,
 ): Promise<FlowResult> {
 	if (payload.action === "ping") return { data: { status: "active" } };
 	if (typeof payload.data?.error === "string")
@@ -298,10 +298,7 @@ export async function exchangeInspection(
 			selected.language,
 			token,
 			selected.name,
-			inspectionProblemOptions(
-				selected.language,
-				readSbStommeInspectionProblems(site.siteDiaryRecordsMap),
-			),
+			problemOptions(site.siteDiaryRecordsMap, selected.language),
 		);
 	}
 
@@ -327,10 +324,9 @@ export async function exchangeInspection(
 		select: { name: true, siteDiaryRecordsMap: editing },
 	});
 	if (!site) return unavailable(scope.language);
-	const options = inspectionProblemOptions(
-		scope.language,
-		readSbStommeInspectionProblems(site.siteDiaryRecordsMap),
-	);
+	const options = editing
+		? problemOptions(site.siteDiaryRecordsMap, scope.language)
+		: [];
 	const fields = inspectionFields(editing ? options : undefined).safeParse(
 		payload.data,
 	);
