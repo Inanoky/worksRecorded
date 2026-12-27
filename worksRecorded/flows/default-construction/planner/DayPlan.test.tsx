@@ -35,18 +35,33 @@ const fields = [
 ];
 
 describe("plan table alignment", () => {
-	it("keeps plan-only rows aligned when the source column is hidden", () => {
-		const { container } = render(
-			<table>
-				<PlanTableColumns fields={fields} bisEnabled={false} showSource={false} />
-				<tbody>
-					<PlanOnlyRow row={row} fields={fields} bisEnabled={false} showSource={false} />
-				</tbody>
-			</table>,
-		);
-		expect(container.querySelectorAll("col")).toHaveLength(fields.length + 6);
-		expect(container.querySelectorAll("td")).toHaveLength(fields.length + 6);
-	});
+	it.each([true, false])(
+		"keeps plan-only rows aligned without a source column and with showManHours=%s",
+		(showManHours) => {
+			const { container } = render(
+				<table>
+					<PlanTableColumns
+						fields={fields}
+						bisEnabled={false}
+						showSource={false}
+						showManHours={showManHours}
+					/>
+					<tbody>
+						<PlanOnlyRow
+							row={row}
+							fields={fields}
+							bisEnabled={false}
+							showSource={false}
+							showManHours={showManHours}
+						/>
+					</tbody>
+				</table>,
+			);
+			const count = fields.length + (showManHours ? 6 : 5);
+			expect(container.querySelectorAll("col")).toHaveLength(count);
+			expect(container.querySelectorAll("td")).toHaveLength(count);
+		},
+	);
 
 	it("uses the supplied quantity label for the planned and actual amounts", () => {
 		render(

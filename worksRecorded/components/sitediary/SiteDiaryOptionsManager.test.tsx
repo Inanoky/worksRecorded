@@ -63,7 +63,7 @@ it("adds, edits and deletes individual WhatsApp inspection problem rows", async 
       onSaved={onSaved}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Lokācijas/Darbi" }));
+  fireEvent.click(screen.getByRole("button", { name: "Lokācijas/Darbi/Problēmas" }));
   const dialog = within(screen.getByRole("dialog"));
   fireEvent.mouseDown(dialog.getByRole("tab", { name: "Biežākās problēmas" }), { button: 0 });
   const first = await dialog.findByRole("textbox", { name: "Problēma 1" });
@@ -128,7 +128,7 @@ it("enters an initially empty SB Stomme time norm and planned hourly cost on an 
     />,
   );
 
-  fireEvent.click(screen.getByRole("button", { name: "Lokācijas/Darbi" }));
+  fireEvent.click(screen.getByRole("button", { name: "Lokācijas/Darbi/Problēmas" }));
   const dialog = within(
     screen.getByRole("dialog", { name: "Pārvaldīt opcijas" }),
   );

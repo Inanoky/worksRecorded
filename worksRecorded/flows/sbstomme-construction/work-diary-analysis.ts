@@ -87,6 +87,10 @@ const normalized = (value: string) =>
 const round = (value: number, precision: number) =>
 	Number(value.toFixed(precision));
 
+export function workDiaryLocationKey(location: string) {
+	return `location:${normalized(location)}`;
+}
+
 export function filterWorkDiaryRecords(
 	records: WorkDiaryRecord[],
 	filters: WorkDiaryFilters,

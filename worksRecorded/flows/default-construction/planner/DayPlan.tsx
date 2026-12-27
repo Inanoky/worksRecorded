@@ -248,6 +248,7 @@ export function PlanOnlyRow({
 	trailingFields = [],
 	hideBisStatus = false,
 	showSource = true,
+	showManHours = true,
 }: {
 	row: Comparison;
 	fields: string[];
@@ -257,6 +258,7 @@ export function PlanOnlyRow({
 	trailingFields?: string[];
 	hideBisStatus?: boolean;
 	showSource?: boolean;
+	showManHours?: boolean;
 }) {
 	return (
 		<TableRow
@@ -270,6 +272,7 @@ export function PlanOnlyRow({
 					field={field}
 					row={row}
 					align={getAlignment(field)}
+					showManHours={showManHours}
 				/>
 			))}
 			{bisEnabled ? (
@@ -300,10 +303,12 @@ function PlanOnlyCells({
 	field,
 	row,
 	align,
+	showManHours,
 }: {
 	field: string;
 	row: Comparison;
 	align: Alignment;
+	showManHours: boolean;
 }) {
 	return (
 		<>
@@ -317,9 +322,11 @@ function PlanOnlyCells({
 			</TableCell>
 			{field === "TimeInvolved" ? (
 				<>
-					<TableCell className={`${planCellClass} text-center tabular-nums`}>
-						—
-					</TableCell>
+					{showManHours ? (
+						<TableCell className={`${planCellClass} text-center tabular-nums`}>
+							—
+						</TableCell>
+					) : null}
 					<TableCell className={`${planCellClass} text-right tabular-nums`}>
 						—
 					</TableCell>

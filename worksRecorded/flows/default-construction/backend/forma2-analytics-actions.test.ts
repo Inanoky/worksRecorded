@@ -573,7 +573,6 @@ describe("Forma 2 diary quantity loaders", () => {
 			const catalog = buildWorkFormCatalog({
 				name: "MyOrg",
 				analytics: root,
-				schema: null,
 				siteDiaryRecordsMap: config,
 			});
 			if (!catalog) throw new Error("Missing WhatsApp catalog");

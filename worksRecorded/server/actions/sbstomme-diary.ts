@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { buildDefaultConstructionDiaryConfig } from "@/flows/default-construction/lib/diary-config";
+import { normalizeDiaryPhotoUrls } from "@/flows/default-construction/lib/diary-photos";
 import {
   DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY,
   normalizeDefaultConstructionForma2State,
@@ -13,7 +14,10 @@ import {
   getDefaultConstructionForma2WorkSyncManifest,
   normalizeForma2WorkOptionKey,
 } from "@/flows/default-construction/lib/forma2-work-options-manifest";
-import { getDefaultConstructionProductivitySettings } from "@/flows/default-construction/lib/site-diary-productivity-settings";
+import {
+  getDefaultConstructionDiaryLocations,
+  getDefaultConstructionProductivitySettings,
+} from "@/flows/default-construction/lib/site-diary-productivity-settings";
 import { plannerToday } from "@/flows/default-construction/planner/model";
 import { approvedActor } from "@/flows/sbstomme-construction/access";
 import { requireSbStommeDiaryAccess } from "@/flows/sbstomme-construction/diary-access";
@@ -25,7 +29,7 @@ import {
   readSbStommeDiaryPhotoUploads,
 } from "@/flows/sbstomme-construction/diary-photo-upload";
 import {
-  SB_STOMME_DIARY_MAX_PHOTOS,
+  sbStommeDiaryPhotoLimit,
   sbStommeDiaryPhotoReceipts,
   sbStommeDiaryPhotoUploadInput,
 } from "@/flows/sbstomme-construction/diary-photo-upload-input";
@@ -41,10 +45,7 @@ import {
   isSubmittedDiaryWork,
 } from "@/flows/sbstomme-construction/diary-record";
 import { canChangeEntry } from "@/flows/sbstomme-construction/permissions";
-import {
-  getProjectWorkLocations,
-  quantityFromPlanPercentage,
-} from "@/flows/sbstomme-construction/work-form";
+import { quantityFromPlanPercentage } from "@/flows/sbstomme-construction/work-form";
 import { deleteWorkFormPhotos } from "@/flows/sbstomme-construction/work-form-photos";
 import { workerReportMetadata } from "@/flows/sbstomme-construction/work-form-report";
 import {
@@ -54,7 +55,10 @@ import {
 } from "@/flows/sbstomme-construction/work-quantity-budget";
 import { organizationWorkerWhere } from "@/lib/flows/worker-organization-scope";
 import { createPerfTrace } from "@/lib/observability/perf";
-import { PHOTO_MEDIA_PURPOSE_SITE_DIARY } from "@/lib/photos/media-purpose";
+import {
+  PHOTO_MEDIA_PURPOSE_SITE_DIARY,
+  siteDiaryPhotoPurposeWhere,
+} from "@/lib/photos/media-purpose";
 import {
   fetchSiteWeatherDay,
   type SiteDayWeatherHour,
@@ -196,6 +200,7 @@ const editSchema = z.object({
   comments: z.string().trim().max(4000),
   weather: z.string().trim().max(1000),
   photoReceipts: sbStommeDiaryPhotoReceipts.default([]),
+  removedPhotoUrls: z.array(z.string().min(1)).default([]),
 });
 
 export type SbStommeDiaryInput = z.input<typeof editSchema>;
@@ -228,7 +233,7 @@ function failed(message: string) {
 
 const reportChanged =
   "Ieraksts ir mainījies. Atjaunojiet žurnālu un pārbaudiet datus vēlreiz.";
-const invalidPhotos = `Fotoattēlus nevar apstiprināt. Izvēlieties līdz ${SB_STOMME_DIARY_MAX_PHOTOS} fotoattēliem vēlreiz.`;
+const invalidPhotos = "Fotoattēlus nevar apstiprināt. Pārbaudiet izvēlētos fotoattēlus.";
 
 type WorkChoice = {
   id: string;
@@ -252,7 +257,6 @@ async function diaryEditorOptions(
       where: { id: siteId, organizationId },
       select: {
         siteDiaryRecordsMap: true,
-        sitediarysettings: { select: { schema: true } },
         geofencePolygon: true,
         geofenceMapLink: true,
       },
@@ -327,10 +331,7 @@ async function diaryEditorOptions(
           ? site.geofencePolygon.length >= 3
           : site.geofencePolygon),
     ),
-    locations: getProjectWorkLocations(
-      site.sitediarysettings?.schema ?? null,
-      config,
-    ),
+    locations: getDefaultConstructionDiaryLocations(site.siteDiaryRecordsMap),
   };
 }
 
@@ -412,6 +413,7 @@ export async function getSbStommeDiaryEditor(siteId: string, entryId?: string) {
             amount: record.Amounts === null ? "" : String(record.Amounts),
             unit: record.Units ?? "",
             comments: record.Comments ?? "",
+            photoUrls: normalizeDiaryPhotoUrls(record.Photos),
             weather: diaryMetadata(record).management?.weather ?? "",
             revision: diaryEntryRevision(record),
           }
@@ -433,22 +435,30 @@ export async function discardSbStommeDiaryPhotoUploads(
   siteId: string,
   requestId: string,
   receipts: string[],
+  entryId?: string,
 ) {
   const { id } = await requireUser();
-  const input = sbStommeDiaryPhotoUploadInput.safeParse({ siteId, requestId });
+  const input = sbStommeDiaryPhotoUploadInput.safeParse({ siteId, requestId, entryId });
   const selected = sbStommeDiaryPhotoReceipts.safeParse(receipts);
   if (!input.success || !selected.success || !selected.data.length) return;
   const unused = await prisma.$transaction(async (tx) => {
     const { organizationId } = await pilotManager(tx, siteId, id);
     const uploads = readSbStommeDiaryPhotoReceipts(selected.data, {
-      siteId,
+      ...input.data,
       organizationId,
       userId: id,
-      requestId,
     });
     if (!uploads) return [];
+    const urls = uploads.map(({ url }) => url);
+    const linkedUrls = { OR: [{ URL: { in: urls } }, { fileUrl: { in: urls } }] };
     const saved = await tx.sitediaryrecords.findFirst({
-      where: { id: requestId },
+      where: entryId ? {
+        OR: [{ organizationId }, { organizationId: null, siteId }],
+        AND: [{ OR: [
+          { Photos: { hasSome: urls } },
+          { photoAttachments: { some: linkedUrls } },
+        ] }],
+      } : { id: requestId },
       select: { id: true },
     });
     if (saved) return [];
@@ -474,7 +484,9 @@ export async function saveSbStommeDiaryEntry(
   const parsed = editSchema.safeParse(values);
   if (!parsed.success) {
     return failed(
-      parsed.error.issues.some(({ path }) => path[0] === "photoReceipts")
+      parsed.error.issues.some(({ path }) =>
+        path[0] === "photoReceipts" || path[0] === "removedPhotoUrls"
+      )
         ? invalidPhotos
         : "Pārbaudiet darba datumu, ilgumu un apjomu.",
     );
@@ -533,14 +545,32 @@ export async function saveSbStommeDiaryEntry(
           return failed("Izvēlieties darbinieku no savas organizācijas.");
       }
 
-      const photoUrls = readSbStommeDiaryPhotoUploads(input.photoReceipts, {
+      const newPhotoUrls = readSbStommeDiaryPhotoUploads(input.photoReceipts, {
         siteId,
         organizationId,
         userId: id,
         requestId,
+        entryId: input.entryId,
       });
-      if (!photoUrls || (record && photoUrls.length))
+      const savedPhotoUrls = record?.Photos ?? [];
+      const savedPhotos = new Set(savedPhotoUrls);
+      const removedPhotos = new Set(input.removedPhotoUrls);
+      if (
+        !newPhotoUrls ||
+        input.removedPhotoUrls.some((url) => !savedPhotos.has(url)) ||
+        newPhotoUrls.some((url) => savedPhotos.has(url))
+      )
         return failed(invalidPhotos);
+      const photoUrls = [
+        ...savedPhotoUrls.filter((url) => !removedPhotos.has(url)),
+        ...newPhotoUrls,
+      ];
+      const photoLimit = sbStommeDiaryPhotoLimit(
+        record ? normalizeDiaryPhotoUrls(savedPhotoUrls).length : undefined,
+      );
+      if (normalizeDiaryPhotoUrls(photoUrls).length > photoLimit) {
+        return failed(`Vienam ierakstam var pievienot līdz ${photoLimit} fotoattēliem.`);
+      }
 
       const { works } = await diaryEditorOptions(tx, siteId, organizationId);
       const choice = works.find((work) => work.id === input.workId);
@@ -669,16 +699,47 @@ export async function saveSbStommeDiaryEntry(
         Units: unit,
         Comments: input.comments || null,
       };
+      const attachments = newPhotoUrls.map((url) => ({
+        siteId,
+        organizationId,
+        userId: id,
+        Date: date,
+        Location: location,
+        Comment: fields.Comments,
+        URL: url,
+        fileUrl: url,
+        mediaPurpose: PHOTO_MEDIA_PURPOSE_SITE_DIARY,
+      }));
+      const photoAttachments = {
+        ...(attachments.length ? { create: attachments } : {}),
+        ...(removedPhotos.size ? {
+          deleteMany: {
+            siteId,
+            OR: where.OR,
+            AND: [
+              siteDiaryPhotoPurposeWhere(),
+              { OR: [
+                { URL: { in: input.removedPhotoUrls } },
+                { fileUrl: { in: input.removedPhotoUrls } },
+              ] },
+            ],
+          },
+        } : {}),
+      };
+      const photoEdit = record && (attachments.length || removedPhotos.size)
+        ? { Photos: photoUrls, photoAttachments }
+        : {};
       const history = record
         ? appendDiaryEdit(
             record,
-            { ...record, ...fields, evalMetadata: metadata },
+            { ...record, ...fields, ...photoEdit, evalMetadata: metadata },
             { kind: "user", id, ...(editorName ? { name: editorName } : {}) },
             savedAt,
           )
         : [];
       const data = {
         ...fields,
+        ...photoEdit,
         evalMetadata: {
           ...metadata,
           ...(history.length ? { sbStommeEditHistory: history } : {}),
@@ -698,23 +759,7 @@ export async function saveSbStommeDiaryEntry(
             workerId,
             WorkersInvolved: input.minutes ? 1 : null,
             Photos: photoUrls,
-            ...(photoUrls.length
-              ? {
-                  photoAttachments: {
-                    create: photoUrls.map((url) => ({
-                      siteId,
-                      organizationId,
-                      userId: id,
-                      Date: date,
-                      Location: location,
-                      Comment: fields.Comments,
-                      URL: url,
-                      fileUrl: url,
-                      mediaPurpose: PHOTO_MEDIA_PURPOSE_SITE_DIARY,
-                    })),
-                  },
-                }
-              : {}),
+            ...(attachments.length ? { photoAttachments: { create: attachments } } : {}),
           },
           select: { id: true },
         });

@@ -6,9 +6,11 @@ import { z } from "zod";
 import { normalizeDiaryPhotoUrls } from "@/flows/default-construction/lib/diary-photos";
 import { approvedActor } from "./access";
 import {
-  SB_STOMME_DIARY_MAX_PHOTOS,
+  sbStommeDiaryPhotoLimit,
   sbStommeDiaryPhotoUploadInput,
 } from "./diary-photo-upload-input";
+import { diaryRecordScope, diaryReviewFields, isSubmittedDiaryWork } from "./diary-record";
+import { canChangeEntry } from "./permissions";
 
 const receiptSchema = sbStommeDiaryPhotoUploadInput.extend({
   organizationId: z.string().min(1),
@@ -33,6 +35,20 @@ export async function authorizeSbStommeDiaryPhotoUpload(
     id: userId,
   });
   if (!access || access.actor.role === "worker") return null;
+  if (input.entryId) {
+    const record = await db.sitediaryrecords.findFirst({
+      where: {
+        id: input.entryId,
+        ...diaryRecordScope(input.siteId, access.organizationId),
+      },
+      select: diaryReviewFields,
+    });
+    if (
+      !record ||
+      !isSubmittedDiaryWork(record) ||
+      !canChangeEntry(access.actor, { ...record, siteId: input.siteId }, "edit")
+    ) return null;
+  }
   return { ...input, organizationId: access.organizationId, userId };
 }
 
@@ -73,7 +89,8 @@ function readReceipt(receipt: string, scope: UploadScope) {
     data.siteId !== scope.siteId ||
     data.organizationId !== scope.organizationId ||
     data.userId !== scope.userId ||
-    data.requestId !== scope.requestId
+    data.requestId !== scope.requestId ||
+    data.entryId !== scope.entryId
   )
     return null;
   return data;
@@ -83,7 +100,8 @@ export function readSbStommeDiaryPhotoReceipts(
   receipts: string[],
   scope: UploadScope,
 ) {
-  if (receipts.length > SB_STOMME_DIARY_MAX_PHOTOS) return null;
+  const limit = sbStommeDiaryPhotoLimit(scope.entryId ? 0 : undefined);
+  if (receipts.length > limit) return null;
   try {
     const uploads = receipts.flatMap((receipt) => {
       const upload = readReceipt(receipt, scope);

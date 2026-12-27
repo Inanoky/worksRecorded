@@ -7,6 +7,7 @@ import {
   normalizeDefaultConstructionForma2State,
 } from "@/flows/default-construction/lib/forma2-analytics";
 import { normalizeForma2QuantityUnit } from "@/flows/default-construction/lib/forma2-quantities";
+import { getDefaultConstructionDiaryLocations } from "@/flows/default-construction/lib/site-diary-productivity-settings";
 import { diaryWorkTimeRange, parseWorkTime } from "./diary-record";
 import {
   type WorkerLanguage,
@@ -135,41 +136,13 @@ function durationLabel(language: WorkerLanguage, minutes: number) {
     .join(" ");
 }
 
-export function getProjectWorkLocations(
-  schema: string | null,
-  settings: unknown,
-) {
-  let nodes: unknown;
-  if (schema) {
-    try {
-      nodes = JSON.parse(schema);
-    } catch {
-      nodes = null;
-    }
-  }
-
-  const fromSchema = Array.isArray(nodes)
-    ? nodes
-        .filter((node) => asRecord(node).type === "Location")
-        .map((node) => cleanLabel(asRecord(node).name))
-        .filter(Boolean)
-    : [];
-  const fallback = asRecord(asRecord(settings).Location).DropDownOptions;
-  const options = fromSchema.length
-    ? fromSchema
-    : Object.values(fallback && typeof fallback === "object" ? fallback : {})
-        .map(cleanLabel)
-        .filter(Boolean);
-  return [...new Set(options)];
-}
-
 export function buildWorkFormCatalog(args: {
   name: string;
-  schema: string | null;
   siteDiaryRecordsMap: unknown;
   analytics: unknown;
   language?: WorkerLanguage;
   records?: QuantityReport[];
+  currentLocation?: string | null;
 }) {
   const { document } = normalizeDefaultConstructionForma2State(
     asRecord(args.analytics)[DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY],
@@ -242,10 +215,20 @@ export function buildWorkFormCatalog(args: {
         },
       };
     });
-  const locations = getProjectWorkLocations(
-    args.schema,
+  const locationNames = getDefaultConstructionDiaryLocations(
     args.siteDiaryRecordsMap,
-  ).map((name) => ({ name, option: flowOption(name, name) }));
+  );
+  if (
+    args.currentLocation?.trim() &&
+    locationNames.length < SB_STOMME_WORK_FORM_MAX_OPTIONS &&
+    !locationNames.includes(args.currentLocation)
+  ) {
+    locationNames.push(args.currentLocation);
+  }
+  const locations = locationNames.map((name) => ({
+    name,
+    option: flowOption(name, name),
+  }));
   if (
     !work.length ||
     !locations.length ||

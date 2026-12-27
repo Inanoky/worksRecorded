@@ -22,6 +22,7 @@ import {
 	signSbStommeDiaryPhotoUpload,
 } from "@/flows/sbstomme-construction/diary-photo-upload";
 import {
+	SB_STOMME_DIARY_EDIT_MAX_PHOTOS,
 	SB_STOMME_DIARY_MAX_PHOTOS,
 	SB_STOMME_DIARY_PHOTO_MAX_MB,
 	sbStommeDiaryPhotoUploadInput,
@@ -97,16 +98,22 @@ export const ourFileRouter = {
 		{
 			image: {
 				maxFileSize: `${SB_STOMME_DIARY_PHOTO_MAX_MB}MB`,
-				maxFileCount: SB_STOMME_DIARY_MAX_PHOTOS,
+				maxFileCount: SB_STOMME_DIARY_EDIT_MAX_PHOTOS,
 			},
 		},
 		{ awaitServerData: true },
 	)
 		.input(sbStommeDiaryPhotoUploadInput)
-		.middleware(async ({ input }) => {
+		.middleware(async ({ input, files }) => {
 			const { getUser } = getKindeServerSession();
 			const user = await getUser();
 			if (!user) throw new UploadThingError("Unauthorized");
+			if (!input.entryId && files.length > SB_STOMME_DIARY_MAX_PHOTOS) {
+				throw new UploadThingError({
+					code: "BAD_REQUEST",
+					message: `Vienam jaunam ierakstam var pievienot līdz ${SB_STOMME_DIARY_MAX_PHOTOS} fotoattēliem.`,
+				});
+			}
 			const scope = await authorizeSbStommeDiaryPhotoUpload(
 				prisma,
 				user.id,

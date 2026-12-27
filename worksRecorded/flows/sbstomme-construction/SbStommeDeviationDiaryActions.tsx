@@ -3,7 +3,6 @@
 import { Camera, Download, Ellipsis, Eye, Loader2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -21,10 +20,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { normalizeDiaryPhotoUrls } from "@/flows/default-construction/lib/diary-photos";
 import { resolveSbStommeDeviation } from "@/server/actions/sbstomme-deviations";
-import type { ClientReportLanguage } from "./client-weekly-report";
 import { deviationNumber, deviationTimeZone } from "./deviation-copy";
 import type { SbStommeDiaryDeviation } from "./deviation-diary-read";
 import { SbStommeDeviationExportDialog } from "./SbStommeDeviationExportDialog";
+import { SbStommeDiaryStatusBadge } from "./SbStommeDiaryStatusBadge";
 import { SbStommeReportPhotos } from "./SbStommeReportPhotos";
 
 const labels = {
@@ -43,12 +42,6 @@ const labels = {
 		pendingCost: "Tiks precizētas",
 		resolvedDate: "Atrisināšanas datums",
 		category: "Forma 2 neatbilstība",
-		textLanguage: "Darbinieka teksta valoda",
-		original: "Oriģināls",
-		translating: "Tulko…",
-		translated: "MI tulkojums",
-		translationError:
-			"Neizdevās pārtulkot. Izvēlieties valodu un mēģiniet vēlreiz.",
 		description: "Problēmas apraksts",
 		proposedFix: "Iespējamais risinājums",
 		photos: "Neatbilstības foto",
@@ -71,12 +64,6 @@ const labels = {
 		pendingCost: "To be confirmed",
 		resolvedDate: "Date closed",
 		category: "Forma 2 nonconformity",
-		textLanguage: "Worker text language",
-		original: "Original",
-		translating: "Translating…",
-		translated: "AI translation",
-		translationError:
-			"Could not translate the report. Choose a language to try again.",
 		description: "Description",
 		proposedFix: "Solution proposal",
 		photos: "Deviation photos",
@@ -87,8 +74,6 @@ const labels = {
 };
 
 type RowDialog = "details" | "photos" | "export";
-type TextLanguage = "original" | ClientReportLanguage;
-type ReportText = Pick<SbStommeDiaryDeviation, "description" | "proposedFix">;
 
 export function SbStommeDeviationDiaryActions({
 	siteId,
@@ -103,34 +88,14 @@ export function SbStommeDeviationDiaryActions({
 }) {
 	const [dialog, setDialog] = useState<RowDialog | null>(null);
 	const [saving, setSaving] = useState(false);
-	const [translating, setTranslating] = useState<ClientReportLanguage | null>(
-		null,
-	);
-	const [translationError, setTranslationError] = useState(false);
-	const [reportTranslations, setReportTranslations] = useState<{
-		source: string;
-		language: TextLanguage;
-		texts: Partial<Record<ClientReportLanguage, ReportText>>;
-	}>();
 	const requested = useRef<RowDialog | null>(null);
 	const menuTrigger = useRef<HTMLButtonElement>(null);
 	const t = labels[language];
 	const resolved = Boolean(report.resolvedAt);
-	const status = resolved ? t.resolved : t.open;
+	const status = resolved ? "resolved" : "open";
+	const statusLabel = t[status];
 	const number = deviationNumber(report.number);
 	const photos = normalizeDiaryPhotoUrls(report.photos);
-	const exportUrl = `/api/sites/${encodeURIComponent(siteId)}/sbstomme/deviations/${encodeURIComponent(report.id)}/export`;
-	const source = JSON.stringify([
-		exportUrl,
-		report.description,
-		report.proposedFix,
-	]);
-	const current =
-		reportTranslations?.source === source ? reportTranslations : undefined;
-	const textLanguage = current?.language ?? "original";
-	const translated =
-		textLanguage === "original" ? undefined : current?.texts[textLanguage];
-	const text = translated ?? report;
 	const dateFormat = new Intl.DateTimeFormat(t.locale, {
 		dateStyle: "medium",
 		timeZone: deviationTimeZone,
@@ -150,57 +115,11 @@ export function SbStommeDeviationDiaryActions({
 		}
 	}
 
-	async function showText(next: TextLanguage) {
-		if (translating || next === textLanguage) return;
-		setTranslationError(false);
-		if (next === "original" || current?.texts[next]) {
-			setReportTranslations({
-				source,
-				language: next,
-				texts: current?.texts ?? {},
-			});
-			return;
-		}
-		setTranslating(next);
-		try {
-			const response = await fetch(exportUrl, {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ action: "translate-original", language: next }),
-			});
-			if (!response.ok) {
-				setTranslationError(true);
-				return;
-			}
-			const { description, proposedFix } = await response.json();
-			if (typeof description !== "string" || typeof proposedFix !== "string") {
-				setTranslationError(true);
-				return;
-			}
-			setReportTranslations({
-				source,
-				language: next,
-				texts: { ...current?.texts, [next]: { description, proposedFix } },
-			});
-		} catch {
-			setTranslationError(true);
-		} finally {
-			setTranslating(null);
-		}
-	}
-
 	return (
 		<div className="flex flex-col items-center gap-1">
-			<Badge
-				variant="outline"
-				className={
-					resolved
-						? "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
-						: "border-amber-500/30 bg-amber-500/10 text-amber-900 dark:text-amber-300"
-				}
-			>
-				{status}
-			</Badge>
+			<SbStommeDiaryStatusBadge status={status}>
+				{statusLabel}
+			</SbStommeDiaryStatusBadge>
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
 					<Button
@@ -270,7 +189,7 @@ export function SbStommeDeviationDiaryActions({
 							{t.title} {number}
 						</DialogTitle>
 						<DialogDescription>
-							{dateFormat.format(new Date(report.createdAt))} · {status}
+							{dateFormat.format(new Date(report.createdAt))} · {statusLabel}
 						</DialogDescription>
 					</DialogHeader>
 					<dl className="grid gap-3 text-sm sm:grid-cols-2">
@@ -312,64 +231,16 @@ export function SbStommeDeviationDiaryActions({
 							</p>
 						</section>
 					)}
-					<div className="space-y-2 border-t pt-3">
-						<div className="flex flex-wrap items-center gap-2">
-							<fieldset
-								className="flex flex-wrap gap-1"
-								disabled={Boolean(translating)}
-							>
-								<legend className="sr-only">{t.textLanguage}</legend>
-								{(
-									[
-										["original", t.original],
-										["en", "English"],
-										["sv", "Svenska"],
-									] as const
-								).map(([choice, label]) => (
-									<Button
-										key={choice}
-										type="button"
-										size="sm"
-										variant={choice === textLanguage ? "secondary" : "outline"}
-										aria-pressed={choice === textLanguage}
-										onClick={() => void showText(choice)}
-									>
-										{label}
-									</Button>
-								))}
-							</fieldset>
-							<output className="flex items-center gap-1.5 text-xs text-muted-foreground">
-								{translating && (
-									<Loader2
-										className="size-3 motion-safe:animate-spin"
-										aria-hidden="true"
-									/>
-								)}
-								{translating ? t.translating : translated ? t.translated : null}
-							</output>
-						</div>
-						{translationError && (
-							<p role="alert" className="text-sm text-destructive">
-								{t.translationError}
-							</p>
-						)}
-					</div>
-					<section className="space-y-1 text-sm">
+					<section className="space-y-1 border-t pt-3 text-sm">
 						<h2 className="font-semibold">{t.description}</h2>
-						<p
-							lang={textLanguage === "original" ? undefined : textLanguage}
-							className="whitespace-pre-wrap break-words"
-						>
-							{text.description}
+						<p className="whitespace-pre-wrap break-words">
+							{report.description}
 						</p>
 					</section>
 					<section className="space-y-1 text-sm">
 						<h2 className="font-semibold">{t.proposedFix}</h2>
-						<p
-							lang={textLanguage === "original" ? undefined : textLanguage}
-							className="whitespace-pre-wrap break-words"
-						>
-							{text.proposedFix}
+						<p className="whitespace-pre-wrap break-words">
+							{report.proposedFix}
 						</p>
 					</section>
 					<SbStommeReportPhotos
@@ -409,14 +280,9 @@ export function SbStommeDeviationDiaryActions({
 			)}
 			{dialog === "export" && (
 				<SbStommeDeviationExportDialog
-					url={exportUrl}
+					siteId={siteId}
 					report={report}
 					language={language}
-					translation={
-						translated && textLanguage !== "original"
-							? { ...translated, language: textLanguage }
-							: undefined
-					}
 					onClose={() => setDialog(null)}
 					restoreFocus={() => menuTrigger.current?.focus()}
 				/>

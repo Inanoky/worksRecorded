@@ -31,11 +31,12 @@ import {
   saveSbStommeDiaryEntry,
 } from "@/server/actions/sbstomme-diary";
 import {
-  SB_STOMME_DIARY_MAX_PHOTOS,
   SB_STOMME_DIARY_PHOTO_MAX_BYTES,
   SB_STOMME_DIARY_PHOTO_MAX_MB,
+  sbStommeDiaryPhotoLimit,
 } from "./diary-photo-upload-input";
 import { useSbStommeProjectCache } from "./SbStommeProjectCache";
+import { SbStommeReportPhotos } from "./SbStommeReportPhotos";
 
 type Editor = Omit<
   Awaited<ReturnType<typeof getSbStommeDiaryEditor>>,
@@ -53,7 +54,7 @@ type Draft = {
   weather: string;
   comments: string;
 };
-type SelectedPhoto = { file: File; receipt?: string };
+type SelectedPhoto = { file: File; previewUrl: string; receipt?: string };
 
 const selectClass =
   "h-9 min-w-0 rounded-md border bg-background px-2.5 text-sm focus-visible:outline-2 focus-visible:outline-offset-2";
@@ -110,15 +111,31 @@ export function SbStommeDiaryEditor({
   const [saving, setSaving] = useState(false);
   const [loadingWeather, setLoadingWeather] = useState(false);
   const [photos, setPhotos] = useState<SelectedPhoto[]>([]);
+  const [removedPhotoUrls, setRemovedPhotoUrls] = useState<string[]>([]);
   const [photoError, setPhotoError] = useState("");
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const photoInput = useRef<HTMLInputElement>(null);
+  const photoPreviews = useRef(new Set<string>());
   const savingRef = useRef(false);
   const uploadingRef = useRef(false);
   const cleanupRequests = useRef<Promise<void>[]>([]);
   const saveUncertain = useRef(false);
   const fieldId = useId();
-  const locationsId = `${fieldId}-locations`;
+  const keptPhotos = editor?.entry?.photoUrls.filter(
+    (url) => !removedPhotoUrls.includes(url),
+  ) ?? [];
+  const photoLimit = sbStommeDiaryPhotoLimit(editor?.entry?.photoUrls.length);
+  const photoCount = keptPhotos.length + photos.length;
+  const uploadLimit = sbStommeDiaryPhotoLimit(entryId ? 0 : undefined);
+  const remainingPhotoSlots = Math.min(photoLimit - photoCount, uploadLimit - photos.length);
+
+  useEffect(() => {
+    const previews = photoPreviews.current;
+    return () => {
+      for (const url of previews) URL.revokeObjectURL(url);
+      previews.clear();
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -179,9 +196,11 @@ export function SbStommeDiaryEditor({
   function selectPhotos(files: File[]) {
     if (!editor || !files.length || savingRef.current || uploadingRef.current)
       return;
-    if (photos.length + files.length > SB_STOMME_DIARY_MAX_PHOTOS) {
+    if (files.length > remainingPhotoSlots) {
       setPhotoError(
-        `Vienam ierakstam var pievienot līdz ${SB_STOMME_DIARY_MAX_PHOTOS} fotoattēliem.`,
+        photoCount + files.length > photoLimit
+          ? `Vienam ierakstam var pievienot līdz ${photoLimit} fotoattēliem.`
+          : `Vienā reizē var pievienot līdz ${uploadLimit} jauniem fotoattēliem.`,
       );
       return;
     }
@@ -198,9 +217,15 @@ export function SbStommeDiaryEditor({
       );
       return;
     }
-    const selected = [...photos, ...files.map((file) => ({ file }))];
+    const added = files.map((file) => {
+      const previewUrl = URL.createObjectURL(file);
+      photoPreviews.current.add(previewUrl);
+      return { file, previewUrl };
+    });
+    const selected = [...photos, ...added];
     setPhotos(selected);
-    void uploadSelectedPhotos(selected, editor.requestId);
+    setPhotoError("");
+    if (!entryId) void uploadSelectedPhotos(selected, editor.requestId);
   }
 
   async function uploadSelectedPhotos(
@@ -208,7 +233,7 @@ export function SbStommeDiaryEditor({
     requestId: string,
   ) {
     const pending = selected.filter((photo) => !photo.receipt);
-    if (!pending.length || uploadingRef.current) return;
+    if (!pending.length || uploadingRef.current) return selected;
     const uploadFailed =
       "Neizdevās augšupielādēt visus fotoattēlus. Mēģiniet vēlreiz.";
     uploadingRef.current = true;
@@ -222,7 +247,7 @@ export function SbStommeDiaryEditor({
       const totalSize = files.reduce((total, file) => total + file.size, 0);
       const batch = await createUpload("sbStommeDiaryPhotoUploader", {
         files,
-        input: { siteId, requestId },
+        input: { siteId, requestId, ...(entryId ? { entryId } : {}) },
         onUploadProgress: ({ totalLoaded }) =>
           setUploadProgress(
             Math.min(100, Math.round((totalLoaded / totalSize) * 100)),
@@ -242,8 +267,10 @@ export function SbStommeDiaryEditor({
       setPhotos(confirmed);
       if (confirmed.some((photo) => !photo.receipt))
         setPhotoError(uploadFailed);
+      return confirmed;
     } catch {
       setPhotoError(uploadFailed);
+      return selected;
     } finally {
       uploadingRef.current = false;
       setUploadProgress(null);
@@ -251,14 +278,11 @@ export function SbStommeDiaryEditor({
   }
 
   function discardPhotos(receipts: string[]) {
-    if (!editor || entryId || saveUncertain.current || !receipts.length) return;
-    cleanupRequests.current.push(
-      discardSbStommeDiaryPhotoUploads(
-        siteId,
-        editor.requestId,
-        receipts,
-      ).catch(() => undefined),
-    );
+    if (!editor || saveUncertain.current || !receipts.length) return;
+    const discard = entryId
+      ? discardSbStommeDiaryPhotoUploads(siteId, editor.requestId, receipts, entryId)
+      : discardSbStommeDiaryPhotoUploads(siteId, editor.requestId, receipts);
+    cleanupRequests.current.push(discard.catch(() => undefined));
   }
 
   function closeDraft() {
@@ -269,12 +293,37 @@ export function SbStommeDiaryEditor({
 
   function removePhoto(index: number) {
     if (savingRef.current || uploadingRef.current) return;
-    const receipt = photos[index]?.receipt;
-    if (receipt) discardPhotos([receipt]);
+    const photo = photos[index];
+    if (!photo) return;
+    if (photo.receipt) discardPhotos([photo.receipt]);
+    URL.revokeObjectURL(photo.previewUrl);
+    photoPreviews.current.delete(photo.previewUrl);
     setPhotos((current) =>
       current.filter((_, photoIndex) => photoIndex !== index),
     );
     setPhotoError("");
+  }
+
+  function removeAttachedPhoto(url: string) {
+    if (savingRef.current || uploadingRef.current) return;
+    setRemovedPhotoUrls((current) => [...current, url]);
+    setPhotoError("");
+  }
+
+  function removePhotoButton(label: string, onClick: () => void) {
+    return (
+      <Button
+        type="button"
+        variant="outline"
+        size="icon"
+        className="absolute top-1 right-1 size-7 bg-background/90 shadow-sm"
+        aria-label={label}
+        disabled={uploadProgress !== null}
+        onClick={onClick}
+      >
+        <X aria-hidden="true" />
+      </Button>
+    );
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -284,7 +333,7 @@ export function SbStommeDiaryEditor({
       !editor ||
       savingRef.current ||
       uploadingRef.current ||
-      photos.some((photo) => !photo.receipt)
+      (!entryId && photos.some((photo) => !photo.receipt))
     )
       return;
     const { hours, minutes, workerId, ...values } = draft;
@@ -297,7 +346,11 @@ export function SbStommeDiaryEditor({
         await Promise.all(cleanupRequests.current);
         cleanupRequests.current = [];
       }
-      const photoReceipts = photos.flatMap(({ receipt }) =>
+      const selectedPhotos = entryId
+        ? await uploadSelectedPhotos(photos, editor.requestId)
+        : photos;
+      if (selectedPhotos.some((photo) => !photo.receipt)) return;
+      const photoReceipts = selectedPhotos.flatMap(({ receipt }) =>
         receipt ? [receipt] : [],
       );
       saveUncertain.current = true;
@@ -309,6 +362,7 @@ export function SbStommeDiaryEditor({
         revision: editor.entry?.revision,
         requestId: editor.requestId,
         ...(photoReceipts.length ? { photoReceipts } : {}),
+        ...(removedPhotoUrls.length ? { removedPhotoUrls } : {}),
       });
       saveUncertain.current = false;
       if (result.ok) onSaved();
@@ -349,11 +403,41 @@ export function SbStommeDiaryEditor({
   const hasRemaining = typeof remaining === "number";
   const uploading = uploadProgress !== null;
   const hasPendingPhotos = photos.some((photo) => !photo.receipt);
+  const photoThumbnails = [
+    ...keptPhotos.map((url, index) => ({
+      url,
+      details: removePhotoButton(`Noņemt foto ${index + 1}`, () => removeAttachedPhoto(url)),
+    })),
+    ...photos.map(({ file, previewUrl, receipt }, index) => ({
+      url: previewUrl,
+      name: file.name,
+      details: (
+        <>
+          <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+            {receipt && (
+              <CheckCircle2
+                className="size-3.5 shrink-0 text-emerald-600"
+                aria-label="Augšupielādēts"
+              />
+            )}
+            <span className="truncate" title={file.name}>{file.name}</span>
+          </span>
+          {removePhotoButton(`Noņemt ${file.name}`, () => removePhoto(index))}
+        </>
+      ),
+    })),
+  ];
   const missingWeatherLocation =
     editor?.hasWeatherLocation === false || needsWeatherLocation;
-  const { workOptions, workerOptions } = useMemo(() => {
-    if (!editor) return { workOptions: [], workerOptions: [] };
+  const { locationOptions, workOptions, workerOptions } = useMemo(() => {
+    if (!editor) return { locationOptions: [], workOptions: [], workerOptions: [] };
+    const locations = new Set(editor.locations);
+    if (editor.entry?.location) locations.add(editor.entry.location);
     return {
+      locationOptions: [
+        { value: "", label: "Nav norādīta lokācija" },
+        ...Array.from(locations, (label) => ({ value: label, label })),
+      ],
       workOptions: [
         { value: "", label: "Izvēlieties darbu" },
         ...(editor.entry
@@ -432,18 +516,17 @@ export function SbStommeDiaryEditor({
                   className="grid gap-1.5 text-sm"
                 >
                   Darba vieta
-                  <Input
+                  <SearchableFilterSelect
                     id={`${fieldId}-location`}
-                    list={locationsId}
-                    maxLength={250}
+                    modal
+                    ariaLabel="Darba vieta"
+                    placeholder="Izvēlieties lokāciju"
+                    searchPlaceholder="Meklēt lokāciju…"
+                    emptyLabel={editor ? undefined : "Ielādē lokācijas…"}
+                    options={locationOptions}
                     value={draft.location}
-                    onChange={(event) => change("location", event.target.value)}
+                    onValueChange={(location) => change("location", location)}
                   />
-                  <datalist id={locationsId}>
-                    {editor?.locations.map((location) => (
-                      <option key={location} value={location} />
-                    ))}
-                  </datalist>
                 </label>
               </div>
               {!editor && !error && (
@@ -594,120 +677,77 @@ export function SbStommeDiaryEditor({
                   onChange={(event) => change("comments", event.target.value)}
                 />
               </label>
-              {!entryId && (
-                <div className="grid gap-2">
-                  <div className="flex items-center justify-between text-sm">
-                    <span>Fotoattēli</span>
-                    <span className="tabular-nums text-muted-foreground">
-                      {photos.length}/{SB_STOMME_DIARY_MAX_PHOTOS}
-                    </span>
-                  </div>
-                  <input
-                    ref={photoInput}
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    hidden
-                    aria-label="Izvēlēties foto"
-                    disabled={
-                      !editor ||
-                      uploading ||
-                      photos.length >= SB_STOMME_DIARY_MAX_PHOTOS
-                    }
-                    onChange={(event) => {
-                      const files = Array.from(event.target.files ?? []);
-                      event.target.value = "";
-                      selectPhotos(files);
-                    }}
+              <div className="grid gap-2">
+                <div className="flex items-center justify-between text-sm">
+                  <span>Fotoattēli</span>
+                  <span className="tabular-nums text-muted-foreground">
+                    {photoCount}/{photoLimit}
+                  </span>
+                </div>
+                <input
+                  ref={photoInput}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  hidden
+                  aria-label="Izvēlēties foto"
+                  disabled={!editor || uploading || remainingPhotoSlots <= 0}
+                  onChange={(event) => {
+                    const files = Array.from(event.target.files ?? []);
+                    event.target.value = "";
+                    selectPhotos(files);
+                  }}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="justify-self-start"
+                  disabled={!editor || uploading || remainingPhotoSlots <= 0}
+                  onClick={() => photoInput.current?.click()}
+                >
+                  <ImagePlus aria-hidden="true" />
+                  Pievienot foto
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  Līdz {photoLimit} fotoattēliem, katrs līdz {SB_STOMME_DIARY_PHOTO_MAX_MB} MB.
+                </p>
+                {photoCount > 0 && (
+                  <SbStommeReportPhotos
+                    title={entryId ? "Pievienotie foto" : "Izvēlētie foto"}
+                    draftPhotos={photoThumbnails}
                   />
+                )}
+                {uploadProgress !== null && (
+                  <div className="grid gap-1">
+                    <output className="text-xs text-muted-foreground">
+                      Augšupielādē foto… {uploadProgress}%
+                    </output>
+                    <progress
+                      className="h-1.5 w-full accent-primary"
+                      aria-label="Foto augšupielāde"
+                      value={uploadProgress}
+                      max={100}
+                    />
+                  </div>
+                )}
+                {photoError && (
+                  <p role="alert" className="text-sm text-destructive">
+                    {photoError}
+                  </p>
+                )}
+                {!entryId && editor && !uploading && hasPendingPhotos && (
                   <Button
                     type="button"
-                    variant="outline"
                     size="sm"
+                    variant="outline"
                     className="justify-self-start"
-                    disabled={
-                      !editor ||
-                      uploading ||
-                      photos.length >= SB_STOMME_DIARY_MAX_PHOTOS
-                    }
-                    onClick={() => photoInput.current?.click()}
+                    onClick={() => void uploadSelectedPhotos(photos, editor.requestId)}
                   >
-                    <ImagePlus aria-hidden="true" />
-                    Pievienot foto
+                    Mēģināt augšupielādēt vēlreiz
                   </Button>
-                  <p className="text-xs text-muted-foreground">
-                    Līdz {SB_STOMME_DIARY_MAX_PHOTOS} fotoattēliem, katrs līdz{" "}
-                    {SB_STOMME_DIARY_PHOTO_MAX_MB} MB.
-                  </p>
-                  {photos.length > 0 && (
-                    <ul
-                      aria-label="Izvēlētie foto"
-                      className="grid gap-1 rounded-md border p-2 text-sm"
-                    >
-                      {photos.map(({ file, receipt }, index) => (
-                        <li
-                          key={`${file.name}-${index}`}
-                          className="flex min-w-0 items-center justify-between gap-2"
-                        >
-                          <span className="flex min-w-0 items-center gap-2">
-                            {receipt && (
-                              <CheckCircle2
-                                className="size-4 shrink-0 text-emerald-600"
-                                aria-label="Augšupielādēts"
-                              />
-                            )}
-                            <span className="truncate" title={file.name}>
-                              {file.name}
-                            </span>
-                          </span>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="size-7"
-                            aria-label={`Noņemt ${file.name}`}
-                            disabled={uploading}
-                            onClick={() => removePhoto(index)}
-                          >
-                            <X aria-hidden="true" />
-                          </Button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {uploadProgress !== null && (
-                    <div className="grid gap-1">
-                      <output className="text-xs text-muted-foreground">
-                        Augšupielādē foto… {uploadProgress}%
-                      </output>
-                      <progress
-                        className="h-1.5 w-full accent-primary"
-                        aria-label="Foto augšupielāde"
-                        value={uploadProgress}
-                        max={100}
-                      />
-                    </div>
-                  )}
-                  {photoError && (
-                    <p role="alert" className="text-sm text-destructive">
-                      {photoError}
-                    </p>
-                  )}
-                  {editor && !uploading && hasPendingPhotos && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="justify-self-start"
-                      onClick={() =>
-                        void uploadSelectedPhotos(photos, editor.requestId)
-                      }
-                    >
-                      Mēģināt augšupielādēt vēlreiz
-                    </Button>
-                  )}
-                </div>
-              )}
+                )}
+              </div>
               <div className="grid gap-2">
                 <label
                   htmlFor={`${fieldId}-weather`}
@@ -775,7 +815,7 @@ export function SbStommeDiaryEditor({
                   saving ||
                   loadingWeather ||
                   uploading ||
-                  hasPendingPhotos
+                  (!entryId && hasPendingPhotos)
                 }
               >
                 {saving ? "Saglabā…" : "Saglabāt"}

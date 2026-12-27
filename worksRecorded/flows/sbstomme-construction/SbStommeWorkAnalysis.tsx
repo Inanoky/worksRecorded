@@ -47,6 +47,8 @@ import {
 	type WorkDiarySummary,
 	workDiaryFacetCounts,
 	workDiaryFilterOptions,
+	workDiaryLabelOptions,
+	workDiaryLocationKey,
 } from "./work-diary-analysis";
 
 const dimensions = ["floor", "work", "worker"] as const;
@@ -685,6 +687,7 @@ export function SbStommeWorkAnalysis({
 	siteId,
 	role,
 	language,
+	locations,
 	mode,
 	active,
 	onShowEntries,
@@ -693,6 +696,7 @@ export function SbStommeWorkAnalysis({
 	siteId: string;
 	role?: ManagerRole;
 	language: Language;
+	locations: string[];
 	mode: "entries" | "analysis";
 	active: boolean;
 	onShowEntries: () => void;
@@ -733,10 +737,17 @@ export function SbStommeWorkAnalysis({
 			Object.fromEntries(
 				dimensions.map((dimension) => [
 					dimension,
-					workDiaryFilterOptions(data?.records ?? [], dimension),
+					dimension === "floor"
+						? workDiaryLabelOptions(
+								locations.map((label) => ({
+									key: workDiaryLocationKey(label),
+									label,
+								})),
+							)
+						: workDiaryFilterOptions(data?.records ?? [], dimension),
 				]),
 			) as Record<WorkDiaryDimension, { value: string; label: string }[]>,
-		[data],
+		[data, locations],
 	);
 	const filterOptions = useMemo(() => {
 		const records = data?.records ?? [];
@@ -754,8 +765,16 @@ export function SbStommeWorkAnalysis({
 					]),
 				);
 				for (const value of filters[dimension] ?? []) {
-					if (!choices.has(value))
-						choices.set(value, { value, label: value, count: 0 });
+					if (choices.has(value)) continue;
+					const label =
+						dimension === "floor"
+							? records.find(({ floor }) => floor.key === value)?.floor.label
+							: undefined;
+					choices.set(value, {
+						value,
+						label: label ?? value,
+						count: counts.get(value) ?? 0,
+					});
 				}
 				return [dimension, Array.from(choices.values())];
 			}),
@@ -993,10 +1012,11 @@ export function SbStommeWorkAnalysis({
 								emptyLabel={t.noMatchingOptions}
 								highlightSelection
 								countLabel={t.matchingRecords}
-								emptyOptionsToggle={{
-									show: t.showEmptyOptions,
-									hide: t.hideEmptyOptions,
-								}}
+								emptyOptionsToggle={
+									dimension === "floor"
+										? undefined
+										: { show: t.showEmptyOptions, hide: t.hideEmptyOptions }
+								}
 								onValueChange={(values) =>
 									changeFilters({ [dimension]: values })
 								}

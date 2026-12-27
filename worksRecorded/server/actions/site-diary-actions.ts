@@ -45,6 +45,7 @@ import {
   diaryRecordScope,
   diaryRecordVisibility,
   diaryReviewFields,
+  diaryWorkTimeRange,
   isSubmittedDiaryWork,
   readSbStommeLegacyReview,
   type SbStommeLegacyReview,
@@ -102,6 +103,7 @@ import {
 } from "@/lib/site-diary/prodev-bis-work-link";
 import {
   createDefaultConstructionDiaryUnitResolver,
+  getDefaultConstructionDiaryLocations,
   setDefaultConstructionWorkDropdownOptions,
 } from "@/flows/default-construction/lib/site-diary-productivity-settings";
 import { reconcileDiaryQuantityUnit } from "@/flows/default-construction/lib/diary-quantity-units";
@@ -2503,6 +2505,7 @@ type SiteDiaryPageRow = ConstructionDiaryListRow & {
   sbStommeReview?: SbStommeLegacyReview;
   sbStommePlan?: SbStommeWorkPlan;
   sbStommePositionCode?: string;
+  sbStommeTimeRange?: string;
   sbStommeDeviation?: SbStommeDiaryDeviation;
   sbStommeInspection?: SbStommeDiaryInspection;
 };
@@ -2849,17 +2852,19 @@ export async function getConstructionDiaryFilterOptions(
         by: ["Works"],
         where: { ...where, Works: { not: null } },
       }),
-      prisma.sitediaryrecords.groupBy({
+      !sbStommeAccess ? prisma.sitediaryrecords.groupBy({
         by: ["Location"],
         where: { ...where, Location: { not: null } },
-      }),
+      }) : undefined,
       sbStommeAccess ? readDiaryPeople(prisma, siteId, organizationId,
         !sbStommeAccess.site.organization?.orgLanguage || sbStommeAccess.site.organization.orgLanguage === "lv") : undefined,
     ]));
     trace.end({ status: 200 });
     return {
       works: works.flatMap(({ Works }) => Works?.trim() ? [Works.trim()] : []),
-      locations: locations.flatMap(({ Location }) => Location?.trim() ? [Location.trim()] : []),
+      locations: sbStommeAccess
+        ? getDefaultConstructionDiaryLocations(sbStommeAccess.site.siteDiaryRecordsMap)
+        : (locations ?? []).flatMap(({ Location }) => Location?.trim() ? [Location.trim()] : []),
       ...(workers ? { workers } : {}),
     };
   } catch (error) {
@@ -3004,6 +3009,7 @@ export async function getSiteDiaryRecordsPage(
         const review = readSbStommeLegacyReview(record, sbStommeAccess.canManageTeam);
         const plan = sbStommePlanFor?.(record);
         const positionCode = positionCodeFor?.(record);
+        const timeRange = diaryWorkTimeRange(record);
         const person = diaryPerson(record,
           !sbStommeAccess.site.organization?.orgLanguage || sbStommeAccess.site.organization.orgLanguage === "lv");
         return {
@@ -3013,6 +3019,9 @@ export async function getSiteDiaryRecordsPage(
           ...(review ? { sbStommeReview: review } : {}),
           ...(plan ? { sbStommePlan: plan } : {}),
           ...(positionCode ? { sbStommePositionCode: positionCode } : {}),
+          ...(timeRange
+            ? { sbStommeTimeRange: `${timeRange.start}–${timeRange.end}` }
+            : {}),
         };
       });
     };

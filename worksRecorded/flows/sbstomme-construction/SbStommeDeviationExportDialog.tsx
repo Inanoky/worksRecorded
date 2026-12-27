@@ -40,36 +40,24 @@ const labels = {
 };
 
 export function SbStommeDeviationExportDialog({
-	url: exportUrl,
+	siteId,
 	report,
 	language,
-	translation,
 	onClose,
 	restoreFocus,
 }: {
-	url: string;
+	siteId: string;
 	report: SbStommeDiaryDeviation;
 	language: "lv" | "en";
-	translation?: {
-		language: ClientReportLanguage;
-		description: string;
-		proposedFix: string;
-	};
 	onClose: () => void;
 	restoreFocus: () => void;
 }) {
 	const t = labels[language];
 	const number = deviationNumber(report.number);
 	const fieldId = useId();
-	const [target, setTarget] = useState<ClientReportLanguage>(
-		translation?.language ?? "en",
-	);
-	const [description, setDescription] = useState(
-		translation?.description ?? report.description,
-	);
-	const [proposedFix, setProposedFix] = useState(
-		translation?.proposedFix ?? report.proposedFix,
-	);
+	const [target, setTarget] = useState<ClientReportLanguage>("en");
+	const [description, setDescription] = useState(report.description);
+	const [proposedFix, setProposedFix] = useState(report.proposedFix);
 	const [action, setAction] = useState<"translate" | "download" | null>(null);
 	const [error, setError] = useState("");
 	const disabled = Boolean(
@@ -81,6 +69,7 @@ export function SbStommeDeviationExportDialog({
 		setAction(intent);
 		setError("");
 		try {
+			const exportUrl = `/api/sites/${encodeURIComponent(siteId)}/sbstomme/deviations/${encodeURIComponent(report.id)}/export`;
 			const response = await fetch(exportUrl, {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },

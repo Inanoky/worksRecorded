@@ -338,7 +338,10 @@ describe("SB Stomme darbu vadītāja žurnāls", () => {
     mockTx.site.findFirst.mockResolvedValue({
       siteDiaryRecordsMap: {
         Works: { DropDownOptions: { setup: "Objekta sagatavošana" } },
-        Location: { DropDownOptions: { floor: "1. stāvs" } },
+        Location: { DropDownOptions: { floor: "1. stāvs", wing: "Rietumu spārns" } },
+      },
+      sitediarysettings: {
+        schema: JSON.stringify([{ type: "Location", name: "Ground floor" }]),
       },
       geofencePolygon: null,
       geofenceMapLink: "https://www.google.com/maps/@56.95,24.1,18z",
@@ -375,6 +378,17 @@ describe("SB Stomme darbu vadītāja žurnāls", () => {
       { organizationId: null, Site: { organizationId: DEIVIDS_ORGANIZATION_ID } },
     ],
   };
+
+  it("loads configured locations for new and existing records even when the legacy schema has other floors", async () => {
+    mockTx.sitediaryrecords.findFirst.mockResolvedValue({ ...record, Location: "First floor" });
+
+    const form = await getSbStommeDiaryEditor("pilot");
+    const editor = await getSbStommeDiaryEditor("pilot", record.id);
+
+    expect(form.locations).toEqual(["1. stāvs", "Rietumu spārns"]);
+    expect(editor.locations).toEqual(form.locations);
+    expect(editor.entry?.location).toBe("First floor");
+  });
 
   it.each(["foreman", "project_manager"] as const)(
     "lets a %s record work for an organization worker and retry the same save",
@@ -544,10 +558,12 @@ describe("SB Stomme darbu vadītāja žurnāls", () => {
   it("keeps worker attribution and photos when correcting an approved report and returns it for approval", async () => {
     mockTx.sitediaryrecords.findFirst.mockResolvedValue({
       ...record,
+      Photos: [...record.Photos, ...record.Photos, "javascript:invalid"],
       sbStommeApprovedAt: record.Date,
       sbStommeApprovedByUserId: "manager",
     });
     const form = await getSbStommeDiaryEditor("pilot", record.id);
+    expect(form.entry).toHaveProperty("photoUrls", record.Photos);
     await expect(
       saveSbStommeDiaryEntry("pilot", {
         ...entryInput,
@@ -617,7 +633,7 @@ describe("SB Stomme darbu vadītāja žurnāls", () => {
     },
   );
 
-  describe("photos on a new diary entry", () => {
+  describe("diary photo uploads and corrections", () => {
     const scope = {
       siteId: "pilot",
       organizationId: DEIVIDS_ORGANIZATION_ID,
@@ -740,6 +756,109 @@ describe("SB Stomme darbu vadītāja žurnāls", () => {
       };
       await expect(saveSbStommeDiaryEntry(scope.siteId, input)).resolves.toMatchObject({ ok: false });
       expect(mockTx.sitediaryrecords.update).not.toHaveBeenCalled();
+    });
+
+    it("replaces a worker photo in the journal and its gallery attachment in the same update", async () => {
+      const submitted = {
+        ...record,
+        Photos: [photoUrls[0], photoUrls[1]],
+        Comments: null,
+        sbStommeApprovedAt: record.Date,
+        sbStommeApprovedByUserId: "previous-approver",
+      };
+      mockTx.sitediaryrecords.findFirst.mockResolvedValue(submitted);
+      const form = await getSbStommeDiaryEditor(scope.siteId, record.id);
+      const uploadInput = { siteId: scope.siteId, requestId: form.requestId, entryId: record.id };
+      const uploadScope = await authorizeSbStommeDiaryPhotoUpload(mockTx as never, scope.userId, uploadInput);
+      expect(uploadScope).toMatchObject({ entryId: record.id, organizationId: scope.organizationId });
+      expect(mockTx.sitediaryrecords.findFirst).toHaveBeenLastCalledWith(expect.objectContaining({
+        where: { id: record.id, ...projectScope },
+      }));
+      const input = {
+        ...entryInput, workId: "current", minutes: 120, amount: "2", comments: "", weather: "",
+        entryId: record.id, revision: form.entry?.revision, requestId: form.requestId,
+        removedPhotoUrls: [photoUrls[0]],
+        photoReceipts: [signSbStommeDiaryPhotoUpload({ ...scope, ...uploadInput }, photoUrls[2])],
+      };
+
+      await expect(saveSbStommeDiaryEntry(scope.siteId, input)).resolves.toEqual({ ok: true, id: record.id });
+      const update = mockTx.sitediaryrecords.update.mock.calls[0][0];
+      expect(update).toMatchObject({
+        where: { id: record.id, ...projectScope },
+        data: {
+          Photos: [photoUrls[1], photoUrls[2]],
+          photoAttachments: {
+            deleteMany: expect.objectContaining({ siteId: scope.siteId }),
+            create: [expect.objectContaining({ fileUrl: photoUrls[2], URL: photoUrls[2], siteId: scope.siteId, userId: scope.userId, organizationId: scope.organizationId })],
+          },
+          sbStommeApprovedAt: null,
+          evalMetadata: { sbStommeEditHistory: [{
+            actor: expect.objectContaining({ id: scope.userId }),
+            changes: [{ field: "photos", before: "2 (−1)", after: "2 (+1)" }],
+          }] },
+        },
+      });
+      expect(JSON.stringify(update.data.photoAttachments.deleteMany)).toContain(photoUrls[0]);
+      expect(JSON.stringify(update.data.photoAttachments.deleteMany)).not.toContain(photoUrls[1]);
+      expect(update.data).not.toHaveProperty("workerId");
+      expect(deleteWorkFormPhotos).not.toHaveBeenCalled();
+    });
+
+    it("removes a final photo and rejects stale revisions, foreign removals and receipts for another entry", async () => {
+      mockTx.sitediaryrecords.findFirst.mockResolvedValue(record);
+      const form = await getSbStommeDiaryEditor(scope.siteId, record.id);
+      const input = {
+        ...entryInput, entryId: record.id, revision: form.entry?.revision, requestId: form.requestId,
+        removedPhotoUrls: record.Photos,
+      };
+      for (const invalid of [
+        { ...input, revision: "stale" },
+        { ...input, removedPhotoUrls: [photoUrls[0]] },
+        { ...input, photoReceipts: [signSbStommeDiaryPhotoUpload({ ...scope, entryId: "other-entry", requestId: form.requestId }, photoUrls[1])] },
+      ]) {
+        await expect(saveSbStommeDiaryEntry(scope.siteId, invalid)).resolves.toMatchObject({ ok: false });
+      }
+      expect(mockTx.sitediaryrecords.update).not.toHaveBeenCalled();
+      await expect(saveSbStommeDiaryEntry(scope.siteId, input)).resolves.toMatchObject({ ok: true });
+      expect(mockTx.sitediaryrecords.update.mock.calls[0][0].data).toMatchObject({ Photos: [], photoAttachments: { deleteMany: expect.any(Object) } });
+      expect(deleteWorkFormPhotos).not.toHaveBeenCalled();
+    });
+
+    it.each([10, 11])("allows replacing one of %i existing attachments and rejects increasing the total", async (count) => {
+      const Photos = Array.from({ length: count }, (_, index) => `https://utfs.io/f/existing-${index}`);
+      mockTx.sitediaryrecords.findFirst.mockResolvedValue({ ...record, Photos });
+      const form = await getSbStommeDiaryEditor(scope.siteId, record.id);
+      const input = {
+        ...entryInput, entryId: record.id, requestId: form.requestId, revision: form.entry?.revision,
+        photoReceipts: [signSbStommeDiaryPhotoUpload({ ...scope, entryId: record.id, requestId: form.requestId }, photoUrls[0])],
+      };
+      await expect(saveSbStommeDiaryEntry(scope.siteId, input)).resolves.toMatchObject({ ok: false });
+      expect(mockTx.sitediaryrecords.update).not.toHaveBeenCalled();
+      await expect(saveSbStommeDiaryEntry(scope.siteId, { ...input, removedPhotoUrls: [Photos[0]] })).resolves.toMatchObject({ ok: true });
+      expect(mockTx.sitediaryrecords.update.mock.calls[0][0].data.Photos).toEqual([...Photos.slice(1), photoUrls[0]]);
+    });
+
+    it("authorizes edit uploads only for a diary entry in the project and protects already attached files from draft cleanup", async () => {
+      const uploadInput = { siteId: scope.siteId, requestId: scope.requestId, entryId: record.id };
+      await expect(authorizeSbStommeDiaryPhotoUpload(mockTx as never, scope.userId, uploadInput)).resolves.toBeNull();
+      expect(mockTx.sitediaryrecords.findFirst).toHaveBeenLastCalledWith(expect.objectContaining({ where: { id: record.id, ...projectScope } }));
+
+      const receipt = signSbStommeDiaryPhotoUpload({ ...scope, entryId: record.id }, photoUrls[0], "edit-upload-key");
+      await discardSbStommeDiaryPhotoUploads(scope.siteId, scope.requestId, [receipt]);
+      expect(deleteWorkFormPhotos).not.toHaveBeenCalled();
+      await discardSbStommeDiaryPhotoUploads(scope.siteId, scope.requestId, [receipt], record.id);
+      expect(deleteWorkFormPhotos).toHaveBeenCalledWith([{ key: "edit-upload-key" }]);
+      mockTx.sitediaryrecords.findFirst.mockResolvedValueOnce({ id: record.id });
+      await discardSbStommeDiaryPhotoUploads(scope.siteId, scope.requestId, [receipt], record.id);
+      expect(deleteWorkFormPhotos).toHaveBeenCalledTimes(1);
+      expect(mockTx.sitediaryrecords.findFirst).toHaveBeenLastCalledWith(expect.objectContaining({
+        where: expect.objectContaining({ AND: [{ OR: [
+          { Photos: { hasSome: [photoUrls[0]] } },
+          { photoAttachments: { some: { OR: [
+            { URL: { in: [photoUrls[0]] } }, { fileUrl: { in: [photoUrls[0]] } },
+          ] } } },
+        ] }] }),
+      }));
     });
   });
 

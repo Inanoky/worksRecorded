@@ -135,6 +135,7 @@ const PRODUCTIVITY_MESSAGES = {
 const INSPECTION_PROBLEM_MESSAGES = {
   en: {
     title: "Common problems",
+    shortTitle: "Problems",
     hint: "The Darbinieks WhatsApp flow shows this project's saved inspection problems in this order.",
     limits: `Keep 1 to ${MAX_PROJECT_INSPECTION_PROBLEMS} distinct names, each up to ${MAX_INSPECTION_PROBLEM_TITLE_LENGTH} characters.`,
     invalid: "Check name lengths and duplicates. “No defects” is an inspection result.",
@@ -150,6 +151,7 @@ const INSPECTION_PROBLEM_MESSAGES = {
   },
   lv: {
     title: "Biežākās problēmas",
+    shortTitle: "Problēmas",
     hint: "WhatsApp formā «Darbinieks» šī projekta problēmas parādās te saglabātajā secībā.",
     limits: `No 1 līdz ${MAX_PROJECT_INSPECTION_PROBLEMS} dažādiem nosaukumiem, katrs līdz ${MAX_INSPECTION_PROBLEM_TITLE_LENGTH} rakstzīmēm.`,
     invalid: "Pārbaudiet nosaukumu garumu un dublikātus. “Bez defektiem” ir pārbaudes rezultāts.",
@@ -530,7 +532,9 @@ export function SiteDiaryOptionsManager({
     <>
       <Button type="button" variant="outline" onClick={() => setOpen(true)}>
         <Settings2 className="mr-2 h-4 w-4" />
-        {t.locationsWorks}
+        {sbStommePlanning
+          ? `${t.locationsWorks}/${inspectionCopy.shortTitle}`
+          : t.locationsWorks}
       </Button>
 
       <Dialog open={open} onOpenChange={setOpen}>

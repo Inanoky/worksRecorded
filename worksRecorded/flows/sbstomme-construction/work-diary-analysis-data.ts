@@ -7,15 +7,16 @@ import {
 	getForma2ReportedQuantity,
 	normalizeForma2QuantityUnit,
 } from "@/flows/default-construction/lib/forma2-quantities";
+import { diaryPerson } from "./diary-person";
 import {
 	diaryEntryRevision,
 	isDiaryApprovalCurrent,
 	isSubmittedDiaryWork,
 } from "./diary-record";
-import { diaryPerson } from "./diary-person";
-import type {
-	WorkDiaryAnalysisSnapshot,
-	WorkDiaryRecord,
+import {
+	type WorkDiaryAnalysisSnapshot,
+	type WorkDiaryRecord,
+	workDiaryLocationKey,
 } from "./work-diary-analysis";
 
 type Site = {
@@ -99,7 +100,7 @@ export async function readSbStommeWorkDiaryAnalysis(
 				number: row.diaryNumber,
 				date: source.date?.slice(0, 10) ?? null,
 				floor: {
-					key: `location:${normalize(source.secondaryLabel)}`,
+					key: workDiaryLocationKey(source.secondaryLabel),
 					label:
 						source.secondaryLabel ||
 						(lv ? "Nav norādīta vieta" : "Unspecified location"),

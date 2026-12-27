@@ -1,7 +1,8 @@
 "use client";
 
-import { Camera, ChevronLeft, ChevronRight } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Camera, ChevronLeft, ChevronRight, ImageOff } from "lucide-react";
+import Image from "next/image";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -14,8 +15,53 @@ import { ZoomablePhoto } from "@/flows/default-construction/frontend/DiaryRecord
 import { normalizeDiaryPhotoUrls } from "@/flows/default-construction/lib/diary-photos";
 import { cn } from "@/lib/utils/utils";
 
+type DraftPhotoPreview = { url: string; name?: string; details: ReactNode };
+
+function ReportPhotoThumbnail({ url, label }: { url: string; label: string }) {
+  const source = new URL(url);
+  const [unoptimized, setUnoptimized] = useState(() => {
+    const { hostname, port } = source;
+    return (
+      Boolean(port) ||
+      !(
+        hostname === "utfs.io" ||
+        hostname === "ufs.sh" ||
+        hostname.endsWith(".ufs.sh")
+      )
+    );
+  });
+  const [unavailable, setUnavailable] = useState(false);
+
+  if (unavailable) {
+    return (
+      <span className="grid justify-items-center gap-1 text-xs text-muted-foreground">
+        <ImageOff className="size-4" aria-hidden="true" />
+        {label}
+      </span>
+    );
+  }
+
+  return (
+    <Image
+      src={source.href}
+      alt=""
+      width={72}
+      height={72}
+      loading="lazy"
+      unoptimized={unoptimized}
+      referrerPolicy="no-referrer"
+      className="size-full object-cover"
+      onError={() => {
+        if (unoptimized) setUnavailable(true);
+        else setUnoptimized(true);
+      }}
+    />
+  );
+}
+
 export function SbStommeReportPhotos({
   photos,
+  draftPhotos,
   title,
   author,
   compact = false,
@@ -23,16 +69,21 @@ export function SbStommeReportPhotos({
   className,
   openGallery,
 }: {
-  photos: unknown;
   title?: string;
   author?: string | null;
   compact?: boolean;
   language?: string;
   className?: string;
   openGallery?: { onClose: () => void; restoreFocus: () => void };
-}) {
-  const urls = normalizeDiaryPhotoUrls(photos);
-  const [selected, setSelected] = useState<string | null>(() => openGallery ? urls[0] ?? null : null);
+} & (
+  | { photos: unknown; draftPhotos?: never }
+  | { photos?: never; draftPhotos: DraftPhotoPreview[] }
+)) {
+  const urls =
+    draftPhotos?.map(({ url }) => url) ?? normalizeDiaryPhotoUrls(photos);
+  const [selected, setSelected] = useState<string | null>(() =>
+    openGallery ? (urls[0] ?? null) : null,
+  );
   const trigger = useRef<HTMLButtonElement>(null);
   const index = selected === null ? -1 : urls.indexOf(selected);
   const lv = language.startsWith("lv");
@@ -40,6 +91,7 @@ export function SbStommeReportPhotos({
     ? {
         title: "Ziņojuma foto",
         photo: "Foto",
+        open: "Atvērt",
         number: "Foto numurs",
         of: "no",
         previous: "Iepriekšējais foto",
@@ -50,6 +102,7 @@ export function SbStommeReportPhotos({
     : {
         title: "Report photos",
         photo: "Photo",
+        open: "Open",
         number: "Photo number",
         of: "of",
         previous: "Previous photo",
@@ -59,6 +112,11 @@ export function SbStommeReportPhotos({
       };
   const label = title ?? copy.title;
   const submitter = author?.trim();
+  const description =
+    draftPhotos?.[index]?.name ??
+    (submitter && submitter !== "N/A"
+      ? `${copy.submittedBy} ${submitter}`
+      : copy.unknown);
   const countLabel = lv
     ? `${urls.length} foto`
     : `${urls.length} ${urls.length === 1 ? "photo" : "photos"}`;
@@ -84,24 +142,56 @@ export function SbStommeReportPhotos({
   return (
     <>
       {!openGallery && (
-        <ul aria-label={label} className={cn("flex flex-wrap gap-2", className)}>
-          {(compact ? urls.slice(0, 1) : urls).map((url, photoIndex) => (
-            <li key={url}>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                aria-haspopup="dialog"
-                onClick={(event) => {
-                  trigger.current = event.currentTarget;
-                  setSelected(url);
-                }}
+        <ul
+          aria-label={label}
+          className={cn("flex flex-wrap gap-2", className)}
+        >
+          {(compact ? urls.slice(0, 1) : urls).map((url, photoIndex) => {
+            const draft = draftPhotos?.[photoIndex];
+            const photoLabel = compact
+              ? countLabel
+              : draft?.name
+                ? `${copy.open} ${draft.name}`
+                : `${copy.photo} ${photoIndex + 1}`;
+            return (
+              <li
+                key={url}
+                className={
+                  draft ? "relative grid w-18 content-start gap-1" : undefined
+                }
               >
-                <Camera aria-hidden="true" />
-                {compact ? countLabel : `${copy.photo} ${photoIndex + 1}`}
-              </Button>
-            </li>
-          ))}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className={
+                    compact
+                      ? undefined
+                      : "size-18 cursor-zoom-in overflow-hidden bg-muted p-0 hover:border-primary"
+                  }
+                  aria-label={photoLabel}
+                  aria-haspopup="dialog"
+                  onClick={(event) => {
+                    trigger.current = event.currentTarget;
+                    setSelected(url);
+                  }}
+                >
+                  {compact ? (
+                    <>
+                      <Camera aria-hidden="true" />
+                      {countLabel}
+                    </>
+                  ) : (
+                    <ReportPhotoThumbnail
+                      url={url}
+                      label={`${copy.photo} ${photoIndex + 1}`}
+                    />
+                  )}
+                </Button>
+                {draft?.details}
+              </li>
+            );
+          })}
         </ul>
       )}
       {index >= 0 && (
@@ -138,10 +228,8 @@ export function SbStommeReportPhotos({
           >
             <DialogHeader className="pr-6">
               <DialogTitle>{label}</DialogTitle>
-              <DialogDescription>
-                {submitter && submitter !== "N/A"
-                  ? `${copy.submittedBy} ${submitter}`
-                  : copy.unknown}
+              <DialogDescription className="wrap-anywhere">
+                {description}
               </DialogDescription>
             </DialogHeader>
             {urls.length > 1 && (

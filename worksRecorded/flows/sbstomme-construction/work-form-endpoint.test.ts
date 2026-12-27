@@ -180,7 +180,7 @@ beforeEach(() => {
   mockUploadPhotos.mockResolvedValue([]);
   mockTx.site.findUnique.mockResolvedValue({
     name: "Testa projekts",
-    siteDiaryRecordsMap: {},
+    siteDiaryRecordsMap: { Location: { DropDownOptions: { floor: "2. stāvs" } } },
     sitediarysettings: {
       schema: JSON.stringify([{ type: "Location", name: "2. stāvs" }]),
     },
@@ -651,11 +651,11 @@ it("lets an unassigned organization worker report in two MyOrg projects on the s
       project && {
         organizationId: project.id === movedProject ? "foreign-org" : workerScope.organizationId,
         name: project.name,
-        siteDiaryRecordsMap: {},
+        siteDiaryRecordsMap: {
+          Location: { DropDownOptions: { floor: project.location } },
+        },
         sitediarysettings: {
-          schema: JSON.stringify([
-            { type: "Location", name: project.location },
-          ]),
+          schema: JSON.stringify([{ type: "Location", name: "Ground floor" }]),
         },
       }
     );
@@ -3620,6 +3620,12 @@ describe("SB Stomme Darbinieks draft", () => {
     expect(view.data.work).toContain("08:00–11:30");
     expect(view.data.work).toContain("3,5 m²");
     expect(view.data.notes).toContain(fields.comments);
+    mockTx.site.findUnique.mockResolvedValue({
+      name: "Testa projekts",
+      siteDiaryRecordsMap: {
+        Location: { DropDownOptions: { wing: "Rietumu spārns" } },
+      },
+    });
     const edit = () => step(view.screen, { choice: view.data.choice, revision: view.data.revision });
     const project = await edit();
     expect(project.screen).toBe("PROJECT_SELECT");
@@ -3627,7 +3633,15 @@ describe("SB Stomme Darbinieks draft", () => {
     const editForm = await step(project.screen, {
       project_id: entry.siteId, branch_token: project.data.branch_token,
     });
-    expect(editForm.data.init_values).toMatchObject({ comments: fields.comments, start_time: "08:00" });
+    expect(editForm.data.locations.map(({ title }: { title: string }) => title)).toEqual([
+      "Rietumu spārns",
+      "2. stāvs",
+    ]);
+    expect(editForm.data.init_values).toMatchObject({
+      comments: fields.comments,
+      start_time: "08:00",
+      location: fields.location,
+    });
     const changes = {
       ...fields, branch_token: editForm.data.branch_token,
       project_token: editForm.data.project_token, comments: "Labots", photos: [],

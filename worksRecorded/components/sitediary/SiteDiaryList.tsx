@@ -178,7 +178,10 @@ import {
   getDefaultConstructionQuantityToneClass,
   isDefaultConstructionActualQuantityField,
 } from "@/flows/default-construction/lib/quantity-plan-actual";
-import { createDefaultConstructionRecordCostCalculator } from "@/flows/default-construction/lib/site-diary-productivity-settings";
+import {
+  createDefaultConstructionRecordCostCalculator,
+  getDefaultConstructionDiaryLocations,
+} from "@/flows/default-construction/lib/site-diary-productivity-settings";
 import { calculateDefaultConstructionManHours } from "@/flows/default-construction/lib/site-diary-summary";
 import {
   compareSiteDiaryWorks,
@@ -329,6 +332,7 @@ const compactDiaryFieldWidths: Record<string, number> = {
 };
 const compactDiaryNumericFields = new Set(["Amounts", "WorkersInvolved", "TimeInvolved"]);
 const SB_STOMME_DIARY_ACTION_WIDTH = 200;
+const SB_STOMME_DIARY_HOURS_WIDTH = 96;
 const SB_STOMME_DIARY_QUANTITY_WIDTH = 104;
 const sbStommePlanFields = ["laborNormHoursPerUnit", "hourlyCost"] as const;
 
@@ -363,6 +367,7 @@ type DiaryRow = {
   sbStommeInspection?: SbStommeDiaryInspection;
   sbStommePlan?: SbStommeWorkPlan;
   sbStommePositionCode?: string;
+  sbStommeTimeRange?: string;
   externalBisRecordUrl?: string;
   prodevBisReview?: ProdevBisReview;
   prodevBisReviewGroupId?: string;
@@ -2450,6 +2455,13 @@ export default function SiteDiaryCalendar({
     constructionFilterOptions.sbStommeReview === sbStommeReview &&
     (!clientDiary || historyLoadedSiteId !== siteId) ? constructionFilterOptions.options : null;
 
+  const sbStommeLocations = React.useMemo(
+    () => sbStommeReview && siteId && configSiteId === siteId
+      ? getDefaultConstructionDiaryLocations(defaultMap)
+      : [],
+    [sbStommeReview, siteId, configSiteId, defaultMap],
+  );
+
   // Works filter options
   const pageWorksOptions = React.useMemo(() => {
     const set = new Set<string>();
@@ -2522,12 +2534,14 @@ export default function SiteDiaryCalendar({
     () => {
       if (isZtcSite) return withSelectedOption(ztcFilterOptions.projects, floorFilter);
       if (fimaDiary) return withSelectedOption(fimaFilterOptions?.locations ?? pageFloorOptions, floorFilter);
-      if (sbStommeReview || multiSelectDiaryFilters) return [...new Set([
+      if (sbStommeReview) return [...withSelectedOption(sbStommeLocations, floorFilter)]
+        .sort((a, b) => a.localeCompare(b, dateLocale, { numeric: true, sensitivity: "base" }));
+      if (multiSelectDiaryFilters) return [...new Set([
         ...(projectFilterOptions?.locations ?? []), ...pageFloorOptions, ...floorFilters,
-      ])].sort((a, b) => a.localeCompare(b, dateLocale, sbStommeReview ? { numeric: true, sensitivity: "base" } : undefined));
+      ])].sort((a, b) => a.localeCompare(b, dateLocale));
       return pageFloorOptions;
     },
-    [floorFilter, floorFilters, isZtcSite, fimaDiary, fimaFilterOptions, pageFloorOptions, multiSelectDiaryFilters, sbStommeReview, projectFilterOptions, dateLocale, ztcFilterOptions.projects],
+    [floorFilter, floorFilters, isZtcSite, fimaDiary, fimaFilterOptions, pageFloorOptions, multiSelectDiaryFilters, sbStommeReview, sbStommeLocations, projectFilterOptions, dateLocale, ztcFilterOptions.projects],
   );
 
   const pageElementOptions = React.useMemo(() => {
@@ -4618,6 +4632,7 @@ export default function SiteDiaryCalendar({
                   siteId={siteId}
                   role={sbStommeRole}
                   language={language}
+                  locations={sbStommeLocations}
                   mode={workAnalysisView}
                   active={Boolean(workAnalysisActive && active)}
                   onShowEntries={() => { setWorkAnalysisView("entries"); setViewMode("entries"); }}
@@ -5679,7 +5694,9 @@ export default function SiteDiaryCalendar({
                       const showDayPlan = !isZtcSite && planner.showDay(group.key);
                       const fullWidthDiaryTable = showDayPlan || clientDiary || fitDiaryTable || compactDiaryTable;
                       const stackDiaryMetrics = compactDiaryTable && !showDayPlan;
-                      const stackTimeUnderId = stackDiaryMetrics && tableHeads.includes("createdAt");
+                      const stackManHours = stackDiaryMetrics || sbStommeReview;
+                      const stackTimeUnderId = (stackDiaryMetrics || (sbStommeReview && recordIdsEnabled)) &&
+                        tableHeads.includes("createdAt");
                       const stackUnitUnderQuantity = stackDiaryMetrics && tableHeads.includes("Amounts") && tableHeads.includes("Units");
                       const formatRecordTime = (createdAt: NonNullable<DiaryRow["createdAt"]>) =>
                         new Date(createdAt).toLocaleTimeString(dateLocale, {
@@ -5701,23 +5718,29 @@ export default function SiteDiaryCalendar({
                       }
                       const showWorkColumn = dayTableHeads.includes("Works");
                       const commentsMinWidth = showWorkColumn ? 147 : 232;
-                      const sbStommeQuantityWidths = sbStommeReview
-                        ? Object.fromEntries(
-                            dayTableHeads
-                              .filter((head) => isSbStommeDiaryQuantityField(head, defaultMap))
-                              .map((head) => [
-                                head,
-                                Math.max(
-                                  showDayPlan && head === "Amounts" ? 125 : 0,
-                                  getCellWidthByKey(head, defaultMap),
-                                ),
-                              ]),
-                          )
+                      const sbStommeColumnWidths: Record<string, number> | undefined = sbStommeReview
+                        ? {
+                            TimeInvolved: Math.max(
+                              SB_STOMME_DIARY_HOURS_WIDTH,
+                              Number(defaultMap.TimeInvolved?.customSettings?.displayinSiteListWidth) || 0,
+                            ),
+                            ...Object.fromEntries(
+                              dayTableHeads
+                                .filter((head) => isSbStommeDiaryQuantityField(head, defaultMap))
+                                .map((head) => [
+                                  head,
+                                  Math.max(
+                                    showDayPlan && head === "Amounts" ? 125 : 0,
+                                    getCellWidthByKey(head, defaultMap),
+                                  ),
+                                ]),
+                            ),
+                          }
                         : undefined;
                       const compactWidths = compactDiaryTable ? {
                         ...Object.fromEntries(dayTableHeads.filter(head => head !== "Comments").map(head => [
                           head,
-                          sbStommeQuantityWidths?.[head] ??
+                          sbStommeColumnWidths?.[head] ??
                             (isDefaultConstructionActualQuantityField(defaultMap, head)
                               ? 80
                               : (compactDiaryFieldWidths[head] ?? getCellWidthByKey(head, defaultMap, 128))),
@@ -5727,7 +5750,7 @@ export default function SiteDiaryCalendar({
                         ...(showDiarySourceColumn ? { source: sourceSidebar ? 108 : 56 } : {}),
                         ...(dayTableHeads.includes("TimeInvolved") ? {
                           cost: 84,
-                          ...(!stackDiaryMetrics ? { "man-hours": 88 } : {}),
+                          ...(!stackManHours ? { "man-hours": 88 } : {}),
                         } : {}),
                         ...(showDiaryBisColumn ? { bis: 146 } : {}),
                         ...(prodevBisReview ? { ProdevBisReview: 120 } : {}),
@@ -5944,7 +5967,15 @@ export default function SiteDiaryCalendar({
                               )}
                             >
                               {group.rows.map((r, idx) => isSbStommeRegisterRow(r) ? (
-                                <div key={r.id} className="space-y-1 rounded-md border bg-muted/40 p-2 text-xs">
+                                <div
+                                  key={r.id}
+                                  className={cn(
+                                    "space-y-1 rounded-md border p-2 text-xs",
+                                    sbStommeReview && r.sbStommeDeviation
+                                      ? "border-red-200 bg-red-50 dark:border-red-900/50 dark:bg-red-950/30"
+                                      : "bg-muted/40",
+                                  )}
+                                >
                                   <span className="block tabular-nums text-muted-foreground">{registerRowNumber(r)}</span>
                                   <p className="font-semibold">{r.Works}</p>
                                   {renderSbStommeDiaryAuthor(r)}
@@ -6221,6 +6252,11 @@ export default function SiteDiaryCalendar({
                                                 )} h`;
                                           })()}
                                         </span>
+                                        {sbStommeReview && r.sbStommeTimeRange ? (
+                                          <span className="block whitespace-nowrap font-medium tabular-nums text-foreground">
+                                            {r.sbStommeTimeRange}
+                                          </span>
+                                        ) : null}
                                       </span>
                                     ) : null}
                                     {!isZtcSite ? (
@@ -7195,10 +7231,10 @@ export default function SiteDiaryCalendar({
                                         fields={dayTableHeads}
                                         bisEnabled={showDiaryBisColumn}
                                         showPlan={showDayPlan}
-                                        showManHours={!stackDiaryMetrics}
+                                        showManHours={!stackManHours}
                                         showSource={showDiarySourceColumn}
                                         columnWidths={compactWidths}
-                                        fixedColumnWidths={sbStommeQuantityWidths}
+                                        fixedColumnWidths={sbStommeColumnWidths}
                                         columnWeights={fitDiaryTable && !compactDiaryTable ? {
                                           ...Object.fromEntries(dayTableHeads.map((field) => [field, getCellWidthByKey(field, defaultMap)])),
                                           FimaReviewStatus: 220, FimaConfidence: 100, FimaMaterials: 500, FimaExamples: 260, select: 52, createdAt: 80, "man-hours": 75, cost: 80, bis: 140, status: 140, action: 80, source: sourceSidebar ? 132 : 60,
@@ -7272,7 +7308,7 @@ export default function SiteDiaryCalendar({
                                               <TableHead
                                                 className={cn(`text-${align}`, showDayPlan && "whitespace-normal break-words")}
                                                 style={{
-                                                  width: sbStommeQuantityWidths?.[head] ??
+                                                  width: sbStommeColumnWidths?.[head] ??
                                                     (showDayPlan && head === "Amounts" ? 125 : getCellWidthByKey(head, defaultMap)),
                                                 }}
                                               >
@@ -7314,7 +7350,7 @@ export default function SiteDiaryCalendar({
                                               {!isZtcSite &&
                                               head === "TimeInvolved" ? (
                                                 <>
-                                                  {!stackDiaryMetrics ? (
+                                                  {!stackManHours ? (
                                                     <TableHead
                                                       className={compactDiaryTable ? "text-right" : "text-center"}
                                                       style={{ width: 105 }}
@@ -7375,12 +7411,19 @@ export default function SiteDiaryCalendar({
                                         <TableRow
                                           data-fima-active={fimaDiary && row.id === fimaRecordId ? "true" : undefined}
                                           key={row.id ?? `${group.key}-${i}`}
-                                          className={cn(fimaDiary && "data-[fima-active=true]:bg-red-50/60", showDayPlan ? planTone(planByRecordId.get(row.id ?? "")) : getDefaultConstructionQuantityToneClass(
-                                            getDefaultConstructionQuantityComparison(
-                                              group.rows[i] ?? row,
-                                              defaultMap,
-                                            ).status,
-                                          ))}
+                                          className={cn(
+                                            fimaDiary && "data-[fima-active=true]:bg-red-50/60",
+                                            sbStommeReview && row.sbStommeDeviation
+                                              ? "bg-red-50 hover:bg-red-100/70 dark:bg-red-950/30 dark:hover:bg-red-950/50"
+                                              : showDayPlan
+                                                ? planTone(planByRecordId.get(row.id ?? ""))
+                                                : getDefaultConstructionQuantityToneClass(
+                                                    getDefaultConstructionQuantityComparison(
+                                                      group.rows[i] ?? row,
+                                                      defaultMap,
+                                                    ).status,
+                                                  ),
+                                          )}
                                           aria-label={
                                             isSbStommeRegisterRow(row) ? undefined : showDayPlan ? planStatusLabels[planByRecordId.get(row.id ?? "")?.status ?? "unplanned"] : getDefaultConstructionQuantityStatusLabel(
                                               getDefaultConstructionQuantityComparison(
@@ -7562,9 +7605,14 @@ export default function SiteDiaryCalendar({
                                                   {stackUnitUnderQuantity && field === "Amounts" && originalRow.Units ? (
                                                     <span className="mt-1 block text-muted-foreground">{originalRow.Units}</span>
                                                   ) : null}
-                                                  {stackDiaryMetrics && field === "TimeInvolved" && formattedManHours != null ? (
+                                                  {stackManHours && field === "TimeInvolved" && formattedManHours != null ? (
                                                     <span className="mt-1 block text-muted-foreground">
                                                       {formattedManHours} {language === "lv" ? "cilv. st." : "person-hrs"}
+                                                    </span>
+                                                  ) : null}
+                                                  {sbStommeReview && field === "TimeInvolved" && originalRow.sbStommeTimeRange ? (
+                                                    <span className="mt-1 block whitespace-nowrap font-medium tabular-nums">
+                                                      {originalRow.sbStommeTimeRange}
                                                     </span>
                                                   ) : null}
                                                 </TableCell>
@@ -7614,7 +7662,7 @@ export default function SiteDiaryCalendar({
                                                 {!isZtcSite &&
                                                 field === "TimeInvolved" ? (
                                                   <>
-                                                    {!stackDiaryMetrics ? (
+                                                    {!stackManHours ? (
                                                       <TableCell
                                                         className={cn("align-top px-3 py-3 tabular-nums", compactDiaryTable ? "text-right" : "text-center")}
                                                         style={{ width: 105 }}
@@ -7763,7 +7811,7 @@ export default function SiteDiaryCalendar({
                                           {fimaDiary ? <TableCell className="align-top px-3 py-3"><FimaDiaryCell field="FimaConfidence" siteId={siteId!} row={group.rows[i] ?? row} onChange={updateFimaCollaboration} /></TableCell> : null}
                                         </TableRow>
                                       ))}
-                                      {unmatchedPlans.map((row) => <PlanOnlyRow hideBisStatus={mergeDiaryBisStatus} showSource={showDiarySourceColumn} beforeActionFields={bisReviewColumns} trailingFields={trailingFields} key={row.key} row={row} fields={dayTableHeads} bisEnabled={showDiaryBisColumn} getAlignment={(field) => getSiteListTextAlignmentByKey(field, defaultMap)} />)}
+                                      {unmatchedPlans.map((row) => <PlanOnlyRow hideBisStatus={mergeDiaryBisStatus} showSource={showDiarySourceColumn} showManHours={!stackManHours} beforeActionFields={bisReviewColumns} trailingFields={trailingFields} key={row.key} row={row} fields={dayTableHeads} bisEnabled={showDiaryBisColumn} getAlignment={(field) => getSiteListTextAlignmentByKey(field, defaultMap)} />)}
                                     </TableBody>
                                   </Table>
                                 );

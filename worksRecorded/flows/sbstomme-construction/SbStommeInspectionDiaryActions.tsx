@@ -3,7 +3,6 @@
 import { Ellipsis, Eye, Loader2 } from "lucide-react";
 import { type FormEvent, useId, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -31,6 +30,7 @@ import {
 	inspectionReviewProblemOptions,
 	inspectionToday,
 } from "./inspection-fields";
+import { SbStommeDiaryStatusBadge } from "./SbStommeDiaryStatusBadge";
 import { SbStommeReportPhotos } from "./SbStommeReportPhotos";
 
 const notices = {
@@ -86,7 +86,9 @@ export function SbStommeInspectionDiaryActions({
 	const menuTrigger = useRef<HTMLButtonElement>(null);
 	const viewRequested = useRef(false);
 	const number = inspectionNumber(report.number);
-	const status = report.approvedAt ? "Apstiprināta" : "Gaida apstiprinājumu";
+	const status = report.approvedAt ? "approved" : "pending";
+	const statusLabel =
+		status === "approved" ? "Apstiprināta" : "Gaida apstiprinājumu";
 
 	function showError(notice: keyof typeof notices) {
 		setError(notices[notice]);
@@ -173,16 +175,9 @@ export function SbStommeInspectionDiaryActions({
 
 	return (
 		<div className="flex flex-col items-center gap-1">
-			<Badge
-				variant="outline"
-				className={
-					report.approvedAt
-						? "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
-						: "border-amber-500/30 bg-amber-500/10 text-amber-900 dark:text-amber-300"
-				}
-			>
-				{status}
-			</Badge>
+			<SbStommeDiaryStatusBadge status={status}>
+				{statusLabel}
+			</SbStommeDiaryStatusBadge>
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
 					<Button
@@ -235,7 +230,8 @@ export function SbStommeInspectionDiaryActions({
 					<DialogHeader>
 						<DialogTitle>Pieņemšanas kontrole {number}</DialogTitle>
 						<DialogDescription>
-							{dateLabel.format(new Date(report.inspectionDate))} · {status}
+							{dateLabel.format(new Date(report.inspectionDate))} ·{" "}
+							{statusLabel}
 						</DialogDescription>
 					</DialogHeader>
 					<dl className="grid gap-3 text-sm sm:grid-cols-2">

@@ -114,11 +114,24 @@ export function diaryChanges(
 ): DiaryChange[] {
   const previous = snapshot(before);
   const next = snapshot(after);
-  return fieldSchema.options.flatMap((field) =>
-    previous[field] === next[field]
+  return fieldSchema.options.flatMap((field) => {
+    if (field === "photos" && before.Photos && after.Photos) {
+      const oldPhotos = new Set(before.Photos);
+      const newPhotos = new Set(after.Photos);
+      const removed = [...oldPhotos].filter((url) => !newPhotos.has(url)).length;
+      const added = [...newPhotos].filter((url) => !oldPhotos.has(url)).length;
+      if (removed && added) {
+        return [{
+          field,
+          before: `${previous.photos} (−${removed})`,
+          after: `${next.photos} (+${added})`,
+        }];
+      }
+    }
+    return previous[field] === next[field]
       ? []
-      : [{ field, before: previous[field], after: next[field] }],
-  );
+      : [{ field, before: previous[field], after: next[field] }];
+  });
 }
 
 export function readDiaryEditHistory(

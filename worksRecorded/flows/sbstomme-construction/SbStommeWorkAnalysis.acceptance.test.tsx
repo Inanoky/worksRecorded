@@ -115,7 +115,13 @@ const snapshot = { records: all, hasForma2: true, canManageTeam: true };
 
 beforeEach(() => {
 	jest.clearAllMocks();
-	mockGetConfig.mockResolvedValue(constructionConfig);
+	mockGetConfig.mockResolvedValue({
+		...constructionConfig,
+		Location: {
+			...constructionConfig.Location,
+			DropDownOptions: { first: "1. stāvs", second: "2. stāvs", wing: "Pagraba zona" },
+		},
+	});
 	mockMedia.mockResolvedValue([]);
 	mockConstructionFilterOptions.mockResolvedValue({ works: [], locations: [] });
 	mockPage.mockResolvedValue({
@@ -148,7 +154,7 @@ it("searches all project works and locations in Dienas, including older work out
 							id: "older",
 							Date: "2026-11-01T00:00:00Z",
 							Works: olderWork,
-							Location: "Pagraba zona",
+							Location: "First floor",
 						},
 					]
 				: [
@@ -211,6 +217,7 @@ it("searches all project works and locations in Dienas, including older work out
 	await user.click(
 		filters.getByRole("combobox", { name: "Filtrēt pēc stāva/lokācijas" }),
 	);
+	expect(within(screen.getByRole("dialog")).queryByRole("button", { name: "First floor" })).not.toBeInTheDocument();
 	await user.type(screen.getByPlaceholderText("Meklēt lokāciju…"), "pagraba");
 	await user.click(
 		await within(screen.getByRole("dialog")).findByRole("button", {
@@ -355,6 +362,7 @@ it("shows contextual work choices and counts, supports accent-free search, and k
 	await user.click(screen.getByRole("tab", { name: "Ieraksti" }));
 	await screen.findByRole("table", { name: "Darbu ieraksti" });
 	await user.click(screen.getByRole("combobox", { name: "Stāvs / lokācija" }));
+	expect(screen.getByRole("button", { name: "Pagraba zona" })).toBeVisible();
 	await user.click(await screen.findByRole("button", { name: "1. stāvs" }));
 	await user.keyboard("{Escape}");
 	await user.click(screen.getByRole("combobox", { name: "Darbs" }));
@@ -714,6 +722,7 @@ it("reconciles an edited record without losing the active filter or changing its
 			unit: "gab",
 			comments: "",
 			weather: "",
+			photoUrls: [],
 			revision: "revision-fix",
 		},
 	});

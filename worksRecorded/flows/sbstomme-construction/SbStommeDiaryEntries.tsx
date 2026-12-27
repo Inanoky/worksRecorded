@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import type { DiaryEntry, DiaryTask } from "./diary-analysis";
 import { diaryChangeLabel, diaryChangeValue } from "./diary-change-display";
 import { formatAmount, formatDiaryDate, formatDuration } from "./diary-format";
+import { SbStommeDiaryStatusBadge } from "./SbStommeDiaryStatusBadge";
 import { SbStommeReportPhotos } from "./SbStommeReportPhotos";
 
 const batchSize = 25;
@@ -135,17 +136,15 @@ export function SbStommeDiaryEntries({
                     {formatDuration(entry.minutes)}
                   </td>
                   <td className="px-4 py-3 text-xs">
-                    <span
-                      className={
-                        entry.status === "approved"
-                          ? "rounded-sm bg-emerald-50 px-1.5 py-0.5 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
-                          : entry.status === "pending"
-                            ? "rounded-sm bg-amber-50 px-1.5 py-0.5 text-amber-900 dark:bg-amber-950 dark:text-amber-200"
-                            : "text-muted-foreground"
-                      }
-                    >
-                      {statuses[entry.status]}
-                    </span>
+                    {entry.status === "historical" ? (
+                      <span className="text-muted-foreground">
+                        {statuses.historical}
+                      </span>
+                    ) : (
+                      <SbStommeDiaryStatusBadge status={entry.status}>
+                        {statuses[entry.status]}
+                      </SbStommeDiaryStatusBadge>
+                    )}
                     {entry.editedAt &&
                       (entry.editHistory?.length ? (
                         <details className="mt-2">

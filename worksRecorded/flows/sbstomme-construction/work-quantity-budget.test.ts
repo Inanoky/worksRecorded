@@ -49,7 +49,6 @@ type Records = Parameters<typeof buildSbStommeDiary>[0]["records"];
 function catalogFor(records: Records) {
   const catalog = buildWorkFormCatalog({
     name: "SB Stomme",
-    schema: null,
     analytics,
     siteDiaryRecordsMap,
     records,

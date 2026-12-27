@@ -626,6 +626,7 @@ it("lets a foreman correct an approved entry from its Forma 2 work", async () =>
       unit: "gab",
       comments: "",
       weather: "",
+      photoUrls: [],
       revision: "approved-revision",
     },
   });

@@ -47,8 +47,19 @@ it("opens a single attachment in the English diary without unnecessary navigatio
 
 it("browses all ten images and resets wheel zoom on image changes and reopening", async () => {
   render(<SbStommeReportPhotos photos={photos} />);
-  expect(screen.queryByRole("img")).toBeNull();
-  const trigger = screen.getByRole("button", { name: "Foto 9" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  const previews = within(screen.getByRole("list", { name: "Ziņojuma foto" }));
+  expect(previews.getAllByAltText("")).toHaveLength(10);
+  for (const [index, url] of photos.entries()) {
+    const preview = within(
+      previews.getByRole("button", { name: `Foto ${index + 1}` }),
+    ).getByAltText("");
+    expect(preview).toHaveAttribute("loading", "lazy");
+    expect(preview.getAttribute("src")).toContain(
+      `/_next/image?url=${encodeURIComponent(url)}&w=`,
+    );
+  }
+  const trigger = previews.getByRole("button", { name: "Foto 9" });
   fireEvent.click(trigger);
   const dialog = screen.getByRole("dialog", { name: "Ziņojuma foto" });
   const viewer = within(dialog);
@@ -80,11 +91,30 @@ it("browses all ten images and resets wheel zoom on image changes and reopening"
   fireEvent.keyDown(dialog, { key: "Escape" });
   expect(screen.queryByRole("dialog")).toBeNull();
   await waitFor(() => expect(trigger).toHaveFocus());
-  expect(screen.queryByRole("img")).toBeNull();
+  expect(previews.getAllByAltText("")).toHaveLength(10);
   fireEvent.click(trigger);
   const reopened = within(screen.getByRole("dialog"));
   expect(reopened.getByRole("img")).toHaveAttribute("src", photos[8]);
   expect(reopened.getByLabelText("Tālummaiņa")).toHaveTextContent("100%");
+});
+
+it("keeps older external photos and a labelled control when a preview fails", () => {
+  const legacyUrl = "https://example.com/legacy.jpg";
+  render(<SbStommeReportPhotos photos={[photos[0], legacyUrl]} />);
+  const optimized = within(screen.getByRole("button", { name: "Foto 1" }));
+  const legacy = within(screen.getByRole("button", { name: "Foto 2" }));
+  expect(legacy.getByAltText("")).toHaveAttribute("src", legacyUrl);
+
+  fireEvent.error(optimized.getByAltText(""));
+  expect(optimized.getByAltText("")).toHaveAttribute("src", photos[0]);
+  fireEvent.error(optimized.getByAltText(""));
+  expect(optimized.queryByAltText("")).not.toBeInTheDocument();
+  expect(optimized.getByText("Foto 1")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Foto 1" }));
+  expect(within(screen.getByRole("dialog")).getByRole("img")).toHaveAttribute(
+    "src",
+    photos[0],
+  );
 });
 
 it("closes a viewer when the selected photo is removed during a report refresh", () => {

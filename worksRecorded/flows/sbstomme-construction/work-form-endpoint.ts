@@ -303,7 +303,7 @@ function review(
 async function loadWorkCatalog(
   tx: Prisma.TransactionClient,
   session: WorkFormSession,
-  positionId?: string,
+  options: { positionId?: string; currentLocation?: string | null },
 ) {
   const { siteId } = session;
   const [site, analytics, records] = await Promise.all([
@@ -312,7 +312,6 @@ async function loadWorkCatalog(
       select: {
         name: true,
         siteDiaryRecordsMap: true,
-        sitediarysettings: { select: { schema: true } },
       },
     }),
     tx.analytics.findUnique({
@@ -321,18 +320,18 @@ async function loadWorkCatalog(
     }),
     readWorkQuantityReports(tx, session, {
       excludingId: session.edit?.id,
-      positionId,
+      positionId: options.positionId,
     }),
   ]);
   return (
     site &&
     buildWorkFormCatalog({
       name: site.name,
-      schema: site.sitediarysettings?.schema ?? null,
       siteDiaryRecordsMap: site.siteDiaryRecordsMap,
       analytics: analytics?.currentWeekProgress,
       language: workerLanguage(session.language),
       records,
+      currentLocation: options.currentLocation,
     })
   );
 }
@@ -550,11 +549,10 @@ async function storeConfirmedReport(args: {
         const state = await checkReportSession(tx, session, true);
         if (state.reply) return { reply: state.reply, saved: false };
 
-        const catalog = await loadWorkCatalog(
-          tx,
-          session,
-          checked.submission.positionId,
-        );
+        const catalog = await loadWorkCatalog(tx, session, {
+          positionId: checked.submission.positionId,
+          currentLocation: state.entry?.Location,
+        });
         const verified = catalog && checkWorkForm(catalog, input, state.entry);
         if (verified && !verified.submission) {
           return {
@@ -736,7 +734,9 @@ export async function exchangeWorkForm(
       const language = workerLanguage(session.language);
       const state = await checkReportSession(tx, session, isReviewConfirmation);
       if (state.reply) return state.reply;
-      const catalog = await loadWorkCatalog(tx, session);
+      const catalog = await loadWorkCatalog(tx, session, {
+        currentLocation: state.entry?.Location,
+      });
       if (!catalog) {
         return unavailable(language, workerText(language, "missingCatalog"));
       }

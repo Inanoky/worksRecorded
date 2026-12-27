@@ -1,3 +1,4 @@
+import defaultDiaryConfig from "@/components/sitediary/configs/defaultConfig.json";
 import {
 	getDefaultConstructionForma2SourceByWork,
 	getDefaultConstructionForma2WorkSyncManifest,
@@ -136,6 +137,14 @@ function readDropdownOptions(
 				.filter(Boolean),
 		),
 	);
+}
+
+export function getDefaultConstructionDiaryLocations(config: unknown) {
+	const diaryConfig =
+		config && typeof config === "object"
+			? (config as Record<string, unknown>)
+			: defaultDiaryConfig;
+	return readDropdownOptions(diaryConfig, "Location");
 }
 
 function readPositiveNorm(value: unknown): number | null {
@@ -367,7 +376,7 @@ export function getDefaultConstructionOptionValues(
 	config: Record<string, any>,
 ) {
 	return {
-		locations: readDropdownOptions(config, "Location"),
+		locations: getDefaultConstructionDiaryLocations(config),
 		units: readDropdownOptions(config, "Units"),
 		productivity: getDefaultConstructionProductivitySettings(config),
 	};

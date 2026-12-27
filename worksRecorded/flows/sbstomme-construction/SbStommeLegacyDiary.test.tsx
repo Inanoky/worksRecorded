@@ -26,6 +26,22 @@ import {
 const mockRefreshRoute = jest.fn();
 const mockUploadPhotos = jest.fn();
 const mockDiscardPhotoUploads = jest.fn().mockResolvedValue(undefined);
+const mockCreatePhotoPreview = jest.fn((file: File) => `blob:https://example.com/${file.name}`);
+const mockRevokePhotoPreview = jest.fn();
+const pendingStatusClasses = [
+  "rounded",
+  "bg-amber-50",
+  "text-amber-900",
+  "dark:bg-amber-950",
+  "dark:text-amber-200",
+];
+const approvedStatusClasses = [
+  "rounded",
+  "bg-emerald-50",
+  "text-emerald-800",
+  "dark:bg-emerald-950",
+  "dark:text-emerald-200",
+];
 jest.mock("@/lib/utils/UploadthingsComponents", () => ({
   createUpload: (...args: unknown[]) => mockUploadPhotos(...args),
 }));
@@ -53,6 +69,13 @@ jest.mock("@/server/actions/sbstomme-diary", () => ({
   saveSbStommeDiaryEntry: jest.fn(),
 }));
 
+beforeAll(() => {
+  Object.defineProperties(URL, {
+    createObjectURL: { configurable: true, value: mockCreatePhotoPreview },
+    revokeObjectURL: { configurable: true, value: mockRevokePhotoPreview },
+  });
+});
+
 beforeEach(() => {
   jest.clearAllMocks();
   mockUploadPhotos.mockReset();
@@ -65,7 +88,7 @@ async function chooseDiaryWork(dialog: ReturnType<typeof within>, label: string)
   fireEvent.click(await screen.findByRole("button", { name: label, exact: true }));
 }
 
-it("rounds fractional hours in the day table and mobile cards", async () => {
+it("shows work ranges below person-hours and keeps worker counts on desktop and mobile", async () => {
   const record = {
     id: "manual-diary-record",
     diaryNumber: 8380,
@@ -74,9 +97,24 @@ it("rounds fractional hours in the day table and mobile cards", async () => {
     TimeInvolved: String(61 / 60),
     WorkersInvolved: "1",
   };
+  const withRange = {
+    ...record,
+    id: "whatsapp-diary-record",
+    diaryNumber: 8381,
+    createdAt: new Date(2026, 11, 27, 16, 42),
+    Works: "Paneļu montāža",
+    WorkersInvolved: "2",
+    TimeInvolved: "2.75",
+    sbStommeTimeRange: "09:30–12:15",
+  };
+  mockGetConfig.mockResolvedValue({
+    ...constructionConfig,
+    WorkersInvolved: { ...constructionConfig.WorkersInvolved, DisplayName: "Strādnieki" },
+    TimeInvolved: { ...constructionConfig.TimeInvolved, DisplayName: "Stundas" },
+  });
   mockPage.mockResolvedValue({
-    rows: [record],
-    totalCount: 1,
+    rows: [withRange, record],
+    totalCount: 2,
     totalPages: 1,
     page: 1,
   });
@@ -91,8 +129,37 @@ it("rounds fractional hours in the day table and mobile cards", async () => {
   );
 
   const table = await screen.findByRole("table");
-  const row = within(table).getByRole("row", { name: /WR-008380/ });
-  expect(within(row).getByText("1,02")).toBeVisible();
+  const desktop = within(table);
+  const headers = desktop.getAllByRole("columnheader");
+  const idColumn = headers.indexOf(desktop.getByRole("columnheader", { name: "ID" }));
+  const workersColumn = headers.indexOf(desktop.getByRole("columnheader", { name: "Strādnieki" }));
+  const hoursColumn = headers.indexOf(desktop.getByRole("columnheader", { name: "Stundas" }));
+  expect(desktop.queryByRole("columnheader", { name: "Laiks" })).not.toBeInTheDocument();
+  const ranged = within(desktop.getByRole("row", { name: /WR-008381/ }));
+  const cells = ranged.getAllByRole("cell");
+  expect(cells[workersColumn]).toHaveTextContent(/^2$/);
+  const id = within(cells[idColumn]);
+  expect(id.getByText("16:42")).toBeVisible();
+  expect(id.queryByText(withRange.sbStommeTimeRange)).not.toBeInTheDocument();
+  const hours = within(cells[hoursColumn]);
+  expect(hours.getByText("2,75")).toBeVisible();
+  const range = hours.getByText(withRange.sbStommeTimeRange);
+  expect(hours.getByText("5,5 cilv. st.").nextElementSibling).toBe(range);
+  expect(range).toHaveClass("block");
+  const durationOnly = within(desktop.getByRole("row", { name: /WR-008380/ }));
+  expect(durationOnly.getAllByRole("cell")[idColumn]).toHaveTextContent(/^WR-008380$/);
+  expect(durationOnly.getByText("1,02")).toBeVisible();
+
+  const mobileRange = screen.getAllByText(withRange.sbStommeTimeRange).find(
+    (value) => !table.contains(value),
+  );
+  expect(mobileRange?.parentElement).toHaveTextContent("Cilvēkstundas: 5,5 h");
+  expect(mobileRange?.previousElementSibling).toHaveTextContent(/^5,5 h$/);
+  expect(mobileRange).toHaveClass("block");
+  expect(screen.getAllByText(/^Darbinieki:/).map((label) => label.textContent)).toEqual([
+    "Darbinieki: 2",
+    "Darbinieki: 1",
+  ]);
   expect(
     screen.getAllByText("1,02").some((value) => !table.contains(value)),
   ).toBe(true);
@@ -115,16 +182,25 @@ it.each(["desktop", "mobile"] as const)("groups nonconformity details and PDF ex
 
   const table = await screen.findByRole("table");
   const desktop = within(table);
-  expect(desktop.getByText("Betonēšana")).toBeVisible();
+  const workTitle = desktop.getByText("Betonēšana");
+  expect(workTitle).toBeVisible();
+  expect(workTitle.closest("tr")).not.toHaveClass("bg-red-50");
   const row = desktop.getByRole("row", { name: /Neatbilstības/ });
+  expect(row).toHaveClass("bg-red-50");
   expect(within(row).getByText("N-0007")).toBeVisible();
   expect(within(row).getByText(report.description)).toBeVisible();
+  const mobileDescription = screen
+    .getAllByText(report.description)
+    .find((element) => !table.contains(element));
+  expect(mobileDescription?.parentElement).toHaveClass("bg-red-50");
   expect(within(row).queryByRole("checkbox")).not.toBeInTheDocument();
   expect(within(row).queryByRole("button", { name: "Ieraksta darbības" })).not.toBeInTheDocument();
   expect(within(row).queryByRole("button", { name: "Skatīt neatbilstību" })).not.toBeInTheDocument();
   const actions = await screen.findAllByRole("button", { name: "Neatbilstības darbības" });
   const action = actions.find((button) => table.contains(button) === (layout === "desktop"));
-  if (!action) throw new Error("Missing nonconformity action");
+  if (!action?.parentElement) throw new Error("Missing nonconformity action");
+  const actionGroup = within(action.parentElement);
+  expect(actionGroup.getByText("Atvērta")).toHaveClass(...pendingStatusClasses);
   const before = mockPage.mock.calls.length;
   fireEvent.keyDown(action, { key: "Enter" });
   const exportMenu = within(await screen.findByRole("menu"));
@@ -148,11 +224,11 @@ it.each(["desktop", "mobile"] as const)("groups nonconformity details and PDF ex
   fireEvent.click(dialog.getByRole("button", { name: "Atzīmēt kā atrisinātu" }));
   await waitFor(() => expect(resolveSbStommeDeviation).toHaveBeenCalledWith("myorg-project", "dev-1"));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  expect(within(row).getByText("Atrisināta")).toBeVisible();
+  expect(actionGroup.getByText("Atrisināta")).toHaveClass(...approvedStatusClasses);
   expect(mockPage).toHaveBeenCalledTimes(before);
 });
 
-it("translates the worker's deviation details on demand and uses the selected translation in the PDF draft", async () => {
+it("offers translation only in the deviation PDF export", async () => {
   const report = {
     id: "dev-1", number: 7, createdAt: new Date("2026-12-17T09:00:00Z"),
     description: "Bojāta paneļa mala", reportedBy: "Anna Testa", projectAddress: null,
@@ -160,43 +236,48 @@ it("translates the worker's deviation details on demand and uses the selected tr
     photos: [], canResolve: true,
   };
   const originalFetch = global.fetch;
-  const fetcher = jest.fn()
-    .mockResolvedValueOnce({ ok: true, json: async () => ({ description: "Skadad panelkant", proposedFix: "Reparera panelen" }) })
-    .mockResolvedValueOnce({ ok: true, json: async () => ({ description: "Damaged panel edge", proposedFix: "Repair the panel" }) });
+  const translation = { description: "Skadad panelkant", proposedFix: "Reparera panelen" };
+  const fetcher = jest.fn().mockResolvedValueOnce({ ok: true, json: async () => translation });
   global.fetch = fetcher;
   try {
     render(<SbStommeDeviationDiaryActions siteId="project" report={report} language="en" onResolved={jest.fn()} />);
     const trigger = screen.getByRole("button", { name: "Deviation actions" });
     fireEvent.keyDown(trigger, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Export" }));
+    const pdf = within(await screen.findByRole("dialog", { name: "Export deviation N-0007" }));
+    const language = pdf.getByRole("combobox", { name: "PDF language" });
+    const description = pdf.getByRole("textbox", { name: "Description" });
+    const proposedFix = pdf.getByRole("textbox", { name: "Solution proposal" });
+    expect(language).toHaveValue("en");
+    expect(description).toHaveValue(report.description);
+    expect(proposedFix).toHaveValue(report.proposedFix);
+    fireEvent.change(language, { target: { value: "sv" } });
+    expect(fetcher).not.toHaveBeenCalled();
+
+    fireEvent.click(pdf.getByRole("button", { name: "Translate" }));
+    await waitFor(() => {
+      expect(description).toHaveValue(translation.description);
+      expect(proposedFix).toHaveValue(translation.proposedFix);
+    });
+    expect(fetcher.mock.calls.map(([url, init]) => [url, JSON.parse(init.body)])).toEqual([
+      ["/api/sites/project/sbstomme/deviations/dev-1/export", {
+        action: "translate",
+        language: "sv",
+        description: report.description,
+        proposedFix: report.proposedFix,
+      }],
+    ]);
+
+    fireEvent.click(pdf.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(trigger).toHaveFocus());
+    fireEvent.keyDown(trigger, { key: "Enter" });
     fireEvent.click(await screen.findByRole("menuitem", { name: "View deviation" }));
     const details = within(await screen.findByRole("dialog", { name: "Deviation N-0007" }));
     expect(details.getByText(report.description)).toBeVisible();
-    expect(fetcher).not.toHaveBeenCalled();
-
-    fireEvent.click(details.getByRole("button", { name: "Svenska" }));
-    expect(await details.findByText("Skadad panelkant")).toHaveAttribute("lang", "sv");
-    expect(details.getByText("Reparera panelen")).toBeVisible();
-    fireEvent.click(details.getByRole("button", { name: "English" }));
-    expect(await details.findByText("Damaged panel edge")).toHaveAttribute("lang", "en");
-    expect(details.getByText("Repair the panel")).toBeVisible();
-    fireEvent.click(details.getByRole("button", { name: "Original" }));
-    expect(details.getByText(report.description)).toBeVisible();
-    fireEvent.click(details.getByRole("button", { name: "Svenska" }));
-    expect(details.getByText("Skadad panelkant")).toBeVisible();
-    expect(fetcher.mock.calls.map(([url, init]) => [url, JSON.parse(init.body)])).toEqual([
-      ["/api/sites/project/sbstomme/deviations/dev-1/export", { action: "translate-original", language: "sv" }],
-      ["/api/sites/project/sbstomme/deviations/dev-1/export", { action: "translate-original", language: "en" }],
-    ]);
-
-    fireEvent.click(details.getByRole("button", { name: "Close" }));
-    await waitFor(() => expect(trigger).toHaveFocus());
-    fireEvent.keyDown(trigger, { key: "Enter" });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Export" }));
-    const pdf = within(await screen.findByRole("dialog", { name: "Export deviation N-0007" }));
-    expect(pdf.getByRole("combobox", { name: "PDF language" })).toHaveValue("sv");
-    expect(pdf.getByRole("textbox", { name: "Description" })).toHaveValue("Skadad panelkant");
-    expect(pdf.getByRole("textbox", { name: "Solution proposal" })).toHaveValue("Reparera panelen");
-    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(details.getByText(report.proposedFix)).toBeVisible();
+    expect(details.queryByRole("button", { name: /translate|english|svenska|original/i })).not.toBeInTheDocument();
+    expect(details.queryByRole("combobox", { name: /language/i })).not.toBeInTheDocument();
+    expect(fetcher).toHaveBeenCalledTimes(1);
   } finally {
     global.fetch = originalFetch;
   }
@@ -278,12 +359,18 @@ it("filters to open nonconformities and lets a read-only owner browse their phot
   fireEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Skatīt neatbilstību" }));
   const details = within(await screen.findByRole("dialog", { name: /Neatbilstība N-0007/ }));
   expect(details.queryByRole("button", { name: "Atzīmēt kā atrisinātu" })).not.toBeInTheDocument();
-  fireEvent.click(details.getByRole("button", { name: "Foto 2" }));
+  const previews = within(details.getByRole("list", { name: "Neatbilstības foto" }));
+  expect(previews.getAllByAltText("")).toHaveLength(2);
+  const thumbnail = previews.getByRole("button", { name: "Foto 2" });
+  fireEvent.click(thumbnail);
   const photos = within(screen.getByRole("dialog", { name: "Neatbilstības foto" }));
   expect(photos.getByRole("img")).toHaveAttribute("src", report.photos[1]);
   fireEvent.click(photos.getByRole("button", { name: "Iepriekšējais foto" }));
   expect(photos.getByRole("img")).toHaveAttribute("src", report.photos[0]);
   expect(photos.getByText("Atskaiti iesniedza Anna Testa")).toBeVisible();
+  fireEvent.click(photos.getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(thumbnail).toHaveFocus());
+  expect(screen.getByRole("dialog", { name: /Neatbilstība N-0007/ })).toBeVisible();
   expect(resolveSbStommeDeviation).not.toHaveBeenCalled();
 });
 
@@ -456,9 +543,10 @@ it.each(["desktop", "mobile"] as const)("shows acceptance inspections in the jou
   expect(within(row).queryByRole("button", { name: "2 foto" })).not.toBeInTheDocument();
   const actions = await screen.findAllByRole("button", { name: "Pieņemšanas kontroles darbības" });
   const action = actions.find(button => table.contains(button) === (layout === "desktop"));
-  if (!action) throw new Error("Missing inspection action");
+  if (!action?.parentElement) throw new Error("Missing inspection action");
+  const actionGroup = within(action.parentElement);
   expect(action.parentElement).toHaveClass("flex-col");
-  expect(within(action.parentElement!).getByText("Gaida apstiprinājumu")).toBeVisible();
+  expect(actionGroup.getByText("Gaida apstiprinājumu")).toHaveClass(...pendingStatusClasses);
   const before = mockPage.mock.calls.length;
   const dialog = await openInspectionDetails(action);
   expect(dialog.getByRole("checkbox", { name: "Bojāta palete" })).toBeChecked();
@@ -472,7 +560,7 @@ it.each(["desktop", "mobile"] as const)("shows acceptance inspections in the jou
   expect(input.getAll("problems")).toEqual(problems);
   expect(input.get("intent")).toBe("approve");
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  expect(within(row).getByText("Apstiprināta")).toBeVisible();
+  expect(actionGroup.getByText("Apstiprināta")).toHaveClass(...approvedStatusClasses);
   expect(within(row).getByText(/Piegādātājs B/)).toBeVisible();
   expect(mockPage).toHaveBeenCalledTimes(before);
 });
@@ -486,7 +574,9 @@ it("filters pending acceptance inspections and lets read-only users view their p
   expect(screen.getByRole("combobox", { name: "Pārbaudes statuss" })).toHaveTextContent("Gaida apstiprinājumu");
   const dialog = await openInspectionDetails(await within(table).findByRole("button", { name: "Pieņemšanas kontroles darbības" }));
   expect(dialog.queryByRole("button", { name: "Saglabāt un apstiprināt" })).not.toBeInTheDocument();
-  fireEvent.click(dialog.getByRole("button", { name: "Foto 10" }));
+  const previews = within(dialog.getByRole("list", { name: "Pārbaudes foto" }));
+  expect(previews.getAllByAltText("")).toHaveLength(10);
+  fireEvent.click(previews.getByRole("button", { name: "Foto 10" }));
   const photoDialog = within(screen.getByRole("dialog", { name: "Pārbaudes foto" }));
   expect(photoDialog.getByRole("img")).toHaveAttribute("src", photos[9]);
   fireEvent.click(photoDialog.getByRole("button", { name: "Iepriekšējais foto" }));
@@ -535,7 +625,8 @@ it("uploads an acceptance photo inside the journal dialog and refreshes the repo
     fireEvent.change(dialog.getByLabelText("Pievienot foto (līdz 3 MB)"), { target: { files: [file] } });
     const before = mockPage.mock.calls.length;
     fireEvent.submit(dialog.getByRole("button", { name: "Augšupielādēt" }).closest("form")!);
-    expect(await dialog.findByRole("button", { name: "Foto 3" })).toBeVisible();
+    const thumbnail = await dialog.findByRole("button", { name: "Foto 3" });
+    expect(within(thumbnail).getByAltText("")).toBeVisible();
     expect(fetchMock).toHaveBeenCalledWith("/api/sites/myorg-project/inspections/inspection-12/photos", expect.objectContaining({ method: "POST", headers: { Accept: "application/json" } }));
     expect(mockPage).toHaveBeenCalledTimes(before);
   } finally {
@@ -772,7 +863,14 @@ it.each([
     expect(dialog.getByLabelText("Mērvienība")).toBeEnabled();
     expect(dialog.getByLabelText("Mērvienība")).toHaveValue(unit);
     fireEvent.change(dialog.getByLabelText("Darba datums"), { target: { value: "2026-12-17" } });
-    fireEvent.change(dialog.getByLabelText("Darba vieta"), { target: { value: "2. stāvs" } });
+    const location = dialog.getByRole("combobox", { name: "Darba vieta" });
+    fireEvent.click(location);
+    fireEvent.change(await screen.findByPlaceholderText("Meklēt lokāciju…"), {
+      target: { value: "stavs 2" },
+    });
+    expect(screen.queryByRole("button", { name: "1. stāvs", exact: true })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "2. stāvs", exact: true }));
+    expect(location).toHaveTextContent("2. stāvs");
     fireEvent.change(dialog.getByLabelText("Stundas"), { target: { value: "2" } });
     fireEvent.change(dialog.getByLabelText("Minūtes"), { target: { value: "30" } });
     fireEvent.change(dialog.getByLabelText("Apjoms"), { target: { value: "2" } });
@@ -783,12 +881,27 @@ it.each([
     fireEvent.change(photoInput, { target: { files } });
     expect(dialog.getByText("5/5")).toBeVisible();
     for (const file of files) expect(dialog.getByText(file.name)).toBeVisible();
+    const previews = within(dialog.getByRole("list", { name: "Izvēlētie foto" }));
+    expect(previews.getAllByAltText("")).toHaveLength(5);
+    const thumbnail = previews.getByRole("button", { name: `Atvērt ${files[1].name}` });
+    const previewUrl = `blob:https://example.com/${files[1].name}`;
+    expect(within(thumbnail).getByAltText("")).toHaveAttribute("src", previewUrl);
     await waitFor(() => expect(dialog.getByRole("progressbar")).toHaveAttribute("value", "60"));
     expect(dialog.getByRole("button", { name: "Saglabāt" })).toBeDisabled();
     expect(dialog.getByRole("button", { name: "Atcelt" })).toBeDisabled();
     expect(dialog.getByLabelText("Komentāri")).toBeEnabled();
     expect(saveSbStommeDiaryEntry).not.toHaveBeenCalled();
+    fireEvent.click(thumbnail);
+    const viewer = within(screen.getByRole("dialog", { name: "Izvēlētie foto" }));
+    expect(viewer.getByRole("img")).toHaveAttribute("src", previewUrl);
+    fireEvent.click(viewer.getByRole("button", { name: "Nākamais foto" }));
+    expect(viewer.getByRole("img")).toHaveAttribute("src", `blob:https://example.com/${files[2].name}`);
+    fireEvent.click(viewer.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(thumbnail).toHaveFocus());
     await act(async () => confirmUploads());
+    expect(within(thumbnail).getByAltText("")).toHaveAttribute("src", previewUrl);
+    expect(mockCreatePhotoPreview).toHaveBeenCalledTimes(5);
+    expect(mockRevokePhotoPreview).not.toHaveBeenCalled();
     expect(dialog.getByRole("button", { name: "Saglabāt" })).toBeEnabled();
     expect(saveSbStommeDiaryEntry).not.toHaveBeenCalled();
     fireEvent.click(dialog.getByRole("button", { name: "Saglabāt" }));
@@ -815,6 +928,7 @@ it.each([
     expect(await table.findByText("Gaida apstiprinājumu")).toBeVisible();
     if (previousRows.length) expect(table.getByText("Esošs darbs")).toBeVisible();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(mockRevokePhotoPreview).toHaveBeenCalledTimes(5);
     expect(saveSbStommeDiaryEntry).toHaveBeenCalledTimes(1);
     expect(mockPage).toHaveBeenCalledTimes(pageCalls + 1);
     expect(mockRefreshRoute).not.toHaveBeenCalled();
@@ -930,8 +1044,13 @@ it("keeps a failed new entry open for correction and can cancel without refreshi
   expect(saveSbStommeDiaryEntry).toHaveBeenCalledWith("myorg-project", expect.objectContaining({ requestId: uploadDraftId }));
   fireEvent.click(dialog.getByRole("button", { name: "Noņemt removed.jpg" }));
   await waitFor(() => expect(mockDiscardPhotoUploads).toHaveBeenCalledWith("myorg-project", uploadDraftId, ["receipt-removed.jpg"]));
+  expect(mockRevokePhotoPreview).toHaveBeenCalledWith("blob:https://example.com/removed.jpg");
+  expect(dialog.queryByRole("button", { name: "Atvērt removed.jpg" })).not.toBeInTheDocument();
+  expect(dialog.getByRole("button", { name: "Atvērt cancel.jpg" })).toBeVisible();
   fireEvent.click(dialog.getByRole("button", { name: "Atcelt" }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(mockRevokePhotoPreview).toHaveBeenCalledWith("blob:https://example.com/cancel.jpg");
+  expect(mockRevokePhotoPreview).toHaveBeenCalledTimes(2);
   expect(mockDiscardPhotoUploads).toHaveBeenCalledWith("myorg-project", uploadDraftId, ["receipt-cancel.jpg"]);
   expect(mockPage).toHaveBeenCalledTimes(pageCalls);
   expect(saveSbStommeDiaryEntry).toHaveBeenCalledTimes(1);
@@ -1143,7 +1262,7 @@ it.each(["desktop", "mobile"] as const)("approves and edits a WhatsApp report fr
     TimeInvolved: "2.5",
     Amounts: "2",
     Units: "m3",
-    Photos: [],
+    Photos: ["https://utfs.io/f/first-work-photo", "https://utfs.io/f/second-work-photo"],
     sbStommePlan: { laborNormHoursPerUnit: 0.75, hourlyCost: 21.5 },
     sbStommeReview: { status: "pending", revision: "pending-revision" },
   };
@@ -1165,7 +1284,7 @@ it.each(["desktop", "mobile"] as const)("approves and edits a WhatsApp report fr
         position: { documentId: "doc", positionId: "other" },
       },
     ],
-    locations: [],
+    locations: ["2. stāvs", "Noliktavas zona"],
     today: "2026-12-17",
     requestId: "02f00dad-bdb1-44d1-b281-86e4c381553c",
     hasWeatherLocation: true,
@@ -1179,6 +1298,7 @@ it.each(["desktop", "mobile"] as const)("approves and edits a WhatsApp report fr
       unit: "m3",
       comments: "",
       weather: "",
+      photoUrls: report.Photos,
       revision: "approved-revision",
     },
   });
@@ -1197,6 +1317,8 @@ it.each(["desktop", "mobile"] as const)("approves and edits a WhatsApp report fr
     });
     return { ok: true, id: report.id };
   });
+  const replacement = new File(["photo"], "labots.jpg", { type: "image/jpeg" });
+  mockUploadPhotos.mockResolvedValueOnce({ done: async () => ({ serverData: { receipt: "replacement-receipt" } }) });
 
   render(
     <SiteDiaryList
@@ -1233,9 +1355,10 @@ it.each(["desktop", "mobile"] as const)("approves and edits a WhatsApp report fr
   const trigger = layout === "desktop"
     ? desktop.getByRole("button", { name: "Ieraksta darbības" })
     : menuTriggers.find((button) => !table.contains(button));
-  if (!trigger) throw new Error("Missing diary record actions");
+  if (!trigger?.parentElement) throw new Error("Missing diary record actions");
+  const actionGroup = within(trigger.parentElement);
   expect(trigger.parentElement).toHaveClass("flex-col");
-  expect(trigger.parentElement?.firstElementChild).toHaveTextContent("Gaida apstiprinājumu");
+  expect(actionGroup.getByText("Gaida apstiprinājumu")).toHaveClass(...pendingStatusClasses);
   async function openMenu(button: HTMLElement) {
     fireEvent.keyDown(button, { key: "Enter" });
     return within(await screen.findByRole("menu"));
@@ -1252,7 +1375,7 @@ it.each(["desktop", "mobile"] as const)("approves and edits a WhatsApp report fr
   expect(pendingMenu.getByRole("menuitem", { name: "Labot" })).toBeVisible();
   expect(pendingMenu.getByRole("menuitem", { name: "Kopēt uz datumu" })).toBeVisible();
   fireEvent.click(pendingMenu.getByRole("menuitem", { name: "Apstiprināt" }));
-  expect(await desktop.findByText("Apstiprināts")).toBeVisible();
+  expect(await actionGroup.findByText("Apstiprināts")).toHaveClass(...approvedStatusClasses);
   expect(approveSbStommeDiaryEntry).toHaveBeenCalledTimes(1);
   expect(approveSbStommeDiaryEntry).toHaveBeenCalledWith(
     "myorg-project",
@@ -1272,6 +1395,33 @@ it.each(["desktop", "mobile"] as const)("approves and edits a WhatsApp report fr
   const work = await dialog.findByRole("combobox", { name: "Darbs" });
   expect(work).toHaveTextContent("Betonēšana");
   expect(dialog.queryByRole("combobox", { name: "Darbinieks" })).not.toBeInTheDocument();
+  const location = dialog.getByRole("combobox", { name: "Darba vieta" });
+  expect(location).toHaveTextContent("1. stāvs");
+  fireEvent.click(location);
+  const locationPicker = within(await screen.findByRole("dialog", { name: "Darba vieta" }));
+  expect(locationPicker.getByRole("button", { name: "1. stāvs", exact: true })).toBeVisible();
+  fireEvent.click(locationPicker.getByRole("button", { name: "Nav norādīta lokācija" }));
+  expect(location).toHaveTextContent("Nav norādīta lokācija");
+  fireEvent.click(location);
+  fireEvent.change(await screen.findByPlaceholderText("Meklēt lokāciju…"), {
+    target: { value: "noliktavas" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Noliktavas zona", exact: true }));
+  expect(location).toHaveTextContent("Noliktavas zona");
+  const previews = within(dialog.getByRole("list", { name: "Pievienotie foto" }));
+  expect(previews.getAllByAltText("")).toHaveLength(2);
+  const thumbnail = previews.getByRole("button", { name: "Foto 2" });
+  fireEvent.click(thumbnail);
+  const viewer = within(screen.getByRole("dialog", { name: "Pievienotie foto" }));
+  expect(viewer.getByRole("img")).toHaveAttribute("src", report.Photos[1]);
+  fireEvent.click(viewer.getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(thumbnail).toHaveFocus());
+  fireEvent.click(previews.getByRole("button", { name: "Noņemt foto 2" }));
+  expect(previews.getAllByAltText("")).toHaveLength(1);
+  fireEvent.change(dialog.getByLabelText("Izvēlēties foto"), { target: { files: [replacement] } });
+  expect(within(previews.getByRole("button", { name: "Atvērt labots.jpg" })).getByAltText("")).toHaveAttribute("src", "blob:https://example.com/labots.jpg");
+  expect(mockUploadPhotos).not.toHaveBeenCalled();
+  expect(saveSbStommeDiaryEntry).not.toHaveBeenCalled();
   fireEvent.click(work);
   fireEvent.change(await screen.findByPlaceholderText("Meklēt darbu vai Forma 2 kodu…"), {
     target: { value: "2.16" },
@@ -1299,10 +1449,17 @@ it.each(["desktop", "mobile"] as const)("approves and edits a WhatsApp report fr
     expect.objectContaining({
       entryId: report.id,
       workId: "forma2:mounting",
+      location: "Noliktavas zona",
       minutes: 210,
       revision: "approved-revision",
+      removedPhotoUrls: [report.Photos[1]],
+      photoReceipts: ["replacement-receipt"],
     }),
   );
+  expect(mockUploadPhotos).toHaveBeenCalledWith("sbStommeDiaryPhotoUploader", expect.objectContaining({
+    files: [replacement],
+    input: { siteId: "myorg-project", entryId: report.id, requestId: "02f00dad-bdb1-44d1-b281-86e4c381553c" },
+  }));
   expect(mockPage).toHaveBeenCalledTimes(callsDuringRefresh + 1);
 });
 

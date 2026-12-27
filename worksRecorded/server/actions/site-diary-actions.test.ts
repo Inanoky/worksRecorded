@@ -231,7 +231,13 @@ describe("SB Stomme reviews in the standard diary page", () => {
     jest.clearAllMocks();
     analyticsFindUniqueMock.mockResolvedValue(null);
     jest.mocked(requireUser).mockResolvedValueOnce({ id: "foreman-1" } as never);
-    siteFindFirstMock.mockResolvedValueOnce({ id: siteId, organizationId });
+    siteFindFirstMock.mockResolvedValueOnce({
+      id: siteId,
+      organizationId,
+      siteDiaryRecordsMap: {
+        Location: { DropDownOptions: { floor: "Pagrabs", wing: "Rietumu spārns" } },
+      },
+    });
     flowAssignmentFindUniqueMock.mockResolvedValueOnce(assignment);
     projectMemberFindFirstMock.mockResolvedValueOnce({
       role: "foreman",
@@ -251,19 +257,20 @@ describe("SB Stomme reviews in the standard diary page", () => {
     flowAssignmentFindUniqueMock.mockReset();
     projectMemberFindFirstMock.mockReset();
     siteDiaryFindManyMock.mockReset();
+    siteDiaryGroupByMock.mockReset();
     deviationFindManyMock.mockReset();
     inspectionCountMock.mockReset();
     inspectionFindManyMock.mockReset();
     analyticsFindUniqueMock.mockReset();
   });
 
-  it("reads the complete work, location and employee catalog from an authorized SB Stomme diary", async () => {
+  it("reads configured locations and the complete work and employee catalog for SB Stomme", async () => {
     siteDiaryGroupByMock.mockResolvedValueOnce([
       { Works: "Betonēšana" },
       { Works: "Vecāks montāžas darbs" },
       { Works: " " },
     ]);
-    siteDiaryGroupByMock.mockResolvedValueOnce([{ Location: "Pagrabs" }]);
+    siteDiaryGroupByMock.mockResolvedValueOnce([{ Location: "Ground floor" }]);
     workersFindManyMock.mockResolvedValueOnce([
       { id: "current-worker", name: "Jānis", surname: "Bērziņš" },
       { id: "historical-worker", name: "Jānis", surname: "Bērziņš" },
@@ -276,7 +283,7 @@ describe("SB Stomme reviews in the standard diary page", () => {
     inspectionFindManyMock.mockResolvedValueOnce([{ submittedByKind: "user", submittedById: "inspector-1", submittedBy: "Pēteris Testa" }]);
     await expect(getConstructionDiaryFilterOptions(siteId, { sbStommeReview: true })).resolves.toEqual({
       works: ["Betonēšana", "Vecāks montāžas darbs"],
-      locations: ["Pagrabs"],
+      locations: ["Pagrabs", "Rietumu spārns"],
       workers: expect.arrayContaining([
         { key: "worker:current-worker", label: "Jānis Bērziņš" },
         { key: "worker:historical-worker", label: "Jānis Bērziņš" },
@@ -288,7 +295,6 @@ describe("SB Stomme reviews in the standard diary page", () => {
     });
     const where = { siteId, archivedAt: null, OR: [{ organizationId }, { organizationId: null }] };
     expect(siteDiaryGroupByMock).toHaveBeenNthCalledWith(1, { by: ["Works"], where: { ...where, Works: { not: null } } });
-    expect(siteDiaryGroupByMock).toHaveBeenNthCalledWith(2, { by: ["Location"], where: { ...where, Location: { not: null } } });
     expect(workersFindManyMock).toHaveBeenCalledWith(expect.objectContaining({ where: { sitediaryrecords: { some: where } } }));
     expect(usersFindManyMock).toHaveBeenCalledWith(expect.objectContaining({ where: { sitediaryrecords: { some: {
       ...where, workerId: null, evalMetadata: { path: ["sbStommeManagement", "ownWork"], equals: true },
@@ -298,7 +304,7 @@ describe("SB Stomme reviews in the standard diary page", () => {
     jest.mocked(requireUser).mockResolvedValueOnce({ id: "foreman-1" } as never);
     siteFindFirstMock.mockResolvedValueOnce(null);
     await expect(getConstructionDiaryFilterOptions("another-site", { sbStommeReview: true })).rejects.toThrow("Nav piekļuves projektam");
-    expect(siteDiaryGroupByMock).toHaveBeenCalledTimes(2);
+    expect(siteDiaryGroupByMock).toHaveBeenCalledTimes(1);
     expect(workersFindManyMock).toHaveBeenCalledTimes(1);
     expect(usersFindManyMock).toHaveBeenCalledTimes(1);
   });
@@ -420,6 +426,35 @@ describe("SB Stomme reviews in the standard diary page", () => {
       take: 10,
       select: expect.objectContaining({ sbStommeApprovedAt: true, sbStommeApprovedByUserId: true }),
     }));
+  });
+
+  it("uses recorded work ranges from metadata when the range matches the work duration", async () => {
+    const rangedReport = {
+      ...report,
+      TimeInvolved: 2.75,
+      evalMetadata: {
+        sbStommeWorkForm: {
+          ...report.evalMetadata.sbStommeWorkForm,
+          timeRange: { start: "9:30", end: "12:15" },
+        },
+      },
+    };
+    siteDiaryFindManyMock.mockResolvedValueOnce([
+      rangedReport,
+      { ...rangedReport, id: "mismatched-duration", TimeInvolved: 3 },
+      { ...report, id: "duration-only" },
+    ]);
+
+    const { rows } = await getSiteDiaryRecordsPage(siteId, options);
+
+    expect(rows[0]).toMatchObject({
+      sbStommeTimeRange: "09:30–12:15",
+      TimeInvolved: "2.75",
+      WorkersInvolved: "1",
+    });
+    expect(rows[0]).not.toHaveProperty("evalMetadata");
+    expect(rows[1]).not.toHaveProperty("sbStommeTimeRange");
+    expect(rows[2]).not.toHaveProperty("sbStommeTimeRange");
   });
 
   it("includes managers' own work in the review workflow of the standard diary", async () => {
