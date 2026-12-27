@@ -11,6 +11,7 @@ import { readSbStommeOwnerAccess } from "../owner-access";
 import { bulkEditInventory, type InventoryActor, InventoryError } from "./data";
 import { locationLabel } from "./model";
 import { photoSerialKey } from "./photo-model";
+import { approveRegistration } from "./registration";
 import {
 	type TransferDecision,
 	type TransferDestination,
@@ -104,6 +105,7 @@ export function searchTransferTools(
 	db: Db,
 	scope: WorkerTransferScope,
 	query: string,
+	page?: number,
 ) {
 	const term = query.replace(/[\\%_]/g, "\\$&");
 	return db.sbStommeTool.findMany({
@@ -121,7 +123,8 @@ export function searchTransferTools(
 		},
 		select: toolFields,
 		orderBy: [{ name: "asc" }, { id: "asc" }],
-		take: 11,
+		take: page === undefined ? 11 : 21,
+		skip: page === undefined ? undefined : page * 20,
 	});
 }
 
@@ -165,7 +168,7 @@ function staleRequest() {
 	);
 }
 
-async function readTransferTools(
+export async function readTransferTools(
 	db: Db,
 	scope: ToolVisibility,
 	ids: string[],
@@ -393,6 +396,7 @@ export async function submitTransferRequest(
 	if (!draft)
 		throw new InventoryError(404, "Pārvietošanas pieprasījums nav atrasts.");
 	const entries = itemsSchema.parse(draft.items);
+	if (entries.some((item) => item.registration)) throw staleRequest();
 	const countsAtSubmission = {
 		selected: entries.length,
 		requested: entries.length,
@@ -543,6 +547,7 @@ export async function decideTransferRequest(
 	if (request.status === decision) return { status: decision };
 	if (request.status !== "pending")
 		throw new InventoryError(409, "Pieprasījums jau ir izskatīts.");
+	let registered: TransferItem | undefined;
 	let move:
 		| {
 				tools: z.infer<typeof selectionSchema>;
@@ -566,42 +571,53 @@ export async function decideTransferRequest(
 			.enum(transferDestinations)
 			.parse(request.destinationKind);
 		const items = itemsSchema.parse(request.items);
-		const current = await readTransferTools(
-			db,
-			scope,
-			items.map(({ id }) => id),
-			true,
-		);
-		const moving = toolsToMove(
-			current.filter(({ writtenOffAt }) => !writtenOffAt),
-			destination,
-			siteId,
-		);
-		const tools = await currentRequestSelection(
-			db,
-			scope,
-			items,
-			moving,
-			request.createdAt,
-		);
-		const movingIds = new Set(tools.map(({ id }) => id));
-		const writtenOffIds = new Set(
-			current.filter(({ writtenOffAt }) => writtenOffAt).map(({ id }) => id),
-		);
-		move = {
-			tools,
-			destination,
-			items: items.map((item) => ({
-				...item,
-				outcome: writtenOffIds.has(item.id)
-					? "written_off"
-					: movingIds.has(item.id)
-						? "moved"
-						: "already_at_destination",
-			})),
-		};
+		if (items.length === 1 && items[0].registration) {
+			await approveRegistration(
+				db,
+				actor,
+				siteId,
+				request.id,
+				destination,
+				items[0],
+			);
+			registered = { ...items[0], outcome: "registered" };
+		} else {
+			const current = await readTransferTools(
+				db,
+				scope,
+				items.map(({ id }) => id),
+				true,
+			);
+			const moving = toolsToMove(
+				current.filter(({ writtenOffAt }) => !writtenOffAt),
+				destination,
+				siteId,
+			);
+			const tools = await currentRequestSelection(
+				db,
+				scope,
+				items,
+				moving,
+				request.createdAt,
+			);
+			const movingIds = new Set(tools.map(({ id }) => id));
+			const writtenOffIds = new Set(
+				current.filter(({ writtenOffAt }) => writtenOffAt).map(({ id }) => id),
+			);
+			move = {
+				tools,
+				destination,
+				items: items.map((item) => ({
+					...item,
+					outcome: writtenOffIds.has(item.id)
+						? "written_off"
+						: movingIds.has(item.id)
+							? "moved"
+							: "already_at_destination",
+				})),
+			};
+		}
 	}
-
 	const updated = await db.sbStommeToolTransferRequest.updateMany({
 		where: { ...where, status: "pending" },
 		data: {
@@ -609,7 +625,11 @@ export async function decideTransferRequest(
 			decidedAt: new Date(),
 			decidedByUserId: actor.userId,
 			decidedByName: actor.name,
-			...(move ? { items: move.items } : {}),
+			...(registered
+				? { items: [registered] }
+				: move
+					? { items: move.items }
+					: {}),
 		},
 	});
 	if (!updated.count)

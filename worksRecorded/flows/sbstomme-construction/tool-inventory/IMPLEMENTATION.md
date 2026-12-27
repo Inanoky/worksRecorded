@@ -31,15 +31,20 @@ Kad SB Stomme iesniedz korekto sākotnējo sarakstu, aizstāj identificētos 174
 
 ## 4. WhatsApp pārvietošanas pieprasījumi
 
-- **Instrumenti** esošajā **Darbinieks** plūsmā ļauj darbiniekam meklēt un atlasīt līdz desmit instrumentiem, norādīt galamērķi, pārskatīt atlasi un iesniegt pieprasījumu. Sadaļā **Mani pieprasījumi** redzams izskatīšanas rezultāts.
-- Vienā pieprasījumā var iekļaut instrumentus no vairākiem objektiem, noliktavas vai remonta. Pārvietojot uz objektu, pieprasījumu izskata galamērķa objekta vadītājs. Pārvietojot uz noliktavu vai remontu, pieprasījumu izskata darbinieka izvēlētā organizācijas objekta vadītājs.
+- **Instrumenti** izvēlnē ir **Pievienot instrumentu**, **Pārvietot instrumentu** un **Mani pieprasījumi**. Darbinieks var apvienot etiķešu foto ar manuālu atlasi. Meklēšana aptver visu pieejamo aktīvo inventāru un rāda 20 instrumentus vienā lapā. Vienā pieprasījumā var iekļaut līdz desmit instrumentiem.
+- Vienā pieprasījumā var iekļaut instrumentus no vairākiem objektiem, noliktavas vai remonta. Pārvietojot uz objektu, pieprasījumu izskata galamērķa objekta vadītājs. Noliktava un remonts sarakstā parādās vienreiz. Pieprasījumu apstiprina vienīgā zināmā izcelsmes objekta vadītājs. Ja iespējami vairāki objekti un izcelsme nav viennozīmīga, darbinieks izvēlas apstiprinošo objektu.
 - Pārskatā norāda iekļauto instrumentu skaitu no visas atlases. Instrumentus, kas jau ir galamērķī vai gaida cita pieprasījuma apstiprinājumu, izlaiž un saskaita atsevišķi.
 - Apstiprinot pieprasījumu, izlaiž norakstītos instrumentus un tos, kas jau ir galamērķī. Pārējo instrumentu pārvietojumus un apstiprinājumu saglabā vienā transakcijā. Pieprasījumā redzams katra instrumenta iznākums. Pēc atbildīgās personas maiņas apstiprinājums saglabā jaunāko piesaisti. Citas atrašanās vietas vai identifikācijas izmaiņas prasa jaunu pārskatīšanu. Vecākiem pieprasījumiem pārbauda pieejamos pārvietojumu un atbildības ierakstus. Pārvietošanas vēsturē parādās pieprasījuma iesniedzējs un vadītājs.
 - Pārvietošanai nepieciešama migrācija `20261225110000_add_sbstomme_tool_transfer_requests` pēc instrumentu uzskaites un atbildības migrācijām. WhatsApp pieprasījumu var iesniegt organizācijas darbinieks, un tīmeklī to izskata atbildīgā objekta vadītājs.
 
 ## 5. Sērijas numuru nolasīšana no foto
 
-- Sadaļā **Fotografēt instrumentus** var vienlaikus pievienot līdz desmit fotoattēliem ar vienu vai vairākiem salasāmiem sērijas numuriem katrā. Fona apstrāde nolasa līdz trim foto reizē un saglabā progresu. **Pārbaudīt rezultātus** atjaunina progresu tajā pašā skatā. Kad apstrāde pabeigta, tajā pašā skatā parādās instrumentu atlase un galamērķis.
-- Sērijas numuros atstarpes izņem pirms meklēšanas. Katru nolasīto numuru var labot un meklēt vēlreiz. Pārbaudē izmanto Excel importa datus instrumentu reģistrā un darbinieka aktuālās piekļuves tiesības. Viennozīmīgas sakritības ir iepriekš atlasītas, ja visi nolasījumi ietilpst vienā lapā. Vairākās lapās darbinieks izvēlas līdz desmit instrumentiem vienam pieprasījumam.
-- Fotografēšana sagatavo atlasi esošajam pārvietošanas pieprasījumam. Darbinieks pārskata instrumentus un galamērķi, vadītājs apstiprina pārvietojumu tīmeklī.
-- Pirms izlaišanas piemēro migrāciju `20261225120000_add_sbstomme_tool_photo_batches` un ielādē atjaunināto **Darbinieks** plūsmas JSON, lai tas atbilstu jaunajiem servera ekrāniem.
+- Var pievienot līdz desmit fotoattēliem ar vienu vai vairākiem sērijas numuriem katrā. Atpazīšana fonā apstrādā līdz trim foto reizē. Ja nolasīšana turpinās, pogu **Atjaunot** izmanto apstrādes skatā.
+- Viennozīmīgas sakritības nonāk tieši kopsavilkumā. Darbinieks precizē tikai neskaidros numurus, var izvēlēties starp vairākām sakritībām vai izlaist numuru. Atkārtoti nolasīts instruments atlasē parādās vienreiz.
+- Darbinieks pārskata instrumentus un galamērķi, iesniedz pieprasījumu un rezultātu redz sadaļā **Mani pieprasījumi**. Līdz vadītāja apstiprinājumam atrašanās vieta nemainās.
+
+## 6. Instrumenta pievienošana
+
+- Viena instrumenta etiķetes foto ir neobligāts. Ja ražotājs, modelis un sērijas numurs ir nolasāmi, forma tos aizpilda. Darbinieks var labot laukus un norāda nosaukumu, sērijas numuru un atrašanās vietu.
+- Ja pārvietošanas laikā sērijas numuram nav atbilstības, darbinieks var sākt atsevišķu pievienošanas pieprasījumu. Pārējos instrumentus pārvieto ar citu pieprasījumu.
+- Pievienošanai izmanto esošo pieprasījumu tabulu. Vienīgajā `items` ierakstā ir `registration` dati. Iesniedzot pārbauda reģistrētos numurus un neizskatītos pieprasījumus. Apstiprinot atkārtoti pārbauda piekļuvi un sērijas numuru. Vadītāja lēmumu, jauno instrumentu un pirmo vēstures ierakstu saglabā vienā transakcijā. Noraidījums nemaina reģistru.

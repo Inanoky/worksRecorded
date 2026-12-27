@@ -17,11 +17,16 @@ const mockTx = {
 	sbStommeProjectMember: { findMany: jest.fn() },
 	site: { findMany: jest.fn() },
 	sbStommeTool: {
+		create: jest.fn(),
 		findMany: jest.fn(),
 		createManyAndReturn: jest.fn(),
 		updateMany: jest.fn(),
 	},
-	sbStommeToolMovement: { createMany: jest.fn(), findFirst: jest.fn() },
+	sbStommeToolMovement: {
+		create: jest.fn(),
+		createMany: jest.fn(),
+		findFirst: jest.fn(),
+	},
 	sbStommeToolAssignment: { createMany: jest.fn(), groupBy: jest.fn() },
 	sbStommeToolTransferRequest: {
 		findFirst: jest.fn(),
@@ -128,6 +133,92 @@ beforeEach(() => {
 	]);
 	mockTx.sbStommeTool.findMany.mockResolvedValue([]);
 });
+
+it.each(["approved", "declined", "duplicate", "revoked", "already-approved"])(
+	"processes a WhatsApp registration only after permitted approval (%s)",
+	async (scenario) => {
+		const requestId = "c9ec7a5a-9ea1-4913-97ac-88c8d92c5ef3";
+		const decision = scenario === "declined" ? "declined" : "approved";
+		jest
+			.mocked(listSbStommeWorkerProjects)
+			.mockResolvedValue(
+				scenario === "revoked"
+					? []
+					: [{ id: site.id, name: site.name, language: "lv" }],
+			);
+		mockTx.sbStommeToolTransferRequest.findFirst.mockResolvedValue({
+			id: requestId,
+			status: scenario === "already-approved" ? "approved" : "pending",
+			workerId: "worker",
+			destinationKind: "project",
+			items: [
+				{
+					id: bulkIds[0],
+					name: "Urbis",
+					serialNumber: "0007",
+					revision: 1,
+					fromLocation: "Jauns instruments",
+					registration: { manufacturer: "Hilti", model: "TE-6" },
+				},
+			],
+		});
+		mockTx.sbStommeToolTransferRequest.updateMany.mockResolvedValue({
+			count: 1,
+		});
+		mockTx.sbStommeTool.create.mockResolvedValue({ id: "registered" });
+		if (scenario === "duplicate")
+			mockTx.sbStommeTool.findMany.mockResolvedValue([
+				{ serialNumber: "00 07" },
+			]);
+		const response = await PATCH(
+			new Request(url, {
+				method: "PATCH",
+				body: JSON.stringify({
+					action: "decide-transfer",
+					decision,
+					requestId,
+				}),
+			}),
+			context,
+		);
+		expect(response.status).toBe(
+			["revoked", "duplicate"].includes(scenario) ? 409 : 200,
+		);
+		if (scenario !== "approved") {
+			expect(mockTx.sbStommeTool.create).not.toHaveBeenCalled();
+			expect(mockTx.sbStommeToolMovement.create).not.toHaveBeenCalled();
+			return;
+		}
+		expect(mockTx.sbStommeTool.create).toHaveBeenCalledWith(
+			expect.objectContaining({
+				data: expect.objectContaining({
+					organizationId: "org",
+					locationSiteId: site.id,
+					serialNumber: "0007",
+					manufacturer: "Hilti",
+					model: "TE-6",
+				}),
+			}),
+		);
+		expect(mockTx.sbStommeToolMovement.create).toHaveBeenCalledWith(
+			expect.objectContaining({
+				data: expect.objectContaining({
+					toolId: "registered",
+					transferRequestId: requestId,
+					actorId: "manager",
+				}),
+			}),
+		);
+		expect(mockTx.sbStommeToolTransferRequest.updateMany).toHaveBeenCalledWith(
+			expect.objectContaining({
+				data: expect.objectContaining({
+					status: "approved",
+					items: [expect.objectContaining({ outcome: "registered" })],
+				}),
+			}),
+		);
+	},
+);
 
 it("exposes the organization inventory to an approved foreman", async () => {
 	const response = await GET(new Request(url), context);

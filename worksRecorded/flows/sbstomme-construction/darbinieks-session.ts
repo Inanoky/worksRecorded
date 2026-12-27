@@ -17,10 +17,14 @@ export function isDarbinieksReply(response: unknown) {
 	}
 }
 
+export const previousDarbinieksId = "1597839968819044";
+export const publishedDarbinieksId = "1055287970952741";
 export function darbinieksConfig() {
+	const override = process.env.SBSTOMME_WHATSAPP_DARBINIEKS_FLOW_ID?.trim();
 	const flowId =
-		process.env.SBSTOMME_WHATSAPP_DARBINIEKS_FLOW_ID?.trim() ??
-		"1597839968819044";
+		override === undefined || override === previousDarbinieksId
+			? publishedDarbinieksId
+			: override;
 	const appSecret = process.env.META_APP_SECRET?.trim();
 	if (
 		!flowId ||
@@ -33,7 +37,10 @@ export function darbinieksConfig() {
 		flowId,
 		appSecret,
 		tokenPrefix: DARBINIEKS_TOKEN_PREFIX,
-		mode: "draft" as const,
+		mode:
+			flowId === publishedDarbinieksId
+				? ("published" as const)
+				: ("draft" as const),
 	};
 }
 

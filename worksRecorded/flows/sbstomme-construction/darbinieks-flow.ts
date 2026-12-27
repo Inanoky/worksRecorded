@@ -2,12 +2,13 @@ import { localItem, pageItem } from "./darbinieks-navigation";
 import deviation from "./deviation-report.json";
 import inspection from "./inspection-flow.json";
 import {
+	instrumentMenuItems,
 	transferFlowRoutes,
 	transferFlowScreens,
 } from "./tool-inventory/transfer-flow";
 import work from "./work-report.lv.json";
 
-export const darbinieksFlowName = "SB Stomme Darbinieks";
+export const darbinieksFlowName = "SB Stomme Darbinieks 2";
 
 function stringField(example: string) {
 	return { type: "string", __example__: example };
@@ -313,16 +314,6 @@ const requiredFields: Record<string, Record<string, boolean | string>> = {
 		amount: "`${form.cost_kind} == 'amount'`",
 	},
 	INSPECTION_FORM: { supplier: true, inspection_date: true, problems: true },
-	TOOL_SELECT: {
-		tools: "${data.has_tools}",
-		destination: "${data.has_tools}",
-	},
-	TOOL_PHOTO_REVIEW: {
-		correction_photo: "${data.correcting}",
-		correction_serial: "${data.correcting}",
-		destination:
-			"`(${data.can_select} == true) && (${data.footer_choice} == 'review-photo-transfer')`",
-	},
 };
 
 export function withDarbinieksRequiredFields<
@@ -450,11 +441,7 @@ export function buildDarbinieksFlow() {
 		"Instrumenti",
 		"choices",
 		[],
-		[
-			pageItem("capture-photos", "Fotografēt instrumentus"),
-			pageItem("new-transfer", "Meklēt instrumentus"),
-			pageItem("transfer-history", "Mani pieprasījumi"),
-		],
+		instrumentMenuItems,
 	);
 	const menu = navigation(
 		"DARBINIEKS",

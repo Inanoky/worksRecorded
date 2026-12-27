@@ -13,6 +13,7 @@ export type TransferCounts = {
 };
 
 export const transferItemOutcomeLabels = {
+	registered: "Pievienots",
 	moved: "Pārvietots",
 	written_off: "Izlaists (norakstīts)",
 	already_at_destination: "Jau galamērķī",
@@ -24,8 +25,15 @@ export const transferItemSchema = z.object({
 	name: z.string(),
 	serialNumber: z.string().nullable(),
 	fromLocation: z.string(),
+	registration: z
+		.object({
+			intake: z.string().uuid().optional(),
+			manufacturer: z.string().max(80).nullable(),
+			model: z.string().max(80).nullable(),
+		})
+		.optional(),
 	outcome: z
-		.enum(["moved", "written_off", "already_at_destination"])
+		.enum(["registered", "moved", "written_off", "already_at_destination"])
 		.optional(),
 	snapshot: z
 		.object({
@@ -40,6 +48,8 @@ export const transferItemSchema = z.object({
 export type TransferItem = z.infer<typeof transferItemSchema>;
 
 export function transferApprovalSummary(items: TransferItem[]) {
+	if (items[0]?.outcome === "registered")
+		return "Instruments pievienots reģistram.";
 	if (!items.some(({ outcome }) => outcome)) return null;
 	const moved = items.filter(({ outcome }) => outcome === "moved").length;
 	const writtenOff = items.filter(

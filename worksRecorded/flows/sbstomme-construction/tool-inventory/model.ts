@@ -85,6 +85,7 @@ export type InventoryData = {
 	people: ToolPerson[];
 	tools: InventoryTool[];
 	transferRequestsEnabled?: boolean;
+	registrationRequestsEnabled?: boolean;
 };
 
 export const locationLabels: Record<LocationKind, string> = {

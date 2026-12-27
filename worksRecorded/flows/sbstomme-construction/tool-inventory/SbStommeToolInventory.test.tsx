@@ -100,6 +100,45 @@ it("shows the organization list and filters by current project, owner and serial
 	expect(screen.getByRole("button", { name: "Urbis" })).toBeVisible();
 });
 
+it("identifies pending registrations in the manager queue", async () => {
+	mockFetch.mockImplementation(async (url) =>
+		url === endpoint + "?transferRequests=1"
+			? json({
+					requests: [
+						{
+							id: "c9ec7a5a-9ea1-4913-97ac-88c8d92c5ef3",
+							status: "pending",
+							workerName: "Testa Darbinieks",
+							destinationName: "Remonts",
+							items: [
+								{
+									...baseTool,
+									fromLocation: "Jauns instruments",
+									registration: { manufacturer: "Hilti", model: "TE-6" },
+								},
+							],
+						},
+					],
+				})
+			: json({
+					projects,
+					tools: [baseTool],
+					transferRequestsEnabled: true,
+					registrationRequestsEnabled: true,
+				}),
+	);
+	render(<SbStommeToolInventory siteId="project-a" projectName="Objekts A" />);
+	fireEvent.click(
+		await screen.findByRole("button", { name: "Instrumentu pieprasījumi" }),
+	);
+	const dialog = within(await screen.findByRole("dialog"));
+	expect(await dialog.findByText("Pievienot · Remonts")).toBeVisible();
+	expect(dialog.getByText(/Hilti · TE-6 · 00123/)).toBeVisible();
+	expect(
+		dialog.getByRole("button", { name: "Apstiprināt pievienošanu" }),
+	).toBeEnabled();
+});
+
 it("shows moved and written-off tools after approval and reloads the inventory", async () => {
 	const request = {
 		id: "c9ec7a5a-9ea1-4913-97ac-88c8d92c5ef3",
@@ -116,6 +155,7 @@ it("shows moved and written-off tools after approval and reloads the inventory",
 		projects,
 		tools: [baseTool],
 		transferRequestsEnabled: true,
+		registrationRequestsEnabled: true,
 	};
 	mockFetch.mockImplementation(async (url, init) => {
 		if (init?.method === "PATCH") return json({ status: "approved" });
@@ -143,7 +183,7 @@ it("shows moved and written-off tools after approval and reloads the inventory",
 
 	render(<SbStommeToolInventory siteId="project-a" projectName="Objekts A" />);
 	fireEvent.click(
-		await screen.findByRole("button", { name: "Pārvietošanas pieprasījumi" }),
+		await screen.findByRole("button", { name: "Instrumentu pieprasījumi" }),
 	);
 	const dialog = await screen.findByRole("dialog");
 	expect(await within(dialog).findByText("Noliktava")).toBeVisible();

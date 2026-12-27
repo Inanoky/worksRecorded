@@ -26,7 +26,7 @@ export function transferCountMessage(counts: TransferCounts) {
 		.join("\n");
 }
 
-export function transferDestinationOptions(scope: WorkerTransferScope) {
+export function legacyTransferDestinationOptions(scope: WorkerTransferScope) {
 	const multiple = scope.projects.length > 1;
 	return scope.projects.flatMap((project) =>
 		transferDestinations.map((kind) => ({
@@ -46,7 +46,28 @@ export function transferDestinationOptions(scope: WorkerTransferScope) {
 	);
 }
 
-function resolveTarget(
+export function approvalOptions(scope: WorkerTransferScope) {
+	return scope.projects.map(({ id, name }) => ({
+		id,
+		title: clip(name, 30),
+		description: name.length > 30 ? clip(name, 120) : "",
+	}));
+}
+export function transferDestinationOptions(scope: WorkerTransferScope) {
+	return [
+		...approvalOptions(scope).map((project) => ({
+			...project,
+			id: "project:" + project.id,
+		})),
+		...(["warehouse", "repair"] as const).map((kind) => ({
+			id: kind,
+			title: locationLabels[kind],
+			description: "",
+		})),
+	];
+}
+
+export function resolveTarget(
 	scope: WorkerTransferScope,
 	value: string,
 ): TransferTarget | null {
@@ -80,7 +101,7 @@ export async function renderTransferPreview(
 		screen: "TOOL_REVIEW",
 		data: {
 			draft_id: draft.id ?? "",
-			destination: clip(`Galamērķis: ${draft.destinationName}`, 80),
+			destination: clip(`Pārvietot: ${draft.destinationName}`, 80),
 			items:
 				draft.items
 					.map(({ name, serialNumber, fromLocation }) =>

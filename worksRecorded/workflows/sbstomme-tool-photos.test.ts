@@ -66,6 +66,8 @@ it("persists one bounded chunk at a time and resumes without reading completed p
 	recognize.mockImplementation(async (photos) =>
 		photos.map(({ photo }) => ({
 			photo,
+			manufacturer: photo <= 2 ? "Hilti" : null,
+			model: photo <= 2 ? "TE-6" : null,
 			serials:
 				photo === 10
 					? ["  \t"]
@@ -82,6 +84,11 @@ it("persists one bounded chunk at a time and resumes without reading completed p
 	expect((batch.results as Prisma.JsonArray)[0]).toEqual({
 		status: "read",
 		serials: ["0001", "HL-22"],
+	});
+	expect((batch.results as Prisma.JsonArray)[1]).toMatchObject({
+		manufacturer: "Hilti",
+		model: "TE-6",
+		serials: ["2"],
 	});
 	expect(batch.media).toBe(media);
 	expect(await readToolPhotoBatchStep("test")).toBe(true);

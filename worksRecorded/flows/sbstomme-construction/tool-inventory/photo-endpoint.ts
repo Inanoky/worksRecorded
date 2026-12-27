@@ -36,8 +36,8 @@ import {
 import { transferToolLimit } from "./transfer-model";
 import {
 	clip,
+	legacyTransferDestinationOptions,
 	renderTransferPreview,
-	transferDestinationOptions,
 } from "./transfer-selection";
 
 const inFormWaitMs = 4_000;
@@ -67,7 +67,7 @@ function captureScreen(
 	};
 }
 
-function batchReadings(batch: PhotoBatch) {
+export function batchReadings(batch: PhotoBatch) {
 	const readings = getPhotoReadings(batch);
 	if (batch.mediaExpiresAt.getTime() > Date.now()) return readings;
 	return readings.map(
@@ -199,11 +199,18 @@ async function waitForReadings(
 	deadline: number,
 	layout: PhotoReviewLayout = "edit",
 ) {
-	const render = (current: PhotoBatch) =>
-		layout === "legacy"
-			? readingsScreen(scope, current)
-			: showMatches(scope, current, { layout });
-	if (!isReading(batchReadings(batch))) return render(batch);
+	const latest = await waitForPhotoBatch(scope, batch, deadline);
+	if (!latest) return null;
+	return layout === "legacy"
+		? readingsScreen(scope, latest)
+		: showMatches(scope, latest, { layout });
+}
+export async function waitForPhotoBatch(
+	scope: WorkerTransferScope,
+	batch: PhotoBatch,
+	deadline: number,
+) {
+	if (!isReading(batchReadings(batch))) return batch;
 	const waitMs = Math.max(0, deadline - Date.now());
 	let wake: ReturnType<typeof setTimeout> | undefined;
 	try {
@@ -221,10 +228,10 @@ async function waitForReadings(
 		const found = await readPhotoBatch(scope, batch.id);
 		if (!found) return null;
 		latest = found;
-		if (batchReadings(found).some(({ status }) => status !== "pending")) break;
+		if (!isReading(batchReadings(found))) break;
 		await delay(350);
 	}
-	return render(latest);
+	return latest;
 }
 
 async function showBatches(scope: WorkerTransferScope) {
@@ -372,7 +379,7 @@ async function showMatches(
 				);
 		}
 	}
-	const destinations = transferDestinationOptions(scope);
+	const destinations = legacyTransferDestinationOptions(scope);
 	const canSelect = matches.some(
 		(list) => list.length > 0 && list.length <= maxToolChoices,
 	);

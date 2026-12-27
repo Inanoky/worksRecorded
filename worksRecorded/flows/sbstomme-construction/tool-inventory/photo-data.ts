@@ -18,9 +18,16 @@ const mediaLifetimeMs = 10 * 60 * 1000;
 const dispatchLeaseMs = 120_000;
 
 type PhotoStatus = "pending" | "read" | "unreadable" | "failed";
-export type PhotoReading = { serials: string[]; status: PhotoStatus };
+export type PhotoReading = {
+	serials: string[];
+	status: PhotoStatus;
+	manufacturer?: string;
+	model?: string;
+};
 
 const storedReading = z.object({
+	manufacturer: z.string().max(80).optional(),
+	model: z.string().max(80).optional(),
 	serial: z.string().max(photoSerialLength).nullable().optional(),
 	serials: z.array(z.string().max(photoSerialLength)).optional(),
 	status: z.enum(["pending", "read", "unreadable", "failed"]),
@@ -44,9 +51,10 @@ export function getPhotoReadings(
 ): PhotoReading[] {
 	const parsed = photoReadingsSchema.safeParse(batch.results);
 	if (parsed.success && parsed.data.length === batch.photoCount)
-		return parsed.data.map(({ serial, serials, status }) => {
+		return parsed.data.map(({ serial, serials, status, ...label }) => {
 			const codes = normalizePhotoSerials(serials ?? (serial ? [serial] : []));
 			return {
+				...label,
 				serials: codes,
 				status: status === "read" && !codes.length ? "unreadable" : status,
 			};

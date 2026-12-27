@@ -2080,6 +2080,15 @@ describe("SB Stomme Darbinieks draft", () => {
   const definition = buildDarbinieksFlow();
 
   function checkFields(screen: string, data: Record<string, unknown>) {
+    const legacyFields: Record<string, string[]> = {
+      TOOL_PHOTO_CAPTURE: ["capture_id", "message"],
+      TOOL_PHOTO_REVIEW: ["batch_id", "init_values", "message", "destinations", "can_select", "footer_choice"],
+      TOOL_SELECT: ["query", "tools", "destinations", "message", "has_tools"],
+    };
+    if (legacyFields[screen]) {
+      for (const key of legacyFields[screen]) expect(data).toHaveProperty(key);
+      return;
+    }
     const schema = definition.screens.find(item => item.id === screen);
     if (!schema) throw new Error(`Unknown target ${screen}`);
     for (const [field, model] of Object.entries(schema.data)) {
@@ -2154,24 +2163,18 @@ describe("SB Stomme Darbinieks draft", () => {
     const sources = [flow, deviationFlow, inspectionFlow];
     const original = JSON.stringify(sources);
     const json = buildDarbinieksFlow();
-    expect(json.screens.map(s => s.id)).toHaveLength(28);
+    expect(json.screens).toHaveLength(29);
     expect(new Set(json.screens.map(s => s.id))).toEqual(new Set(Object.keys(json.routing_model)));
-    expect(json.routing_model.TOOL_PHOTO_CAPTURE).toEqual(["TOOL_PHOTO_REVIEW"]);
-    expect(json.routing_model.TOOL_MENU).not.toContain("TOOL_PHOTO_BATCHES");
-    const capture = json.screens.find(({ id }) => id === "TOOL_PHOTO_CAPTURE");
+    expect(json.routing_model.TOOL_MOVE).toContain("TOOL_REVIEW");
+    expect(json.routing_model.TOOL_MENU).toEqual(["TOOL_ADD", "TOOL_MOVE", "TOOL_REQUESTS"]);
+    const capture = json.screens.find(({ id }) => id === "TOOL_MOVE");
     expect(capture?.layout.children[0]).toMatchObject({
-      children: expect.arrayContaining([expect.objectContaining({ type: "PhotoPicker", "max-uploaded-photos": 10 })]),
-    });
-    const review = json.screens.find(({ id }) => id === "TOOL_PHOTO_REVIEW");
-    const reviewForm = review?.layout.children[0];
-    expect(reviewForm).toMatchObject({
       children: expect.arrayContaining([
-        expect.objectContaining({ type: "Dropdown", name: "tool_1", visible: "${data.show_1}" }),
-        expect.objectContaining({ type: "TextInput", name: "serial_1", visible: "${data.edit_1}" }),
-        expect.objectContaining({ type: "EmbeddedLink", text: "Meklēt vēlreiz" }),
+        expect.objectContaining({ type: "PhotoPicker", "max-uploaded-photos": 10, "min-uploaded-photos": 0 }),
+        expect.objectContaining({ type: "Dropdown", name: "tool" }),
+        expect.objectContaining({ type: "Dropdown", name: "destination", label: "Pārvietot" }),
       ]),
     });
-    expect(JSON.stringify(reviewForm)).not.toContain("edit-photo-serial");
     expect(json.routing_model.DARBINIEKS).toContain("MY_REPORTS");
     expect(json.routing_model.MY_REPORTS).toContain("REPORT_DETAILS");
     expect(json.routing_model.REPORT_DETAILS).toContain("PROJECT_SELECT");
@@ -2191,6 +2194,160 @@ describe("SB Stomme Darbinieks draft", () => {
       }
     }
     expect(JSON.stringify(sources)).toBe(original);
+  });
+
+  const catalog = ["1001", "2002"].map((serialNumber, index) => ({
+    id: ["755def8e-6bc8-4ba8-bccf-37d20848f00f", "915def8e-6bc8-4ba8-bccf-37d20848f00f"][index],
+    name: index ? "Urbis" : "Slīpmašīna", serialNumber, revision: 1, model: "TE-6", manufacturer: "Hilti",
+    locationKind: "project", locationSiteId: pilot.siteId, locationName: "Objekts A", writtenOffAt: null,
+  }));
+  const photo = {
+    cdn_url: "https://mmg.whatsapp.net/test-label",
+    encryption_metadata: {
+      encryption_key: "test", hmac_key: "test", iv: "test",
+      encrypted_hash: "test", plaintext_hash: "test-label-1",
+    },
+  };
+  function instrumentMocks(serials: string[]) {
+    mockProjects.mockResolvedValue([
+      { id: pilot.siteId, name: "Objekts A", language: "lv" },
+      { id: "another-site", name: "Objekts B", language: "lv" },
+    ]);
+    const batch = {
+      id: "c9ec7a5a-9ea1-4913-97ac-88c8d92c5ef3", photoCount: 1,
+      results: [{ status: "read", serials, manufacturer: "Hilti", model: "TE-6" }],
+      mediaExpiresAt: new Date(Date.now() + 60_000),
+    };
+    mockPhotoBatches.findUniqueOrThrow.mockResolvedValue(batch);
+    mockPhotoBatches.findFirst.mockResolvedValue(batch);
+    mockTx.sbStommeTool.findMany.mockImplementation(async ({ where }) => (
+      where.id?.in ? catalog.filter(({ id }) => where.id.in.includes(id)) : catalog
+    ));
+    mockTx.sbStommeToolTransferRequest.findFirst.mockResolvedValue(null);
+    mockTx.sbStommeToolTransferRequest.create.mockResolvedValue({
+      id: "ce30dc14-e88d-461b-9c4e-e23cfa2163a0", destinationName: "Noliktava", status: "pending",
+    });
+  }
+
+  it("keeps earlier invitations on their original menu while new invitations use the published screens", async () => {
+    delete process.env.SBSTOMME_WHATSAPP_DARBINIEKS_FLOW_ID;
+    for (const [flowId, choices] of [
+      ["1597839968819044", ["capture-photos", "new-transfer", "transfer-history"]],
+      ["1055287970952741", ["register-tool", "move-tools", "transfer-history"]],
+    ] as const) {
+      const token = issueWorkFormToken({ ...pilot, siteId: null }, { ...pilotConfig, flowId });
+      const opened = await exchange({ action: "INIT" }, token, 200, postDarbinieks);
+      const tools = follow(opened.data.choices, "tools");
+      expect((tools.data.choices as {id: string}[]).map(row => row.id)).toEqual(choices);
+    }
+  });
+
+  it("uses a single move form for photos, manual tools, and automatic source-project review", async () => {
+    instrumentMocks(["2002", "1001", "2002"]);
+    const { send, step } = await launch();
+    const menu = follow((await send({ action: "INIT" })).data.choices, "tools");
+    expect((menu.data.choices as {id: string}[]).map(item => item.id)).toEqual(["register-tool", "move-tools", "transfer-history"]);
+    const move = await step("TOOL_MENU", { choice: "move-tools" });
+    checkFields(move.screen, move.data);
+    expect(move.data.destinations.map((d: {title:string}) => d.title)).toEqual(["Objekts A", "Objekts B", "Noliktava", "Remonts"]);
+    const selected = await step(move.screen, { choice: "append-tool", state: move.data.state, tool: move.data.tools[0].id });
+    checkFields(selected.screen, selected.data);
+    expect(selected.data.init_values.kept).toEqual([move.data.tools[0].id]);
+    const preview = await step(move.screen, { choice: "continue-move", state: selected.data.state,
+      kept: selected.data.init_values.kept, photos: [photo], destination: "warehouse" });
+    checkFields(preview.screen, preview.data);
+    expect(preview.screen).toBe("TOOL_REVIEW");
+    expect(preview.data.items.split("\n")).toHaveLength(2);
+    expect(mockTx.sbStommeToolTransferRequest.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({siteId:pilot.siteId,destinationKind:"warehouse"}) }));
+  });
+
+  it("paginates the manual dropdown, keeps previous selections and asks only for ambiguous approvals", async () => {
+    instrumentMocks([]);
+    const tools = catalog.map((tool,index)=>index?{...tool, locationSiteId:"another-site"}:tool);
+    mockTx.sbStommeTool.findMany.mockImplementation(async ({where, skip})=>where.id?.in
+      ? tools.filter(t=>where.id.in.includes(t.id))
+      : skip===20?[tools[1]]:Array(21).fill(tools[0]));
+    const {step}=await launch();
+    const first=await step("TOOL_MENU",{choice:"move-tools"});
+    expect(first.data.tools).toHaveLength(20);
+    const kept=await step(first.screen,{choice:"append-tool",state:first.data.state,tool:first.data.tools[0].id});
+    const next=await step(first.screen,{choice:"filter-tools",query:"",state:kept.data.state,kept:kept.data.init_values.kept});
+    expect(next.data.tools).toHaveLength(1);
+    const pick=await step(next.screen,{choice:"continue-move",state:next.data.state,kept:next.data.init_values.kept,tool:next.data.tools[0].id,destination:"repair"});
+    checkFields(pick.screen,pick.data);
+    expect(pick.screen).toBe("TOOL_APPROVER");
+    expect(await step(pick.screen,{choice:"choose-approver",state:pick.data.state,approver:"foreign"})).toMatchObject({screen:"TOOL_APPROVER"});
+    expect(mockTx.sbStommeToolTransferRequest.create).not.toHaveBeenCalled();
+    expect(await step(pick.screen,{choice:"choose-approver",state:pick.data.state,approver:pilot.siteId})).toMatchObject({screen:"TOOL_REVIEW"});
+  });
+
+  it("resolves ambiguous matches explicitly and lets a worker skip an unreadable label", async () => {
+    instrumentMocks(["1001", "unknown"]);
+    const matches = catalog.map(t=>({...t,serialNumber:"1001"}));
+    mockTx.sbStommeTool.findMany.mockImplementation(async ({where}) => where.id?.in
+      ? matches.filter(t=>where.id.in.includes(t.id)) : matches);
+    const { step } = await launch();
+    const move = await step("TOOL_MENU", { choice: "move-tools" });
+    const first = await step(move.screen, { choice: "continue-move", state: move.data.state, photos: [photo], destination: "repair" });
+    expect(first).toMatchObject({screen: "TOOL_CHECK",data: { can_pick:true, can_add:false }});
+    expect(first.data.matches).toHaveLength(2);
+    const second = await step(first.screen,{choice:"resolve",state:first.data.state,match:first.data.matches[1].id,serial:"1001"});
+    expect(second.data.can_skip).toBe(true);
+    const review = await step(second.screen,{choice:"skip-match",state:second.data.state});
+    expect(review.screen).toBe("TOOL_REVIEW");
+    expect(review.data.items).toContain(matches[1].name);
+    expect(review.data.items).not.toContain(matches[0].name);
+  });
+
+  it("allows manual registration without sending a photo for recognition",async()=>{
+    instrumentMocks([]);
+    const {step}=await launch();
+    const add=await step("TOOL_MENU",{choice:"register-tool"});
+    const form=await step(add.screen,{choice:"read-label",state:add.data.state,photos:[]});
+    expect(form).toMatchObject({screen:"TOOL_REGISTER",data:{init_values:{}}});
+    const result=await step(form.screen,{choice:"register",state:form.data.state,destination:"project:"+pilot.siteId,name:"Urbis",serial:"0022"});
+    expect(result.screen).toBe("TOOL_SUBMITTED");
+    expect(mockPhotoBatches.createMany).not.toHaveBeenCalled();
+    expect(mockStartToolPhotoWorkflow).not.toHaveBeenCalled();
+  });
+
+  it("asks only about unknown serials and retains the other matched instruments", async () => {
+    instrumentMocks(["1001","2009"]);
+    const {step}=await launch();
+    const move=await step("TOOL_MENU",{choice:"move-tools"});
+    const fix=await step(move.screen,{choice:"continue-move",state:move.data.state,photos:[photo],destination:"warehouse"});
+    checkFields(fix.screen,fix.data);
+    expect(fix).toMatchObject({screen:"TOOL_CHECK",data:{can_add:true,init_values:{serial:"2009"}}});
+    const added=await step(fix.screen,{choice:"add-unmatched",state:fix.data.state,serial:"2009"});
+    expect(added).toMatchObject({screen:"TOOL_REGISTER",data:{init_values:{serial:"2009"}}});
+    const preview=await step(fix.screen,{choice:"resolve",state:fix.data.state,serial:"20 02"});
+    expect(preview.screen).toBe("TOOL_REVIEW");
+    expect(preview.data.items.split("\n")).toHaveLength(2);
+  });
+
+  it("prefills a registration, rejects duplicate serials and requires an authorized approval project",async()=>{
+    instrumentMocks(["0007"]);
+    const {step}=await launch();
+    const add=await step("TOOL_MENU",{choice:"register-tool"});
+    checkFields(add.screen,add.data);
+    const form=await step(add.screen,{choice:"read-label",state:add.data.state,photos:[photo]});
+    checkFields(form.screen,form.data);
+    expect(form.data.init_values).toMatchObject({serial:"0007",manufacturer:"Hilti",model:"TE-6"});
+    const submit=(serial:string,approver:string)=>step(form.screen,{...form.data.init_values,name:"Urbis",choice:"register",state:form.data.state,destination:"repair",serial,approver});
+    expect(await submit("10 01",pilot.siteId)).toMatchObject({screen:"TOOL_REGISTER",data:{message:expect.stringContaining("jau ir reģistrēts")}});
+    expect(await submit("0007","foreign")).toMatchObject({screen:"TOOL_REGISTER"});
+    expect(mockTx.sbStommeToolTransferRequest.create).not.toHaveBeenCalled();
+    const result=await submit("00 07",pilot.siteId);
+    expect(result).toMatchObject({screen:"TOOL_SUBMITTED",data:{message:expect.stringContaining("Gaida apstiprinājumu")}});
+    const saved=mockTx.sbStommeToolTransferRequest.create.mock.calls[0][0].data;
+    expect(saved).toMatchObject({status:"pending",siteId:pilot.siteId,destinationKind:"repair",items:[{name:"Urbis",serialNumber:"0007",registration:{manufacturer:"Hilti",model:"TE-6"}}]});
+    mockTx.sbStommeToolTransferRequest.findFirst.mockResolvedValue(saved);
+    expect((await submit("0007",pilot.siteId)).screen).toBe("TOOL_SUBMITTED");
+    expect(mockTx.sbStommeToolTransferRequest.create).toHaveBeenCalledTimes(1);
+    mockTx.sbStommeToolTransferRequest.findFirst.mockResolvedValue(null);
+    mockTx.sbStommeToolTransferRequest.findMany.mockResolvedValue([saved]);
+    expect(await submit("0007",pilot.siteId)).toMatchObject({screen:"TOOL_REGISTER",data:{message:expect.stringContaining("jau gaida")}});
   });
 
   it("recognizes a photo batch once and matches corrected scan text without editing inventory", async () => {
@@ -2673,7 +2830,7 @@ describe("SB Stomme Darbinieks draft", () => {
         type: "flow",
         body: { text: "*SB STOMME*\n\nDarba uzskaite" },
         action: { parameters: {
-          flow_id: "1597839968819044", mode: "draft", flow_cta: "Uzsākt",
+          flow_id: "1055287970952741", mode: "published", flow_cta: "Uzsākt",
         } },
       });
     }

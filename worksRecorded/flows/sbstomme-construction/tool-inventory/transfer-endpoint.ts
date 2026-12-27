@@ -5,6 +5,7 @@ import { prisma } from "@/lib/utils/db";
 import { pageItem } from "../darbinieks-navigation";
 import type { FlowPayload, FlowResult } from "../flow-envelope";
 import { InventoryError } from "./data";
+import { exchangeInstruments } from "./instrument-endpoint";
 import { locationLabel } from "./model";
 import { exchangeToolPhotos } from "./photo-endpoint";
 import {
@@ -13,6 +14,7 @@ import {
 	submitTransferRequest,
 	type WorkerTransferScope,
 } from "./transfer-data";
+import { instrumentMenuItems } from "./transfer-flow";
 import {
 	transferApprovalSummary,
 	transferItemSchema,
@@ -21,9 +23,9 @@ import {
 
 import {
 	clip,
+	legacyTransferDestinationOptions,
 	renderTransferPreview,
 	transferCountMessage,
-	transferDestinationOptions,
 } from "./transfer-selection";
 
 const querySchema = z.string().trim().max(80).catch("");
@@ -42,16 +44,18 @@ function isTransferWriteConflict(error: unknown) {
 	);
 }
 
-export function toolTransferMenu() {
+export function toolTransferMenu(legacy = false) {
 	return {
 		screen: "TOOL_MENU",
 		data: {
 			title: "Instrumenti",
-			choices: [
-				pageItem("capture-photos", "Fotografēt instrumentus"),
-				pageItem("new-transfer", "Meklēt instrumentus"),
-				pageItem("transfer-history", "Mani pieprasījumi"),
-			],
+			choices: legacy
+				? [
+						pageItem("capture-photos", "Fotografēt instrumentus"),
+						pageItem("new-transfer", "Meklēt instrumentus"),
+						pageItem("transfer-history", "Mani pieprasījumi"),
+					]
+				: instrumentMenuItems,
 		},
 	};
 }
@@ -76,7 +80,7 @@ async function selectTools(
 					120,
 				),
 			})),
-			destinations: transferDestinationOptions(scope),
+			destinations: legacyTransferDestinationOptions(scope),
 			message:
 				error ??
 				(results.length > 10
@@ -93,6 +97,20 @@ export async function exchangeToolTransfer(
 	scope: WorkerTransferScope,
 	{ screen, data }: FlowPayload,
 ): Promise<FlowResult | null> {
+	if (
+		screen &&
+		data &&
+		([
+			"TOOL_ADD",
+			"TOOL_MOVE",
+			"TOOL_REGISTER",
+			"TOOL_APPROVER",
+			"TOOL_CHECK",
+		].includes(screen) ||
+			(screen === "TOOL_MENU" &&
+				(data.choice === "move-tools" || data.choice === "register-tool")))
+	)
+		return exchangeInstruments(scope, screen, data);
 	if (
 		screen?.startsWith("TOOL_PHOTO_") ||
 		(screen === "TOOL_MENU" &&
@@ -115,7 +133,7 @@ export async function exchangeToolTransfer(
 								timeZone: "Europe/Riga",
 							});
 							return [
-								`${when} · ${clip(request.destinationName, 65)}`,
+								`${when} · ${parsed[0]?.registration ? "Pievienot" : "Pārvietot"} · ${clip(request.destinationName, 65)}`,
 								clip(parsed.map(({ name }) => name).join(", "), 110),
 								transferStatusLabels[request.status],
 								request.status === "approved"
@@ -125,7 +143,7 @@ export async function exchangeToolTransfer(
 								.filter(Boolean)
 								.join("\n");
 						})
-						.join("\n\n") || "Pārvietošanas pieprasījumu vēl nav.",
+						.join("\n\n") || "Pieprasījumu vēl nav.",
 			},
 		};
 	}
@@ -173,7 +191,7 @@ export async function exchangeToolTransfer(
 					screen: "TOOL_REVIEW",
 					data: {
 						draft_id: id.data,
-						destination: clip(`Galamērķis: ${destinationName}`, 80),
+						destination: clip(`Pārvietot: ${destinationName}`, 80),
 						items: "Pārvietošanai nav atlasāmu instrumentu.",
 						message,
 						can_submit: false,

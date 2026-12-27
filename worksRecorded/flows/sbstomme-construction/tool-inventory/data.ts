@@ -303,6 +303,7 @@ export async function saveInventoryTool(
 	db: Db,
 	actor: InventoryActor,
 	edit: ToolEdit,
+	source?: { transferRequestId: string },
 ) {
 	const projects = await readInventoryProjects(db, actor.organizationId);
 	const { id, revision, responsiblePerson, responsiblePersonKey, ...fields } =
@@ -367,6 +368,7 @@ export async function saveInventoryTool(
 				toolId,
 				actorId: actor.userId,
 				actorName: actor.name,
+				...source,
 				fromLocation: current ? locationLabel(current, projects) : null,
 				toLocation: locationLabel(location, projects),
 			},

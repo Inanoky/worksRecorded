@@ -6,17 +6,17 @@ Pirmais `INIT` pieprasījums ielādē izvēlni, organizācijas projektus un līd
 
 Vienotās formas darba ekrāni vienmēr saņem `feedback_text`. To rāda tikai tad, ja `show_error` ir patiess. Pirms jaunā Meta JSON augšupielādes pārbauda, vai izvietotā galapunkta GET atbildē ir `preload` ar vērtību `8`. Atsevišķās darba formas datu lauki nemainās.
 
-**SB Stomme Darbinieks** (`1597839968819044`) ir noklusējuma WhatsApp forma darbiniekiem organizācijās ar aktīvu SB Stomme plūsmu. Pēc ziņas **Sveiki**, **Izvēlne**, **Darbs** vai iepriekšējās čata pogas nospiešanas darbinieks saņem vienu uzaicinājumu ar virsrakstu **SB STOMME**, tekstu “Darba uzskaite” un pogu **Uzsākt**.
+**SB Stomme Darbinieks 2** (`1055287970952741`) ir SB STOMME organizācijas darbinieku WhatsApp forma. Pēc ziņas **Sveiki**, **Izvēlne**, **Darbs** vai iepriekšējās čata pogas nospiešanas darbinieks saņem vienu uzaicinājumu ar virsrakstu **SB STOMME**, tekstu “Darba uzskaite” un pogu **Uzsākt**.
 
 [Formas apraksts](./darbinieks-flow.ts) apvieno trīs esošo formu ekrānus ar izvēlni, ierakstu sarakstu un detaļām. **Mani ieraksti** rāda pa astoņiem darbinieka paša ierakstiem no organizācijas projektiem. **Labot** pieejams līdz apstiprināšanai. **Pieņemšanas kontrole** ir pieejama norīkotiem darbiniekiem. Pārvietojoties un izmantojot WhatsApp atpakaļpogu, jaunas čata ziņas netiek sūtītas. Pēc formas noslēgšanas serveris izvēlni atkārtoti nesūta.
 
-Forma lieto `mode=draft`. **Saglabāšana raksta izvēlētā projekta datos arī melnraksta režīmā.** Pārbaudēm izmanto saskaņotu testa projektu. Pirms formas ID maiņas izveido un pārbauda attiecīgo melnrakstu. Ja `SBSTOMME_WHATSAPP_DARBINIEKS_FLOW_ID` nav definēts, izmanto iepriekš minēto ID. Tukša vērtība atjauno veco izvēlni un bloķē atvērtās vienotās formas sesijas. Ja nav Meta paraksta vai atslēgas konfigurācijas, vienotais uzaicinājums nav pieejams.
+Forma lieto `mode=published`. Iepriekšējās formas (`1597839968819044`) derīgie uzaicinājumi saglabā savu izvēlni līdz sesijas beigām. Ja `SBSTOMME_WHATSAPP_DARBINIEKS_FLOW_ID` nav iestatīts vai satur iepriekšējās formas ID, jauniem uzaicinājumiem izmanto publicēto formu. Cits konfigurēts ID paredzēts melnraksta pārbaudei. Tukša vērtība izslēdz vienoto formu. Arī melnraksta iesniegumi raksta izvēlētā projekta datos.
 
 [Galapunkta](../../app/api/webhook/meta/flow/sbstomme/darbinieks/route.ts) GET pārbaude serverī izpilda parakstītu, šifrētu `ping` ar to pašu POST apstrādātāju. Produkcijas piesaistes komanda salīdzina formas ID un publiskās atslēgas nospiedumu ar Meta datiem, ja lokāli nav `META_APP_SECRET`. Citos domēnos piesaistei nepieciešams lokāli parakstīts pieprasījums.
 
 ```sh
 npx tsx scripts/provision-sbstomme-whatsapp-flow.ts --waba-id <WABA_ID> \
-  --darbinieks --connect-draft 1597839968819044 \
+  --darbinieks --connect-draft <JAUNĀ_MELNRAKSTA_ID> \
   --endpoint-uri https://www.worksrecorded.com/api/webhook/meta/flow/sbstomme/darbinieks
 ```
 

@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
+import { SB_STOMME_ORGANIZATION_ID } from "@/flows/default-construction/sb-stomme-inline-plan/model";
 import { requireSbStommeDiaryAccess } from "@/flows/sbstomme-construction/diary-access";
 import {
 	bulkEditInventory,
@@ -43,6 +44,7 @@ async function inventoryRequest<T>(
 		actor: InventoryActor,
 		siteId: string,
 	) => Promise<T>,
+	serializable = false,
 ) {
 	const { siteId } = await context.params;
 	const trace = createPerfTrace({
@@ -88,7 +90,10 @@ async function inventoryRequest<T>(
 					siteId,
 				);
 			},
-			{ timeout: 20_000, isolationLevel: "RepeatableRead" },
+			{
+				timeout: 20_000,
+				isolationLevel: serializable ? "Serializable" : "RepeatableRead",
+			},
 		);
 		trace.end({ status: 200 });
 		return Response.json(result, { headers });
@@ -125,7 +130,13 @@ export async function GET(request: Request, context: Context) {
 			return { requests: await listTransferRequests(db, actor, siteId) };
 		const inventory = await readInventory(db, actor);
 		return (await canReviewToolTransfers(db, actor, siteId))
-			? { ...inventory, transferRequestsEnabled: true }
+			? {
+					...inventory,
+					transferRequestsEnabled: true,
+					...(actor.organizationId === SB_STOMME_ORGANIZATION_ID
+						? { registrationRequestsEnabled: true }
+						: {}),
+				}
 			: inventory;
 	});
 }
@@ -177,35 +188,39 @@ export async function POST(request: Request, context: Context) {
 }
 
 export async function PATCH(request: Request, context: Context) {
-	return inventoryRequest(context, async (db, actor, siteId) => {
-		const input = await request.json().catch(() => null);
-		if (input?.action === "decide-transfer") {
-			const decision = transferDecisionSchema.safeParse(input);
-			if (!decision.success)
-				throw new InventoryError(400, "Nederīgs pārvietošanas lēmums.");
-			return decideTransferRequest(db, actor, siteId, decision.data);
-		}
-		if (input?.action === "bulk") {
-			const bulk = toolBulkEditSchema.safeParse(input);
-			if (!bulk.success)
-				throw new InventoryError(
-					400,
-					"Pārbaudiet atlasītos instrumentus un darbību.",
-				);
-			return bulkEditInventory(db, actor, bulk.data);
-		}
-		if (input?.action === "writeoff") {
-			const writeOff = toolWriteOffSchema.safeParse(input);
-			if (!writeOff.success)
-				throw new InventoryError(
-					400,
-					"Atlasiet instrumentus un norādiet norakstīšanas iemeslu.",
-				);
-			return writeOffInventory(db, actor, writeOff.data);
-		}
-		const edit = toolEditSchema.safeParse(input);
-		if (!edit.success)
-			throw new InventoryError(400, "Pārbaudiet instrumenta datus.");
-		return saveInventoryTool(db, actor, edit.data);
-	});
+	const input = await request.json().catch(() => null);
+	return inventoryRequest(
+		context,
+		async (db, actor, siteId) => {
+			if (input?.action === "decide-transfer") {
+				const decision = transferDecisionSchema.safeParse(input);
+				if (!decision.success)
+					throw new InventoryError(400, "Nederīgs pārvietošanas lēmums.");
+				return decideTransferRequest(db, actor, siteId, decision.data);
+			}
+			if (input?.action === "bulk") {
+				const bulk = toolBulkEditSchema.safeParse(input);
+				if (!bulk.success)
+					throw new InventoryError(
+						400,
+						"Pārbaudiet atlasītos instrumentus un darbību.",
+					);
+				return bulkEditInventory(db, actor, bulk.data);
+			}
+			if (input?.action === "writeoff") {
+				const writeOff = toolWriteOffSchema.safeParse(input);
+				if (!writeOff.success)
+					throw new InventoryError(
+						400,
+						"Atlasiet instrumentus un norādiet norakstīšanas iemeslu.",
+					);
+				return writeOffInventory(db, actor, writeOff.data);
+			}
+			const edit = toolEditSchema.safeParse(input);
+			if (!edit.success)
+				throw new InventoryError(400, "Pārbaudiet instrumenta datus.");
+			return saveInventoryTool(db, actor, edit.data);
+		},
+		input?.action === "decide-transfer",
+	);
 }

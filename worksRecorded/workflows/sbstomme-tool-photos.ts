@@ -64,7 +64,16 @@ export async function readToolPhotoBatchStep(batchId: string) {
 							label.photo === image.photo ? label.serials : [],
 						),
 					);
+					const label = labels.filter((item) => item.photo === image.photo);
+					const info =
+						label.length === 1 && serials.length <= 1 ? label[0] : undefined;
 					results[image.photo - 1] = {
+						...(info?.manufacturer?.trim()
+							? { manufacturer: info.manufacturer.trim().slice(0, 80) }
+							: {}),
+						...(info?.model?.trim()
+							? { model: info.model.trim().slice(0, 80) }
+							: {}),
 						serials,
 						status: serials.length ? "read" : "unreadable",
 					};

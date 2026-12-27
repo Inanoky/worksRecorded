@@ -6,7 +6,12 @@ import {
 } from "./access";
 import { legacyItems, localItem } from "./darbinieks-navigation";
 import { darbinieksReport, darbinieksReports } from "./darbinieks-reports";
-import { darbinieksConfig, isDarbinieksWorker } from "./darbinieks-session";
+import {
+	darbinieksConfig,
+	isDarbinieksWorker,
+	previousDarbinieksId,
+	publishedDarbinieksId,
+} from "./darbinieks-session";
 import { deviationText } from "./deviation-copy";
 import { getDeviationFormConfig } from "./deviation-form-config";
 import { exchangeDeviation } from "./deviation-report";
@@ -324,7 +329,11 @@ async function menu(root: Session, config: Config, scope: MenuScope) {
 		);
 	}
 	choices.push(
-		localItem("tools", { title: "Instrumenti" }, toolTransferMenu()),
+		localItem(
+			"tools",
+			{ title: "Instrumenti" },
+			toolTransferMenu(config.flowId === previousDarbinieksId),
+		),
 	);
 	return {
 		screen: "DARBINIEKS",
@@ -351,10 +360,14 @@ export async function exchangeDarbinieks(
 	if (payload.action === "ping") return { data: { status: "active" } };
 	if (typeof payload.data?.error === "string")
 		return { data: { acknowledged: true } };
-	const config = darbinieksConfig();
+	let config = darbinieksConfig();
 	if (!config) return { status: 503, body: "" };
 	const token = payload.flow_token ?? "";
-	const root = readWorkFormToken(token, config);
+	let root = readWorkFormToken(token, config);
+	if (!root && config.flowId === publishedDarbinieksId) {
+		config = { ...config, flowId: previousDarbinieksId, mode: "draft" };
+		root = readWorkFormToken(token, config);
+	}
 	if (!root || root.siteId !== null || !isDarbinieksWorker(root))
 		return rejected(
 			workerLanguage(verifyWorkFormToken(token, config)?.language),
@@ -385,6 +398,8 @@ export async function exchangeDarbinieks(
 	if (
 		screen &&
 		(Object.hasOwn(transferFlowRoutes, screen) ||
+			screen === "TOOL_SEARCH" ||
+			screen === "TOOL_SELECT" ||
 			screen.startsWith("TOOL_PHOTO_"))
 	) {
 		return (

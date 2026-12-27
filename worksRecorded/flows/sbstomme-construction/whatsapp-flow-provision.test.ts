@@ -78,12 +78,11 @@ it("marks mandatory Darbinieks fields as required only when they apply", () => {
 			}),
 		]),
 	});
-	expect(form("TOOL_SELECT")).toMatchObject({
-		children: expect.arrayContaining(
-			["tools", "destination"].map((name) =>
-				expect.objectContaining({ name, required: "${data.has_tools}" }),
-			),
-		),
+	expect(form("TOOL_MOVE")).toMatchObject({
+		children: expect.arrayContaining([
+			expect.objectContaining({ name: "tool", type: "Dropdown" }),
+			expect.objectContaining({ name: "destination", label: "Pārvietot" }),
+		]),
 	});
 });
 
@@ -162,7 +161,7 @@ it("creates the SB Stomme form as a draft and reads back its status", async () =
 it("creates Darbinieks separately and never connects or publishes it on creation", async () => {
 	const draft = {
 		id: "987654321",
-		name: "SB Stomme Darbinieks",
+		name: "SB Stomme Darbinieks 2",
 		status: "DRAFT",
 	};
 	const options = { ...configuration, darbinieks: true, createDraft: true };
@@ -298,7 +297,7 @@ describe("connecting a draft endpoint", () => {
 	it.each(["matching", "mismatched"])(
 		"checks the deployed Darbinieks sender key before connecting (%s)",
 		async (state) => {
-			const target = { ...draft, name: "SB Stomme Darbinieks" };
+			const target = { ...draft, name: "SB Stomme Darbinieks 2" };
 			const uri =
 				"https://www.worksrecorded.com/api/webhook/meta/flow/sbstomme/darbinieks";
 			metaDraft(target);

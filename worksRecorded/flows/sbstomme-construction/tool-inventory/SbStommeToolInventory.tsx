@@ -1189,10 +1189,12 @@ function BulkActionDialog({
 }
 
 function TransferRequestsDialog({
+	registration,
 	endpoint,
 	onClose,
 	onApproved,
 }: {
+	registration: boolean;
 	endpoint: string;
 	onClose: () => void;
 	onApproved: () => void;
@@ -1255,9 +1257,15 @@ function TransferRequestsDialog({
 		>
 			<DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl">
 				<DialogHeader>
-					<DialogTitle>Pārvietošanas pieprasījumi</DialogTitle>
+					<DialogTitle>
+						{registration
+							? "Instrumentu pieprasījumi"
+							: "Pārvietošanas pieprasījumi"}
+					</DialogTitle>
 					<DialogDescription>
-						Pārskatiet darbinieku iesniegtos pārvietojumus.
+						{registration
+							? "Pārskatiet instrumentu pievienošanas un pārvietošanas pieprasījumus."
+							: "Pārskatiet darbinieku iesniegtos pārvietojumus."}
 					</DialogDescription>
 				</DialogHeader>
 				{error && (
@@ -1278,7 +1286,10 @@ function TransferRequestsDialog({
 						{requests.map((request) => (
 							<li key={request.id} className="space-y-3 rounded-md border p-4">
 								<div className="flex flex-wrap justify-between gap-2">
-									<h3 className="font-medium">{request.destinationName}</h3>
+									<h3 className="font-medium">
+										{request.items[0]?.registration ? "Pievienot · " : ""}
+										{request.destinationName}
+									</h3>
 									<span className="text-sm">
 										{transferStatusLabels[request.status]}
 									</span>
@@ -1298,6 +1309,10 @@ function TransferRequestsDialog({
 									{request.items.map((item) => (
 										<li key={item.id}>
 											{item.name}
+											{item.registration?.manufacturer &&
+												` · ${item.registration.manufacturer}`}
+											{item.registration?.model &&
+												` · ${item.registration.model}`}
 											{item.serialNumber && ` · ${item.serialNumber}`} ·{" "}
 											{item.fromLocation}
 											{request.status === "approved" &&
@@ -1313,7 +1328,9 @@ function TransferRequestsDialog({
 											disabled={busy}
 											onClick={() => void decide(request.id, "approved")}
 										>
-											Apstiprināt pārvietošanu
+											{request.items[0]?.registration
+												? "Apstiprināt pievienošanu"
+												: "Apstiprināt pārvietošanu"}
 										</Button>
 										<Button
 											size="sm"
@@ -1563,7 +1580,9 @@ export function SbStommeToolInventory({
 							onClick={() => setTransferRequestsOpen(true)}
 						>
 							<ArrowLeftRight className="size-4" />
-							Pārvietošanas pieprasījumi
+							{data.registrationRequestsEnabled
+								? "Instrumentu pieprasījumi"
+								: "Pārvietošanas pieprasījumi"}
 						</Button>
 					)}
 					<Button
@@ -1593,6 +1612,7 @@ export function SbStommeToolInventory({
 			</header>
 			{transferRequestsOpen && (
 				<TransferRequestsDialog
+					registration={!!data?.registrationRequestsEnabled}
 					endpoint={endpoint}
 					onClose={() => setTransferRequestsOpen(false)}
 					onApproved={() => void reload()}
