@@ -8,7 +8,7 @@ import {
 } from "./tool-inventory/transfer-flow";
 import work from "./work-report.lv.json";
 
-export const darbinieksFlowName = "SB Stomme Darbinieks 3";
+export const darbinieksFlowName = "SB Stomme Darbinieks 4";
 
 function stringField(example: string) {
 	return { type: "string", __example__: example };
@@ -468,7 +468,6 @@ export function buildDarbinieksFlow() {
 				{ title: "Pieņemšanas kontrole" },
 				sample(inspectionProject),
 			),
-			localItem("tools", { title: "Instrumenti" }, sample(toolMenu)),
 		],
 	);
 	return {

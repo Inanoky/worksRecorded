@@ -10,6 +10,7 @@ import {
 } from "../access";
 import { readSbStommeOwnerAccess } from "../owner-access";
 import { bulkEditInventory, type InventoryActor, InventoryError } from "./data";
+import type { ManagerContext } from "./manager-tools";
 import { locationLabel } from "./model";
 import { photoSerialKey } from "./photo-model";
 import { approveRegistration } from "./registration";
@@ -29,6 +30,7 @@ type ToolVisibility = {
 	projects: SbStommeWorkerProject[];
 };
 export type WorkerTransferScope = ToolVisibility & {
+	manager?: ManagerContext;
 	workerId: string;
 	nonce: string;
 };
@@ -169,7 +171,9 @@ const selectionSchema = z
 	.min(1)
 	.max(transferToolLimit);
 const itemsSchema = z.array(transferItemSchema).min(1).max(transferToolLimit);
-type TransferTool = Awaited<ReturnType<typeof readTransferTools>>[number];
+export type TransferTool = Awaited<
+	ReturnType<typeof readTransferTools>
+>[number];
 
 function staleRequest() {
 	return new InventoryError(

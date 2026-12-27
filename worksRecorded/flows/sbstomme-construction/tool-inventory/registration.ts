@@ -41,7 +41,11 @@ export const registrationFields = z.object({
 });
 type Db = Prisma.TransactionClient;
 
-async function checkSerial(db: Db, organizationId: string, serial: string) {
+export async function checkSerial(
+	db: Db,
+	organizationId: string,
+	serial: string,
+) {
 	const key = photoSerialKey(serial);
 	const existing = await db.sbStommeTool.findMany({
 		where: { organizationId, serialNumber: { not: null } },

@@ -1,4 +1,6 @@
 import "server-only";
+import { SB_STOMME_ORGANIZATION_ID } from "@/flows/default-construction/sb-stomme-inline-plan/model";
+import { managerToolsConfig, readManagerActor } from "./tool-inventory/manager-tools";
 import { organizationWorkerWhere } from "@/lib/flows/worker-organization-scope";
 import { prisma } from "@/lib/utils/db";
 import { handleProjectSelector } from "@/lib/utils/whatsapp-helpers/shared/projectSelector";
@@ -32,6 +34,7 @@ import {
   sendDarbinieksMenu,
   sendInspectionForm,
   sendManagerInspectionMenu,
+  sendManagerTools,
   sendWorkerMenu,
 } from "./worker-menu";
 import type { WorkerMenuAction } from "./worker-menu-actions";
@@ -128,7 +131,7 @@ export async function handleSbStommeReportCompletion(args: {
       ? `${deviationText(language, "submitted")} ${deviationNumber(report.number)}`
       : `${inspectionText(language, "submitted")} ${inspectionNumber(report.number)}`;
   if (principal.kind === "user") {
-    await sendManagerInspectionMenu(recipient, text);
+    await sendManagerInspectionMenu(recipient, text, canShowTools(organizationId, access.actor.role));
   } else {
     if (await sendDarbinieksMenu(recipient, { organizationId, workerId: principal.id, language }, text))
       return true;
@@ -149,7 +152,7 @@ export async function handleSbStommeWhatsapp(args: {
   workerAction?: WorkerMenuAction | null;
 }) {
   const { principal, organizationId, siteId, recipient, workerAction } = args;
-  if (!recipient) return;
+  if (!recipient || workerAction?.kind === "managerTools") return;
   if (workerAction?.kind === "reportComplete") {
     await handleSbStommeReportCompletion({
       principal,
@@ -237,15 +240,17 @@ export async function handleSbStommeWhatsapp(args: {
       ? await approvedActor(prisma, siteId, principal, organizationId)
       : null;
   const role = access?.actor.role;
+  const tools = canShowTools(organizationId, role);
   if (
     access &&
     organizationId &&
     siteId &&
-    getInspectionFormConfig()
+    (tools || getInspectionFormConfig())
   ) {
     return sendManagerInspectionMenu(
       recipient,
       `Piekļuve apstiprināta. Loma — ${roleNames[access.actor.role]}. Lai mainītu projektu, rakstiet “Projekts”.`,
+      tools,
     );
   }
   const body = role
@@ -255,6 +260,21 @@ export async function handleSbStommeWhatsapp(args: {
     recipient,
     `${body} Lai mainītu projektu, rakstiet “Projekts”.`,
   );
+}
+
+function canShowTools(organizationId: string | null, role?: string) {
+  return organizationId === SB_STOMME_ORGANIZATION_ID &&
+    (role === "project_manager" || role === "foreman") && Boolean(managerToolsConfig());
+}
+
+export async function tryOpenManagerTools(
+  user: { id: string } & Record<string, unknown>,
+  recipient: string | null,
+) {
+  const { organizationId, lastSelectedSiteIdforWhatsapp: siteId } = user;
+  if (!recipient || organizationId !== SB_STOMME_ORGANIZATION_ID || typeof siteId !== "string" || !managerToolsConfig()) return false;
+  if (!(await readManagerActor(prisma, organizationId, siteId, user.id))) return false;
+  return sendManagerTools(recipient, organizationId, siteId, user.id);
 }
 
 export async function tryOpenManagerInspection(

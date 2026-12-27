@@ -1,5 +1,6 @@
 /** @jest-environment node */
 
+import sharp from "sharp";
 import * as XLSX from "xlsx";
 import { SB_STOMME_ORGANIZATION_ID } from "@/flows/default-construction/sb-stomme-inline-plan/model";
 import {
@@ -17,7 +18,14 @@ const mockTx = {
 	workers: { findMany: jest.fn() },
 	sbStommeProjectMember: { findMany: jest.fn() },
 	site: { findMany: jest.fn() },
+	sbStommeToolPhoto: {
+		findFirst: jest.fn(),
+		upsert: jest.fn(),
+		deleteMany: jest.fn(),
+	},
+	sbStommeToolChange: { createMany: jest.fn() },
 	sbStommeTool: {
+		findFirst: jest.fn(),
 		create: jest.fn(),
 		findMany: jest.fn(),
 		createManyAndReturn: jest.fn(),
@@ -845,4 +853,148 @@ it("authorizes write-off against each tool's actual project and never the curren
 			}),
 		}),
 	);
+});
+
+function useSbInventory() {
+	const organizationId = SB_STOMME_ORGANIZATION_ID;
+	jest
+		.mocked(getAuthorizedProjectSite)
+		.mockResolvedValue({ ...site, organizationId });
+	jest.mocked(readApprovedProjectActor).mockResolvedValue({
+		organizationId,
+		actor: { role: "foreman", siteId: site.id, userId: "manager" },
+	});
+	mockTx.flowAssignment.findUnique.mockResolvedValue({
+		...assignment,
+		organizationId,
+	});
+}
+
+const inventoryEdit = {
+	id: bulkIds[0],
+	revision: 1,
+	name: "Urbis",
+	serialNumber: "9001",
+	manufacturer: null,
+	model: null,
+	owner: "A",
+	purchaseDate: null,
+	warrantyUntil: null,
+	responsiblePerson: null,
+	locationKind: "warehouse",
+	locationSiteId: null,
+	locationName: null,
+};
+function sendToolPhoto(file: File | null) {
+	const body = new FormData();
+	body.set("edit", JSON.stringify({ ...inventoryEdit, owner: "B" }));
+	if (file) body.set("photo", file);
+	else body.set("removePhoto", "true");
+	return PATCH(new Request(url, { method: "PATCH", body }), context);
+}
+
+it("returns only thumbnail metadata and the number of recorded events for SB STOMME without an approval queue", async () => {
+	useSbInventory();
+	mockTx.sbStommeTool.findMany.mockResolvedValue([
+		{
+			...inventoryEdit,
+			photo: { updatedAt: new Date("2026-01-01T10:00:00Z") },
+			_count: { changes: 2, movements: 3, assignments: 1 },
+		},
+	]);
+	const result = await GET(new Request(url), context);
+	const list = await result.json();
+	expect(result.status).toBe(200);
+	expect(list).toMatchObject({
+		directInventory: true,
+		tools: [{ photoUpdatedAt: "2026-01-01T10:00:00.000Z", historyCount: 6 }],
+	});
+	expect(list.tools[0]).not.toHaveProperty("photo");
+	expect(list).not.toHaveProperty("transferRequestsEnabled");
+	expect(mockTx.sbStommeToolTransferRequest.findMany).not.toHaveBeenCalled();
+});
+
+it("persists two bounded WebP sizes, records edits, and scopes both private images to the manager organization", async () => {
+	useSbInventory();
+	const image = await sharp({
+		create: { width: 1600, height: 800, channels: 3, background: "blue" },
+	})
+		.jpeg()
+		.toBuffer();
+	mockTx.sbStommeTool.findFirst.mockResolvedValue({
+		...inventoryEdit,
+		photo: null,
+	});
+	mockTx.sbStommeTool.updateMany.mockResolvedValue({ count: 1 });
+	const result = await sendToolPhoto(
+		new File([new Uint8Array(image)], "tool.jpg", { type: "image/jpeg" }),
+	);
+	expect(result.status).toBe(200);
+	const saved = mockTx.sbStommeToolPhoto.upsert.mock.calls[0][0].create;
+	expect(saved.toolId).toBe(inventoryEdit.id);
+	expect(mockTx.sbStommeToolChange.createMany).toHaveBeenCalledWith({
+		data: expect.arrayContaining([
+			expect.objectContaining({
+				field: "photo",
+				fromValue: null,
+				toValue: "Foto",
+				actorId: "manager",
+			}),
+			expect.objectContaining({ field: "owner", fromValue: "A", toValue: "B" }),
+		]),
+	});
+	for (const [size, width] of [
+		["thumbnail", 144],
+		["preview", 1280],
+	] as const) {
+		mockTx.sbStommeToolPhoto.findFirst.mockResolvedValue({
+			[size]: saved[size],
+		});
+		const response = await GET(
+			new Request(`${url}?toolId=${inventoryEdit.id}&photo=${size}`),
+			context,
+		);
+		expect(response.status).toBe(200);
+		expect(response.headers.get("content-type")).toBe("image/webp");
+		expect(response.headers.get("cache-control")).toContain("no-store");
+		expect(
+			await sharp(Buffer.from(await response.arrayBuffer())).metadata(),
+		).toMatchObject({ format: "webp", width });
+		expect(mockTx.sbStommeToolPhoto.findFirst).toHaveBeenCalledWith(
+			expect.objectContaining({
+				where: {
+					toolId: inventoryEdit.id,
+					tool: { organizationId: SB_STOMME_ORGANIZATION_ID },
+				},
+			}),
+		);
+	}
+	mockTx.sbStommeTool.findFirst.mockResolvedValue({
+		...inventoryEdit,
+		photo: { updatedAt: new Date() },
+	});
+	expect((await sendToolPhoto(null)).status).toBe(200);
+	expect(mockTx.sbStommeToolPhoto.deleteMany).toHaveBeenCalledWith({
+		where: { toolId: inventoryEdit.id },
+	});
+});
+
+it("rejects foreign, unreadable and stale tool photos without changing history", async () => {
+	const invalid = new File(["not an image"], "bad.png", { type: "image/png" });
+	expect((await sendToolPhoto(invalid)).status).toBe(403);
+	const endpoint = `${url}?toolId=${inventoryEdit.id}&photo=preview`;
+	expect((await GET(new Request(endpoint), context)).status).toBe(403);
+	useSbInventory();
+	expect((await sendToolPhoto(invalid)).status).toBe(400);
+	mockTx.sbStommeToolPhoto.findFirst.mockResolvedValue(null);
+	expect((await GET(new Request(endpoint), context)).status).toBe(404);
+	mockTx.sbStommeTool.findFirst.mockResolvedValue({
+		...inventoryEdit,
+		photo: { updatedAt: new Date() },
+	});
+	mockTx.sbStommeTool.updateMany.mockResolvedValue({ count: 0 });
+	expect((await sendToolPhoto(null)).status).toBe(409);
+	expect(mockTx.sbStommeToolPhoto.upsert).not.toHaveBeenCalled();
+	expect(mockTx.sbStommeToolPhoto.deleteMany).not.toHaveBeenCalled();
+	expect(mockTx.sbStommeToolChange.createMany).not.toHaveBeenCalled();
 });

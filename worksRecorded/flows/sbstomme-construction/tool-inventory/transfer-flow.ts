@@ -4,7 +4,6 @@ import { photoBatchLimit, photoSerialLength } from "./photo-model";
 export const instrumentMenuItems = [
 	pageItem("register-tool", "Pievienot instrumentu"),
 	pageItem("move-tools", "Pārvietot instrumentu"),
-	pageItem("transfer-history", "Mani pieprasījumi"),
 ];
 
 const textField = (__example__: string) => ({ type: "string", __example__ });
@@ -45,14 +44,12 @@ function footer(
 }
 
 export const transferFlowRoutes = {
-	TOOL_MENU: ["TOOL_ADD", "TOOL_MOVE", "TOOL_REQUESTS"],
+	TOOL_MENU: ["TOOL_ADD", "TOOL_MOVE"],
 	TOOL_ADD: ["TOOL_REGISTER", "TOOL_CHECK"],
-	TOOL_MOVE: ["TOOL_CHECK", "TOOL_APPROVER", "TOOL_REVIEW"],
-	TOOL_CHECK: ["TOOL_REGISTER", "TOOL_APPROVER", "TOOL_REVIEW"],
-	TOOL_APPROVER: ["TOOL_REVIEW"],
+	TOOL_MOVE: ["TOOL_CHECK", "TOOL_REVIEW"],
+	TOOL_CHECK: ["TOOL_REGISTER", "TOOL_REVIEW"],
 	TOOL_REGISTER: ["TOOL_SUBMITTED"],
 	TOOL_REVIEW: ["TOOL_SUBMITTED"],
-	TOOL_REQUESTS: [],
 	TOOL_SUBMITTED: [],
 };
 
@@ -64,13 +61,6 @@ const destination = {
 	name: "destination",
 	label: "Pārvietot",
 	"data-source": "${data.destinations}",
-	required: true,
-};
-const approver = {
-	type: "Dropdown",
-	name: "approver",
-	label: "Apstiprinošais objekts",
-	"data-source": "${data.projects}",
 	required: true,
 };
 const picker = {
@@ -115,7 +105,6 @@ const registerFields = [
 	"model",
 	"serial",
 	"destination",
-	"approver",
 ];
 const init = (fields: string[]) => ({
 	type: "object",
@@ -124,8 +113,6 @@ const init = (fields: string[]) => ({
 	),
 	__example__: {},
 });
-const needsApprover =
-	"`(${data.multiple} == true) && ((${form.destination} == 'warehouse') || (${form.destination} == 'repair'))`";
 
 export const transferFlowScreens = [
 	{
@@ -179,8 +166,7 @@ export const transferFlowScreens = [
 							required: true,
 						},
 						{ ...destination, label: "Atrašanās vieta" },
-						{ ...approver, visible: needsApprover, required: needsApprover },
-						footer("Iesniegt pievienošanai", {
+						footer("Pievienot", {
 							choice: "register",
 							...base,
 							...Object.fromEntries(
@@ -321,36 +307,13 @@ export const transferFlowScreens = [
 		},
 	},
 	{
-		id: "TOOL_APPROVER",
-		title: "Pārvietot instrumentu",
-		data: { state, message, projects: options(project) },
-		layout: {
-			type: "SingleColumnLayout",
-			children: [
-				{
-					type: "Form",
-					name: "approval",
-					children: [
-						caption,
-						approver,
-						footer("Turpināt", {
-							choice: "choose-approver",
-							...base,
-							approver: "${form.approver}",
-						}),
-					],
-				},
-			],
-		},
-	},
-	{
 		id: "TOOL_REVIEW",
-		title: "Pārskatīt pieprasījumu",
+		title: "Pārskatīt pārvietošanu",
 		data: {
 			draft_id: textField("draft"),
 			destination: textField("Uz Testa objektu"),
 			items: textField("Urbjmašīna · 1234 · Noliktava"),
-			message: textField("Pieprasījumu izskatīs vadītājs."),
+			message: textField("Apstipriniet pārvietošanu."),
 			can_submit: boolField(true),
 		},
 		layout: {
@@ -360,22 +323,19 @@ export const transferFlowScreens = [
 				{ type: "TextBody", text: `\${data.items}` },
 				{ type: "TextBody", text: `\${data.message}` },
 				footer(
-					"Iesniegt",
+					"Pārvietot",
 					{ choice: "submit", draft_id: `\${data.draft_id}` },
 					`\${data.can_submit}`,
 				),
 			],
 		},
 	},
-	...[
-		{ id: "TOOL_REQUESTS", title: "Mani pieprasījumi" },
-		{ id: "TOOL_SUBMITTED", title: "Instrumentu pieprasījums" },
-	].map(({ id, title }) => ({
-		id,
-		title,
+	{
+		id: "TOOL_SUBMITTED",
+		title: "Instrumenti",
 		terminal: true,
 		success: true,
-		data: { message: textField("Gaida apstiprinājumu") },
+		data: { message: textField("Pārvietoti instrumenti: 1.") },
 		layout: {
 			type: "SingleColumnLayout",
 			children: [
@@ -387,5 +347,5 @@ export const transferFlowScreens = [
 				},
 			],
 		},
-	})),
+	},
 ];

@@ -1,9 +1,13 @@
 "use client";
 
 import {
+	ArrowDown,
 	ArrowDownToLine,
 	ArrowLeftRight,
+	ArrowUp,
+	ArrowUpDown,
 	FileSpreadsheet,
+	History,
 	Plus,
 	Search,
 	Wrench,
@@ -28,6 +32,14 @@ import {
 import { Input } from "@/components/ui/input";
 import { InventoryPersonPicker } from "./InventoryPersonPicker";
 import {
+	columnLabels,
+	type InventoryColumn,
+	type InventorySort,
+	inventoryColumns,
+	sortInventory,
+} from "./inventory-sort";
+import {
+	changeLabels,
 	type ImportTool,
 	type InventoryData,
 	type InventoryTool,
@@ -49,6 +61,7 @@ import {
 	toolPersonOptionLabel,
 	toolWarnings,
 } from "./model";
+import { ToolPhotoInput, ToolThumbnail } from "./ToolPhoto";
 import {
 	type TransferDecision,
 	type TransferRequest,
@@ -60,17 +73,55 @@ import {
 const selectClass =
 	"h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-xs";
 const cellClass = "px-3 py-3 align-top";
-const headers = [
-	"Instrumenta nosaukums",
-	"Modelis",
-	"Ražotājs",
-	"Sērijas nr.",
-	"Īpašnieks",
-	"Iegādes datums",
-	"Garantijas termiņš",
-	"Atrašanās vieta",
-	"Atbildīgā persona",
-];
+const headers = Object.values(inventoryColumns);
+
+function SortHeader({
+	column,
+	sort,
+	onSort,
+}: {
+	column: InventoryColumn;
+	sort: InventorySort | null;
+	onSort: (sort: InventorySort) => void;
+}) {
+	const current = sort?.key === column ? sort.direction : "none";
+	const next = current === "ascending" ? "descending" : "ascending";
+	const Icon =
+		current === "none"
+			? ArrowUpDown
+			: current === "ascending"
+				? ArrowUp
+				: ArrowDown;
+	return (
+		<th
+			scope="col"
+			aria-sort={current}
+			className="whitespace-nowrap font-medium"
+		>
+			<button
+				type="button"
+				className="group flex w-full items-center gap-1.5 px-3 py-3 hover:bg-muted hover:text-foreground aria-[pressed=true]:text-foreground"
+				aria-pressed={current !== "none"}
+				title={
+					next === "ascending"
+						? "Kārtot augošā secībā"
+						: "Kārtot dilstošā secībā"
+				}
+				onClick={() => onSort({ key: column, direction: next })}
+			>
+				{columnLabels[column]}{" "}
+				<Icon
+					aria-hidden
+					className={
+						current === "none"
+							? "size-3.5 opacity-50 group-hover:opacity-100"
+							: "size-3.5"
+					}
+				/>
+			</button>
+		</th>
+	);
+}
 
 async function inventoryJson<T>(url: string, init?: RequestInit): Promise<T> {
 	const response = await fetch(url, { cache: "no-store", ...init });
@@ -124,6 +175,11 @@ function LocationOptions({
 }
 
 function InventoryTable({
+	endpoint,
+	direct,
+	sort,
+	onSort,
+	onHistory,
 	tools,
 	projects,
 	people,
@@ -134,6 +190,11 @@ function InventoryTable({
 	onSelect,
 	onSelectAll,
 }: {
+	endpoint: string;
+	direct: boolean;
+	sort: InventorySort | null;
+	onSort: (sort: InventorySort) => void;
+	onHistory: (tool: InventoryTool) => void;
 	tools: InventoryTool[];
 	projects: ToolProject[];
 	people: ToolPerson[];
@@ -144,6 +205,14 @@ function InventoryTable({
 	onSelect: (id: string, checked: boolean) => void;
 	onSelectAll: (checked: boolean) => void;
 }) {
+	const columns: InventoryColumn[] = Object.keys(
+		inventoryColumns,
+	) as InventoryColumn[];
+	if (direct) {
+		columns.unshift("photo");
+		columns.splice(2, 0, "history");
+	}
+	if (archived) columns.push("writtenOffAt");
 	const selectedCount = tools.filter((tool) => selectedIds.has(tool.id)).length;
 	return (
 		<div className="overflow-x-auto rounded-lg border bg-card">
@@ -166,22 +235,23 @@ function InventoryTable({
 								/>
 							</th>
 						)}
-						{headers.map((header) => (
-							<th
-								key={header}
-								scope="col"
-								className="px-3 py-3 whitespace-nowrap font-medium"
-							>
-								{header}
-							</th>
-						))}
-						{archived && (
-							<th
-								scope="col"
-								className="px-3 py-3 whitespace-nowrap font-medium"
-							>
-								Norakstīts
-							</th>
+						{columns.map((column) =>
+							direct ? (
+								<SortHeader
+									key={column}
+									column={column}
+									sort={sort}
+									onSort={onSort}
+								/>
+							) : (
+								<th
+									key={column}
+									scope="col"
+									className="px-3 py-3 whitespace-nowrap font-medium"
+								>
+									{columnLabels[column]}
+								</th>
+							),
 						)}
 						<th scope="col" className="px-3 py-3">
 							<span className="sr-only">Darbības</span>
@@ -209,6 +279,16 @@ function InventoryTable({
 										/>
 									</td>
 								)}
+								{direct && (
+									<td className="px-3 py-2 align-middle">
+										<ToolThumbnail
+											key={tool.photoUpdatedAt}
+											tool={tool}
+											endpoint={endpoint}
+											onEdit={() => onEdit(tool)}
+										/>
+									</td>
+								)}
 								<td className={`${cellClass} min-w-48 max-w-72`}>
 									<button
 										type="button"
@@ -226,6 +306,23 @@ function InventoryTable({
 										</div>
 									)}
 								</td>
+								{direct && (
+									<td className="px-3 py-2 align-middle">
+										<Button
+											type="button"
+											size="sm"
+											variant="ghost"
+											className="gap-1.5 text-muted-foreground tabular-nums hover:text-foreground"
+											aria-label={["Vēsture", tool.name, tool.serialNumber]
+												.filter(Boolean)
+												.join(" — ")}
+											onClick={() => onHistory(tool)}
+										>
+											<History className="size-4" />
+											{tool.historyCount ?? 0}
+										</Button>
+									</td>
+								)}
 								<td className={`${cellClass} whitespace-nowrap`}>
 									{tool.model ?? "—"}
 								</td>
@@ -544,7 +641,166 @@ function ImportPanel({
 	);
 }
 
+function useToolHistory(endpoint: string, tool: InventoryTool | null) {
+	const [history, setHistory] = useState<ToolHistory | null>(null);
+	const [historyError, setHistoryError] = useState("");
+
+	useEffect(() => {
+		if (!tool) return;
+		const controller = new AbortController();
+		void inventoryJson<ToolHistory>(
+			`${endpoint}?toolId=${encodeURIComponent(tool.id)}`,
+			{ signal: controller.signal },
+		)
+			.then((data) =>
+				setHistory({
+					movements: data.movements,
+					changes: data.changes ?? [],
+					assignments: data.assignments ?? [],
+				}),
+			)
+			.catch((error) => {
+				if (!controller.signal.aborted) setHistoryError(errorMessage(error));
+			});
+		return () => controller.abort();
+	}, [endpoint, tool]);
+
+	return { history, historyError };
+}
+
+function HistoryDialog({
+	endpoint,
+	tool,
+	onClose,
+}: {
+	endpoint: string;
+	tool: InventoryTool;
+	onClose: () => void;
+}) {
+	const { history, historyError } = useToolHistory(endpoint, tool);
+	const events = history
+		? [
+				...history.movements.map((entry) => ({
+					id: `move-${entry.id}`,
+					date: entry.createdAt,
+					actor: entry.actorName,
+					title: entry.fromLocation ? "Pārvietošana" : "Sākotnējā vieta",
+					detail: entry.fromLocation
+						? `${entry.fromLocation} → ${entry.toLocation}`
+						: entry.toLocation,
+					note: entry.transferRequest
+						? `Pieprasīja ${entry.transferRequest.workerName}`
+						: !entry.fromLocation && tool.sourceSheet
+							? `Excel · ${tool.sourceSheet}, ${tool.sourceRow}. rinda`
+							: "",
+				})),
+				...history.assignments.map((entry) => {
+					const same =
+						entry.fromPersonName === entry.toPersonName &&
+						entry.fromPersonKey !== entry.toPersonKey;
+					return {
+						id: `assignment-${entry.id}`,
+						date: entry.createdAt,
+						actor: entry.actorName,
+						title: "Atbildīgā persona",
+						detail:
+							assignmentHistoryName(
+								entry.fromPersonName,
+								entry.fromPersonKey,
+								same,
+							) +
+							" → " +
+							assignmentHistoryName(
+								entry.toPersonName,
+								entry.toPersonKey,
+								same,
+							),
+						note: "",
+					};
+				}),
+				...(history.changes ?? []).map((entry) => ({
+					id: `change-${entry.id}`,
+					date: entry.createdAt,
+					actor: entry.actorName,
+					title: changeLabels[entry.field] ?? entry.field,
+					detail:
+						entry.field === "photo"
+							? entry.toValue
+								? entry.fromValue
+									? "Foto nomainīts"
+									: "Foto pievienots"
+								: "Foto noņemts"
+							: `${entry.fromValue ?? "—"} → ${entry.toValue ?? "—"}`,
+					note: "",
+				})),
+				...(tool.writtenOffAt
+					? [
+							{
+								id: "writeoff",
+								date: tool.writtenOffAt,
+								actor: tool.writtenOffByName,
+								title: "Norakstīšana",
+								detail: tool.writeOffReason,
+								note: "",
+							},
+						]
+					: []),
+			].sort((a, b) => Date.parse(b.date) - Date.parse(a.date))
+		: [];
+	return (
+		<Dialog
+			open
+			onOpenChange={(open) => {
+				if (!open) onClose();
+			}}
+		>
+			<DialogContent className="max-h-[88dvh] grid-rows-[auto_minmax(0,1fr)] overflow-hidden sm:max-w-xl">
+				<DialogHeader>
+					<DialogTitle>Instrumenta vēsture</DialogTitle>
+					<DialogDescription>
+						{[tool.name, tool.model, tool.serialNumber]
+							.filter(Boolean)
+							.join(" · ")}
+					</DialogDescription>
+				</DialogHeader>
+				{historyError ? (
+					<p role="alert" className="text-sm text-destructive">
+						{historyError}
+					</p>
+				) : !history ? (
+					<output>Ielādē vēsturi…</output>
+				) : !events.length ? (
+					<p className="text-sm text-muted-foreground">
+						Vēstures ierakstu vēl nav.
+					</p>
+				) : (
+					<ol className="min-h-0 divide-y overflow-y-auto overscroll-contain border-t pr-2">
+						{events.map((event) => (
+							<li key={event.id} className="space-y-1 py-3 text-sm">
+								<div className="flex flex-wrap items-baseline justify-between gap-1">
+									<p className="font-semibold">{event.title}</p>
+									<time
+										className="text-xs text-muted-foreground"
+										dateTime={event.date}
+									>
+										{new Date(event.date).toLocaleString("lv-LV")}
+									</time>
+								</div>
+								<p className="break-words">{event.detail}</p>
+								<p className="text-xs text-muted-foreground">
+									{[event.actor, event.note].filter(Boolean).join(" · ")}
+								</p>
+							</li>
+						))}
+					</ol>
+				)}
+			</DialogContent>
+		</Dialog>
+	);
+}
+
 function ToolEditor({
+	direct,
 	tool,
 	projects,
 	people,
@@ -553,6 +809,7 @@ function ToolEditor({
 	onSaved,
 	onWriteOff,
 }: {
+	direct: boolean;
 	tool: InventoryTool | null;
 	projects: ToolProject[];
 	people: ToolPerson[];
@@ -586,44 +843,33 @@ function ToolEditor({
 					locationName: null,
 				},
 	);
-	const [history, setHistory] = useState<ToolHistory | null>(null);
-	const [historyError, setHistoryError] = useState("");
+	const { history, historyError } = useToolHistory(endpoint, tool);
+	const [photo, setPhoto] = useState<File | null | undefined>();
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
 	const writtenOff = Boolean(tool?.writtenOffAt);
 	const assignmentStatus = tool
 		? responsiblePersonStatus(tool, people)
 		: "unassigned";
-	useEffect(() => {
-		if (!tool) return;
-		const controller = new AbortController();
-		void inventoryJson<ToolHistory>(
-			`${endpoint}?toolId=${encodeURIComponent(tool.id)}`,
-			{ signal: controller.signal },
-		)
-			.then((data) =>
-				setHistory({
-					movements: data.movements,
-					assignments: data.assignments ?? [],
-				}),
-			)
-			.catch((error) => {
-				if (!controller.signal.aborted) setHistoryError(errorMessage(error));
-			});
-		return () => controller.abort();
-	}, [endpoint, tool]);
-
 	async function save(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		if (writtenOff) return;
 		setBusy(true);
 		setError("");
 		try {
-			await inventoryJson(endpoint, {
-				method: "PATCH",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(fields),
-			});
+			if (photo !== undefined) {
+				const body = new FormData();
+				body.set("edit", JSON.stringify(fields));
+				if (photo) body.set("photo", photo);
+				else body.set("removePhoto", "true");
+				await inventoryJson(endpoint, { method: "PATCH", body });
+			} else {
+				await inventoryJson(endpoint, {
+					method: "PATCH",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify(fields),
+				});
+			}
 			onSaved();
 		} catch (error) {
 			setError(errorMessage(error));
@@ -659,6 +905,16 @@ function ToolEditor({
 					</DialogDescription>
 				</DialogHeader>
 				<form className="space-y-4" onSubmit={save}>
+					{direct && !writtenOff && (
+						<fieldset disabled={busy}>
+							<ToolPhotoInput
+								tool={tool}
+								endpoint={endpoint}
+								photo={photo}
+								onChange={setPhoto}
+							/>
+						</fieldset>
+					)}
 					{writtenOff && (
 						<div className="rounded-lg border bg-muted/40 p-3 text-sm">
 							<p className="font-semibold">Norakstīts instruments</p>
@@ -1381,6 +1637,8 @@ export function SbStommeToolInventory({
 	const [data, setData] = useState<InventoryData | null>(null);
 	const [error, setError] = useState("");
 	const [notice, setNotice] = useState("");
+	const [sort, setSort] = useState<InventorySort | null>(null);
+	const [historyTool, setHistoryTool] = useState<InventoryTool | null>(null);
 	const [query, setQuery] = useState("");
 	const [location, setLocation] = useState("all");
 	const [owner, setOwner] = useState("all");
@@ -1434,7 +1692,7 @@ export function SbStommeToolInventory({
 			].sort(),
 		[listTools],
 	);
-	const filtered = useMemo(() => {
+	const matching = useMemo(() => {
 		const search = normalizedText(query);
 		const people = data?.people ?? [];
 		return listTools.filter((tool) => {
@@ -1480,6 +1738,17 @@ export function SbStommeToolInventory({
 		onlyIncomplete,
 		counts,
 	]);
+	const filtered = useMemo(
+		() =>
+			sortInventory(
+				matching,
+				sort,
+				data?.projects ?? [],
+				data?.people ?? [],
+				archived,
+			),
+		[matching, sort, data, archived],
+	);
 	const selectedTools = filtered.filter((tool) => selectedIds.has(tool.id));
 	function changeLocation(value: string) {
 		setLocation(value);
@@ -1574,7 +1843,7 @@ export function SbStommeToolInventory({
 					</p>
 				</div>
 				<div className="flex flex-wrap gap-2">
-					{data?.transferRequestsEnabled && (
+					{data?.transferRequestsEnabled && !data.directInventory && (
 						<Button
 							variant="outline"
 							onClick={() => setTransferRequestsOpen(true)}
@@ -1842,13 +2111,15 @@ export function SbStommeToolInventory({
 						</div>
 						{!archived && selectedTools.length > 0 && (
 							<section
-								className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary bg-card p-3 shadow-sm"
+								className="sticky top-14 z-30 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary bg-card p-3 shadow-md lg:top-16"
 								aria-label="Atlasīto instrumentu darbības"
 							>
 								<p className="text-sm font-medium">
-									Atlasīti {selectedTools.length} instrumenti
+									{selectedTools.length === 1
+										? "Atlasīts 1 instruments"
+										: `Atlasīti ${selectedTools.length} instrumenti`}
 								</p>
-								<div className="flex flex-wrap gap-2">
+								<div className="flex max-w-full gap-2 overflow-x-auto py-0.5 sm:flex-wrap">
 									<Button
 										size="sm"
 										onClick={() =>
@@ -1933,6 +2204,11 @@ export function SbStommeToolInventory({
 							</div>
 						) : (
 							<InventoryTable
+								endpoint={endpoint}
+								direct={!!data.directInventory}
+								sort={sort}
+								onSort={setSort}
+								onHistory={setHistoryTool}
 								tools={filtered}
 								projects={data.projects}
 								people={data.people ?? []}
@@ -1972,8 +2248,17 @@ export function SbStommeToolInventory({
 							}}
 						/>
 					)}
+					{historyTool && (
+						<HistoryDialog
+							key={historyTool.id}
+							tool={historyTool}
+							endpoint={endpoint}
+							onClose={() => setHistoryTool(null)}
+						/>
+					)}
 					{editor && (
 						<ToolEditor
+							direct={!!data.directInventory}
 							tool={editor.tool}
 							projects={data.projects}
 							people={data.people ?? []}

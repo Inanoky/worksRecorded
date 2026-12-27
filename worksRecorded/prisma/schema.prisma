@@ -1335,12 +1335,38 @@ model SbStommeTool {
   locationSite Site? @relation(fields: [locationSiteId], references: [id], onDelete: SetNull)
   movements SbStommeToolMovement[]
   assignments SbStommeToolAssignment[]
+  photo SbStommeToolPhoto?
+  changes SbStommeToolChange[]
 
   @@unique([organizationId, sourceKey])
   @@index([organizationId, locationKind, locationSiteId])
   @@index([organizationId, serialNumber])
   @@index([organizationId, responsiblePersonKey])
   @@index([organizationId, writtenOffAt])
+}
+
+model SbStommeToolPhoto {
+  toolId    String @id
+  thumbnail Bytes
+  preview   Bytes
+  updatedAt DateTime @updatedAt
+
+  tool SbStommeTool @relation(fields: [toolId], references: [id], onDelete: Cascade)
+}
+
+model SbStommeToolChange {
+  id         String @id @default(uuid())
+  toolId     String
+  actorId    String
+  actorName  String
+  field      String
+  fromValue  String?
+  toValue    String?
+  createdAt  DateTime @default(now())
+
+  tool SbStommeTool @relation(fields: [toolId], references: [id], onDelete: Cascade)
+
+  @@index([toolId, createdAt])
 }
 
 model SbStommeToolMovement {

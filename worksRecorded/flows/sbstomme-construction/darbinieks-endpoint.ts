@@ -29,11 +29,8 @@ import {
 	getInspectionFormConfig,
 	issueInspectionSession,
 } from "./inspection-session";
-import {
-	exchangeToolTransfer,
-	toolTransferMenu,
-} from "./tool-inventory/transfer-endpoint";
-import { transferFlowRoutes } from "./tool-inventory/transfer-flow";
+import { exchangeManagerTools } from "./tool-inventory/manager-endpoint";
+import { managerTokenPrefix } from "./tool-inventory/manager-tools";
 import {
 	type WorkerLanguage,
 	workerLanguage,
@@ -329,13 +326,6 @@ async function menu(root: Session, config: Config, scope: MenuScope) {
 			),
 		);
 	}
-	choices.push(
-		localItem(
-			"tools",
-			{ title: "Instrumenti" },
-			toolTransferMenu(config.flowId === legacyDarbinieksId),
-		),
-	);
 	return {
 		screen: "DARBINIEKS",
 		data: {
@@ -364,6 +354,8 @@ export async function exchangeDarbinieks(
 	let config = darbinieksConfig();
 	if (!config) return { status: 503, body: "" };
 	const token = payload.flow_token ?? "";
+	if (token.startsWith(managerTokenPrefix))
+		return (await exchangeManagerTools(payload)) ?? rejected("lv");
 	let root = readWorkFormToken(token, config);
 	if (!root && config.flowId === publishedDarbinieksId) {
 		for (const flowId of [previousDarbinieksId, legacyDarbinieksId]) {
@@ -403,20 +395,8 @@ export async function exchangeDarbinieks(
 		return rejected(language);
 
 	const choice = data.choice;
-	if (
-		screen &&
-		(Object.hasOwn(transferFlowRoutes, screen) ||
-			screen === "TOOL_SEARCH" ||
-			screen === "TOOL_SELECT" ||
-			screen.startsWith("TOOL_PHOTO_"))
-	) {
-		return (
-			(await exchangeToolTransfer(
-				{ organizationId, workerId, projects, nonce: root.nonce },
-				payload,
-			)) ?? rejected(language)
-		);
-	}
+	if (screen?.startsWith("TOOL_") || choice === "tools")
+		return rejected(language);
 	if (
 		screen === "DARBINIEKS" &&
 		(choice === "deviation" || choice === "inspection")

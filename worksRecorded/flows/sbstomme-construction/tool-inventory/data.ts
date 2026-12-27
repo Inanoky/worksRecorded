@@ -1,5 +1,7 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
+import { SB_STOMME_ORGANIZATION_ID } from "@/flows/default-construction/sb-stomme-inline-plan/model";
+import type { ToolPhotoData } from "./inventory-photo";
 import {
 	type ImportTool,
 	locationLabel,
@@ -65,12 +67,19 @@ const toolSelect = {
 } satisfies Prisma.SbStommeToolSelect;
 
 export async function readInventory(db: Db, actor: InventoryActor) {
+	const direct = actor.organizationId === SB_STOMME_ORGANIZATION_ID;
 	const [projects, people, tools, writeOffScope] = await Promise.all([
 		readInventoryProjects(db, actor.organizationId),
 		readInventoryPeople(db, actor.organizationId),
 		db.sbStommeTool.findMany({
 			where: { organizationId: actor.organizationId },
-			select: toolSelect,
+			select: {
+				...toolSelect,
+				photo: direct && { select: { updatedAt: true } },
+				_count: direct && {
+					select: { changes: true, movements: true, assignments: true },
+				},
+			},
 			orderBy: [{ name: "asc" }, { id: "asc" }],
 		}),
 		readToolWriteOffScope(db, actor.organizationId, actor.userId),
@@ -78,8 +87,18 @@ export async function readInventory(db: Db, actor: InventoryActor) {
 	return {
 		projects,
 		people,
-		tools: tools.map((tool) => ({
+		tools: tools.map(({ photo, _count, ...tool }) => ({
 			...tool,
+			...(direct
+				? {
+						photoUpdatedAt: photo?.updatedAt ?? null,
+						historyCount:
+							(_count?.movements ?? 0) +
+							(_count?.assignments ?? 0) +
+							(_count?.changes ?? 0) +
+							Number(Boolean(tool.writtenOffAt)),
+					}
+				: {}),
 			canWriteOff: canWriteOffTool(writeOffScope, tool),
 		})),
 	};
@@ -299,20 +318,54 @@ async function readSelectedActiveTools(
 	return current;
 }
 
+const metadataFields = [
+	"name",
+	"manufacturer",
+	"model",
+	"serialNumber",
+	"owner",
+	"purchaseDate",
+	"warrantyUntil",
+] as const;
+
+function toolChange(
+	actor: InventoryActor,
+	toolId: string,
+	field: (typeof metadataFields)[number] | "photo",
+	fromValue: string | null,
+	toValue: string | null,
+) {
+	return {
+		toolId,
+		actorId: actor.userId,
+		actorName: actor.name,
+		field,
+		fromValue,
+		toValue,
+	};
+}
+
 export async function saveInventoryTool(
 	db: Db,
 	actor: InventoryActor,
 	edit: ToolEdit,
 	source?: { transferRequestId: string },
+	photo?: ToolPhotoData | null,
 ) {
 	const projects = await readInventoryProjects(db, actor.organizationId);
+	const direct = actor.organizationId === SB_STOMME_ORGANIZATION_ID;
+	if (!direct && photo !== undefined)
+		throw new InventoryError(403, "Nav piekļuves foto.");
 	const { id, revision, responsiblePerson, responsiblePersonKey, ...fields } =
 		edit;
 	const location = checkedLocation(edit, projects);
 	const current = id
 		? await db.sbStommeTool.findFirst({
 				where: { id, organizationId: actor.organizationId },
-				select: toolSelect,
+				select: {
+					...toolSelect,
+					photo: photo !== undefined && { select: { updatedAt: true } },
+				},
 			})
 		: null;
 	if (id && !current) throw new InventoryError(404, "Instruments nav atrasts.");
@@ -361,6 +414,36 @@ export async function saveInventoryTool(
 			select: { id: true },
 		});
 		toolId = tool.id;
+	}
+	if (direct) {
+		const changes = current
+			? metadataFields.flatMap((field) =>
+					current[field] !== data[field]
+						? [toolChange(actor, toolId, field, current[field], data[field])]
+						: [],
+				)
+			: [];
+		if (photo || (photo === null && current?.photo)) {
+			if (photo)
+				await db.sbStommeToolPhoto.upsert({
+					where: { toolId },
+					create: { toolId, ...photo },
+					update: photo,
+					select: { toolId: true },
+				});
+			else await db.sbStommeToolPhoto.deleteMany({ where: { toolId } });
+			changes.push(
+				toolChange(
+					actor,
+					toolId,
+					"photo",
+					current?.photo ? "Foto" : null,
+					photo ? "Foto" : null,
+				),
+			);
+		}
+		if (changes.length)
+			await db.sbStommeToolChange.createMany({ data: changes });
 	}
 	if (!current || locationChanged(current, location)) {
 		await db.sbStommeToolMovement.create({
@@ -417,6 +500,16 @@ export async function bulkEditInventory(
 		data: { ...location, owner, ...assignment, revision: { increment: 1 } },
 	});
 	if (result.count !== changed.length) throw batchConflict();
+	if (
+		owner !== undefined &&
+		actor.organizationId === SB_STOMME_ORGANIZATION_ID
+	) {
+		const changes = changed
+			.filter((t) => t.owner !== owner)
+			.map((t) => toolChange(actor, t.id, "owner", t.owner, owner));
+		if (changes.length)
+			await db.sbStommeToolChange.createMany({ data: changes });
+	}
 	const moved = location
 		? changed.filter((tool) => locationChanged(tool, location))
 		: [];
@@ -488,6 +581,17 @@ export async function readInventoryHistory(
 	const tool = await db.sbStommeTool.findFirst({
 		where: { id: toolId, organizationId },
 		select: {
+			changes: organizationId === SB_STOMME_ORGANIZATION_ID && {
+				orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+				select: {
+					id: true,
+					actorName: true,
+					field: true,
+					fromValue: true,
+					toValue: true,
+					createdAt: true,
+				},
+			},
 			movements: {
 				orderBy: [{ createdAt: "desc" }, { id: "desc" }],
 				select: {

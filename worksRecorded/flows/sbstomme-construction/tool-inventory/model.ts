@@ -45,6 +45,8 @@ export type InventoryTool = ToolFields &
 		writtenOffByName: string | null;
 		writeOffReason: string | null;
 		canWriteOff: boolean;
+		photoUpdatedAt?: string | null;
+		historyCount?: number;
 	};
 
 export type ImportTool = ToolFields &
@@ -75,7 +77,30 @@ export type ToolAssignmentEvent = {
 	createdAt: string;
 };
 
+export const changeLabels = {
+	name: "Instrumenta nosaukums",
+	model: "Modelis",
+	manufacturer: "Ražotājs",
+	serialNumber: "Sērijas nr.",
+	owner: "Īpašnieks",
+	purchaseDate: "Iegādes datums",
+	warrantyUntil: "Garantijas termiņš",
+	photo: "Foto",
+} as const;
+
+export const maxToolPhotoBytes = 4 * 1024 * 1024;
+
+export type ToolChange = {
+	id: string;
+	field: keyof typeof changeLabels;
+	actorName: string;
+	fromValue: string | null;
+	toValue: string | null;
+	createdAt: string;
+};
+
 export type ToolHistory = {
+	changes?: ToolChange[];
 	movements: ToolMovement[];
 	assignments: ToolAssignmentEvent[];
 };
@@ -84,6 +109,7 @@ export type InventoryData = {
 	projects: ToolProject[];
 	people: ToolPerson[];
 	tools: InventoryTool[];
+	directInventory?: boolean;
 	transferRequestsEnabled?: boolean;
 	registrationRequestsEnabled?: boolean;
 };

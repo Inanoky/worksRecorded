@@ -3,6 +3,7 @@ import { prisma } from "@/lib/utils/db";
 import { sendMetaGraphMessage } from "@/lib/utils/whatsapp-helpers/meta/sender";
 import { getMetaReplyContext } from "@/lib/utils/whatsapp-helpers/shared/sender";
 import type { SbStommeWorkerProject, Principal } from "./access";
+import { managerToolsConfig } from "./tool-inventory/manager-tools";
 import { darbinieksInvitation } from "./darbinieks-session";
 import { deviationText } from "./deviation-copy";
 import { getDeviationFormConfig } from "./deviation-form-config";
@@ -162,13 +163,35 @@ export function sendInspectionForm(
   });
 }
 
-export function sendManagerInspectionMenu(recipient: string, text: string) {
+export function sendManagerInspectionMenu(recipient: string, text: string, tools = false) {
   return sendButtons(recipient, text, [
-    {
+    ...(getInspectionFormConfig() ? [{
       id: workerMenuReplies.inspection.id,
       title: inspectionText("lv", "title"),
-    },
+    }] : []),
+    ...(tools ? [workerMenuReplies.managerTools] : []),
   ]);
+}
+
+export async function sendManagerTools(recipient: string, organizationId: string, siteId: string, userId: string) {
+  const config = managerToolsConfig();
+  if (!config) return false;
+  await sendInteractive(recipient, {
+    type: "flow",
+    body: { text: "*SB STOMME*\n\nInstrumenti" },
+    action: {
+      name: "flow",
+      parameters: {
+        flow_message_version: "3",
+        flow_id: config.flowId,
+        flow_token: issueWorkFormToken({ organizationId, workerId: userId, siteId }, config),
+        flow_cta: "Atvērt instrumentus",
+        flow_action: "data_exchange",
+        mode: config.mode,
+      },
+    },
+  });
+  return true;
 }
 
 function sendWorkForm(
@@ -387,6 +410,8 @@ export async function handleWorkerMenuAction(
 ) {
   const { language } = scope;
   switch (action.kind) {
+    case "managerTools":
+      return;
     case "menu":
       return sendWorkerMenu(
         recipient,

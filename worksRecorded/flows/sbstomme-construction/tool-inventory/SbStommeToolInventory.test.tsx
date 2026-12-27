@@ -239,6 +239,191 @@ it("exports only the selected project's instruments and preserves serial numbers
 	]);
 });
 
+it("sorts the full filtered inventory in both directions and keeps selection actions below the header", async () => {
+	const tools = [
+		{
+			...baseTool,
+			serialNumber: "10",
+			name: "Urbis 10",
+			historyCount: 1,
+			photoUpdatedAt: "2026-01-01",
+		},
+		{ ...otherTool, serialNumber: "2", name: "Urbis 2", historyCount: 3 },
+	];
+	mockFetch.mockResolvedValueOnce(
+		json({
+			directInventory: true,
+			transferRequestsEnabled: true,
+			projects,
+			tools,
+		}),
+	);
+	render(<SbStommeToolInventory siteId="project-a" projectName="Objekts A" />);
+	const table = await screen.findByRole("table");
+	expect(screen.queryByRole("button", { name: /pieprasījumi/i })).toBeNull();
+	const cells = within(table).getAllByRole("columnheader");
+	const sortable = cells.filter((c) => c.hasAttribute("aria-sort"));
+	expect(sortable).toHaveLength(11);
+	for (const header of sortable) {
+		const button = within(header).getByRole("button");
+		fireEvent.click(button);
+		expect(header).toHaveAttribute("aria-sort", "ascending");
+		fireEvent.click(button);
+		expect(header).toHaveAttribute("aria-sort", "descending");
+	}
+	const first = () => within(table).getAllByRole("row")[1];
+	const serial = within(table).getByRole("button", { name: "Sērijas nr." });
+	fireEvent.click(serial);
+	expect(first()).toHaveTextContent("Urbis 2");
+	fireEvent.click(within(first()).getByRole("checkbox"));
+	fireEvent.click(serial);
+	expect(first()).toHaveTextContent("Urbis 10");
+	const actions = screen.getByRole("region", {
+		name: "Atlasīto instrumentu darbības",
+	});
+	expect(actions).toHaveClass("sticky", "top-14", "lg:top-16");
+	expect(within(actions).getByText("Atlasīts 1 instruments")).toBeVisible();
+	expect(
+		within(table).getByRole("checkbox", { name: "Atlasīt Urbis 2 (2)" }),
+	).toBeChecked();
+	fireEvent.click(within(table).getByRole("button", { name: "Vēsture" }));
+	expect(first()).toHaveTextContent("Urbis 10");
+	fireEvent.click(within(table).getByRole("button", { name: "Foto" }));
+	expect(first()).toHaveTextContent("Urbis 2");
+	fireEvent.click(
+		within(actions).getByRole("button", { name: "Notīrīt atlasi" }),
+	);
+	expect(
+		screen.queryByRole("region", { name: "Atlasīto instrumentu darbības" }),
+	).toBeNull();
+});
+
+it("shows a private photo preview and the complete ordered tool history in separate dialogs", async () => {
+	const tool = { ...baseTool, photoUpdatedAt: "2026-01-01", historyCount: 4 };
+	mockFetch
+		.mockResolvedValueOnce(
+			json({ directInventory: true, projects, tools: [tool] }),
+		)
+		.mockResolvedValueOnce(
+			json({
+				movements: [
+					{
+						id: "1",
+						actorName: "Jānis",
+						createdAt: "2026-01-01T10:00:00Z",
+						fromLocation: null,
+						toLocation: "Noliktava",
+					},
+				],
+				assignments: [
+					{
+						id: "2",
+						actorName: "Jānis",
+						createdAt: "2026-01-02T10:00:00Z",
+						fromPersonName: null,
+						toPersonName: "Anna",
+					},
+				],
+				changes: [
+					{
+						id: "3",
+						actorName: "Jānis",
+						createdAt: "2026-01-03T10:00:00Z",
+						field: "owner",
+						fromValue: "A",
+						toValue: "B",
+					},
+					{
+						id: "4",
+						actorName: "Jānis",
+						createdAt: "2026-01-04T10:00:00Z",
+						field: "photo",
+						fromValue: null,
+						toValue: "Foto",
+					},
+				],
+			}),
+		);
+	render(<SbStommeToolInventory siteId="project-a" projectName="Objekts A" />);
+	const thumb = await screen.findByRole("button", {
+		name: /Apskatīt foto — Urbis/,
+	});
+	expect(thumb.querySelector("img")).toHaveAttribute(
+		"src",
+		expect.stringContaining("?toolId=" + tool.id + "&photo=thumbnail"),
+	);
+	fireEvent.click(thumb);
+	const preview = screen.getByRole("dialog");
+	expect(within(preview).getByRole("img")).toHaveAttribute(
+		"src",
+		expect.stringContaining("&photo=preview"),
+	);
+	fireEvent.keyDown(preview, { key: "Escape" });
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	fireEvent.click(screen.getByRole("button", { name: /Vēsture — Urbis/ }));
+	const history = screen.getByRole("dialog", { name: "Instrumenta vēsture" });
+	const items = await within(history).findAllByRole("listitem");
+	expect(items).toHaveLength(4);
+	expect(items[0]).toHaveTextContent("Foto pievienots");
+	expect(items[1]).toHaveTextContent("A → B");
+	expect(items[2]).toHaveTextContent("Nav norādīta → Anna");
+	expect(items[3]).toHaveTextContent("Noliktava");
+	expect(items[3]).toHaveTextContent("Excel");
+	expect(mockFetch).toHaveBeenLastCalledWith(
+		endpoint + "?toolId=" + tool.id,
+		expect.anything(),
+	);
+});
+
+it("offers an upload on a missing photo and saves it together with the tool revision", async () => {
+	const create = URL.createObjectURL,
+		revoke = URL.revokeObjectURL;
+	URL.createObjectURL = jest.fn().mockReturnValue("blob:test");
+	URL.revokeObjectURL = jest.fn();
+	try {
+		const list = { directInventory: true, projects, tools: [baseTool] };
+		mockFetch
+			.mockResolvedValueOnce(json(list))
+			.mockResolvedValueOnce(json({ movements: [], assignments: [] }))
+			.mockResolvedValueOnce(json({ id: baseTool.id }))
+			.mockResolvedValueOnce(json(list));
+		render(
+			<SbStommeToolInventory siteId="project-a" projectName="Objekts A" />,
+		);
+		fireEvent.click(
+			await screen.findByRole("button", { name: /Pievienot foto — Urbis/ }),
+		);
+		const dialog = screen.getByRole("dialog");
+		const field = within(dialog).getByLabelText("Pievienot foto");
+		fireEvent.change(field, {
+			target: {
+				files: [new File(["x"], "bad.svg", { type: "image/svg+xml" })],
+			},
+		});
+		expect(within(dialog).getByRole("alert")).toHaveTextContent("4 MB");
+		const image = new File(["x"], "test.jpg", { type: "image/jpeg" });
+		fireEvent.change(field, { target: { files: [image] } });
+		expect(within(dialog).getByAltText("Instrumenta foto")).toHaveAttribute(
+			"src",
+			"blob:test",
+		);
+		fireEvent.click(within(dialog).getByRole("button", { name: "Saglabāt" }));
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		const body = mockFetch.mock.calls.find(
+			([, init]) => init?.method === "PATCH",
+		)?.[1].body as FormData;
+		expect(JSON.parse(String(body.get("edit")))).toMatchObject({
+			id: baseTool.id,
+			revision: 1,
+		});
+		expect(body.get("photo")).toBe(image);
+		expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:test");
+	} finally {
+		URL.createObjectURL = create;
+		URL.revokeObjectURL = revoke;
+	}
+});
+
 it("requires a preview and selection before importing the Excel file", async () => {
 	const candidate: ImportTool = {
 		...baseTool,

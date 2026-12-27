@@ -17,6 +17,7 @@ import {
 	handleSbStommeReportCompletion,
 	handleSbStommeWhatsapp,
 	tryOpenManagerInspection,
+	tryOpenManagerTools,
 } from "@/flows/sbstomme-construction/backend";
 import { INSPECTION_TOKEN_PREFIX } from "@/flows/sbstomme-construction/inspection-session";
 import {
@@ -1095,6 +1096,11 @@ async function runResolvedWhatsappRoutingForMeta(args: {
 			return;
 		}
 
+		if (args.workerAction?.kind === "managerTools") {
+			if (resolved.user && await tryOpenManagerTools(resolved.user, resolved.replyTarget))
+				routeOutcome = "sbstomme_tools_manager";
+			return;
+		}
 		if (args.workerAction?.kind === "inspection" && resolved.user && await tryOpenManagerInspection(resolved.user, resolved.replyTarget)) {
 			routeOutcome = "sbstomme_inspection_manager";
 			return;

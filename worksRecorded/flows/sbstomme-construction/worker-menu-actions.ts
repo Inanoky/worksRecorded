@@ -9,6 +9,7 @@ import {
 export const workerMenuReplies = {
   menu: { id: "sbstomme:menu", title: "Izvēlne" },
   new: { id: "sbstomme:new", title: "Iesniegt darbu" },
+  managerTools: { id: "sbstomme:manager-tools", title: "Instrumenti" },
   inspection: { id: "sbstomme:inspection", title: "Pieņemšanas kontrole" },
   deviation: { id: "sbstomme:deviation", title: deviationDiaryLabel },
   list: { id: "sbstomme:list", title: "Mani ieraksti" },
@@ -142,6 +143,7 @@ export function readWorkerMenuAction(message: {
   if (id === workerMenuReplies.menu.id || id === "sbstomme:help")
     return { kind: "menu" };
   if (id === workerMenuReplies.new.id) return { kind: "new" };
+  if (id === workerMenuReplies.managerTools.id) return { kind: "managerTools" };
   if (id === workerMenuReplies.inspection.id) return { kind: "inspection" };
   if (id === workerMenuReplies.deviation.id) return { kind: "deviation" };
   if (id === workerMenuReplies.list.id) return { kind: "list" };

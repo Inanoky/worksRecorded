@@ -161,7 +161,7 @@ it("creates the SB Stomme form as a draft and reads back its status", async () =
 it("creates Darbinieks separately and never connects or publishes it on creation", async () => {
 	const draft = {
 		id: "987654321",
-		name: "SB Stomme Darbinieks 3",
+		name: "SB Stomme Darbinieks 4",
 		status: "DRAFT",
 	};
 	const options = { ...configuration, darbinieks: true, createDraft: true };
@@ -297,7 +297,7 @@ describe("connecting a draft endpoint", () => {
 	it.each(["matching", "mismatched"])(
 		"checks the deployed Darbinieks sender key before connecting (%s)",
 		async (state) => {
-			const target = { ...draft, name: "SB Stomme Darbinieks 3" };
+			const target = { ...draft, name: "SB Stomme Darbinieks 4" };
 			const uri =
 				"https://www.worksrecorded.com/api/webhook/meta/flow/sbstomme/darbinieks";
 			metaDraft(target);

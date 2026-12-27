@@ -5,6 +5,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/utils/db";
 import type { FlowResult } from "../flow-envelope";
 import { InventoryError } from "./data";
+import { previewManagerMove, registerManagerTool } from "./manager-tools";
 import { locationLabel } from "./model";
 import {
 	type PhotoReading,
@@ -114,7 +115,9 @@ function registration(
 	scope: Scope,
 	state: State,
 	init: Form = {},
-	message = "Pārbaudiet datus. Instrumentu reģistrēs pēc vadītāja apstiprinājuma.",
+	message = scope.manager
+		? "Pārbaudiet datus un saglabājiet instrumentu."
+		: "Pārbaudiet datus. Instrumentu reģistrēs pēc vadītāja apstiprinājuma.",
 ) {
 	const init_values = Object.fromEntries(
 		[
@@ -144,7 +147,7 @@ function registration(
 			init_values,
 			destinations: transferDestinationOptions(scope),
 			projects: approvalOptions(scope),
-			multiple: scope.projects.length > 1,
+			multiple: !scope.manager && scope.projects.length > 1,
 		},
 	};
 }
@@ -158,9 +161,10 @@ async function submitRegistration(scope: Scope, state: State, data: Form) {
 			location === "warehouse" || location === "repair"
 				? location +
 						":" +
-						(scope.projects.length === 1
-							? scope.projects[0].id
-							: text(data.approver, 150))
+						(scope.manager?.siteId ??
+							(scope.projects.length === 1
+								? scope.projects[0].id
+								: text(data.approver, 150)))
 				: location,
 		);
 	if (!input.success || !target)
@@ -168,9 +172,22 @@ async function submitRegistration(scope: Scope, state: State, data: Form) {
 			scope,
 			state,
 			data,
-			"Norādiet nosaukumu, sērijas numuru, atrašanās vietu un apstiprinošo objektu.",
+			scope.manager
+				? "Norādiet nosaukumu, sērijas numuru un atrašanās vietu."
+				: "Norādiet nosaukumu, sērijas numuru, atrašanās vietu un apstiprinošo objektu.",
 		);
 	try {
+		const manager = scope.manager;
+		if (manager) {
+			await prisma.$transaction(
+				(db) => registerManagerTool(db, manager, target, input.data),
+				{ isolationLevel: "Serializable" },
+			);
+			return {
+				screen: "TOOL_SUBMITTED",
+				data: { message: `Instruments pievienots · ${input.data.name}` },
+			};
+		}
 		const status = await prisma.$transaction(
 			(db) => registerToolRequest(db, scope, target, input.data, state.capture),
 			{ isolationLevel: "Serializable" },
@@ -266,6 +283,8 @@ async function preview(scope: Scope, state: State, approver?: string) {
 			400,
 			"Nav atlasītu instrumentu. Atgriezieties pie atlases.",
 		);
+	if (scope.manager)
+		return previewManagerMove(scope, scope.manager, tools, state.destination);
 	let destination = state.destination;
 	if (destination === "warehouse" || destination === "repair") {
 		const origins = new Set(tools.map((t) => t.locationSiteId).filter(Boolean));
@@ -365,7 +384,7 @@ async function processPhotos(
 				current.reading,
 				text(data.serial) || state.correction || current.serial,
 			),
-			"Jauns instruments jāreģistrē atsevišķi. Pārējo instrumentu pārvietošanai atveriet jaunu pieprasījumu.",
+			"Jauns instruments jāreģistrē atsevišķi. Pārējo instrumentu pārvietošanai vēlreiz atveriet izvēlni «Instrumenti».",
 		);
 	}
 	if (
@@ -415,7 +434,7 @@ async function processPhotos(
 			if (state.selected.length >= transferToolLimit)
 				return check(
 					state,
-					"Vienā pieprasījumā var atlasīt līdz 10 instrumentiem. Izlaidiet papildu instrumentu vai atgriezieties pie atlases.",
+					"Vienlaikus var atlasīt līdz 10 instrumentiem. Izlaidiet papildu instrumentu vai atgriezieties pie atlases.",
 					codes[index],
 					[option(scope, chosen)],
 					true,

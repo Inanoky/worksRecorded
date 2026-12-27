@@ -29,22 +29,18 @@ Sākotnējā reģistra migrācija ir `20261223120000_add_sbstomme_tool_inventory
 
 Kad SB Stomme iesniedz korekto sākotnējo sarakstu, aizstāj identificētos 174 parauga ierakstus, saglabājot atsevišķi pievienotos īstos instrumentus. Pirms datu maiņas pārbauda parauga avota atslēgas, esošos instrumentus un iespējamos dublikātus. Precīzi vienādu avota rindu atkārtota ielāde jānodrošina arī tad, ja parauga versija ir saglabāta vēsturē. Šo pāreju sagatavo, kad ir pieejams korektais fails.
 
-## 4. WhatsApp pārvietošanas pieprasījumi
+## 4. Foto, vēsture un atlase
 
-- **Instrumenti** izvēlnē ir **Pievienot instrumentu**, **Pārvietot instrumentu** un **Mani pieprasījumi**. Darbinieks var apvienot etiķešu foto ar manuālu atlasi. Sarakstā **Pievienot manuāli** ir līdz 200 instrumentiem vienā lapā, arī instrumenti bez norādītas vai piesaistītas atrašanās vietas. Meklēšana nav obligāta un aptver visu pieejamo aktīvo inventāru. Vienā pieprasījumā var iekļaut līdz desmit instrumentiem.
-- Vienā pieprasījumā var iekļaut instrumentus no vairākiem objektiem, noliktavas vai remonta. Pārvietojot uz objektu, pieprasījumu izskata galamērķa objekta vadītājs. Noliktava un remonts sarakstā parādās vienreiz. Pieprasījumu apstiprina vienīgā zināmā izcelsmes objekta vadītājs. Ja iespējami vairāki objekti un izcelsme nav viennozīmīga, darbinieks izvēlas apstiprinošo objektu.
-- Pārskatā norāda iekļauto instrumentu skaitu no visas atlases. Instrumentus, kas jau ir galamērķī vai gaida cita pieprasījuma apstiprinājumu, izlaiž un saskaita atsevišķi.
-- Apstiprinot pieprasījumu, izlaiž norakstītos instrumentus un tos, kas jau ir galamērķī. Pārējo instrumentu pārvietojumus un apstiprinājumu saglabā vienā transakcijā. Pieprasījumā redzams katra instrumenta iznākums. Pēc atbildīgās personas maiņas apstiprinājums saglabā jaunāko piesaisti. Citas atrašanās vietas vai identifikācijas izmaiņas prasa jaunu pārskatīšanu. Vecākiem pieprasījumiem pārbauda pieejamos pārvietojumu un atbildības ierakstus. Pārvietošanas vēsturē parādās pieprasījuma iesniedzējs un vadītājs.
-- Pārvietošanai nepieciešama migrācija `20261225110000_add_sbstomme_tool_transfer_requests` pēc instrumentu uzskaites un atbildības migrācijām. WhatsApp pieprasījumu var iesniegt organizācijas darbinieks, un tīmeklī to izskata atbildīgā objekta vadītājs.
+Pirms jaunās versijas palaišanas lieto migrāciju `20261227160000_add_sbstomme_tool_photos_and_changes`. Tā pievieno foto un izmaiņu tabulas. Esošie instrumenti un to iepriekšējās kustības saglabājas.
 
-## 5. Sērijas numuru nolasīšana no foto
+- Tīmekļa reģistra ailē **Foto** atver palielinātu attēlu. Ja attēla nav, vadītājs to var pievienot instrumenta kartītē. Kartītē var arī nomainīt vai noņemt foto. JPG, PNG un WebP failus līdz 4 MB saglabā WebP formātā divos izmēros. Foto ir pieejams tikai pēc piekļuves un organizācijas pārbaudes.
+- Ailē **Vēsture** redzams ierakstu skaits. Nospiežot to, atveras instrumenta notikumi no jaunākā līdz vecākajam. Sarakstā ir sākotnējā vieta, pārvietošanas, atbildības maiņas, norakstīšana un kopš šīs versijas saglabātās datu, īpašnieka un foto izmaiņas. Vecāki labojumi, kuriem nav saglabāta vēsture, netiek izdomāti.
+- Nospiežot datu ailes virsrakstu, maina kārtošanas virzienu. Foto kārto pēc tā esamības, vēsturi pēc ierakstu skaita. Kārtošana saglabā atlasi un ietekmē arī Excel rindu secību. Atlasīto instrumentu darbības paliek redzamas zem projekta galvenes.
 
-- Var pievienot līdz desmit fotoattēliem ar vienu vai vairākiem sērijas numuriem katrā. Atpazīšana fonā apstrādā līdz trim foto reizē. Ja nolasīšana turpinās, pogu **Atjaunot** izmanto apstrādes skatā.
-- Viennozīmīgas sakritības nonāk tieši kopsavilkumā. Darbinieks precizē tikai neskaidros numurus, var izvēlēties starp vairākām sakritībām vai izlaist numuru. Atkārtoti nolasīts instruments atlasē parādās vienreiz.
-- Darbinieks pārskata instrumentus un galamērķi, iesniedz pieprasījumu un rezultātu redz sadaļā **Mani pieprasījumi**. Līdz vadītāja apstiprinājumam atrašanās vieta nemainās.
+## 5. Instrumenti vadītāja WhatsApp izvēlnē
 
-## 6. Instrumenta pievienošana
-
-- Viena instrumenta etiķetes foto ir neobligāts. Ja ražotājs, modelis un sērijas numurs ir nolasāmi, forma tos aizpilda. Darbinieks var labot laukus un norāda nosaukumu, sērijas numuru un atrašanās vietu.
-- Ja pārvietošanas laikā sērijas numuram nav atbilstības, darbinieks var sākt atsevišķu pievienošanas pieprasījumu. Pārējos instrumentus pārvieto ar citu pieprasījumu.
-- Pievienošanai izmanto esošo pieprasījumu tabulu. Vienīgajā `items` ierakstā ir `registration` dati. Iesniedzot pārbauda reģistrētos numurus un neizskatītos pieprasījumus. Apstiprinot atkārtoti pārbauda piekļuvi un sērijas numuru. Vadītāja lēmumu, jauno instrumentu un pirmo vēstures ierakstu saglabā vienā transakcijā. Noraidījums nemaina reģistru.
+- SB STOMME darbu vadītājam vai projekta vadītājam ar apstiprinātu piekļuvi izvēlētajam objektam poga **Instrumenti** atver **Pievienot instrumentu** un **Pārvietot instrumentu**. Vadītāja uzaicinājums izmanto savu parakstītu sesiju. Serveris pārbauda lomu katrā solī un darījuma laikā pirms saglabāšanas. Darbinieka sesijā instrumentu izvēlne un tās darbības ir bloķētas arī iepriekšējo versiju uzaicinājumiem.
+- **Pievienot manuāli** rāda līdz 200 aktīviem instrumentiem vienā lapā, arī instrumentus bez norādītas vai piesaistītas vietas. Meklēšana pēc nosaukuma, modeļa vai sērijas numura ir neobligāta un aptver visas lapas.
+- Var izmantot arī līdz desmit etiķešu foto. Viennozīmīgas sakritības nonāk atlasē. Neskaidru numuru var labot vai izlaist. Etiķetes foto paredzēti sērijas numura nolasīšanai un automātiski nekļūst par pastāvīgo instrumenta attēlu.
+- Vienlaikus pārvieto līdz desmit instrumentiem uz organizācijas objektu, noliktavu vai remontu. Pēc kopsavilkuma apstiprināšanas serveris pārbauda atlases parakstu un instrumentu versijas. Vietu un vēsturi saglabā vienā transakcijā. Papildu apstiprinājums nav vajadzīgs.
+- Pievienojot instrumentu, etiķetes foto ir neobligāts. Pārbauda sērijas numura unikalitāti un saglabā instrumentu uzreiz. Iepriekšējo pieprasījumu dati saglabājas vēsturē. Jaunus pieprasījumus neveido.
