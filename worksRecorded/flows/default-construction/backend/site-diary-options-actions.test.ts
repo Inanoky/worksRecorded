@@ -7,11 +7,12 @@ import { orgCheck } from "@/server/actions/shared-actions";
 import {
 	getDefaultConstructionSiteDiaryOptions,
 	saveDefaultConstructionSiteDiaryOptions,
+	saveSbStommeInspectionProblems,
 } from "./site-diary-options-actions";
 
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/utils/db", () => ({
-	prisma: { site: { findUnique: jest.fn(), update: jest.fn() } },
+	prisma: { site: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() } },
 }));
 jest.mock("@/lib/utils/requireUser", () => ({ requireUser: jest.fn() }));
 jest.mock("@/server/actions/shared-actions", () => ({ orgCheck: jest.fn() }));
@@ -59,8 +60,8 @@ it("preserves construction settings access", async () => {
 		getDefaultConstructionSiteDiaryOptions("limeni-site"),
 	).resolves.toBeDefined();
 	expect(prisma.site.findUnique).toHaveBeenCalledWith({
-		where: { id: "limeni-site" },
-		select: { siteDiaryRecordsMap: true },
+		where: { id: "limeni-site", organizationId: "org" },
+		select: { siteDiaryRecordsMap: true, updatedAt: true },
 	});
 });
 
@@ -109,4 +110,73 @@ it("denies SB Stomme planning writes without an approved project role", async ()
 		sbStommePlanning: true,
 	})).rejects.toThrow("Nav piekļuves projektam.");
 	expect(prisma.site.update).not.toHaveBeenCalled();
+});
+
+it("saves and clears a scoped inspection problem list without changing other project options", async () => {
+	const siteId = "myorg-project";
+	const updatedAt = new Date("2026-12-17T12:00:00Z");
+	const config = {
+		Location: { DropDownOptions: { Vasarnīca: "Vasarnīca" } },
+		otherSettings: { sbStommeWorkPlans: { darbojas: { hourlyCost: 25 } } },
+	};
+	jest.mocked(approvedActor).mockResolvedValue({
+		organizationId: "org",
+		actor: { role: "foreman", siteId, userId: "user" },
+	});
+	jest.mocked(prisma.site.findUnique).mockResolvedValue({
+		siteDiaryRecordsMap: config, updatedAt,
+	} as never);
+	jest.mocked(prisma.site.updateMany).mockResolvedValue({ count: 1 });
+	await expect(getDefaultConstructionSiteDiaryOptions(siteId, { sbStommePlanning: true }))
+		.resolves.toMatchObject({ sbStommeInspectionProblems: [] });
+	const titles = ["Nepareizs marķējums"];
+	await expect(saveSbStommeInspectionProblems(siteId, [" Nepareizs marķējums "], []))
+		.resolves.toEqual({ ok: true, titles });
+	const saved = {
+		...config, otherSettings: { ...config.otherSettings, sbStommeInspectionProblems: titles },
+	};
+	expect(prisma.site.updateMany).toHaveBeenCalledWith({
+		where: { id: siteId, organizationId: "org", updatedAt },
+		data: { siteDiaryRecordsMap: saved },
+	});
+	jest.mocked(prisma.site.findUnique).mockResolvedValue({ siteDiaryRecordsMap: saved, updatedAt } as never);
+	await expect(getDefaultConstructionSiteDiaryOptions(siteId, { sbStommePlanning: true }))
+		.resolves.toMatchObject({ sbStommeInspectionProblems: titles });
+	await expect(saveSbStommeInspectionProblems(siteId, [], titles)).resolves.toEqual({ ok: true, titles: [] });
+	expect(prisma.site.updateMany).toHaveBeenLastCalledWith({
+		where: { id: siteId, organizationId: "org", updatedAt },
+		data: { siteDiaryRecordsMap: { ...config, otherSettings: { ...config.otherSettings, sbStommeInspectionProblems: [] } } },
+	});
+});
+
+it("rejects unauthorized, duplicate, oversized and concurrent inspection problem changes", async () => {
+	const siteId = "myorg-project";
+	jest.mocked(approvedActor).mockResolvedValue(null);
+	await expect(saveSbStommeInspectionProblems(siteId, ["Bojāta palete"], []))
+		.rejects.toThrow("Nav piekļuves projektam.");
+	jest.mocked(approvedActor).mockResolvedValue({
+		organizationId: "org",
+		actor: { role: "project_manager", siteId, userId: "user" },
+	});
+	jest.mocked(prisma.site.findUnique).mockResolvedValue({
+		siteDiaryRecordsMap: { otherSettings: { sbStommeInspectionProblems: ["Bojāta palete"] } },
+		updatedAt: new Date("2026-12-17T12:00:00Z"),
+	} as never);
+	for (const titles of [
+		["Bojāta palete", "BOJĀTA PALETE"],
+		["Cits defekts"],
+		["x".repeat(31)],
+		Array.from({ length: 14 }, (_, index) => `Problēma ${index}`),
+	]) {
+		await expect(saveSbStommeInspectionProblems(siteId, titles, ["Bojāta palete"]))
+			.resolves.toEqual({ ok: false, notice: "invalid" });
+	}
+	await expect(saveSbStommeInspectionProblems(siteId, ["Nepareizs marķējums"], []))
+		.resolves.toEqual({ ok: false, notice: "conflict" });
+	await expect(saveSbStommeInspectionProblems(siteId, ["Bojāta palete"], []))
+		.resolves.toEqual({ ok: true, titles: ["Bojāta palete"] });
+	expect(prisma.site.updateMany).not.toHaveBeenCalled();
+	jest.mocked(prisma.site.updateMany).mockResolvedValueOnce({ count: 0 });
+	await expect(saveSbStommeInspectionProblems(siteId, ["Nepareizs marķējums"], ["Bojāta palete"]))
+		.resolves.toEqual({ ok: false, notice: "conflict" });
 });

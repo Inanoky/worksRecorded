@@ -27,10 +27,16 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   getDefaultConstructionSiteDiaryOptions,
   saveDefaultConstructionSiteDiaryOptions,
+  saveSbStommeInspectionProblems,
 } from "@/flows/default-construction/backend/site-diary-options-actions";
 import { normalizeForma2WorkOptionKey } from "@/flows/default-construction/lib/forma2-work-options-manifest";
 import { matchesPersistedWorkSearch } from "@/flows/default-construction/lib/site-diary-options-search";
 import { groupDefaultConstructionSiteDiaryWorks } from "@/flows/default-construction/lib/site-diary-work-order";
+import {
+  inspectionProblemSettingsSchema,
+  MAX_CUSTOM_INSPECTION_PROBLEMS,
+  MAX_INSPECTION_PROBLEM_TITLE_LENGTH,
+} from "@/flows/sbstomme-construction/inspection-fields";
 import {
   sbStommeWorkPlanLabels,
   sbStommeWorkPlanSchema,
@@ -42,7 +48,12 @@ import {
 import { cn } from "@/lib/utils/utils";
 
 const MAX_OPTION_LENGTH = 200;
-type ManagedField = "Location" | "Works";
+type ManagedField = "Location" | "Works" | "InspectionProblems";
+type InspectionProblemRow = { id: string; title: string };
+type InspectionProblemDraft = {
+  savedTitles: string[];
+  rows: InspectionProblemRow[];
+};
 type WorkDraft = {
   id: string;
   savedWork: string;
@@ -121,6 +132,39 @@ const PRODUCTIVITY_MESSAGES = {
   },
 } as const;
 
+const INSPECTION_PROBLEM_MESSAGES = {
+  en: {
+    title: "Common problems",
+    hint: "Saved problems appear before the standard options in this project's WhatsApp acceptance inspections.",
+    limits: `Use up to ${MAX_CUSTOM_INSPECTION_PROBLEMS} distinct problems, each up to ${MAX_INSPECTION_PROBLEM_TITLE_LENGTH} characters.`,
+    invalid: "Check for duplicate names, including standard inspection options, and the length of each line.",
+    name: "Problem",
+    add: "Add problem",
+    remove: "Delete problem",
+    empty: "This project has no added problems.",
+    save: "Save problems",
+    close: "Close",
+    saved: "Inspection problems saved.",
+    conflict: "Project options changed. Reopen this dialog to load the latest list.",
+    failed: "Could not save inspection problems.",
+  },
+  lv: {
+    title: "Biežākās problēmas",
+    hint: "Saglabātās problēmas šī projekta WhatsApp pieņemšanas kontrolē parādās pirms standarta izvēlēm.",
+    limits: `Līdz ${MAX_CUSTOM_INSPECTION_PROBLEMS} dažādiem nosaukumiem, katrs līdz ${MAX_INSPECTION_PROBLEM_TITLE_LENGTH} rakstzīmēm.`,
+    invalid: "Pārbaudiet nosaukumu garumu un dublikātus, arī starp standarta problēmām.",
+    name: "Problēma",
+    add: "Pievienot problēmu",
+    remove: "Dzēst problēmu",
+    empty: "Projektam vēl nav pievienotu problēmu.",
+    save: "Saglabāt problēmas",
+    close: "Aizvērt",
+    saved: "Biežākās problēmas saglabātas.",
+    conflict: "Projekta iestatījumi mainīti. Atveriet šo logu no jauna, lai ielādētu aktuālo sarakstu.",
+    failed: "Neizdevās saglabāt biežākās problēmas.",
+  },
+} as const;
+
 function parseOptionalDecimal(value: string) {
   const trimmed = value.trim();
   return trimmed ? Number(trimmed.replace(",", ".")) : null;
@@ -140,13 +184,23 @@ export function SiteDiaryOptionsManager({
   const language = normalizeOrganizationLanguage(organizationLanguage);
   const t = getSiteDiaryDialogMessages(language);
   const p = PRODUCTIVITY_MESSAGES[language === "lv" ? "lv" : "en"];
+  const inspectionCopy = INSPECTION_PROBLEM_MESSAGES[language];
   const planLabels = sbStommeWorkPlanLabels[language];
   const workColumns = sbStommePlanning
     ? "min-w-[1080px] grid-cols-[minmax(190px,1fr)_88px_116px_116px_110px_148px_188px_40px]"
     : "grid-cols-[minmax(220px,1fr)_120px_135px_135px_220px_40px]";
   const [open, setOpen] = React.useState(false);
-  const [activeField, setActiveField] =
+  const [selectedField, setActiveField] =
     React.useState<ManagedField>("Location");
+  const activeField =
+    !sbStommePlanning && selectedField === "InspectionProblems"
+      ? "Location"
+      : selectedField;
+  const editingProblems = activeField === "InspectionProblems";
+  const inspectionHintId = React.useId();
+  const [inspectionDraft, setInspectionDraft] =
+    React.useState<InspectionProblemDraft | null>(null);
+  const inspectionFocus = React.useRef<string | null>(null);
   const [locations, setLocations] = React.useState<string[]>([]);
   const [works, setWorks] = React.useState<WorkDraft[]>([]);
   const [unitOptions, setUnitOptions] = React.useState<string[]>([]);
@@ -156,11 +210,11 @@ export function SiteDiaryOptionsManager({
   const [editingValue, setEditingValue] = React.useState("");
   const [loading, setLoading] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
-  const nextWorkDraftId = React.useRef(0);
+  const nextDraftId = React.useRef(0);
 
-  const createWorkDraftId = React.useCallback(() => {
-    const id = `site-diary-work-draft-${nextWorkDraftId.current}`;
-    nextWorkDraftId.current += 1;
+  const createDraftId = React.useCallback(() => {
+    const id = `site-diary-option-draft-${nextDraftId.current}`;
+    nextDraftId.current += 1;
     return id;
   }, []);
 
@@ -175,6 +229,7 @@ export function SiteDiaryOptionsManager({
     if (!open) return;
     let cancelled = false;
     setLoading(true);
+    setInspectionDraft(null);
     resetEditor();
 
     getDefaultConstructionSiteDiaryOptions(
@@ -184,6 +239,13 @@ export function SiteDiaryOptionsManager({
       .then((result) => {
         if (cancelled) return;
         setLocations(result.locations);
+        const titles = result.sbStommeInspectionProblems;
+        if (titles) {
+          setInspectionDraft({
+            savedTitles: titles,
+            rows: titles.map((title) => ({ id: createDraftId(), title })),
+          });
+        }
         setUnitOptions(result.units);
         setWorks(
           result.productivity.works.map((row) => {
@@ -192,7 +254,7 @@ export function SiteDiaryOptionsManager({
                 normalizeForma2WorkOptionKey(row.work)
               ];
             return {
-              id: createWorkDraftId(),
+              id: createDraftId(),
               savedWork: row.work,
               work: row.work,
               unit: row.unit,
@@ -218,7 +280,7 @@ export function SiteDiaryOptionsManager({
       cancelled = true;
     };
   }, [
-    createWorkDraftId,
+    createDraftId,
     open,
     resetEditor,
     sbStommePlanning,
@@ -301,6 +363,72 @@ export function SiteDiaryOptionsManager({
         rowIndex === index ? { ...row, ...patch } : row,
       ),
     );
+  };
+
+  const inspectionRows = inspectionDraft?.rows ?? [];
+  const inspectionTitles = inspectionRows.map(({ title }) => title.trim());
+  const canSaveInspection =
+    inspectionDraft !== null &&
+    inspectionTitles.every(Boolean) &&
+    (inspectionTitles.length !== inspectionDraft.savedTitles.length ||
+      inspectionTitles.some(
+        (title, index) => title !== inspectionDraft.savedTitles[index],
+      ));
+
+  const updateInspectionRows = (
+    update: (rows: InspectionProblemRow[]) => InspectionProblemRow[],
+  ) => {
+    setInspectionDraft((draft) =>
+      draft ? { ...draft, rows: update(draft.rows) } : draft,
+    );
+  };
+
+  const addInspectionProblem = () => {
+    const id = createDraftId();
+    inspectionFocus.current = id;
+    updateInspectionRows((rows) => [...rows, { id, title: "" }]);
+  };
+
+  const saveInspectionProblems = async () => {
+    if (!inspectionDraft || !canSaveInspection) return;
+    const parsed = inspectionProblemSettingsSchema.safeParse(inspectionTitles);
+    if (!parsed.success) {
+      toast.error(`${inspectionCopy.invalid} ${inspectionCopy.limits}`);
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const result = await saveSbStommeInspectionProblems(
+        siteId,
+        parsed.data,
+        inspectionDraft.savedTitles,
+      );
+      if (!result.ok) {
+        toast.error(
+          result.notice === "conflict"
+            ? inspectionCopy.conflict
+            : inspectionCopy.invalid,
+        );
+        return;
+      }
+      setInspectionDraft((draft) =>
+        draft === inspectionDraft
+          ? {
+              savedTitles: result.titles,
+              rows: draft.rows.map((row, index) => ({
+                ...row,
+                title: result.titles[index],
+              })),
+            }
+          : draft,
+      );
+      toast.success(inspectionCopy.saved);
+    } catch {
+      toast.error(inspectionCopy.failed);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const saveOptions = async () => {
@@ -424,18 +552,33 @@ export function SiteDiaryOptionsManager({
               resetEditor();
             }}
           >
-            <TabsList className="grid w-full grid-cols-2">
+            <TabsList
+              className={cn(
+                "grid w-full",
+                sbStommePlanning ? "h-auto min-h-9 grid-cols-3" : "grid-cols-2",
+              )}
+            >
               <TabsTrigger value="Location">{t.locationsTab}</TabsTrigger>
               <TabsTrigger value="Works">{t.worksTab}</TabsTrigger>
+              {sbStommePlanning ? (
+                <TabsTrigger
+                  value="InspectionProblems"
+                  className="whitespace-normal leading-tight"
+                >
+                  {inspectionCopy.title}
+                </TabsTrigger>
+              ) : null}
             </TabsList>
           </Tabs>
 
-          <Input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder={t.searchOption}
-            disabled={loading}
-          />
+          {!editingProblems ? (
+            <Input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder={t.searchOption}
+              disabled={loading}
+            />
+          ) : null}
 
           {activeField === "Location" ? (
             <div className="flex gap-2">
@@ -461,7 +604,7 @@ export function SiteDiaryOptionsManager({
                 {t.add}
               </Button>
             </div>
-          ) : (
+          ) : activeField === "Works" ? (
             <Button
               type="button"
               variant="outline"
@@ -472,7 +615,7 @@ export function SiteDiaryOptionsManager({
                 setWorks((current) => [
                   ...current,
                   {
-                    id: createWorkDraftId(),
+                    id: createDraftId(),
                     savedWork: "",
                     work: "",
                     unit: "",
@@ -489,6 +632,30 @@ export function SiteDiaryOptionsManager({
               <Plus className="mr-2 h-4 w-4" />
               {p.addWork}
             </Button>
+          ) : (
+            <div className="flex flex-wrap items-start gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                aria-describedby={inspectionHintId}
+                disabled={
+                  loading ||
+                  saving ||
+                  inspectionDraft === null ||
+                  inspectionRows.length >= MAX_CUSTOM_INSPECTION_PROBLEMS
+                }
+                onClick={addInspectionProblem}
+              >
+                <Plus className="mr-2 h-4 w-4" />
+                {inspectionCopy.add}
+              </Button>
+              <p
+                id={inspectionHintId}
+                className="max-w-lg text-sm text-muted-foreground"
+              >
+                {inspectionCopy.hint} {inspectionCopy.limits}
+              </p>
+            </div>
           )}
 
           <ScrollArea
@@ -502,6 +669,53 @@ export function SiteDiaryOptionsManager({
               <div className="flex h-full min-h-32 items-center justify-center">
                 <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
               </div>
+            ) : editingProblems ? (
+              inspectionRows.length ? (
+                <ul aria-label={inspectionCopy.title} className="grid max-w-xl gap-2">
+                  {inspectionRows.map(({ id, title }, index) => (
+                    <li key={id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+                      <Input
+                        ref={(input) => {
+                          if (input && inspectionFocus.current === id) {
+                            inspectionFocus.current = null;
+                            input.focus();
+                          }
+                        }}
+                        aria-label={`${inspectionCopy.name} ${index + 1}`}
+                        placeholder={inspectionCopy.name}
+                        value={title}
+                        maxLength={MAX_INSPECTION_PROBLEM_TITLE_LENGTH}
+                        disabled={saving}
+                        onChange={(event) => {
+                          const title = event.target.value;
+                          updateInspectionRows((rows) =>
+                            rows.map((row) => row.id === id ? { ...row, title } : row),
+                          );
+                        }}
+                      />
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        aria-label={`${inspectionCopy.remove} ${index + 1}`}
+                        title={inspectionCopy.remove}
+                        disabled={saving}
+                        onClick={() =>
+                          updateInspectionRows((rows) =>
+                            rows.filter((row) => row.id !== id),
+                          )
+                        }
+                      >
+                        <Trash2 className="h-4 w-4 text-destructive" />
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              ) : inspectionDraft ? (
+                <p className="text-sm text-muted-foreground">
+                  {inspectionCopy.empty}
+                </p>
+              ) : null
             ) : activeField === "Location" ? (
               <div className="space-y-2">
                 {visibleLocations.map(({ option, index }) => (
@@ -804,17 +1018,21 @@ export function SiteDiaryOptionsManager({
               variant="outline"
               onClick={() => setOpen(false)}
             >
-              {t.cancel}
+              {editingProblems ? inspectionCopy.close : t.cancel}
             </Button>
             <Button
               type="button"
-              onClick={saveOptions}
-              disabled={loading || saving}
+              onClick={editingProblems ? saveInspectionProblems : saveOptions}
+              disabled={
+                loading ||
+                saving ||
+                (editingProblems && !canSaveInspection)
+              }
             >
               {saving ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               ) : null}
-              {t.save}
+              {editingProblems ? inspectionCopy.save : t.save}
             </Button>
           </DialogFooter>
         </DialogContent>

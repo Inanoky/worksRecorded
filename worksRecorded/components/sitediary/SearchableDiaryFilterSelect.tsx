@@ -21,12 +21,15 @@ export type SearchableFilterSelectOption = {
 
 type SearchableFilterSelectProps = {
 	options: SearchableFilterSelectOption[];
-	allLabel: string;
+	allLabel?: string;
 	placeholder: string;
 	searchPlaceholder: string;
 	className?: string;
+	id?: string;
 	emptyLabel?: string;
 	ariaLabel?: string;
+	required?: boolean;
+	modal?: boolean;
 	highlightSelection?: boolean;
 	countLabel?: string;
 	emptyOptionsToggle?: { show: string; hide: string };
@@ -106,6 +109,7 @@ export function SearchableFilterSelect(props: SearchableFilterSelectProps) {
 	return (
 		<Popover
 			open={open}
+			modal={props.modal}
 			onOpenChange={(nextOpen) => {
 				setOpen(nextOpen);
 				if (!nextOpen) {
@@ -116,11 +120,13 @@ export function SearchableFilterSelect(props: SearchableFilterSelectProps) {
 		>
 			<PopoverTrigger asChild>
 				<Button
+					id={props.id}
 					type="button"
 					variant="outline"
 					size="sm"
 					role="combobox"
 					aria-expanded={open}
+					aria-required={props.required}
 					aria-label={
 						props.ariaLabel ?? (props.multiple ? placeholder : undefined)
 					}
@@ -139,7 +145,7 @@ export function SearchableFilterSelect(props: SearchableFilterSelectProps) {
 						)}
 						title={selectedLabel || undefined}
 					>
-						{selectedLabel || allLabel}
+						{selectedLabel || allLabel || placeholder}
 					</span>
 					{props.multiple && selected.length > 1 ? (
 						<Badge variant="secondary" className="ml-auto shrink-0">
@@ -152,6 +158,7 @@ export function SearchableFilterSelect(props: SearchableFilterSelectProps) {
 			<PopoverContent
 				align="start"
 				collisionPadding={12}
+				aria-label={props.modal ? props.ariaLabel : undefined}
 				className="w-[var(--radix-popover-trigger-width)] min-w-[240px] max-w-[min(90vw,30rem)] overflow-hidden p-0"
 			>
 				<div className="flex items-center border-b px-3">
@@ -171,17 +178,19 @@ export function SearchableFilterSelect(props: SearchableFilterSelectProps) {
 						event.stopPropagation();
 					}}
 				>
-					<button
-						type="button"
-						className="flex w-full min-w-0 items-start gap-2 rounded-sm px-2 py-2 text-left text-sm hover:bg-accent"
-						aria-pressed={props.multiple ? selected.length === 0 : undefined}
-						onClick={() => select(null)}
-					>
-						<Check
-							className={`mt-0.5 h-4 w-4 shrink-0 ${selected.length === 0 ? "opacity-100" : "opacity-0"}`}
-						/>
-						<span className="min-w-0 truncate">{allLabel}</span>
-					</button>
+					{allLabel && (
+						<button
+							type="button"
+							className="flex w-full min-w-0 items-start gap-2 rounded-sm px-2 py-2 text-left text-sm hover:bg-accent"
+							aria-pressed={props.multiple ? selected.length === 0 : undefined}
+							onClick={() => select(null)}
+						>
+							<Check
+								className={`mt-0.5 h-4 w-4 shrink-0 ${selected.length === 0 ? "opacity-100" : "opacity-0"}`}
+							/>
+							<span className="min-w-0 truncate">{allLabel}</span>
+						</button>
+					)}
 					{filteredOptions.map((option, index) => (
 						<React.Fragment key={option.value}>
 							{option.group &&

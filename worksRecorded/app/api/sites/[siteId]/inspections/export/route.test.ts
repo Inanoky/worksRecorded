@@ -37,7 +37,7 @@ it("exports approved project inspections for the requested week with supplier na
 			inspectionDate: new Date("2026-01-04T00:00:00.000Z"),
 			supplier: "=Example",
 			submittedBy: "Sastādītājs",
-			problems: ["damage"],
+			problems: ["damage", "custom:Bojāta palete"],
 			description: "Bojāta mala",
 			photos: ["https://example.test/photo"],
 		},
@@ -65,6 +65,7 @@ it("exports approved project inspections for the requested week with supplier na
 	];
 	expect(sheet.D2).toMatchObject({ t: "s", v: "=Example" });
 	expect(sheet.D2).not.toHaveProperty("f");
+	expect(sheet.F2).toMatchObject({ t: "s", v: "Bojāta palete, Bojājumi" });
 	expect(sheet.H2.v).toBe("https://example.test/photo");
 });
 

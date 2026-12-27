@@ -452,6 +452,11 @@ async function openNewDiaryForm() {
   );
 }
 
+async function chooseDiaryWork(form: ReturnType<typeof within>, label: string) {
+  fireEvent.click(await form.findByRole("combobox", { name: "Darbs" }));
+  fireEvent.click(await screen.findByRole("button", { name: label, exact: true }));
+}
+
 it("keeps the new diary draft editable while project options load", async () => {
   let resolveOptions!: (options: typeof newDiaryOptions) => void;
   const pending = new Promise<typeof newDiaryOptions>((resolve) => {
@@ -476,7 +481,8 @@ it("keeps the new diary draft editable while project options load", async () => 
   expect(form.getByRole("button", { name: "Saglabāt" })).toBeDisabled();
 
   await act(async () => resolveOptions(newDiaryOptions));
-  expect(await form.findByRole("option", { name: "Apsekošana" })).toBeVisible();
+  await chooseDiaryWork(form, "Apsekošana");
+  expect(form.getByRole("combobox", { name: "Darbs" })).toHaveTextContent("Apsekošana");
   expect(form.getByLabelText("Darba datums")).toHaveValue("2026-12-10");
   expect(form.getByLabelText("Stundas")).toHaveValue(2);
   expect(form.getByLabelText("Komentāri")).toHaveValue("Pārbaudīju objektu");
@@ -496,9 +502,7 @@ it("reopens a fresh new diary form without a server read and gives each draft it
   );
 
   const first = await openNewDiaryForm();
-  fireEvent.change(await first.findByLabelText("Darbs"), {
-    target: { value: "default:Apsekošana" },
-  });
+  await chooseDiaryWork(first, "Apsekošana");
   fireEvent.change(first.getByLabelText("Komentāri"), {
     target: { value: "Pirmais melnraksts" },
   });
@@ -508,9 +512,7 @@ it("reopens a fresh new diary form without a server read and gives each draft it
 
   const second = await openNewDiaryForm();
   expect(second.getByLabelText("Komentāri")).toHaveValue("");
-  fireEvent.change(await second.findByLabelText("Darbs"), {
-    target: { value: "default:Apsekošana" },
-  });
+  await chooseDiaryWork(second, "Apsekošana");
   fireEvent.click(second.getByRole("button", { name: "Saglabāt" }));
   await second.findByRole("alert");
 
@@ -534,9 +536,7 @@ it("refreshes the new diary options on the next open after a Forma 2 change", as
   );
 
   const first = await openNewDiaryForm();
-  expect(
-    await first.findByRole("option", { name: "Apsekošana" }),
-  ).toBeVisible();
+  await chooseDiaryWork(first, "Apsekošana");
   fireEvent.click(first.getByRole("button", { name: "Atcelt" }));
   await act(async () =>
     window.dispatchEvent(
@@ -546,8 +546,9 @@ it("refreshes the new diary options on the next open after a Forma 2 change", as
   expect(getSbStommeDiaryEditor).toHaveBeenCalledTimes(1);
 
   const second = await openNewDiaryForm();
-  expect(await second.findByLabelText("Darbs")).toBeVisible();
-  expect(second.queryByRole("option", { name: "Apsekošana" })).toBeNull();
+  fireEvent.click(await second.findByRole("combobox", { name: "Darbs" }));
+  const choices = await screen.findByRole("dialog", { name: "Darbs" });
+  expect(within(choices).queryByRole("button", { name: "Apsekošana" })).toBeNull();
   expect(getSbStommeDiaryEditor).toHaveBeenCalledTimes(2);
 });
 
@@ -709,9 +710,7 @@ it("records own hours, a default work, comments and project weather from the sam
   const dialog = await screen.findByRole("dialog", {
     name: "Jauns darba ieraksts",
   });
-  fireEvent.change(await within(dialog).findByLabelText("Darbs"), {
-    target: { value: "default:Apsekošana" },
-  });
+  await chooseDiaryWork(within(dialog), "Apsekošana");
   fireEvent.change(within(dialog).getByLabelText("Darba datums"), {
     target: { value: "2026-12-15" },
   });

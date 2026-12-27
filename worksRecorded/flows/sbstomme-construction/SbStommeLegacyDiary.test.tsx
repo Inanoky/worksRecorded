@@ -59,6 +59,11 @@ beforeEach(() => {
   mockMedia.mockResolvedValue([]);
 });
 
+async function chooseDiaryWork(dialog: ReturnType<typeof within>, label: string) {
+  fireEvent.click(await dialog.findByRole("combobox", { name: "Darbs" }));
+  fireEvent.click(await screen.findByRole("button", { name: label, exact: true }));
+}
+
 it("rounds fractional hours in the day table and mobile cards", async () => {
   const record = {
     id: "manual-diary-record",
@@ -360,8 +365,11 @@ async function openInspectionDetails(trigger: HTMLElement) {
 }
 
 it.each(["desktop", "mobile"] as const)("shows acceptance inspections in the journal and approves a corrected report from the %s row", async (layout) => {
-  mockPage.mockResolvedValue({ rows: [inspectionDiaryRow, { id: "work-record", Date: inspectionReport.inspectionDate, Works: "Betonēšana" }], totalCount: 2, totalPages: 1, page: 1 });
-  const updated = { ...inspectionDiaryRow, Comments: "Piegādātājs B · Bojājumi\nBojāta paneļa mala", sbStommeInspection: { ...inspectionReport, supplier: "Piegādātājs B", approvedAt: new Date("2026-12-20T10:00:00Z"), updatedAt: new Date("2026-12-20T10:00:00Z") } };
+  const problems = ["custom:Bojāta palete"];
+  const report = { ...inspectionReport, problems };
+  const inspectionRow = { ...inspectionDiaryRow, Comments: "Piegādātājs A · Bojāta palete\nBojāta paneļa mala", sbStommeInspection: report };
+  mockPage.mockResolvedValue({ rows: [inspectionRow, { id: "work-record", Date: inspectionReport.inspectionDate, Works: "Betonēšana" }], totalCount: 2, totalPages: 1, page: 1 });
+  const updated = { ...inspectionRow, Comments: "Piegādātājs B · Bojāta palete\nBojāta paneļa mala", sbStommeInspection: { ...report, supplier: "Piegādātājs B", approvedAt: new Date("2026-12-20T10:00:00Z"), updatedAt: new Date("2026-12-20T10:00:00Z") } };
   jest.mocked(reviewSbStommeInspection).mockResolvedValue({ ok: true, row: updated } as never);
   render(<SiteDiaryList siteId="myorg-project" showRecordIds sbStommeReview sbStommeRole="foreman" bisEnabled={false} organizationLanguage="lv" />);
   const table = await screen.findByRole("table");
@@ -379,7 +387,7 @@ it.each(["desktop", "mobile"] as const)("shows acceptance inspections in the jou
   expect(within(action.parentElement!).getByText("Gaida apstiprinājumu")).toBeVisible();
   const before = mockPage.mock.calls.length;
   const dialog = await openInspectionDetails(action);
-  expect(dialog.getByText("Bojājumi")).toBeVisible();
+  expect(dialog.getByRole("checkbox", { name: "Bojāta palete" })).toBeChecked();
   expect(dialog.getByRole("button", { name: "Foto 1" })).toBeVisible();
   fireEvent.change(dialog.getByLabelText("Piegādātājs"), { target: { value: "Piegādātājs B" } });
   fireEvent.click(dialog.getByRole("button", { name: "Saglabāt un apstiprināt" }));
@@ -387,6 +395,7 @@ it.each(["desktop", "mobile"] as const)("shows acceptance inspections in the jou
   const [siteId, id, revision, input] = jest.mocked(reviewSbStommeInspection).mock.calls[0];
   expect([siteId, id, revision]).toEqual(["myorg-project", inspectionReport.id, inspectionReport.updatedAt.toISOString()]);
   expect(input.get("supplier")).toBe("Piegādātājs B");
+  expect(input.getAll("problems")).toEqual(problems);
   expect(input.get("intent")).toBe("approve");
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(within(row).getByText("Apstiprināta")).toBeVisible();
@@ -548,7 +557,7 @@ it.each([
   { role: "foreman", workId: "forma2:wall", workName: "Paneļu montāža", unit: "m2" },
   { role: "project_manager", workId: "default:Apsekošana", workName: "Apsekošana", unit: "gab" },
 ] as const)(
-  "creates a diary entry for the selected worker from the day table as $role",
+  "searches works and workers when creating a diary entry from the day table as $role",
   async ({ role, workId, workName, unit }) => {
     const requestId = "02f00dad-bdb1-44d1-b281-86e4c381553c";
     const worker = { id: "worker-anna", name: "Anna", surname: "Bērziņa" };
@@ -596,7 +605,7 @@ it.each([
         },
       ],
       locations: ["1. stāvs", "2. stāvs"],
-      workers: [worker],
+      workers: [worker, { id: "worker-peteris", name: "Pēteris", surname: "Testa" }],
       managerName: "Jānis Vadītājs",
       today: "2026-12-17",
       requestId,
@@ -644,31 +653,48 @@ it.each([
     expect(getSbStommeDiaryEditor).not.toHaveBeenCalled();
     fireEvent.click(create);
     const dialog = within(await screen.findByRole("dialog", { name: "Jauns darba ieraksts" }));
-    const workerSelect = await dialog.findByLabelText("Darbinieks");
-    expect(workerSelect).toHaveValue("");
-    expect(within(workerSelect).getByRole("option", { name: "Jānis Vadītājs", selected: true })).toBeVisible();
-    expect(within(workerSelect).getByRole("option", { name: "Anna Bērziņa" })).toBeVisible();
-    fireEvent.change(workerSelect, { target: { value: worker.id } });
-    const work = await dialog.findByLabelText("Darbs");
+    const workerSelect = await dialog.findByRole("combobox", { name: "Darbinieks" });
+    expect(workerSelect).toHaveTextContent("Jānis Vadītājs");
+    fireEvent.click(workerSelect);
+    const workerSearch = await screen.findByPlaceholderText("Meklēt darbinieku…");
+    fireEvent.change(workerSearch, { target: { value: "berzina anna" } });
+    expect(screen.queryByRole("button", { name: "Pēteris Testa" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Anna Bērziņa", exact: true }));
+    expect(workerSelect).toHaveTextContent("Anna Bērziņa");
+
     expect(dialog.getByLabelText("Mērvienība")).toBeDisabled();
     expect(dialog.getByLabelText("Mērvienība")).toHaveValue("");
-    fireEvent.change(work, { target: { value: "forma2:extra" } });
+    expect(dialog.getByRole("button", { name: "Saglabāt" })).toBeDisabled();
+    await chooseDiaryWork(dialog, "Papildu darbs");
     expect(dialog.getByLabelText("Mērvienība")).toBeEnabled();
     expect(dialog.getByLabelText("Mērvienība")).toHaveValue("h");
     expect(dialog.queryByText(/Atlikušais apjoms/)).not.toBeInTheDocument();
-    fireEvent.change(work, { target: { value: "forma2:wall" } });
+
+    const work = dialog.getByRole("combobox", { name: "Darbs" });
+    fireEvent.click(work);
+    const workSearch = await screen.findByPlaceholderText("Meklēt darbu vai Forma 2 kodu…");
+    fireEvent.change(workSearch, { target: { value: "01" } });
+    expect(screen.queryByRole("button", { name: "Apsekošana", exact: true })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "01 · Paneļu montāža", exact: true }));
     expect(dialog.getByText(/Atlikušais apjoms.*3,75 m2/)).toBeVisible();
     fireEvent.change(dialog.getByLabelText("Mērvienība"), { target: { value: "%" } });
     expect(dialog.getByText(/Atlikušais apjoms.*3,75 m2/)).toBeVisible();
-    fireEvent.change(work, { target: { value: "default:Apsekošana" } });
+    fireEvent.click(work);
+    fireEvent.change(await screen.findByPlaceholderText("Meklēt darbu vai Forma 2 kodu…"), {
+      target: { value: "apsekosana" },
+    });
+    expect(screen.queryByRole("button", { name: "01 · Paneļu montāža", exact: true })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Apsekošana", exact: true }));
     expect(dialog.queryByText(/Atlikušais apjoms/)).not.toBeInTheDocument();
-    fireEvent.change(work, { target: { value: workId } });
+    const workLabel = workId === "forma2:wall" ? "01 · Paneļu montāža" : workName;
+    await chooseDiaryWork(dialog, workLabel);
     expect(dialog.getByLabelText("Mērvienība")).toHaveValue(unit);
-    fireEvent.change(work, { target: { value: "" } });
+    await chooseDiaryWork(dialog, "Izvēlieties darbu");
     expect(dialog.getByLabelText("Mērvienība")).toBeDisabled();
     expect(dialog.getByLabelText("Mērvienība")).toHaveValue("");
     expect(dialog.queryByText(/Atlikušais apjoms/)).not.toBeInTheDocument();
-    fireEvent.change(work, { target: { value: workId } });
+    await chooseDiaryWork(dialog, workLabel);
+    expect(getSbStommeDiaryEditor).toHaveBeenCalledTimes(1);
     expect(dialog.getByLabelText("Mērvienība")).toBeEnabled();
     expect(dialog.getByLabelText("Mērvienība")).toHaveValue(unit);
     fireEvent.change(dialog.getByLabelText("Darba datums"), { target: { value: "2026-12-17" } });
@@ -750,7 +776,7 @@ it("keeps selected photos for retry and reuses confirmed uploads when saving the
   render(<SiteDiaryList siteId="myorg-photos" sbStommeReview sbStommeRole="foreman" bisEnabled={false} organizationLanguage="lv" />);
   fireEvent.click(await screen.findByRole("button", { name: "Jauns ieraksts" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Jauns darba ieraksts" }));
-  fireEvent.change(await dialog.findByLabelText("Darbs"), { target: { value: "forma2:wall" } });
+  await chooseDiaryWork(dialog, "01 · Paneļu montāža");
   const input = dialog.getByLabelText("Izvēlēties foto");
   fireEvent.change(input, { target: { files } });
   expect(dialog.getByRole("alert")).toHaveTextContent("5 fotoattēliem");
@@ -817,7 +843,7 @@ it("keeps a failed new entry open for correction and can cancel without refreshi
   const pageCalls = mockPage.mock.calls.length;
   fireEvent.click(create);
   const dialog = within(await screen.findByRole("dialog", { name: "Jauns darba ieraksts" }));
-  fireEvent.change(await dialog.findByLabelText("Darbs"), { target: { value: "forma2:wall" } });
+  await chooseDiaryWork(dialog, "01 · Paneļu montāža");
   fireEvent.change(dialog.getByLabelText("Apjoms"), { target: { value: "2" } });
   fireEvent.click(dialog.getByRole("button", { name: "Saglabāt" }));
   expect(await dialog.findByRole("alert")).toHaveTextContent("Atlikušais apjoms 1 m2.");
@@ -1053,7 +1079,18 @@ it.each(["desktop", "mobile"] as const)("approves and edits a WhatsApp report fr
     .mocked(approveSbStommeDiaryEntry)
     .mockResolvedValue({ ok: true, revision: "approved-revision" });
   jest.mocked(getSbStommeDiaryEditor).mockResolvedValue({
-    works: [],
+    works: [
+      {
+        id: "forma2:mounting", name: "Stiprinājumu montāža", label: "2.16 · Stiprinājumu montāža",
+        unit: "gab", kind: "forma2", cap: 20,
+        position: { documentId: "doc", positionId: "mounting" },
+      },
+      {
+        id: "forma2:other", name: "Stiprinājumu montāža", label: "3.16 · Stiprinājumu montāža",
+        unit: "gab", kind: "forma2", cap: 20,
+        position: { documentId: "doc", positionId: "other" },
+      },
+    ],
     locations: [],
     today: "2026-12-17",
     requestId: "02f00dad-bdb1-44d1-b281-86e4c381553c",
@@ -1077,6 +1114,7 @@ it.each(["desktop", "mobile"] as const)("approves and edits a WhatsApp report fr
       rows: [
         {
           ...report,
+          Works: "Stiprinājumu montāža",
           Comments: "Pārbaudīts objektā",
           TimeInvolved: "3.5",
           sbStommeReview: { status: "pending", revision: "edited-revision" },
@@ -1157,6 +1195,17 @@ it.each(["desktop", "mobile"] as const)("approves and edits a WhatsApp report fr
   const dialog = within(
     await screen.findByRole("dialog", { name: "Labot darba ierakstu" }),
   );
+  const work = await dialog.findByRole("combobox", { name: "Darbs" });
+  expect(work).toHaveTextContent("Betonēšana");
+  expect(dialog.queryByRole("combobox", { name: "Darbinieks" })).not.toBeInTheDocument();
+  fireEvent.click(work);
+  fireEvent.change(await screen.findByPlaceholderText("Meklēt darbu vai Forma 2 kodu…"), {
+    target: { value: "2.16" },
+  });
+  expect(screen.queryByRole("button", { name: "3.16 · Stiprinājumu montāža", exact: true })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "2.16 · Stiprinājumu montāža", exact: true }));
+  expect(dialog.getByLabelText("Mērvienība")).toHaveValue("gab");
+  expect(getSbStommeDiaryEditor).toHaveBeenCalledTimes(1);
   fireEvent.change(await dialog.findByLabelText("Stundas"), {
     target: { value: "3" },
   });
@@ -1175,6 +1224,7 @@ it.each(["desktop", "mobile"] as const)("approves and edits a WhatsApp report fr
     "myorg-project",
     expect.objectContaining({
       entryId: report.id,
+      workId: "forma2:mounting",
       minutes: 210,
       revision: "approved-revision",
     }),

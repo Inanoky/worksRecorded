@@ -2,7 +2,15 @@
 
 import { CheckCircle2, ImagePlus, X } from "lucide-react";
 import Link from "next/link";
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import {
+  type FormEvent,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { SearchableFilterSelect } from "@/components/sitediary/SearchableDiaryFilterSelect";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -49,6 +57,11 @@ type SelectedPhoto = { file: File; receipt?: string };
 
 const selectClass =
   "h-9 min-w-0 rounded-md border bg-background px-2.5 text-sm focus-visible:outline-2 focus-visible:outline-offset-2";
+const workGroups = [
+  ["forma2", "Forma 2"],
+  ["additional", "Papildu darbi"],
+  ["default", "Noklusējuma darbi"],
+] as const;
 
 function diaryDraft(today: string, entry?: Editor["entry"]): Draft {
   const duration = entry?.minutes ?? 0;
@@ -267,7 +280,7 @@ export function SbStommeDiaryEditor({
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (
-      !draft ||
+      !draft?.workId ||
       !editor ||
       savingRef.current ||
       uploadingRef.current ||
@@ -338,6 +351,33 @@ export function SbStommeDiaryEditor({
   const hasPendingPhotos = photos.some((photo) => !photo.receipt);
   const missingWeatherLocation =
     editor?.hasWeatherLocation === false || needsWeatherLocation;
+  const { workOptions, workerOptions } = useMemo(() => {
+    if (!editor) return { workOptions: [], workerOptions: [] };
+    return {
+      workOptions: [
+        { value: "", label: "Izvēlieties darbu" },
+        ...(editor.entry
+          ? [{ value: "current", label: editor.entry.currentWork }]
+          : []),
+        ...workGroups.flatMap(([kind, group]) =>
+          editor.works
+            .filter(
+              (work) => (work.additionalWork ? "additional" : work.kind) === kind,
+            )
+            .map(({ id, label }) => ({ value: id, label, group })),
+        ),
+      ],
+      workerOptions: [
+        { value: "", label: editor.managerName || "Mans darbs" },
+        ...(editor.workers ?? []).map(({ id, name, surname }) => ({
+          value: id,
+          label:
+            [name?.trim(), surname?.trim()].filter(Boolean).join(" ") ||
+            `Darbinieks (${id.slice(-8)})`,
+        })),
+      ],
+    };
+  }, [editor]);
   return (
     <Dialog
       open
@@ -412,80 +452,42 @@ export function SbStommeDiaryEditor({
                 </output>
               )}
               {editor && (
-                <label className="grid gap-1.5 text-sm">
+                <label htmlFor={`${fieldId}-work`} className="grid gap-1.5 text-sm">
                   Darbs
-                  <select
+                  <SearchableFilterSelect
+                    id={`${fieldId}-work`}
+                    modal
                     required
-                    className={selectClass}
+                    ariaLabel="Darbs"
+                    placeholder="Izvēlieties darbu"
+                    searchPlaceholder="Meklēt darbu vai Forma 2 kodu…"
+                    options={workOptions}
                     value={draft.workId}
-                    onChange={(event) => {
-                      const workId = event.target.value;
+                    onValueChange={(workId) => {
                       const work = editor.works.find(({ id }) => id === workId);
-                      setDraft({
-                        ...draft,
-                        workId,
-                        unit:
-                          work?.unit ??
-                          (workId === "current"
-                            ? (editor.entry?.unit ?? "")
-                            : ""),
-                      });
-                    }}
-                  >
-                    <option value="">Izvēlieties darbu</option>
-                    {editor.entry && (
-                      <option value="current">
-                        {editor.entry.currentWork}
-                      </option>
-                    )}
-                    {(
-                      [
-                        ["forma2", "Forma 2"],
-                        ["additional", "Papildu darbi"],
-                        ["default", "Noklusējuma darbi"],
-                      ] as const
-                    ).map(([kind, label]) => {
-                      const works = editor.works.filter(
-                        (work) =>
-                          (work.additionalWork ? "additional" : work.kind) ===
-                          kind,
+                      const unit =
+                        work?.unit ??
+                        (workId === "current" ? (editor.entry?.unit ?? "") : "");
+                      setDraft((current) =>
+                        current && { ...current, workId, unit },
                       );
-                      return works.length ? (
-                        <optgroup key={kind} label={label}>
-                          {works.map((work) => (
-                            <option key={work.id} value={work.id}>
-                              {work.label}
-                            </option>
-                          ))}
-                        </optgroup>
-                      ) : null;
-                    })}
-                  </select>
+                    }}
+                  />
                 </label>
               )}
               {editor && !entryId && (
-                <label
-                  htmlFor={`${fieldId}-worker`}
-                  className="grid gap-1.5 text-sm"
-                >
+                <label htmlFor={`${fieldId}-worker`} className="grid gap-1.5 text-sm">
                   Darbinieks
-                  <select
+                  <SearchableFilterSelect
                     id={`${fieldId}-worker`}
-                    className={selectClass}
+                    modal
+                    ariaLabel="Darbinieks"
+                    placeholder="Darbinieks"
+                    searchPlaceholder="Meklēt darbinieku…"
+                    options={workerOptions}
                     value={draft.workerId}
-                    onChange={(event) => change("workerId", event.target.value)}
-                  >
-                    <option value="">
-                      {editor.managerName || "Mans darbs"}
-                    </option>
-                    {editor.workers?.map(({ id, name, surname }) => (
-                      <option key={id} value={id}>
-                        {[name?.trim(), surname?.trim()]
-                          .filter(Boolean)
-                          .join(" ") || `Darbinieks (${id.slice(-8)})`}
-                      </option>
-                    ))}
-                  </select>
+                    onValueChange={(workerId) => change("workerId", workerId)}
+                  />
                 </label>
               )}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -769,6 +771,7 @@ export function SbStommeDiaryEditor({
                 type="submit"
                 disabled={
                   !editor ||
+                  !draft.workId ||
                   saving ||
                   loadingWeather ||
                   uploading ||

@@ -664,9 +664,8 @@ it("creates a manager's entry from the records table and updates both diary view
 	const editor = within(
 		await screen.findByRole("dialog", { name: "Jauns darba ieraksts" }),
 	);
-	fireEvent.change(await editor.findByLabelText("Darbs"), {
-		target: { value: "forma2:wall-a" },
-	});
+	await user.click(await editor.findByRole("combobox", { name: "Darbs" }));
+	await user.click(await screen.findByRole("button", { name: walls.label, exact: true }));
 	fireEvent.change(editor.getByLabelText("Stundas"), {
 		target: { value: "1" },
 	});

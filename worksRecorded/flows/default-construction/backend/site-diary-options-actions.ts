@@ -17,6 +17,11 @@ import {
 } from "@/flows/default-construction/lib/site-diary-productivity-settings";
 import { approvedActor } from "@/flows/sbstomme-construction/access";
 import {
+  inspectionProblemSettingsSchema,
+  readSbStommeInspectionProblems,
+  SB_STOMME_INSPECTION_PROBLEMS_KEY,
+} from "@/flows/sbstomme-construction/inspection-fields";
+import {
   readSbStommeWorkPlans,
   SB_STOMME_WORK_PLANS_KEY,
   type SbStommeWorkPlan,
@@ -79,8 +84,8 @@ async function readAuthorizedConfig(
     );
   }
   const site = await prisma.site.findUnique({
-    where: { id: siteId },
-    select: { siteDiaryRecordsMap: true },
+    where: { id: siteId, organizationId: authorizedSite.organizationId },
+    select: { siteDiaryRecordsMap: true, updatedAt: true },
   });
   if (!site) throw new Error("Site not found");
 
@@ -88,14 +93,24 @@ async function readAuthorizedConfig(
     site.siteDiaryRecordsMap && typeof site.siteDiaryRecordsMap === "object"
       ? structuredClone(site.siteDiaryRecordsMap as Record<string, any>)
       : structuredClone(defaultConfig as Record<string, any>);
-  return config;
+  return {
+    config,
+    where: {
+      id: siteId,
+      organizationId: authorizedSite.organizationId,
+      updatedAt: site.updatedAt,
+    },
+  };
 }
 
 function diaryOptions(config: Record<string, unknown>, sbStommePlanning?: boolean) {
   return {
     ...getDefaultConstructionOptionValues(config),
     ...(sbStommePlanning === true
-      ? { sbStommeWorkPlans: readSbStommeWorkPlans(config) }
+      ? {
+          sbStommeWorkPlans: readSbStommeWorkPlans(config),
+          sbStommeInspectionProblems: readSbStommeInspectionProblems(config),
+        }
       : {}),
   };
 }
@@ -104,8 +119,42 @@ export async function getDefaultConstructionSiteDiaryOptions(
   siteId: string,
   options?: { sbStommePlanning?: boolean },
 ) {
-  const config = await readAuthorizedConfig(siteId, options?.sbStommePlanning);
+  const { config } = await readAuthorizedConfig(
+    siteId,
+    options?.sbStommePlanning,
+  );
   return diaryOptions(config, options?.sbStommePlanning);
+}
+
+export async function saveSbStommeInspectionProblems(
+  siteId: string,
+  titles: string[],
+  previousTitles: string[],
+) {
+  const { config, where } = await readAuthorizedConfig(siteId, true);
+  const parsed = inspectionProblemSettingsSchema.safeParse(titles);
+  const previous = inspectionProblemSettingsSchema.safeParse(previousTitles);
+  if (!parsed.success || !previous.success) {
+    return { ok: false, notice: "invalid" } as const;
+  }
+  const current = JSON.stringify(readSbStommeInspectionProblems(config));
+  if (current === JSON.stringify(parsed.data)) {
+    return { ok: true, titles: parsed.data } as const;
+  }
+  if (current !== JSON.stringify(previous.data)) {
+    return { ok: false, notice: "conflict" } as const;
+  }
+  config.otherSettings = {
+    ...config.otherSettings,
+    [SB_STOMME_INSPECTION_PROBLEMS_KEY]: parsed.data,
+  };
+  const { count } = await prisma.site.updateMany({
+    where,
+    data: { siteDiaryRecordsMap: config },
+  });
+  return count === 1
+    ? ({ ok: true, titles: parsed.data } as const)
+    : ({ ok: false, notice: "conflict" } as const);
 }
 
 export async function saveDefaultConstructionSiteDiaryOptions(args: {
@@ -116,7 +165,10 @@ export async function saveDefaultConstructionSiteDiaryOptions(args: {
   })[];
   sbStommePlanning?: boolean;
 }) {
-  const config = await readAuthorizedConfig(args.siteId, args.sbStommePlanning);
+  const { config, where } = await readAuthorizedConfig(
+    args.siteId,
+    args.sbStommePlanning,
+  );
   const locations = normalizeSimpleOptions(args.locations, "Location");
   const works = normalizeDefaultConstructionWorkSettings(args.works);
   assertDefaultConstructionSystemWorksPreserved(works);
@@ -173,7 +225,7 @@ export async function saveDefaultConstructionSiteDiaryOptions(args: {
   config.otherSettings = otherSettings;
 
   await prisma.site.update({
-    where: { id: args.siteId },
+    where,
     data: { siteDiaryRecordsMap: config },
   });
 

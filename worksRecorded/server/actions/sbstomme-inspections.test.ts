@@ -74,7 +74,7 @@ beforeEach(() => {
 	});
 	jest
 		.mocked(prisma.sbStommeInspection.findFirst)
-		.mockResolvedValue({ photos: [photo] } as never);
+		.mockResolvedValue({ photos: [photo], problems: report.problems } as never);
 	jest
 		.mocked(prisma.sbStommeInspection.updateManyAndReturn)
 		.mockResolvedValue([report] as never);
@@ -142,7 +142,7 @@ it("does not overwrite a newer inspection or approve a defect without a photo", 
 	).resolves.toEqual({ ok: false, notice: "conflict" });
 	jest
 		.mocked(prisma.sbStommeInspection.findFirst)
-		.mockResolvedValueOnce({ photos: [] } as never);
+		.mockResolvedValueOnce({ photos: [], problems: report.problems } as never);
 	await expect(
 		reviewSbStommeInspection(siteId, id, revision, reviewInput()),
 	).resolves.toEqual({ ok: false, notice: "photo-required" });
@@ -150,6 +150,28 @@ it("does not overwrite a newer inspection or approve a defect without a photo", 
 		1,
 	);
 	expect(revalidatePath).not.toHaveBeenCalled();
+});
+
+it("retains a saved custom problem on review and rejects an unlisted replacement", async () => {
+	const selected = "custom:Bojāta palete";
+	jest.mocked(prisma.sbStommeInspection.findFirst).mockResolvedValue({
+		photos: [photo], problems: [selected],
+	} as never);
+	jest.mocked(prisma.sbStommeInspection.updateManyAndReturn).mockResolvedValue([
+		{ ...report, problems: [selected] },
+	] as never);
+	const input = reviewInput();
+	input.set("problems", "custom:Cita projekta problēma");
+	await expect(reviewSbStommeInspection(siteId, id, revision, input)).resolves.toEqual({
+		ok: false, notice: "invalid",
+	});
+	input.set("problems", selected);
+	const result = await reviewSbStommeInspection(siteId, id, revision, input);
+	expect(result).toMatchObject({
+		ok: true,
+		row: { Comments: expect.stringContaining("Bojāta palete"), sbStommeInspection: { problems: [selected] } },
+	});
+	expect(prisma.sbStommeInspection.updateManyAndReturn).toHaveBeenCalledTimes(1);
 });
 
 it("prevents approving an inspection outside the manager's authorized project", async () => {

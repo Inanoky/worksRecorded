@@ -154,12 +154,15 @@ function inspectionOutcomeData(
 	outcome: "pending" | "none" | "defects",
 ) {
 	const options = inspectionProblemOptions(language);
+	const projectOptions = Array.isArray(data.problem_options)
+		? data.problem_options
+		: options;
 	const init = data.init_values;
 	const { problems, ...initValues } =
 		init && typeof init === "object" ? (init as Record<string, unknown>) : {};
 	return {
 		...data,
-		problem_options: options.filter(({ id }) => id !== "none"),
+		problem_options: projectOptions.filter(({ id }) => id !== "none"),
 		defect_label: inspectionText(language, "defectTypes"),
 		outcome_options: [
 			options[0],

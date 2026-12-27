@@ -3503,6 +3503,68 @@ describe("SB Stomme Darbinieks draft", () => {
     expect(sendMetaGraphMessage).toHaveBeenCalledTimes(1);
   });
 
+  it("loads the selected project's inspection problems and saves the chosen label with the defect", async () => {
+    const second = { id: "second-site", name: "Otrs projekts", language: "lv" };
+    const site = (name: string, problems: string[]) => ({
+      name, siteDiaryRecordsMap: { otherSettings: { sbStommeInspectionProblems: problems } },
+    });
+    const firstOptions = ["Bojāta palete"];
+    mockProjects.mockResolvedValue([{ id: pilot.siteId, name: "Test", language: "lv" }, second]);
+    mockTx.sbStommeProjectMember.findMany.mockResolvedValue([{ siteId: pilot.siteId }, { siteId: second.id }]);
+    mockTx.site.findUnique.mockImplementation(async ({ where }) =>
+      where.organizationId !== pilot.organizationId
+        ? null
+        : where.id === pilot.siteId
+          ? site("Test", firstOptions)
+          : where.id === second.id ? site(second.name, ["Atlīmēta etiķete"]) : null,
+    );
+    mockTx.sbStommeInspection.findFirst.mockResolvedValue(null);
+    mockTx.sbStommeInspection.create.mockResolvedValue({ number: 12 });
+    mockUploadPhotos.mockResolvedValue([{ key: "test-photo", url: "https://utfs.io/f/test-photo" }]);
+    const { send, step } = await launch();
+    const menu = await send({ action: "INIT" });
+    const project = follow(menu.data.choices, "inspection");
+    const choose = (project_id: string) => step(project.screen, {
+      project_id, branch_token: project.data.branch_token, inspection_outcome: "pending",
+    });
+    const first = await choose(pilot.siteId);
+    const secondForm = await choose(second.id);
+    const [palete] = first.data.problem_options;
+    const [etikete] = secondForm.data.problem_options;
+    expect(palete.title).toBe("Bojāta palete");
+    expect(etikete.title).toBe("Atlīmēta etiķete");
+    expect(first.data.problem_options).not.toContainEqual(etikete);
+    expect(first.data.problem_options).toContainEqual({ id: "other", title: "Cits defekts" });
+
+    const input = {
+      branch_token: first.data.branch_token, project_token: first.data.project_token,
+      supplier: "Piegādātājs A", inspection_date: inspectionToday(), inspection_outcome: "defects",
+      problems: [palete.id],
+    };
+    const wrongProject = await step(first.screen, { ...input, supplier: "", problems: [etikete.id] });
+    expect(wrongProject.data.field_errors).toHaveProperty("problems");
+    expect(wrongProject.data.field_errors).toHaveProperty("supplier");
+    expect(wrongProject.data.init_values).not.toHaveProperty("problems");
+    const photoStep = await step(first.screen, input);
+    expect(photoStep.screen).toBe("INSPECTION_DEFECT_PHOTOS");
+    const withPhoto = {
+      ...input,
+      photos: [{ cdn_url: "https://mmg.whatsapp.net/test-photo", encryption_metadata: { encryption_key: "key", hmac_key: "hmac", iv: "iv", encrypted_hash: "encrypted", plaintext_hash: "plaintext" } }],
+    };
+    const review = await step(photoStep.screen, withPhoto);
+    expect(review.screen).toBe("INSPECTION_DEFECT_REVIEW");
+    expect(review.data.summary).toContain("Bojāta palete");
+    firstOptions.splice(0, 1);
+    expect((await choose(pilot.siteId)).data.problem_options).not.toContainEqual(palete);
+    const confirmed = { ...withPhoto, confirmation: review.data.confirmation };
+    expect((await step(review.screen, { ...confirmed, problems: [etikete.id] })).screen).toBe("INSPECTION_UNAVAILABLE");
+    expect(mockTx.sbStommeInspection.create).not.toHaveBeenCalled();
+    expect((await step(review.screen, confirmed)).screen).toBe("INSPECTION_SAVED");
+    expect(mockTx.sbStommeInspection.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ siteId: pilot.siteId, problems: ["custom:Bojāta palete"] }),
+    }));
+  });
+
   it("uses the existing deviation and inspection reviews and rechecks the inspection grant before saving", async () => {
     mockTx.site.findFirst.mockResolvedValue({name: "Test", sbStommeDeviationCurrency: "SEK"});
     mockTx.sbStommeDeviation.findFirst.mockResolvedValue(null);

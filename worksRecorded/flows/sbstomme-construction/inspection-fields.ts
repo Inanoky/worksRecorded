@@ -26,16 +26,83 @@ const problemIds = [
 	"other",
 ] as const;
 
-export function inspectionProblemOptions(language: WorkerLanguage = "lv") {
+export const SB_STOMME_INSPECTION_PROBLEMS_KEY = "sbStommeInspectionProblems";
+export const MAX_INSPECTION_PROBLEM_OPTIONS = 20;
+export const MAX_CUSTOM_INSPECTION_PROBLEMS =
+	MAX_INSPECTION_PROBLEM_OPTIONS - problemIds.length;
+export const MAX_INSPECTION_PROBLEM_TITLE_LENGTH = 30;
+const customProblemPrefix = "custom:";
+const problemTitle = z
+	.string()
+	.trim()
+	.min(1)
+	.max(MAX_INSPECTION_PROBLEM_TITLE_LENGTH)
+	.regex(/^[^\p{Cc}\p{Cs}\p{Zl}\p{Zp}]+$/u)
+	.transform((title) => title.normalize("NFC"));
+const normalizeTitle = (title: string) => title.toLocaleLowerCase("lv");
+const standardTitles = new Set(
+	Object.values(problems).flat().map(normalizeTitle),
+);
+
+export const inspectionProblemSettingsSchema = z
+	.array(problemTitle)
+	.max(MAX_CUSTOM_INSPECTION_PROBLEMS)
+	.refine((titles) => {
+		const normalized = titles.map(normalizeTitle);
+		return (
+			new Set(normalized).size === titles.length &&
+			normalized.every((title) => !standardTitles.has(title))
+		);
+	});
+
+export function readSbStommeInspectionProblems(config: unknown) {
+	const options = (config as { otherSettings?: Record<string, unknown> } | null)
+		?.otherSettings?.[SB_STOMME_INSPECTION_PROBLEMS_KEY];
+	return inspectionProblemSettingsSchema.safeParse(options).data ?? [];
+}
+
+export function inspectionProblemOptions(
+	language: WorkerLanguage = "lv",
+	customTitles: readonly string[] = [],
+) {
 	const position = language === "en" ? 1 : language === "ru" ? 2 : 0;
-	return problemIds.map((id) => ({ id, title: problems[id][position] }));
+	const [noDefects, ...defects] = problemIds.map((id) => ({
+		id,
+		title: problems[id][position],
+	}));
+	return [
+		noDefects,
+		...customTitles.map((title) => ({
+			id: `${customProblemPrefix}${title}`,
+			title,
+		})),
+		...defects,
+	];
+}
+
+function isCustomProblem(id: string) {
+	if (!id.startsWith(customProblemPrefix)) return false;
+	const title = id.slice(customProblemPrefix.length);
+	return problemTitle.safeParse(title).data === title;
+}
+
+export function inspectionReviewProblemOptions(
+	selected: readonly string[],
+	language: WorkerLanguage = "lv",
+) {
+	return inspectionProblemOptions(
+		language,
+		selected
+			.filter(isCustomProblem)
+			.map((id) => id.slice(customProblemPrefix.length)),
+	);
 }
 
 export function inspectionProblemNames(
 	selected: readonly string[],
 	language: WorkerLanguage = "lv",
 ) {
-	return inspectionProblemOptions(language)
+	return inspectionReviewProblemOptions(selected, language)
 		.filter(({ id }) =>
 			selected.length ? selected.includes(id) : id === "none",
 		)
@@ -58,25 +125,29 @@ const dateString = z
 		);
 	});
 
-export const inspectionFields = z
-	.object({
-		supplier: z.string().trim().min(1).max(100),
-		inspection_date: dateString.refine((value) => value <= inspectionToday()),
-		problems: z
-			.array(z.enum(problemIds))
-			.min(1)
-			.max(problemIds.length)
-			.refine((items) => !items.includes("none") || items.length === 1),
-		description: z.string().trim().max(1000).nullish(),
-	})
-	.transform(({ inspection_date, problems, description, supplier }) => ({
-		supplier,
-		inspectionDate: new Date(`${inspection_date}T00:00:00.000Z`),
-		problems: problems
-			.filter((item) => item !== "none")
-			.filter((item, index, list) => list.indexOf(item) === index),
-		description: description ?? "",
-	}));
+export function inspectionFields(allowedOptions?: readonly { id: string }[]) {
+	const ids = allowedOptions && new Set(allowedOptions.map(({ id }) => id));
+	const allowedProblem = (id: string) =>
+		ids?.has(id) ??
+		(problemIds.some((key) => key === id) || isCustomProblem(id));
+	return z
+		.object({
+			supplier: z.string().trim().min(1).max(100),
+			inspection_date: dateString.refine((value) => value <= inspectionToday()),
+			problems: z
+				.array(z.string().refine(allowedProblem))
+				.min(1)
+				.max(MAX_INSPECTION_PROBLEM_OPTIONS)
+				.refine((items) => !items.includes("none") || items.length === 1),
+			description: z.string().trim().max(1000).nullish(),
+		})
+		.transform(({ inspection_date, problems, description, supplier }) => ({
+			supplier,
+			inspectionDate: new Date(`${inspection_date}T00:00:00.000Z`),
+			problems: [...new Set(problems.filter((item) => item !== "none"))],
+			description: description ?? "",
+		}));
+}
 
 export function inspectionWeek(value: unknown) {
 	const parsed = dateString.safeParse(value);

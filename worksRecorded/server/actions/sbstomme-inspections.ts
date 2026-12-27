@@ -11,6 +11,7 @@ import {
 } from "@/flows/sbstomme-construction/inspection-diary-read";
 import {
 	inspectionFields,
+	inspectionReviewProblemOptions,
 	inspectionWeek,
 } from "@/flows/sbstomme-construction/inspection-fields";
 import {
@@ -194,12 +195,12 @@ export async function reviewSbStommeInspection(
 	const user = await requireUser();
 	const id = z.string().uuid().parse(reportId);
 	const previousRevision = z.string().datetime().parse(revision);
-	const fields = inspectionFields.safeParse({
+	const values = {
 		supplier: input.get("supplier"),
 		inspection_date: input.get("inspection_date"),
 		problems: input.getAll("problems"),
 		description: input.get("description"),
-	});
+	};
 	const approve = input.get("intent") === "approve";
 	const result = await prisma.$transaction(
 		async (db) => {
@@ -211,9 +212,12 @@ export async function reviewSbStommeInspection(
 			const where = { id, siteId, organizationId: access.organizationId };
 			const report = await db.sbStommeInspection.findFirst({
 				where,
-				select: { photos: true },
+				select: { photos: true, problems: true },
 			});
 			if (!report) notFound();
+			const fields = inspectionFields(
+				inspectionReviewProblemOptions(report.problems),
+			).safeParse(values);
 			if (!fields.success) return { ok: false, notice: "invalid" } as const;
 			if (fields.data.problems.length && !report.photos.length)
 				return { ok: false, notice: "photo-required" } as const;

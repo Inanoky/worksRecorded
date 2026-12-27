@@ -20,6 +20,8 @@ import {
 	inspectionProblemNames,
 	inspectionProblemOptions,
 	inspectionToday,
+	MAX_INSPECTION_PROBLEM_OPTIONS,
+	readSbStommeInspectionProblems,
 } from "./inspection-fields";
 import {
 	getInspectionFormConfig,
@@ -45,7 +47,7 @@ const photoFields = z
 const savedFields = z.object({
 	supplier: z.string().max(100).catch(""),
 	inspection_date: z.string().max(10).catch(""),
-	problems: z.array(z.string()).max(7).catch([]),
+	problems: z.array(z.string()).max(MAX_INSPECTION_PROBLEM_OPTIONS).catch([]),
 	description: z.string().max(1000).catch(""),
 });
 
@@ -64,6 +66,7 @@ function editScreen(
 	language: WorkerLanguage,
 	token: string,
 	project: string,
+	options: ReturnType<typeof inspectionProblemOptions>,
 	input?: unknown,
 	error?: string,
 	fieldErrors: Record<string, string> = {},
@@ -73,11 +76,14 @@ function editScreen(
 	const values = savedFields.parse(input ?? {});
 	const today = inspectionToday();
 	const date = input === undefined ? today : values.inspection_date;
+	const selected = options
+		.filter(({ id }) => values.problems.includes(id))
+		.map(({ id }) => id);
 	const initValues = {
 		...(date && !fieldErrors.inspection_date ? { inspection_date: date } : {}),
 		...(values.supplier.trim() ? { supplier: values.supplier } : {}),
 		...(values.description.trim() ? { description: values.description } : {}),
-		...(values.problems.length ? { problems: values.problems } : {}),
+		...(selected.length ? { problems: selected } : {}),
 	};
 	return {
 		screen: "INSPECTION_FORM",
@@ -89,7 +95,7 @@ function editScreen(
 			supplier_hint: t("supplierHint"),
 			date_label: `${t("date")} *`,
 			problem_label: `${t("problems")} *`,
-			problem_options: inspectionProblemOptions(language),
+			problem_options: options,
 			notes_label: t("notes"),
 			photo_label: t("photos"),
 			photo_help: t("photoHelp"),
@@ -145,7 +151,7 @@ function receipt(language: WorkerLanguage, number: number, projectToken: string)
 
 async function persist(
 	session: InspectionSession & { siteId: string },
-	data: z.output<typeof inspectionFields>,
+	data: z.output<ReturnType<typeof inspectionFields>>,
 	media: z.output<typeof photoFields>,
 ) {
 	const where = {
@@ -279,11 +285,24 @@ export async function exchangeInspection(
 		const selected = projects.find(({ id }) => id === payload.data?.project_id);
 		if (!selected || payload.action !== "data_exchange")
 			return unavailable(language);
+		const site = await prisma.site.findUnique({
+			where: { id: selected.id, organizationId: root.organizationId },
+			select: { siteDiaryRecordsMap: true },
+		});
+		if (!site) return unavailable(selected.language);
 		const token = signInspectionSession(
 			{ ...root, siteId: selected.id, language: selected.language },
 			config,
 		);
-		return editScreen(selected.language, token, selected.name);
+		return editScreen(
+			selected.language,
+			token,
+			selected.name,
+			inspectionProblemOptions(
+				selected.language,
+				readSbStommeInspectionProblems(site.siteDiaryRecordsMap),
+			),
+		);
 	}
 
 	const token = payload.data?.project_token;
@@ -302,19 +321,25 @@ export async function exchangeInspection(
 		scope.principal,
 	);
 	if (!access) return unavailable(scope.language);
+	const editing = payload.screen === "INSPECTION_FORM";
 	const site = await prisma.site.findUnique({
 		where: { id: scope.siteId, organizationId: scope.organizationId },
-		select: { name: true },
+		select: { name: true, siteDiaryRecordsMap: editing },
 	});
 	if (!site) return unavailable(scope.language);
-	const fields = inspectionFields.safeParse(payload.data);
+	const options = inspectionProblemOptions(
+		scope.language,
+		readSbStommeInspectionProblems(site.siteDiaryRecordsMap),
+	);
+	const fields = inspectionFields(editing ? options : undefined).safeParse(
+		payload.data,
+	);
 	const media = photoFields.safeParse(payload.data?.photos);
 	const selectedProblems = payload.data?.problems;
-	const hasDefect =
-		Array.isArray(selectedProblems) &&
-		inspectionProblemOptions().some(
-			({ id }) => id !== "none" && selectedProblems.includes(id),
-		);
+	const hasDefect = fields.success
+		? fields.data.problems.length > 0
+		: Array.isArray(selectedProblems) &&
+			options.some(({ id }) => id !== "none" && selectedProblems.includes(id));
 	const needsPhoto = hasDefect && media.success && !media.data.length;
 	if (
 		!fields.success ||
@@ -344,11 +369,12 @@ export async function exchangeInspection(
 				: {}),
 			...(photoError ? { photos: photoError } : {}),
 		};
-		return payload.screen === "INSPECTION_FORM"
+		return editing
 			? editScreen(
 					scope.language,
 					token,
 					site.name,
+					options,
 					payload.data,
 					photoError ?? inspectionText(scope.language, "invalid"),
 					fieldErrors,
@@ -373,7 +399,7 @@ export async function exchangeInspection(
 			},
 		};
 	};
-	if (payload.screen === "INSPECTION_FORM")
+	if (editing)
 		return review(
 			createHmac("sha256", config.appSecret).update(signedBody).digest("hex"),
 		);

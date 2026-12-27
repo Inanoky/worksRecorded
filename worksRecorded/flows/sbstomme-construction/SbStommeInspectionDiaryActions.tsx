@@ -28,7 +28,7 @@ import type {
 import {
 	inspectionNumber,
 	inspectionProblemNames,
-	inspectionProblemOptions,
+	inspectionReviewProblemOptions,
 	inspectionToday,
 } from "./inspection-fields";
 import { SbStommeReportPhotos } from "./SbStommeReportPhotos";
@@ -354,7 +354,7 @@ export function SbStommeInspectionDiaryActions({
 									<legend className="px-1 text-sm font-medium">
 										Pārbaudes rezultāts
 									</legend>
-									{inspectionProblemOptions().map(({ id, title }) => (
+									{inspectionReviewProblemOptions(report.problems).map(({ id, title }) => (
 										<label key={id} className="flex items-center gap-2 text-sm">
 											<input
 												type="checkbox"
