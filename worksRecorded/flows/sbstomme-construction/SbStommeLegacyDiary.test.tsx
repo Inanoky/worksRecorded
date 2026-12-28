@@ -31,6 +31,26 @@ const mockUploadPhotos = jest.fn();
 const mockDiscardPhotoUploads = jest.fn().mockResolvedValue(undefined);
 const mockCreatePhotoPreview = jest.fn((file: File) => `blob:https://example.com/${file.name}`);
 const mockRevokePhotoPreview = jest.fn();
+function diaryStatusGroup(button: HTMLElement, layout: "desktop" | "mobile") {
+  const parent = button.parentElement;
+  if (!parent) throw new Error("Missing action container");
+  if (layout === "mobile") {
+    expect(parent).toHaveClass("flex-col");
+    return within(parent);
+  }
+  const actionCell = button.closest("td");
+  const statusCell = actionCell?.previousElementSibling;
+  const table = button.closest("table");
+  if (!actionCell || !(statusCell instanceof HTMLTableCellElement) || !table)
+    throw new Error("Missing status or action cell");
+  const headers = within(table).getAllByRole("columnheader");
+  expect(headers[statusCell.cellIndex]).toHaveTextContent("Statuss");
+  expect(headers[actionCell.cellIndex]).toHaveTextContent("Darbība");
+  expect(actionCell).toHaveTextContent(/^$/);
+  expect(within(statusCell).queryByRole("button")).toBeNull();
+  return within(statusCell);
+}
+
 const pendingStatusClasses = [
   "rounded",
   "bg-amber-50",
@@ -254,8 +274,8 @@ it.each(["desktop", "mobile"] as const)("groups nonconformity details and PDF ex
   const actions = await screen.findAllByRole("button", { name: "Neatbilstības darbības" });
   const action = actions.find((button) => table.contains(button) === (layout === "desktop"));
   if (!action?.parentElement) throw new Error("Missing nonconformity action");
-  const actionGroup = within(action.parentElement);
-  expect(actionGroup.getByText("Gaida apstiprinājumu")).toHaveClass(...pendingStatusClasses);
+  const statusGroup = diaryStatusGroup(action, layout);
+  expect(statusGroup.getByText("Gaida apstiprinājumu")).toHaveClass(...pendingStatusClasses);
   const before = mockPage.mock.calls.length;
   fireEvent.keyDown(action, { key: "Enter" });
   const exportMenu = within(await screen.findByRole("menu"));
@@ -279,7 +299,7 @@ it.each(["desktop", "mobile"] as const)("groups nonconformity details and PDF ex
   fireEvent.click(dialog.getByRole("button", { name: "Atzīmēt kā atrisinātu" }));
   await waitFor(() => expect(resolveSbStommeDeviation).toHaveBeenCalledWith("myorg-project", "dev-1"));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  expect(actionGroup.getByText("Apstiprināts")).toHaveClass(...approvedStatusClasses);
+  expect(statusGroup.getByText("Apstiprināts")).toHaveClass(...approvedStatusClasses);
   expect(mockPage).toHaveBeenCalledTimes(before);
 });
 
@@ -612,9 +632,8 @@ it.each(["desktop", "mobile"] as const)("shows acceptance inspections in the jou
   const actions = await screen.findAllByRole("button", { name: "Pieņemšanas kontroles darbības" });
   const action = actions.find(button => table.contains(button) === (layout === "desktop"));
   if (!action?.parentElement) throw new Error("Missing inspection action");
-  const actionGroup = within(action.parentElement);
-  expect(action.parentElement).toHaveClass("flex-col");
-  expect(actionGroup.getByText("Gaida apstiprinājumu")).toHaveClass(...pendingStatusClasses);
+  const statusGroup = diaryStatusGroup(action, layout);
+  expect(statusGroup.getByText("Gaida apstiprinājumu")).toHaveClass(...pendingStatusClasses);
   const before = mockPage.mock.calls.length;
   const dialog = await openInspectionDetails(action);
   expect(dialog.getByRole("checkbox", { name: "Bojāta palete" })).toBeChecked();
@@ -628,7 +647,7 @@ it.each(["desktop", "mobile"] as const)("shows acceptance inspections in the jou
   expect(input.getAll("problems")).toEqual(problems);
   expect(input.get("intent")).toBe("approve");
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  expect(actionGroup.getByText("Apstiprināta")).toHaveClass(...approvedStatusClasses);
+  expect(statusGroup.getByText("Apstiprināta")).toHaveClass(...approvedStatusClasses);
   expect(within(row).getByText(/Piegādātājs B/)).toBeVisible();
   expect(mockPage).toHaveBeenCalledTimes(before);
 });
@@ -1227,10 +1246,19 @@ it("gives SB Stomme diary actions room and shows the submitter in both layouts",
 
   const table = await screen.findByRole("table");
   const desktop = within(table);
-  expect(desktop.getByRole("columnheader", { name: "Darbība" })).toHaveStyle({
-    width: "200px",
-  });
-  expect(table.querySelector('col[style="width: 200px;"]')).toBeInTheDocument();
+  const columns = table.querySelectorAll("colgroup > col");
+  const status = desktop.getByRole<HTMLTableCellElement>("columnheader", { name: "Statuss" });
+  const action = desktop.getByRole<HTMLTableCellElement>("columnheader", { name: "Darbība" });
+  expect(status.cellIndex + 1).toBe(action.cellIndex);
+  expect(columns[status.cellIndex]).toHaveStyle({ width: "148px" });
+  expect(columns[action.cellIndex]).toHaveStyle({ width: "60px" });
+  const badge = await desktop.findByText("Gaida apstiprinājumu");
+  expect(badge).toHaveClass("truncate", "max-w-full");
+  expect(badge).toHaveAttribute("title", "Gaida apstiprinājumu");
+  const dayList = table.closest('[data-slot="card"]')?.parentElement;
+  expect(dayList).toHaveClass("space-y-3");
+  expect(dayList).not.toHaveClass("p-2");
+  expect(dayList?.parentElement).not.toHaveClass("rounded-md", "border", "bg-background");
   expect(desktop.getByText(report.createdBy)).toBeVisible();
   expect(screen.getAllByText(report.createdBy)).toHaveLength(2);
 });
@@ -1424,9 +1452,8 @@ it.each(["desktop", "mobile"] as const)("approves and edits a WhatsApp report fr
     ? desktop.getByRole("button", { name: "Ieraksta darbības" })
     : menuTriggers.find((button) => !table.contains(button));
   if (!trigger?.parentElement) throw new Error("Missing diary record actions");
-  const actionGroup = within(trigger.parentElement);
-  expect(trigger.parentElement).toHaveClass("flex-col");
-  expect(actionGroup.getByText("Gaida apstiprinājumu")).toHaveClass(...pendingStatusClasses);
+  const statusGroup = diaryStatusGroup(trigger, layout);
+  expect(statusGroup.getByText("Gaida apstiprinājumu")).toHaveClass(...pendingStatusClasses);
   async function openMenu(button: HTMLElement) {
     fireEvent.keyDown(button, { key: "Enter" });
     return within(await screen.findByRole("menu"));
@@ -1443,7 +1470,7 @@ it.each(["desktop", "mobile"] as const)("approves and edits a WhatsApp report fr
   expect(pendingMenu.getByRole("menuitem", { name: "Labot" })).toBeVisible();
   expect(pendingMenu.getByRole("menuitem", { name: "Kopēt uz datumu" })).toBeVisible();
   fireEvent.click(pendingMenu.getByRole("menuitem", { name: "Apstiprināt" }));
-  expect(await actionGroup.findByText("Apstiprināts")).toHaveClass(...approvedStatusClasses);
+  expect(await statusGroup.findByText("Apstiprināts")).toHaveClass(...approvedStatusClasses);
   expect(approveSbStommeDiaryEntry).toHaveBeenCalledTimes(1);
   expect(approveSbStommeDiaryEntry).toHaveBeenCalledWith(
     "myorg-project",
@@ -1702,6 +1729,8 @@ it("keeps the SB Stomme photo action out of the regular construction diary", asy
   );
   const table = await screen.findByRole("table");
   expect(within(table).getByRole("columnheader", { name: "Avots" })).toBeVisible();
+  expect(within(table).queryByRole("columnheader", { name: "Statuss" })).toBeNull();
+  expect(table.closest('[data-slot="card"]')?.parentElement).toHaveClass("p-2");
   expect(screen.queryByRole("button", { name: "1 foto" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Pievienot papildu darbu" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Jauns ieraksts" })).not.toBeInTheDocument();

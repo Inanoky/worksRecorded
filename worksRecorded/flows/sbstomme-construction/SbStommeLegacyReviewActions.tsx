@@ -13,7 +13,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { approveSbStommeDiaryEntry } from "@/server/actions/sbstomme-diary";
 import type { SbStommeLegacyReview } from "./diary-record";
-import { SbStommeDiaryStatusBadge } from "./SbStommeDiaryStatusBadge";
+import {
+	SbStommeDiaryActions,
+	SbStommeDiaryStatusBadge,
+} from "./SbStommeDiaryStatusBadge";
 
 const DiaryEditor = lazy(async () => ({
 	default: (await import("./SbStommeDiaryEditor")).SbStommeDiaryEditor,
@@ -49,6 +52,7 @@ const labels = {
 };
 
 export function SbStommeLegacyReviewActions({
+	asCells,
 	siteId,
 	entryId,
 	review,
@@ -58,6 +62,7 @@ export function SbStommeLegacyReviewActions({
 	onApproved,
 	onSaved,
 }: {
+	asCells?: boolean;
 	siteId: string;
 	entryId: string;
 	review?: SbStommeLegacyReview;
@@ -89,21 +94,24 @@ export function SbStommeLegacyReviewActions({
 	}
 
 	return (
-		<div
-			className={
-				compact
-					? "flex flex-1 items-center justify-end gap-2"
-					: "flex flex-col items-center gap-1"
+		<SbStommeDiaryActions
+			asCells={asCells}
+			compact={compact}
+			badge={
+				review && (
+					<SbStommeDiaryStatusBadge
+						status={approving ? "approved" : review.status}
+						className={compact ? "mr-auto whitespace-nowrap" : undefined}
+					>
+						{approving
+							? language === "lv"
+								? "Apstiprina…"
+								: "Approving…"
+							: t[review.status]}
+					</SbStommeDiaryStatusBadge>
+				)
 			}
 		>
-			{review && (
-				<SbStommeDiaryStatusBadge
-					status={approving ? "approved" : review.status}
-					className={compact ? "mr-auto whitespace-nowrap" : undefined}
-				>
-					{approving ? (language === "lv" ? "Apstiprina…" : "Approving…") : t[review.status]}
-				</SbStommeDiaryStatusBadge>
-			)}
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
 					<Button
@@ -199,6 +207,6 @@ export function SbStommeLegacyReviewActions({
 					/>
 				</Suspense>
 			) : null}
-		</div>
+		</SbStommeDiaryActions>
 	);
 }

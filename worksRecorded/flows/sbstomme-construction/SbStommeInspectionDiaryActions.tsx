@@ -30,7 +30,10 @@ import {
 	inspectionReviewProblemOptions,
 	inspectionToday,
 } from "./inspection-fields";
-import { SbStommeDiaryStatusBadge } from "./SbStommeDiaryStatusBadge";
+import {
+	SbStommeDiaryActions,
+	SbStommeDiaryStatusBadge,
+} from "./SbStommeDiaryStatusBadge";
 import { SbStommeReportPhotos } from "./SbStommeReportPhotos";
 
 const notices = {
@@ -66,11 +69,13 @@ function hydrateInspectionRow(
 }
 
 export function SbStommeInspectionDiaryActions({
+	asCells,
 	siteId,
 	report: currentReport,
 	onUpdated,
 	onReload,
 }: {
+	asCells?: boolean;
 	siteId: string;
 	report: SbStommeDiaryInspection;
 	onUpdated: (row: SbStommeInspectionDiaryRow) => void;
@@ -174,10 +179,14 @@ export function SbStommeInspectionDiaryActions({
 	}
 
 	return (
-		<div className="flex flex-col items-center gap-1">
-			<SbStommeDiaryStatusBadge status={status}>
-				{statusLabel}
-			</SbStommeDiaryStatusBadge>
+		<SbStommeDiaryActions
+			asCells={asCells}
+			badge={
+				<SbStommeDiaryStatusBadge status={status}>
+					{statusLabel}
+				</SbStommeDiaryStatusBadge>
+			}
+		>
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
 					<Button
@@ -411,6 +420,6 @@ export function SbStommeInspectionDiaryActions({
 					)}
 				</DialogContent>
 			</Dialog>
-		</div>
+		</SbStommeDiaryActions>
 	);
 }

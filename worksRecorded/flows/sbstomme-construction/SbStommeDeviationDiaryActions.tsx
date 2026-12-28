@@ -27,7 +27,10 @@ import {
 } from "./deviation-copy";
 import type { SbStommeDiaryDeviation } from "./deviation-diary-read";
 import { SbStommeDeviationExportDialog } from "./SbStommeDeviationExportDialog";
-import { SbStommeDiaryStatusBadge } from "./SbStommeDiaryStatusBadge";
+import {
+	SbStommeDiaryActions,
+	SbStommeDiaryStatusBadge,
+} from "./SbStommeDiaryStatusBadge";
 import { SbStommeReportPhotos } from "./SbStommeReportPhotos";
 
 const labels = {
@@ -76,11 +79,13 @@ const labels = {
 type RowDialog = "details" | "photos" | "export";
 
 export function SbStommeDeviationDiaryActions({
+	asCells,
 	siteId,
 	report,
 	language,
 	onResolved,
 }: {
+	asCells?: boolean;
 	siteId: string;
 	report: SbStommeDiaryDeviation;
 	language: "lv" | "en";
@@ -116,10 +121,14 @@ export function SbStommeDeviationDiaryActions({
 	}
 
 	return (
-		<div className="flex flex-col items-center gap-1">
-			<SbStommeDiaryStatusBadge status={status}>
-				{statusLabel}
-			</SbStommeDiaryStatusBadge>
+		<SbStommeDiaryActions
+			asCells={asCells}
+			badge={
+				<SbStommeDiaryStatusBadge status={status}>
+					{statusLabel}
+				</SbStommeDiaryStatusBadge>
+			}
+		>
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
 					<Button
@@ -287,6 +296,6 @@ export function SbStommeDeviationDiaryActions({
 					restoreFocus={() => menuTrigger.current?.focus()}
 				/>
 			)}
-		</div>
+		</SbStommeDiaryActions>
 	);
 }

@@ -8,6 +8,7 @@ import { useWorkspaceVisible, useWorkspaceProtection, useWorkspaceManaged } from
 import { LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
 import type { LimeniProjectSnapshot } from "@/flows/default-construction/visual/project-snapshot-store";
 import { DiaryFilterCard } from "./DiaryFilterCard";
+import { SbStommeDiaryActions, sbStommeReviewWidths } from "@/flows/sbstomme-construction/SbStommeDiaryStatusBadge";
 import { SbStommeDiaryToolbar } from "@/flows/sbstomme-construction/SbStommeDiaryToolbar";
 import { SbStommeNavigationScope } from "@/flows/sbstomme-construction/SbStommeNavigationScope";
 import type { DiaryLayout } from "./DiaryToolbarProps";
@@ -334,7 +335,6 @@ const compactDiaryFieldWidths: Record<string, number> = {
   hourlyCost: 142,
 };
 const compactDiaryNumericFields = new Set(["Amounts", "WorkersInvolved", "TimeInvolved"]);
-const SB_STOMME_DIARY_ACTION_WIDTH = 200;
 const SB_STOMME_DIARY_HOURS_WIDTH = 96;
 const SB_STOMME_DIARY_QUANTITY_WIDTH = 104;
 const sbStommePlanFields = ["laborNormHoursPerUnit", "hourlyCost"] as const;
@@ -1081,7 +1081,10 @@ export default function SiteDiaryCalendar({
       });
     return () => { cancelled = true; };
   }, [siteId, language, optionsRevision, filterOptionsRevision, loadConstructionFilterOptions, sbStommeReview, sbClient]);
-  const bisReviewColumns = prodevBisReview ? ["ProdevBisReview"] : undefined;
+  const beforeActionFields = [
+    ...(prodevBisReview ? ["ProdevBisReview"] : []),
+    ...(sbStommeReview ? ["sbStommeStatus"] : []),
+  ];
   const canSendToBis = (row: DiaryRow) =>
     !prodevBisReview || (
       !row.prodevBisWorkLink &&
@@ -2115,11 +2118,14 @@ export default function SiteDiaryCalendar({
     layout: "desktop" | "mobile",
   ) {
     const { id, sbStommeReview: review } = row;
-    if (!sbStommeReview || !siteId || !id || row.externalBisRecordUrl) return null;
+    const asCells = layout === "desktop";
+    const fallback = asCells ? <SbStommeDiaryActions asCells /> : null;
+    if (!sbStommeReview || !siteId || !id || row.externalBisRecordUrl) return fallback;
     if (row.sbStommeDeviation) {
       return (
-        <React.Suspense fallback={null}>
+        <React.Suspense fallback={fallback}>
           <SbStommeDeviationDiaryActions
+            asCells={asCells}
             siteId={siteId}
             report={row.sbStommeDeviation}
             language={language}
@@ -2147,8 +2153,9 @@ export default function SiteDiaryCalendar({
         });
       };
       return (
-        <React.Suspense fallback={null}>
+        <React.Suspense fallback={fallback}>
           <SbStommeInspectionDiaryActions
+            asCells={asCells}
             siteId={siteId}
             report={report}
             onReload={reload}
@@ -2172,8 +2179,9 @@ export default function SiteDiaryCalendar({
     }
     const canManage = review ? Boolean(review.revision) : Boolean(sbStommeRole);
     return (
-      <React.Suspense fallback={null}>
+      <React.Suspense fallback={fallback}>
         <SbStommeLegacyReviewActions
+          asCells={asCells}
           siteId={siteId}
           entryId={id}
           review={review}
@@ -4394,7 +4402,14 @@ export default function SiteDiaryCalendar({
 
   // this flag is reset on every render – used to mark only the first green day / first card
   let firstFilledMarked = false;
-  const DayListContainer = isZtcSite ? ScrollArea : "div";
+  const DayListContainer = sbStommeReview ? React.Fragment : isZtcSite ? ScrollArea : "div";
+  const dayListProps = sbStommeReview ? {} : {
+    className: cn(
+      "rounded-md border bg-background",
+      isZtcSite && "h-[60vh] sm:h-[70vh]",
+      Toolbar && "border-0 [&>div]:p-0",
+    ),
+  };
   const sbStommeDailyView = sbStommeReview && viewMode === "list";
   const refreshRecordsButton = (
     <Button
@@ -5762,8 +5777,8 @@ export default function SiteDiaryCalendar({
                 )}
 
                 {/* List of days */}
-                <DayListContainer className={cn("rounded-md border bg-background", isZtcSite && "h-[60vh] sm:h-[70vh]", Toolbar && "border-0 [&>div]:p-0")}>
-                  <div className="space-y-3 p-2 sm:p-3">
+                <DayListContainer {...dayListProps}>
+                  <div className={sbStommeReview ? "space-y-3" : "space-y-3 p-2 sm:p-3"}>
                     {keywordMatchedDayGroups.map((group) => {
                       const showDayPlan = !isZtcSite && planner.showDay(group.key);
                       const fullWidthDiaryTable = showDayPlan || clientDiary || fitDiaryTable || compactDiaryTable;
@@ -5794,6 +5809,7 @@ export default function SiteDiaryCalendar({
                       const commentsMinWidth = showWorkColumn ? 147 : 232;
                       const sbStommeColumnWidths: Record<string, number> | undefined = sbStommeReview
                         ? {
+                            ...sbStommeReviewWidths,
                             TimeInvolved: Math.max(
                               SB_STOMME_DIARY_HOURS_WIDTH,
                               Number(defaultMap.TimeInvolved?.customSettings?.displayinSiteListWidth) || 0,
@@ -5820,7 +5836,7 @@ export default function SiteDiaryCalendar({
                               : (compactDiaryFieldWidths[head] ?? getCellWidthByKey(head, defaultMap, 128))),
                         ])),
                         select: 32,
-                        action: sbStommeReview ? SB_STOMME_DIARY_ACTION_WIDTH : 52,
+                        ...(sbStommeReview ? sbStommeReviewWidths : { action: 52 }),
                         ...(showDiarySourceColumn ? { source: sourceSidebar ? 108 : 56 } : {}),
                         ...(dayTableHeads.includes("TimeInvolved") ? {
                           cost: 84,
@@ -7292,7 +7308,7 @@ export default function SiteDiaryCalendar({
                                     {fullWidthDiaryTable ? (
                                       <PlanTableColumns
                                         hideBisStatus={mergeDiaryBisStatus}
-                                        beforeActionFields={bisReviewColumns}
+                                        beforeActionFields={beforeActionFields}
                                         trailingFields={trailingFields}
                                         fields={dayTableHeads}
                                         bisEnabled={showDiaryBisColumn}
@@ -7306,7 +7322,7 @@ export default function SiteDiaryCalendar({
                                           FimaReviewStatus: 220, FimaConfidence: 100, FimaMaterials: 500, FimaExamples: 260, select: 52, createdAt: 80, "man-hours": 75, cost: 80, bis: 140, status: 140, action: 80, source: sourceSidebar ? 132 : 60,
                                           "plan-Works": getCellWidthByKey("Works", defaultMap), "plan-Amounts": 125,
                                           ...(fimaDiary ? fimaDiaryColumnWeights : {}),
-                                          ...(sbStommeReview ? { action: SB_STOMME_DIARY_ACTION_WIDTH } : {}),
+                                          ...(sbStommeReview ? sbStommeReviewWidths : {}),
                                         } : undefined}
                                       />
                                     ) : null}
@@ -7454,9 +7470,14 @@ export default function SiteDiaryCalendar({
                                         ) : null}
 
                                         {prodevBisReview ? <TableHead className="text-left">Rīcība</TableHead> : null}
+                                        {sbStommeReview ? (
+                                          <TableHead className="text-center" style={{ width: sbStommeReviewWidths.sbStommeStatus }}>
+                                            {t.status}
+                                          </TableHead>
+                                        ) : null}
                                         <TableHead
                                           className="text-center"
-                                          style={{ width: sbStommeReview ? SB_STOMME_DIARY_ACTION_WIDTH : 100 }}
+                                          style={{ width: sbStommeReview ? sbStommeReviewWidths.action : 100 }}
                                         >
                                           {t.action}
                                         </TableHead>
@@ -7811,28 +7832,28 @@ export default function SiteDiaryCalendar({
                                               {renderProdevBisReview(row)}
                                             </TableCell>
                                           ) : null}
-                                          <TableCell
-                                            className="align-top px-3 py-3 text-center"
-                                            style={{ width: sbStommeReview ? SB_STOMME_DIARY_ACTION_WIDTH : 100 }}
-                                          >
-                                            {renderSbStommeRowActions(group.rows[i] ?? row, group.date, "desktop")}
-                                            {fimaDiary ? <div className="mb-1"><FimaOpenRecordButton disabled={!row.id} onOpen={(trigger) => openFimaRecord(group.rows[i] ?? row, trigger)} /></div> : null}
-                                            {showOrdinaryDiaryActions(group.rows[i] ?? row) ? <DropdownMenu>
-                                              <DropdownMenuTrigger asChild>
-                                                <Button
-                                                  size="icon"
-                                                  variant="ghost"
-                                                  className="h-8 w-8"
-                                                  disabled={!row.id}
-                                                >
-                                                  <Ellipsis className="h-4 w-4" />
-                                                </Button>
-                                              </DropdownMenuTrigger>
-                                              <DropdownMenuContent align="end">
-                                                {renderDiaryRowMenuItems(group.rows[i] ?? row, group.date, "desktop")}
-                                              </DropdownMenuContent>
-                                            </DropdownMenu> : null}
-                                          </TableCell>
+                                          {sbStommeReview ? (
+                                            renderSbStommeRowActions(group.rows[i] ?? row, group.date, "desktop")
+                                          ) : (
+                                            <TableCell className="align-top px-3 py-3 text-center" style={{ width: 100 }}>
+                                              {fimaDiary ? <div className="mb-1"><FimaOpenRecordButton disabled={!row.id} onOpen={(trigger) => openFimaRecord(group.rows[i] ?? row, trigger)} /></div> : null}
+                                              {showOrdinaryDiaryActions(group.rows[i] ?? row) ? <DropdownMenu>
+                                                <DropdownMenuTrigger asChild>
+                                                  <Button
+                                                    size="icon"
+                                                    variant="ghost"
+                                                    className="h-8 w-8"
+                                                    disabled={!row.id}
+                                                  >
+                                                    <Ellipsis className="h-4 w-4" />
+                                                  </Button>
+                                                </DropdownMenuTrigger>
+                                                <DropdownMenuContent align="end">
+                                                  {renderDiaryRowMenuItems(group.rows[i] ?? row, group.date, "desktop")}
+                                                </DropdownMenuContent>
+                                              </DropdownMenu> : null}
+                                            </TableCell>
+                                          )}
                                           {showDiarySourceColumn ? <TableCell
                                             className="align-top px-3 py-3 text-center"
                                             style={{ width: 60 }}
@@ -7874,7 +7895,7 @@ export default function SiteDiaryCalendar({
                                           {fimaDiary ? <TableCell className="align-top px-3 py-3"><FimaDiaryCell field="FimaConfidence" siteId={siteId!} row={group.rows[i] ?? row} onChange={updateFimaCollaboration} /></TableCell> : null}
                                         </TableRow>
                                       ))}
-                                      {unmatchedPlans.map((row) => <PlanOnlyRow hideBisStatus={mergeDiaryBisStatus} showSource={showDiarySourceColumn} showManHours={!stackManHours} beforeActionFields={bisReviewColumns} trailingFields={trailingFields} key={row.key} row={row} fields={dayTableHeads} bisEnabled={showDiaryBisColumn} getAlignment={(field) => getSiteListTextAlignmentByKey(field, defaultMap)} />)}
+                                      {unmatchedPlans.map((row) => <PlanOnlyRow hideBisStatus={mergeDiaryBisStatus} showSource={showDiarySourceColumn} showManHours={!stackManHours} beforeActionFields={beforeActionFields} trailingFields={trailingFields} key={row.key} row={row} fields={dayTableHeads} bisEnabled={showDiaryBisColumn} getAlignment={(field) => getSiteListTextAlignmentByKey(field, defaultMap)} />)}
                                     </TableBody>
                                   </Table>
                                 );
