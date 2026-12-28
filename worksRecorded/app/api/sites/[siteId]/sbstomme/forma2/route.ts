@@ -1,3 +1,5 @@
+import { sbScope } from "@/components/projects/workspace-store";
+import { sectionResponse } from "@/flows/sbstomme-construction/workspace-response";
 import { getWorkspaceRouteContext } from "@/components/projects/workspace-access";
 import { canEditSbStommeForma2Estimate } from "@/flows/default-construction/backend/forma2-access";
 import { readAuthorizedForma2Results } from "@/flows/default-construction/backend/forma2-data-read";
@@ -24,6 +26,7 @@ export async function GET(
   if (
     !context ||
     !descriptor?.organizationId ||
+    (_request?.headers?.get?.("X-SB-Scope") && _request.headers.get("X-SB-Scope") !== encodeURIComponent(sbScope(descriptor))) ||
     descriptor.flowModuleKey !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION
   ) {
     trace.end({ status: 403 });
@@ -51,17 +54,15 @@ export async function GET(
     ]);
     const canManageSupplementaryRecords =
       sbStommeRole === "project_manager" || sbStommeRole === "foreman";
-    const response = Response.json(
-      {
+    const payload = {
         data,
         organizationLanguage: context.organizationLanguage,
         readOnly: !canEditEstimate,
         canDeleteImport: canEditEstimate,
         canManageAdditionalWorks: canManageSupplementaryRecords,
         canManageNonconformities: canManageSupplementaryRecords,
-      },
-      { headers },
-    );
+      };
+    const response = _request?.headers?.get?.("X-SB-Scope") ? sectionResponse(_request,payload) : Response.json(payload,{headers});
     trace.end({ status: 200, extra: { empty: data.document === null } });
     return response;
   } catch (error) {

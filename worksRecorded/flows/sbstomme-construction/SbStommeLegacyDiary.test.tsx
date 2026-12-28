@@ -7,6 +7,9 @@ import { reviewSbStommeInspection } from "@/server/actions/sbstomme-inspections"
 import { SbStommeDeviationDiaryActions } from "./SbStommeDeviationDiaryActions";
 import { SbStommeInspectionDiaryActions } from "./SbStommeInspectionDiaryActions";
 import { SbStommeNavigationScope } from "./SbStommeNavigationScope";
+import { SbClientContext } from "./SbWorkspaceData";
+import { createSbClient } from "./workspace-client";
+import { firstPage } from "./workspace-sync";
 import {
   approveSbStommeDiaryEntry,
   getSbStommeDiaryEditor,
@@ -87,6 +90,44 @@ async function chooseDiaryWork(dialog: ReturnType<typeof within>, label: string)
   fireEvent.click(await dialog.findByRole("combobox", { name: "Darbs" }));
   fireEvent.click(await screen.findByRole("button", { name: label, exact: true }));
 }
+
+it("loads the standard diary from the SB cache and defers external changes while editing", async () => {
+  const originalFetch = global.fetch;
+  const client = createSbClient({siteId:"pilot",userId:"user",organizationId:"org",name:"Pilot",flowModuleKey:"sbstomme-construction",sbStomme:{language:"lv",owner:false},sbStommeRole:"foreman"},jest.fn());
+  let work = "Montāža";
+  const calls: string[] = [];
+  global.fetch = jest.fn(async (_url, init) => {
+    const {section} = JSON.parse(String(init?.body));
+    calls.push(section);
+    const value = section === "config" ? constructionConfig
+      : section === "filters" ? {works:[],locations:[],people:[]}
+      : section === "media" ? []
+      : {delta:{changed:[{id:"row",Date:"2026-12-27T00:00:00Z",Works:work}],order:["row"],page:1,totalCount:1,totalPages:1,pageSize:75},revisions:{row:work}};
+    return {ok:true,status:200,headers:new Headers(),json:async()=>value} as Response;
+  });
+  try {
+    await client.load("journal",firstPage);
+    await client.load("config");
+    render(<SbClientContext.Provider value={client}>
+      <SiteDiaryList siteId="pilot" sbStommeReview sbStommeRole="foreman" bisEnabled={false} organizationLanguage="lv"/>
+    </SbClientContext.Provider>);
+    const table=await screen.findByRole("table");
+    expect(table).toHaveTextContent(work);
+    expect(calls.filter(s=>s==="journal")).toHaveLength(1);
+    expect(mockPage).not.toHaveBeenCalled();
+    expect(mockGetConfig).not.toHaveBeenCalled();
+    const finish = client.beginEdit();
+    work="Updated work";
+    act(()=>client.invalidate("journal"));
+    expect(table).toHaveTextContent("Montāža");
+    expect(calls.filter(s=>s==="journal")).toHaveLength(1);
+    await act(async()=>finish());
+    await waitFor(()=>expect(screen.getByRole("table")).toHaveTextContent(work));
+    expect(calls.filter(s=>s==="journal")).toHaveLength(2);
+  } finally {
+    global.fetch=originalFetch;
+  }
+});
 
 it("shows work ranges, rounded norms and pay on desktop and mobile", async () => {
   const record = {

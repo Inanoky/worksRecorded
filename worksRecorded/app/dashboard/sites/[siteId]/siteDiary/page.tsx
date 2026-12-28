@@ -16,6 +16,7 @@ import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 async function Home({ params }: { params: Promise<{ siteId: string }> }) {
 	const { siteId } = await params;
 	const workspace = await getWorkspaceAccess(siteId);
+	if (workspace.sbStomme) return null;
 	const { flowModuleKey } = workspace;
 	if (flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION) {
 		return (

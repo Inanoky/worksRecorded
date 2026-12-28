@@ -11,7 +11,7 @@ async function SettingsSiteRoute({
 }) {
 	const { siteId } = await params;
 	const workspace = await getWorkspaceAccess(siteId);
-	if (workspace.visualPreload) return null;
+	if (workspace.visualPreload || workspace.sbStomme) return null;
 	return <ProjectSettingsView data={await readProjectSettings(workspace)} />;
 }
 

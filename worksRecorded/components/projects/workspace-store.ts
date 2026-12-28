@@ -2,6 +2,10 @@ import type { ReactNode } from "react";
 import { LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
 import type { LimeniProjectSnapshot } from "@/flows/default-construction/visual/project-snapshot-store";
 import type { ManagerRole } from "@/flows/sbstomme-construction/permissions";
+import {
+	deviationQuery,
+	inspectionQuery,
+} from "@/flows/sbstomme-construction/register-query";
 import { FLOW_MODULE_KEYS, type FlowModuleKey } from "@/lib/flows/types";
 
 export const RECENT_PROJECT_LIMIT = 5;
@@ -18,7 +22,35 @@ export type WorkspaceDescriptor = {
 	fimaForma2?: boolean;
 	constructionWorkspace?: boolean;
 	sbStommeRole?: ManagerRole;
+	sbStomme?: { owner: boolean; language: string };
 };
+export function sbScope(d: WorkspaceDescriptor) {
+	return JSON.stringify([
+		d.userId,
+		d.organizationId,
+		d.siteId,
+		d.sbStommeRole,
+		d.sbStomme?.owner,
+	]);
+}
+export function sbLocalPath(d: WorkspaceDescriptor, href: string) {
+	const prefix = `/dashboard/sites/${d.siteId}/`;
+	if (!href.startsWith(prefix)) return false;
+	const view = href.slice(prefix.length).split(/[?#]/, 1)[0];
+	return (
+		["siteDiary", "analytics", "reports"].includes(view) ||
+		(!!d.sbStomme &&
+			([
+				"dashboard",
+				"settings",
+				"tools",
+				"legacy-diary",
+				"deviations",
+				"inspections",
+			].includes(view) ||
+				(view === "owner" && d.sbStomme.owner)))
+	);
+}
 export type WorkspaceRoute = {
 	href: string;
 	content: ReactNode;
@@ -74,6 +106,31 @@ export function createWorkspaceStore(
 		retainProjectFlow(descriptor.flowModuleKey);
 	return {
 		resolveHref(href: string) {
+			const match =
+				/^\/dashboard\/sites\/([^/?#]+)\/(deviations|inspections)(?:\?([^#]*))?$/.exec(
+					href,
+				);
+			if (
+				match &&
+				snapshot.some(
+					({ descriptor }) =>
+						descriptor.siteId === match[1] && descriptor.sbStomme,
+				)
+			) {
+				const search = new URLSearchParams(match[3]);
+				const status = search.get("status");
+				const base = `/dashboard/sites/${match[1]}/dashboard?`;
+				if (match[2] === "deviations")
+					return `${base}neatbilstibas=${deviationQuery({ status }).status}`;
+				const week = search.get("week");
+				const inspection = inspectionQuery({ status, week });
+				return (
+					base +
+					"pienemsanas=" +
+					inspection.status +
+					(week ? `&week=${inspection.week}` : "")
+				);
+			}
 			const root = rootHref(href);
 			return root === "/dashboard" &&
 				!roots.has(root) &&
@@ -83,11 +140,11 @@ export function createWorkspaceStore(
 		},
 		registerRoot(href: string, content: ReactNode) {
 			const limeniRoot =
-				(href === "/dashboard/project-comparison" || href === "/dashboard/grafiks") &&
+				(href === "/dashboard/project-comparison" ||
+					href === "/dashboard/grafiks") &&
 				organizationId === LIMENI_ORGANIZATION_ID;
 			if (
-				(!limeniRoot &&
-					!["/dashboard", "/dashboard/fima"].includes(href)) ||
+				(!limeniRoot && !["/dashboard", "/dashboard/fima"].includes(href)) ||
 				roots.get(href)?.content === content
 			)
 				return;
@@ -114,13 +171,19 @@ export function createWorkspaceStore(
 				JSON.stringify(existing.descriptor) === JSON.stringify(descriptor)
 			)
 				return true;
+			const changedScope =
+				existing &&
+				descriptor.sbStomme &&
+				sbScope(descriptor) !== sbScope(existing.descriptor);
+			if (changedScope) protections.delete(descriptor.siteId);
 			const entry = {
 				descriptor,
 				routes:
-					existing?.descriptor.flowModuleKey === descriptor.flowModuleKey
+					existing?.descriptor.flowModuleKey === descriptor.flowModuleKey &&
+					!changedScope
 						? existing.routes
 						: new Map<string, WorkspaceRoute>(),
-				lastHref: existing?.lastHref ?? "",
+				lastHref: changedScope ? "" : (existing?.lastHref ?? ""),
 				authorizedAt: Date.now(),
 				initialDiary: descriptor.constructionWorkspace
 					? existing?.initialDiary
@@ -179,17 +242,12 @@ export function createWorkspaceStore(
 			if (roots.has(this.resolveHref(href))) return true;
 			return snapshot.some((entry) => {
 				const base = `/dashboard/sites/${entry.descriptor.siteId}/`;
-				if (entry.routes.has(href)) return true;
+				if (entry.routes.has(href) && !entry.descriptor.sbStomme) return true;
 				if (
 					entry.descriptor.flowModuleKey ===
 					FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION
 				) {
-					const path = href.split(/[?#]/, 1)[0];
-					return (
-						href === `${base}siteDiary` ||
-						href === `${base}analytics` ||
-						path === `${base}reports`
-					);
+					return sbLocalPath(entry.descriptor, href);
 				}
 				if (!entry.routes.size) return false;
 				return (

@@ -24,7 +24,10 @@ import { RetainedLimeniForma2 } from "@/flows/default-construction/frontend/Reta
 import { RetainedLimeniProjectSettings } from "@/flows/default-construction/frontend/RetainedLimeniProjectSettings";
 import { VisualProjectView } from "@/flows/default-construction/visual/VisualProjectView";
 import { SbStommeLoading } from "@/flows/sbstomme-construction/SbStommeLoading";
+import { SbStommeProjectCacheProvider } from "@/flows/sbstomme-construction/SbStommeProjectCache";
 import { SbStommeReportsLoading } from "@/flows/sbstomme-construction/SbStommeReports";
+import { SbWorkspace } from "@/flows/sbstomme-construction/SbWorkspace";
+import { useSbPreparation } from "@/flows/sbstomme-construction/useSbPreparation";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
 import { WorkspaceActivityContext } from "./WorkspaceActivity";
 import { WorkspaceNavigationContext as Context } from "./WorkspaceNavigation";
@@ -33,6 +36,7 @@ import {
 	createWorkspaceStore,
 	type ProjectWorkspace,
 	projectIdFromHref,
+	sbScope,
 	type WorkspaceDescriptor,
 	type WorkspaceRoute,
 	type WorkspaceStore,
@@ -77,6 +81,12 @@ function IdentityWorkspaceProvider({
 }) {
 	const [store] = useState(() => createWorkspaceStore(userId, organizationId));
 	const router = useRouter();
+	const { prepare: prepareSb, deny: denySb } = useSbPreparation(
+		store,
+		userId,
+		organizationId,
+		sbStommeProjectIds,
+	);
 	const checked = useRef(new Map<string, number>());
 	const href = useHref();
 	const navigate = useCallback(
@@ -89,8 +99,23 @@ function IdentityWorkspaceProvider({
 			if (options?.replace) window.history.replaceState(null, "", target);
 			else window.history.pushState(null, "", target);
 			const siteId = projectIdFromHref(target);
+			const sb = store
+				.getSnapshot()
+				.find(
+					(entry) =>
+						entry.descriptor.siteId === siteId && entry.descriptor.sbStomme,
+				);
+			if (
+				sb &&
+				siteId &&
+				Date.now() - (checked.current.get(siteId) ?? sb.authorizedAt) > 30000
+			) {
+				checked.current.set(siteId, Date.now());
+				void prepareSb(siteId, true)?.catch(() => {});
+			}
 			if (
 				siteId &&
+				!sb &&
 				Date.now() -
 					(checked.current.get(siteId) ??
 						store
@@ -144,7 +169,7 @@ function IdentityWorkspaceProvider({
 			}
 			return true;
 		},
-		[store, router, userId],
+		[store, router, userId, prepareSb],
 	);
 	useLayoutEffect(() => {
 		store.visit(href);
@@ -163,8 +188,8 @@ function IdentityWorkspaceProvider({
 		return () => document.removeEventListener("click", logout, true);
 	}, [store]);
 	const value = useMemo(
-		() => ({ store, navigate, sbStommeProjectIds }),
-		[store, navigate, sbStommeProjectIds],
+		() => ({ store, navigate, sbStommeProjectIds, prepareSb, denySb }),
+		[store, navigate, sbStommeProjectIds, prepareSb, denySb],
 	);
 	return <Context.Provider value={value}>{children}</Context.Provider>;
 }
@@ -213,7 +238,11 @@ function WorkspaceViewport({
 			</div>
 			{entries.map((entry) => (
 				<Workspace
-					key={entry.descriptor.siteId}
+					key={
+						entry.descriptor.sbStomme
+							? sbScope(entry.descriptor)
+							: entry.descriptor.siteId
+					}
 					entry={entry}
 					store={store}
 					href={href}
@@ -296,6 +325,30 @@ function Workspace({
 	if (
 		entry.descriptor.flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION
 	) {
+		if (entry.descriptor.sbStomme)
+			return (
+				<div
+					ref={root}
+					hidden={!active}
+					inert={!active}
+					data-project-workspace={siteId}
+					onInputCapture={captureDraft}
+					onChangeCapture={captureDraft}
+				>
+					<WorkspaceActivityContext.Provider value={activity}>
+						<ProjectScope id={siteId} name={name}>
+							<SbStommeProjectCacheProvider>
+								<SbWorkspace
+									descriptor={entry.descriptor}
+									active={active}
+									href={active ? store.resolveHref(href) : ""}
+									Retained={RetainedRoute}
+								/>
+							</SbStommeProjectCacheProvider>
+						</ProjectScope>
+					</WorkspaceActivityContext.Provider>
+				</div>
+			);
 		const props = {
 			siteId,
 			role: entry.descriptor.sbStommeRole,
@@ -304,11 +357,7 @@ function Workspace({
 		const reviewHref = `/dashboard/sites/${siteId}/siteDiary`;
 		const forma2Href = `/dashboard/sites/${siteId}/analytics`;
 		const reportsHref = `/dashboard/sites/${siteId}/reports`;
-		const localPaths = [
-			reviewHref,
-			forma2Href,
-			reportsHref,
-		];
+		const localPaths = [reviewHref, forma2Href, reportsHref];
 		const pathname = href.split("?", 1)[0];
 		const isForma2 = pathname === forma2Href;
 		const isReview = pathname === reviewHref;

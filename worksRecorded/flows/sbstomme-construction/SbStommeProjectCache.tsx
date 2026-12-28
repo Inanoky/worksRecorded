@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import type { getDefaultConstructionForma2Results } from "@/flows/default-construction/backend/forma2-analytics-actions";
+import { useWorkspaceVisible } from "@/components/projects/WorkspaceActivity";
 import { FORMA2_CHANGED } from "@/flows/default-construction/frontend/forma2-client-refresh";
 import { DIARY_RECORD_UPDATED } from "@/flows/default-construction/lib/diary-record-updated-event";
 import type { GalleryPage } from "@/lib/photos/gallery-page";
@@ -283,10 +284,11 @@ export function useSbStommeProjectData<T>(
   );
   const [failed, setFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const visible = useWorkspaceVisible();
   const reload = useCallback(() => cache.invalidate(siteId), [cache, siteId]);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !visible) return;
     let active = true;
     let pending: Promise<T | undefined> | undefined;
     const refresh = (
@@ -335,6 +337,7 @@ export function useSbStommeProjectData<T>(
     if (revalidateOnOpen) check();
     else refresh();
     window.addEventListener("focus", check);
+    window.addEventListener("online", check);
     document.addEventListener("visibilitychange", check);
     if (revalidateOnOpen) window.addEventListener("pageshow", restore);
     const timer = poll
@@ -351,11 +354,12 @@ export function useSbStommeProjectData<T>(
       active = false;
       unsubscribe();
       window.removeEventListener("focus", check);
+      window.removeEventListener("online", check);
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("pageshow", restore);
       window.clearInterval(timer);
     };
-  }, [cache, enabled, load, poll, revalidateOnOpen, role, siteId, viewKey]);
+  }, [cache, enabled, load, poll, revalidateOnOpen, role, siteId, viewKey, visible]);
 
   return {
     data,

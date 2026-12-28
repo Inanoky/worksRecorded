@@ -12,6 +12,7 @@ import {
 } from "@/server/actions/sbstomme-access";
 import { setSbStommeInspectionWorkers } from "@/server/actions/sbstomme-inspections";
 import { roleNames } from "./permissions";
+import { useSbClient } from "./SbWorkspaceData";
 import { useSbStommeProjectCache } from "./SbStommeProjectCache";
 import { workerLanguageLabels } from "./whatsapp-language";
 
@@ -99,18 +100,19 @@ function AccessRoster({
   const { inspections, reportPeople } = useSbStommeProjectCache();
   const Title = inSettings ? "h2" : "h1";
   const GroupTitle = inSettings ? "h3" : "h2";
-  const [team, setTeam] = useState<Team>();
+  const client = useSbClient();
+  const [team, setTeam] = useState<Team | undefined>(() => client?.read("team").data);
   const eligibleInspectors = team?.workers.filter(worker => worker.phone?.trim()) ?? [];
   const assignedInspectors = eligibleInspectors.filter(worker => worker.canSubmitInspection);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const loadSequence = useRef(0);
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (force = true) => {
     const sequence = ++loadSequence.current;
     setBusy(true);
     setError("");
     try {
-      const current = await getSbStommeTeam(siteId);
+      const current = client ? await client.load("team", "", force) : await getSbStommeTeam(siteId);
       if (sequence === loadSequence.current) setTeam(current);
     } catch {
       if (sequence !== loadSequence.current) return;
@@ -119,10 +121,10 @@ function AccessRoster({
     } finally {
       if (sequence === loadSequence.current) setBusy(false);
     }
-  }, [siteId, t.loadError]);
+  }, [siteId, t.loadError, client]);
 
   useEffect(() => {
-    if (visible) void refresh();
+    if (visible) void refresh(false);
   }, [refresh, visible]);
 
   async function change(save: () => Promise<void>) {
@@ -158,7 +160,7 @@ function AccessRoster({
             {inSettings ? t.team : t.projectAccess}
           </Title>
         </div>
-        <Button size="sm" variant="outline" disabled={busy} onClick={refresh}>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void refresh()}>
           <RefreshCw className={busy ? "motion-safe:animate-spin" : ""} />{" "}
           {t.refresh}
         </Button>

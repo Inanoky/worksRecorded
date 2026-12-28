@@ -15,9 +15,13 @@ export default async function ProjectOwnerPage({
   params: Promise<{ siteId: string }>;
 }) {
   const { siteId } = await params;
-  const { flowModuleKey, userId, organizationId } =
+  const { flowModuleKey, userId, organizationId, sbStomme } =
     await getWorkspaceAccess(siteId);
   if (flowModuleKey !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION) notFound();
+  if (sbStomme) {
+    if (!sbStomme.owner) notFound();
+    return null;
+  }
 
   const projects = await getSbStommeOwnerProjects(userId, organizationId);
   if (!projects) notFound();

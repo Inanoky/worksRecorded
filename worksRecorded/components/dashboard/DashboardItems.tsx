@@ -523,10 +523,13 @@ export function ProjectSwitcher({
 			projectId === "__all__" ||
 			projectId === activeProjectId ||
 			preparedProjects.current.has(projectId) ||
-			workspace?.sbStommeProjectIds?.includes(projectId) ||
 			workspace?.store.hasRoute(href)
 		)
 			return;
+		if (workspace?.sbStommeProjectIds?.includes(projectId)) {
+			void workspace.prepareSb?.(projectId)?.catch(() => {});
+			return;
+		}
 		if (
 			!prefetchOnIntent &&
 			!projects.find((project) => project.id === projectId)?.fimaActsEnabled

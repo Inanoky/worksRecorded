@@ -1,3 +1,6 @@
+import { getWorkspaceAccess } from "@/components/projects/workspace-access";
+import { sbScope } from "@/components/projects/workspace-store";
+import { sectionResponse } from "@/flows/sbstomme-construction/workspace-response";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { SB_STOMME_ORGANIZATION_ID } from "@/flows/default-construction/sb-stomme-inline-plan/model";
@@ -126,6 +129,12 @@ async function inventoryRequest<T>(
 export async function GET(request: Request, context: Context) {
 	const search = new URL(request.url).searchParams;
 	const toolId = search.get("toolId");
+	const scope = request.headers?.get?.("X-SB-Scope");
+	if (scope) {
+		const descriptor = await getWorkspaceAccess((await context.params).siteId);
+		if (!descriptor.sbStomme || scope !== encodeURIComponent(sbScope(descriptor)))
+			return new Response(null, { status: 403 });
+	}
 	return inventoryRequest(context, async (db, actor, siteId) => {
 		const direct = actor.organizationId === SB_STOMME_ORGANIZATION_ID;
 		if (toolId) {
@@ -141,13 +150,13 @@ export async function GET(request: Request, context: Context) {
 		if (!direct && search.get("transferRequests") === "1")
 			return { requests: await listTransferRequests(db, actor, siteId) };
 		const inventory = await readInventory(db, actor);
-		if (direct) return { ...inventory, directInventory: true };
-		return (await canReviewToolTransfers(db, actor, siteId))
+		const result = direct ? { ...inventory, directInventory: true } : (await canReviewToolTransfers(db, actor, siteId))
 			? {
 					...inventory,
 					transferRequestsEnabled: true,
 				}
 			: inventory;
+		return scope ? sectionResponse(request, result) : result;
 	});
 }
 

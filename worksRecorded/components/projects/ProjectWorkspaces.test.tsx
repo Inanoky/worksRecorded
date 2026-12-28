@@ -114,6 +114,19 @@ import { useWorkspaceActive } from "./WorkspaceActivity";
 import { useWorkspaceNavigation } from "./WorkspaceNavigation";
 import type { WorkspaceDescriptor } from "./workspace-store";
 
+jest.mock("@/components/sitediary/SiteDiaryList", () => ({
+	__esModule: true,
+	default: ({ siteId }: { siteId: string }) => (
+		<StatefulScreen id={`sb-${siteId}`} />
+	),
+}));
+jest.mock(
+	"@/flows/sbstomme-construction/tool-inventory/SbStommeToolInventory",
+	() => ({
+		SbStommeToolInventory: () => <StatefulScreen id="tools" />,
+	}),
+);
+
 const descriptors = new Map<string, WorkspaceDescriptor>();
 const href = (id: string, view = "dashboard") =>
 	`/dashboard/sites/${id}/${view}`;
@@ -244,6 +257,90 @@ function changeUrl(url: string) {
 	window.history.replaceState(null, "", url);
 	window.dispatchEvent(new PopStateEvent("popstate"));
 }
+
+it("opens SB sections and a prepared sibling locally, retaining edits and scroll without another route request", async () => {
+	const previous = global.fetch;
+	const project = (id: string): WorkspaceDescriptor => ({
+		...descriptor(id),
+		flowModuleKey: "sbstomme-construction",
+		sbStommeRole: "foreman",
+		sbStomme: { language: "lv", owner: false },
+	});
+	const requests = jest.fn(async (url: string) => ({
+		ok: true,
+		status: 200,
+		headers: new Headers(),
+		json: async () =>
+			url.endsWith("workspace-access") ? project("b") : { siteId: "a" },
+	}));
+	global.fetch = requests as unknown as typeof fetch;
+	const ids = ["a", "b"];
+	const a = project("a");
+	try {
+		changeUrl(href("a"));
+		render(
+			<ProjectProvider userId="user">
+				<ProjectWorkspaceProvider
+					userId="user"
+					organizationId="org"
+					sbStommeProjectIds={ids}
+				>
+					<Navigation />
+					<OpenProjectButton projectId="b" projectName="b" label="Next SB" />
+					<FimaProjectNavigationLink href={href("a", "tools")}>
+						Inventory
+					</FimaProjectNavigationLink>
+					<ProjectWorkspaceViewport>
+						<RegisterProjectWorkspace descriptor={a}>
+							{null}
+						</RegisterProjectWorkspace>
+					</ProjectWorkspaceViewport>
+				</ProjectWorkspaceProvider>
+			</ProjectProvider>,
+		);
+		const input = await screen.findByLabelText("edit-sb-a");
+		fireEvent.change(input, { target: { value: "Draft" } });
+		const scroll = document.querySelector(
+			'[data-scroll="sb-a"]',
+		) as HTMLDivElement;
+		scroll.scrollTop = 87;
+		fireEvent.scroll(scroll);
+		const click = (label: string) =>
+			act(() => {
+				fireEvent.click(screen.getByText(label));
+				window.dispatchEvent(new PopStateEvent("popstate"));
+			});
+		click("Project settings");
+		await screen.findByLabelText("edit-a-settings");
+		click("Inventory");
+		await screen.findByLabelText("edit-tools");
+		const next = screen.getByRole("link", { name: "Next SB" });
+		fireEvent.touchStart(next);
+		await waitFor(() =>
+			expect(
+				requests.mock.calls.some(([url]) =>
+					url.endsWith("/b/workspace-access"),
+				),
+			).toBe(true),
+		);
+		click("Next SB");
+		await screen.findByLabelText("edit-sb-b");
+		scroll.scrollTop = 0;
+		click("back-a");
+		expect(input).toBeVisible();
+		expect(input).toHaveValue("Draft");
+		await waitFor(() => expect(scroll.scrollTop).toBe(87));
+		const before = requests.mock.calls.length;
+		click("Project settings");
+		expect(screen.getByLabelText("edit-a-settings")).toBeVisible();
+		click("Inventory");
+		expect(screen.getByLabelText("edit-tools")).toBeVisible();
+		expect(requests.mock.calls).toHaveLength(before);
+		expect(mockRouteLoad).not.toHaveBeenCalled();
+	} finally {
+		global.fetch = previous;
+	}
+});
 let push: typeof window.history.pushState;
 beforeEach(() => {
 	jest.clearAllMocks();

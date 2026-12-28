@@ -15,6 +15,7 @@ export default async function ProjectToolsPage({
 		!workspace.organizationId
 	)
 		notFound();
+	if (workspace.sbStomme) return null;
 	return (
 		<SbStommeToolInventory
 			key={siteId}

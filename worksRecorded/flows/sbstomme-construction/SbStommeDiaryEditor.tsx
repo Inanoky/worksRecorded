@@ -36,6 +36,8 @@ import {
   sbStommeDiaryPhotoLimit,
 } from "./diary-photo-upload-input";
 import { useSbStommeProjectCache } from "./SbStommeProjectCache";
+import { useSbClient } from "./SbWorkspaceData";
+import { useWorkspaceProtection } from "@/components/projects/WorkspaceActivity";
 import { SbStommeReportPhotos } from "./SbStommeReportPhotos";
 
 type Editor = Omit<
@@ -94,6 +96,9 @@ export function SbStommeDiaryEditor({
   onSaved: () => void;
 }) {
   const { diaryCreateOptions } = useSbStommeProjectCache();
+  const client = useSbClient();
+  useWorkspaceProtection(!!client);
+  useEffect(() => client?.beginEdit(), [client]);
   const [newRequestId] = useState(() =>
     entryId ? undefined : globalThis.crypto?.randomUUID?.(),
   );

@@ -1,5 +1,7 @@
 "use client";
 
+import { useSbClient, useSbSection } from "./SbWorkspaceData";
+
 import { ChevronDown, Plus, RefreshCw } from "lucide-react";
 import { lazy, type ReactNode, Suspense, useCallback, useMemo, useState } from "react";
 import { FimaProjectNavigationLink } from "@/components/fima/FimaProjectNavigationLink";
@@ -93,24 +95,21 @@ function DiaryPage({
       }),
     [siteId],
   );
-  const {
-    data: liveDiary,
-    failed,
-    refreshing,
-    reload,
-    patch,
-  } = useSbStommeProjectData(cache.diary, {
+  const [editing, setEditing] = useState<string | null>();
+  const [approving, setApproving] = useState<string | null>(null);
+  const client = useSbClient();
+  const section = useSbSection("review", editing !== undefined || !!approving);
+  const fallback = useSbStommeProjectData(cache.diary, {
     siteId,
     role,
     load,
     poll: view === "team" ? undefined : poll,
-    enabled: !previewSnapshot,
+    enabled: !previewSnapshot && !section.managed,
   });
+  const {data: liveDiary,failed,refreshing,reload,patch} = section.managed ? section : fallback;
   const snapshot = previewSnapshot ?? liveDiary?.snapshot;
   const canManageTeam = !previewSnapshot && !failed && (liveDiary?.canManageTeam ?? Boolean(role));
   const visibleView = view === "team" && !canManageTeam ? "tasks" : view;
-  const [editing, setEditing] = useState<string | null>();
-  const [approving, setApproving] = useState<string | null>(null);
   const [actionError, setActionError] = useState("");
   const projectPath = `/dashboard/sites/${siteId}`;
 
@@ -145,6 +144,7 @@ function DiaryPage({
         },
       }));
       cache.forma2.invalidate(siteId);
+      client?.invalidate("journal", "owner");
     } catch {
       setActionError(
         "Ierakstu neizdevās apstiprināt. Atjaunojiet žurnālu un mēģiniet vēlreiz.",
@@ -299,6 +299,7 @@ function DiaryPage({
             setEditing(undefined);
             cache.forma2.invalidate(siteId);
             cache.reportPeople.invalidate(siteId);
+            client?.invalidate("journal", "owner", "filters", "media");
             cache.gallery.invalidate(siteId);
             reload();
           }}

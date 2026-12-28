@@ -66,9 +66,10 @@ export default function OpenProjectButton({
 	const cached = workspace?.store.hasRoute(href) ?? false;
 	const ozolu = projectId === DEMO_SITE_ID;
 	const intentTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const sb = projectId && workspace?.sbStommeProjectIds?.includes(projectId);
 	const canPrepareBootstrap = Boolean(
-		prefetchConstructionBootstrap &&
-			!constructionBootstrapClickOnly &&
+		(sb ||
+			(prefetchConstructionBootstrap && !constructionBootstrapClickOnly)) &&
 			projectId &&
 			!destination &&
 			!cached &&
@@ -82,7 +83,8 @@ export default function OpenProjectButton({
 	const prepareBootstrap = () => {
 		clearIntentTimer();
 		if (!canPrepareBootstrap || !projectId) return;
-		if (limeni && cacheScope)
+		if (sb) void workspace?.prepareSb?.(projectId)?.catch(() => {});
+		else if (limeni && cacheScope)
 			void prefetchConstructionProjectBootstrap(projectId, cacheScope);
 		else void prefetchConstructionProjectBootstrap(projectId);
 	};
@@ -148,17 +150,23 @@ export default function OpenProjectButton({
 					href={href}
 					onClick={handleClick}
 					onFocus={
-						constructionBootstrapClickOnly ? undefined : scheduleBootstrap
+						constructionBootstrapClickOnly && !sb
+							? undefined
+							: scheduleBootstrap
 					}
-					onBlur={constructionBootstrapClickOnly ? undefined : clearIntentTimer}
+					onBlur={
+						constructionBootstrapClickOnly && !sb ? undefined : clearIntentTimer
+					}
 					onMouseEnter={
-						constructionBootstrapClickOnly ? undefined : scheduleBootstrap
+						constructionBootstrapClickOnly && !sb
+							? undefined
+							: scheduleBootstrap
 					}
 					onMouseLeave={
-						constructionBootstrapClickOnly ? undefined : clearIntentTimer
+						constructionBootstrapClickOnly && !sb ? undefined : clearIntentTimer
 					}
 					onTouchStart={
-						constructionBootstrapClickOnly ? undefined : prepareBootstrap
+						constructionBootstrapClickOnly && !sb ? undefined : prepareBootstrap
 					}
 				>
 					{opening ? (

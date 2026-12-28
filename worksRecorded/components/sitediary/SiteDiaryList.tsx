@@ -62,6 +62,7 @@ import type { ManagerRole } from "@/flows/sbstomme-construction/permissions";
 import { SbStommeCreateDiaryEntry } from "@/flows/sbstomme-construction/SbStommeCreateDiaryEntry";
 import { clientProgressHref } from "@/flows/sbstomme-construction/client-progress-report";
 import { useSbStommeProjectCache } from "@/flows/sbstomme-construction/SbStommeProjectCache";
+import { useSbClient, useSbSection, useSbJournalRefresh } from "@/flows/sbstomme-construction/SbWorkspaceData";
 import { workDiaryLabelOptions, type WorkDiaryLabel } from "@/flows/sbstomme-construction/work-diary-analysis";
 import { sbStommeWorkPlanLabels, type SbStommeWorkPlan } from "@/flows/sbstomme-construction/work-plan";
 import { mergeDiaryEditChanges, type DiaryEditChanges } from "@/flows/default-construction/lib/diary-edit";
@@ -798,6 +799,7 @@ export default function SiteDiaryCalendar({
   const active = useWorkspaceVisible() && viewActive;
   const workspaceManaged = useWorkspaceManaged();
   const sbStommeCache = useSbStommeProjectCache();
+  const sbClient = useSbClient();
   const ztcWorkspace = useZtcWorkspaceData(siteId, isZtcFlow, active);
   const ztcRowsScope = React.useRef<string | null>(null);
   const appliedZtcSnapshot = React.useRef(ztcWorkspace.data);
@@ -1003,6 +1005,7 @@ export default function SiteDiaryCalendar({
   const deviationResolutionsDuringLoad = React.useRef(new Map<string, Date>());
   const inspectionUpdatesDuringLoad = React.useRef(new Map<string, SbStommeInspectionDiaryRow>());
   const diaryLastLoaded = React.useRef(0);
+  const appliedSbPage = React.useRef<Awaited<ReturnType<typeof getSiteDiaryRecordsPage>> | null>(null);
   const [fimaPages] = React.useState(() => createFimaPageCache<Awaited<ReturnType<typeof getSiteDiaryRecordsPage>>>());
   const fimaPageScope = React.useRef<string | null>(null);
   const fimaPrefetchTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1051,12 +1054,20 @@ export default function SiteDiaryCalendar({
     options: Awaited<ReturnType<typeof getConstructionDiaryFilterOptions>>;
   } | null>(null);
   const [filterOptionsRevision, setFilterOptionsRevision] = React.useState(0);
+  const sbConfig = useSbSection("config", dialogOpen);
+  const sbFilters = useSbSection("filters", viewMode !== "list" || !hasLoadedRowsOnce);
+  React.useEffect(() => {
+    if (sbClient && (filterOptionsRevision || optionsRevision)) sbClient.invalidate("filters", "journal", "config");
+  }, [sbClient, filterOptionsRevision, optionsRevision]);
+  React.useEffect(() => {
+    if (sbFilters.data && siteId) setConstructionFilterOptions({ siteId, sbStommeReview, options: sbFilters.data });
+  }, [sbFilters.data, siteId, sbStommeReview]);
   const loadConstructionFilterOptions = active && configSiteId === siteId && (
     sbStommeReview ? viewMode === "list" : multiSelectStandardFilters &&
     (!clientDiary || (initialLimeniProject?.bootstrap === true && historyLoadedSiteId !== siteId))
   );
   React.useEffect(() => {
-    if (!siteId || !loadConstructionFilterOptions) return;
+    if (!siteId || !loadConstructionFilterOptions || sbClient) return;
     let cancelled = false;
     const request = sbStommeReview
       ? getConstructionDiaryFilterOptions(siteId, { sbStommeReview: true })
@@ -1069,7 +1080,7 @@ export default function SiteDiaryCalendar({
         if (!cancelled) toast.error(language === "lv" ? "Neizdevās ielādēt visus projekta filtrus." : "Could not load all project filter options.");
       });
     return () => { cancelled = true; };
-  }, [siteId, language, optionsRevision, filterOptionsRevision, loadConstructionFilterOptions, sbStommeReview]);
+  }, [siteId, language, optionsRevision, filterOptionsRevision, loadConstructionFilterOptions, sbStommeReview, sbClient]);
   const bisReviewColumns = prodevBisReview ? ["ProdevBisReview"] : undefined;
   const canSendToBis = (row: DiaryRow) =>
     !prodevBisReview || (
@@ -1921,11 +1932,16 @@ export default function SiteDiaryCalendar({
         }
         return params;
       };
-      const result = isFima ? await fimaPages.load(pageKey, signal => fetchFimaPage<Awaited<ReturnType<typeof getSiteDiaryRecordsPage>>>(fimaParams(remoteFilters.page), signal)) : await getSiteDiaryRecordsPage(siteId, {
-        ...commonOptions,
-        page: remoteFilters.page,
-        pageSize: SITE_DIARY_LIST_PAGE_SIZE,
-      });
+      const cachedPage = options?.useCache && sbClient?.read("journal", remoteQueryKey).data;
+      const result = sbClient
+        ? cachedPage || await sbClient.load("journal", remoteQueryKey, !options?.useCache)
+        : isFima
+          ? await fimaPages.load(pageKey, signal => fetchFimaPage<Awaited<ReturnType<typeof getSiteDiaryRecordsPage>>>(fimaParams(remoteFilters.page), signal))
+          : await getSiteDiaryRecordsPage(siteId, {
+              ...commonOptions,
+              page: remoteFilters.page,
+              pageSize: SITE_DIARY_LIST_PAGE_SIZE,
+            });
       const fimaLoaded = !isZtcSite && (isFima || (fimaConfig.current?.key === pageScope && fimaConfig.current.enabled));
       if (fimaLoaded && !sbStommeReview) {
         if (!isFima) fimaPages.seed(pageKey, result);
@@ -1940,6 +1956,10 @@ export default function SiteDiaryCalendar({
       }
       const data: DiaryRow[] = result.rows || [];
       if (diaryRowsRequestRef.current !== requestId) return data;
+      if (sbClient?.editing() && !options?.useCache) {
+        sbClient.invalidate("journal");
+        return data;
+      }
       const approvalPatches = sbStommeApprovalsDuringLoad.current;
       const deviationPatches = deviationResolutionsDuringLoad.current;
       const inspectionPatches = inspectionUpdatesDuringLoad.current;
@@ -1959,6 +1979,13 @@ export default function SiteDiaryCalendar({
       if (fimaLoaded && result.page !== remoteFilters.page) setListPage(result.page);
       if (sbStommeReview) {
         diaryLastLoaded.current = Date.now();
+        if (sbClient) {
+          appliedSbPage.current = result;
+          if (sbClient.read("config").data) {
+            setError(null);
+            setHasLoadedRowsOnce(true);
+          }
+        }
         if (remoteFilters.page > result.totalPages) setListPage(result.totalPages);
       }
       setRows(nextRows);
@@ -1976,7 +2003,9 @@ export default function SiteDiaryCalendar({
       if (!canShowMediaOnlyDays || fimaLoaded) {
         setMediaOnlyDays([]);
       } else {
-        void getSiteDiaryMediaOnlyDays(siteId, commonOptions)
+        const cachedMedia = sbClient?.read("media", remoteQueryKey).data;
+        if (cachedMedia) setMediaOnlyDays(cachedMedia);
+        void (sbClient ? sbClient.load("media", remoteQueryKey, !options?.useCache) : getSiteDiaryMediaOnlyDays(siteId, commonOptions))
           .then((mediaOnlyResult) => {
             if (mediaOnlyRequestRef.current === mediaRequestId) {
               setMediaOnlyDays(mediaOnlyResult);
@@ -2004,6 +2033,7 @@ export default function SiteDiaryCalendar({
       fimaClientData,
       onFimaSync,
       sbStommeReview,
+      sbClient,
       ztcWorkspace.resource,
     ],
   );
@@ -2094,6 +2124,7 @@ export default function SiteDiaryCalendar({
             report={row.sbStommeDeviation}
             language={language}
             onResolved={(resolvedAt) => {
+              sbClient?.invalidate("journal", "owner");
               deviationResolutionsDuringLoad.current.set(id, resolvedAt);
               setRows((current) => current.map((item) =>
                 item.id === id ? applyDeviationResolution(item, resolvedAt) : item,
@@ -2384,7 +2415,9 @@ export default function SiteDiaryCalendar({
         if (fimaConfig.current?.key !== configKey) {
           const bootstrap = limeniProjectSeed.current ? { siteId: limeniProjectSeed.current.settings.siteId, config: limeniProjectSeed.current.config } : initialFimaPage.current;
           const useInitialConfig = bootstrap?.siteId === siteId && optionsRevision === 0 && !isZtcSite;
-          const entry = { key: configKey, enabled: useInitialConfig, promise: useInitialConfig ? Promise.resolve(bootstrap.config) : getConfig(siteId, { flowId: siteDiaryFlowId }) };
+          const entry = { key: configKey, enabled: useInitialConfig, promise: sbClient
+            ? sbConfig.data ? Promise.resolve(sbConfig.data) : sbClient.load("config")
+            : useInitialConfig ? Promise.resolve(bootstrap.config) : getConfig(siteId, { flowId: siteDiaryFlowId }) };
           fimaConfig.current = entry;
           void entry.promise.then(value => { entry.enabled = !isZtcSite && value?.otherSettings?.fimaCollaboration === true; }).catch(() => {
             if (fimaConfig.current === entry) fimaConfig.current = null;
@@ -2468,17 +2501,24 @@ export default function SiteDiaryCalendar({
     return () => {
       cancelled = true;
     };
-  }, [bisUiEnabled, optionsRevision, refreshRowsWithBisSync, siteId, siteDiaryFlowId, isZtcSite]);
+  }, [bisUiEnabled, optionsRevision, refreshRowsWithBisSync, siteId, siteDiaryFlowId, isZtcSite, sbClient, sbConfig.data]);
 
   const backgroundRefresh = React.useCallback(() => fimaClientData && onFimaSync ? onFimaSync() : refreshRowsWithBisSync({ skipSync: true }), [refreshRowsWithBisSync, fimaClientData, onFimaSync]);
   const revalidationFailed = useDiaryRevalidation({
     siteId: siteId ?? undefined,
-    enabled: (limeniClientDiary || workspaceManaged) && !isZtcFlow && hasLoadedRowsOnce && !initialLimeniProject && !fimaClientData,
+    enabled: !sbClient && (limeniClientDiary || workspaceManaged) && !isZtcFlow && hasLoadedRowsOnce && !initialLimeniProject && !fimaClientData,
     active,
     blocked: loading || dialogOpen,
     lastLoaded: diaryLastLoaded,
     refresh: backgroundRefresh,
   });
+  const restoreSbPage = React.useCallback(() => {
+    const page = sbClient?.read("journal", remoteQueryKey);
+    if (!sbClient?.editing() && page?.data && page.data !== appliedSbPage.current && page.freshUntil > Date.now()) {
+      void refreshRowsWithBisSync({ skipSync: true, useCache: true }).catch(() => {});
+    }
+  }, [sbClient, remoteQueryKey, refreshRowsWithBisSync]);
+  useSbJournalRefresh(remoteQueryKey, active && !loading && !dialogOpen && !diarySaveSnapshot.items.length, backgroundRefresh, restoreSbPage);
 
   const hasFilledDays = filledDays.length > 0;
   const hasRecords = rows.length > 0;

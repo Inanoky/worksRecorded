@@ -1,5 +1,5 @@
 import { ArrowRight, FileSpreadsheet } from "lucide-react";
-import Link from "next/link";
+import { FimaProjectNavigationLink as Link } from "@/components/fima/FimaProjectNavigationLink";
 import { Button } from "@/components/ui/button";
 import { formatDiaryDate, formatDuration } from "./diary-format";
 import type { SbStommeOwnerProject } from "./owner-data";

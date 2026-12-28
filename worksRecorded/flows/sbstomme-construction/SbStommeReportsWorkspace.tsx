@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
+import { useSbSection } from "./SbWorkspaceData";
 import { getSbStommeReportPeople } from "@/server/actions/sbstomme-reports";
 import type { ManagerRole } from "./permissions";
 import {
@@ -20,11 +21,14 @@ export function SbStommeReportsWorkspace(props: Props) {
 function ReportsPage({ siteId, projectName, role }: Props) {
 	const { reportPeople } = useSbStommeProjectCache();
 	const load = useCallback(() => getSbStommeReportPeople(siteId), [siteId]);
-	const { data, failed, reload } = useSbStommeProjectData(reportPeople, {
+	const section = useSbSection("people");
+	const fallback = useSbStommeProjectData(reportPeople, {
+		enabled: !section.managed,
 		siteId,
 		role,
 		load,
 	});
+	const { data, failed, reload } = section.managed ? section : fallback;
 	return (
 		<SbStommeReports
 			siteId={siteId}

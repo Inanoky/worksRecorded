@@ -43,33 +43,38 @@ export async function loadWorkspaceAccess(
 		}),
 	);
 	const sbStomme = flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION;
-	const projectActor =
+	const [projectGrant, owner] =
 		sbStomme && organizationId
-			? (
-					await measure("workspaceProjectGrant", () =>
+			? await Promise.all([
+					measure("workspaceProjectGrant", () =>
 						readApprovedProjectActor(prisma, siteId, organizationId, {
 							kind: "user",
 							id: user.id,
 						}),
-					)
-				)?.actor
-			: undefined;
+					),
+					measure("workspaceOwnerAccess", () =>
+						getSbStommeOwnerAccess(user.id, organizationId),
+					),
+				])
+			: [null, null];
+	const projectActor = projectGrant?.actor;
 	const sbStommeRole =
 		projectActor?.role === "worker" ? undefined : projectActor?.role;
-	if (
-		sbStomme &&
-		!sbStommeRole &&
-		!(await measure("workspaceOwnerAccess", () =>
-			getSbStommeOwnerAccess(user.id, organizationId),
-		))
-	)
-		notFound();
+	if (sbStomme && !sbStommeRole && !owner) notFound();
 	const descriptor = {
 		siteId,
 		userId: user.id,
 		organizationId,
 		name: site.name,
 		flowModuleKey,
+		...(sbStomme
+			? {
+					sbStomme: {
+						owner: Boolean(owner),
+						language: site.organization?.orgLanguage ?? "en",
+					},
+				}
+			: {}),
 		...(sbStommeRole ? { sbStommeRole } : {}),
 		visualPreload:
 			organizationId === LIMENI_ORGANIZATION_ID &&

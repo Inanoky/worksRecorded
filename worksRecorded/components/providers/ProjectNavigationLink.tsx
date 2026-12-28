@@ -1,9 +1,9 @@
 "use client";
 
-import { FimaProjectNavigationLink } from "@/components/fima/FimaProjectNavigationLink";
-import { useWorkspaceNavigation } from "@/components/projects/WorkspaceNavigation";
 import type { MouseEvent } from "react";
 import { useEffect, useState } from "react";
+import { FimaProjectNavigationLink } from "@/components/fima/FimaProjectNavigationLink";
+import { useWorkspaceNavigation } from "@/components/projects/WorkspaceNavigation";
 import { ProjectOpeningOverlay } from "@/components/providers/ProjectOpeningOverlay";
 import { useProject } from "@/components/providers/ProjectProvider";
 import { useProjectPreparationReset } from "./ProjectLoadingProgressProvider";
@@ -23,7 +23,11 @@ export function ProjectNavigationLink({
 	const resetProgress = useProjectPreparationReset(projectId);
 	const [opening, setOpening] = useState(false);
 	const workspace = useWorkspaceNavigation();
-	const href = workspace?.store.preferredHref(projectId, `/dashboard/sites/${projectId}/dashboard`) ?? `/dashboard/sites/${projectId}/dashboard`;
+	const href =
+		workspace?.store.preferredHref(
+			projectId,
+			`/dashboard/sites/${projectId}/dashboard`,
+		) ?? `/dashboard/sites/${projectId}/dashboard`;
 	const cached = workspace?.store.hasRoute(href) ?? false;
 
 	useEffect(() => {
@@ -32,8 +36,19 @@ export function ProjectNavigationLink({
 		return () => window.clearTimeout(timeout);
 	}, [opening]);
 
+	const prepare = () => {
+		if (!cached && workspace?.sbStommeProjectIds?.includes(projectId))
+			void workspace.prepareSb?.(projectId)?.catch(() => {});
+	};
 	function handleClick(event: MouseEvent<HTMLAnchorElement>) {
-		if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+		if (
+			event.button !== 0 ||
+			event.ctrlKey ||
+			event.metaKey ||
+			event.shiftKey ||
+			event.altKey
+		)
+			return;
 		if (opening) {
 			event.preventDefault();
 			return;
@@ -52,6 +67,9 @@ export function ProjectNavigationLink({
 			<FimaProjectNavigationLink
 				href={href}
 				onClick={handleClick}
+				onMouseEnter={prepare}
+				onFocus={prepare}
+				onTouchStart={prepare}
 				aria-busy={opening}
 				className="text-primary underline-offset-4 hover:underline"
 			>

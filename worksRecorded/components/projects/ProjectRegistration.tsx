@@ -63,6 +63,7 @@ export function RegisterProjectPage({
 	const context = useContext(WorkspaceNavigationContext);
 	const descriptor = useContext(Registration);
 	if (!context || descriptor?.siteId !== siteId) return children;
+	if (descriptor.sbStomme) return null;
 	return (
 		<ManagedPage
 			store={context.store}

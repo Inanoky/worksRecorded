@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
+import { useSbSection } from "./SbWorkspaceData";
 import { Button } from "@/components/ui/button";
 import { DefaultConstructionForma2View } from "@/flows/default-construction/frontend/DefaultConstructionForma2View";
 import { Forma2RefreshContext } from "@/flows/default-construction/frontend/forma2-client-refresh";
@@ -32,11 +33,14 @@ function Forma2Page({ siteId, role, projectName }: Props) {
     if (!response.ok) throw new Error("Neizdevās ielādēt Forma 2.");
     return (await response.json()) as SbStommeForma2Payload;
   }, [siteId]);
-  const { data, failed, reload, patch } = useSbStommeProjectData(forma2, {
+  const section = useSbSection("forma2");
+  const fallback = useSbStommeProjectData(forma2, {
+    enabled: !section.managed,
     siteId,
     role,
     load,
   });
+  const { data, failed, reload, patch } = section.managed ? section : fallback;
 
   if (failed)
     return (

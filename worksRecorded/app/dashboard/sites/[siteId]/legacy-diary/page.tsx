@@ -15,6 +15,7 @@ export default async function LegacyDiaryPage({
   const { siteId } = await params;
   const { descriptor, organizationLanguage } =
     await getWorkspaceRouteContext(siteId);
+  if (descriptor.sbStomme) return null;
   const sbStommeReview =
     descriptor.flowModuleKey === FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION;
   if (!sbStommeReview && !(await getLocalSbStommePreviewHost(descriptor)))

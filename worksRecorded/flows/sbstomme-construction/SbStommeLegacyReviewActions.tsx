@@ -98,10 +98,10 @@ export function SbStommeLegacyReviewActions({
 		>
 			{review && (
 				<SbStommeDiaryStatusBadge
-					status={review.status}
+					status={approving ? "approved" : review.status}
 					className={compact ? "mr-auto whitespace-nowrap" : undefined}
 				>
-					{t[review.status]}
+					{approving ? (language === "lv" ? "Apstiprina…" : "Approving…") : t[review.status]}
 				</SbStommeDiaryStatusBadge>
 			)}
 			<DropdownMenu>

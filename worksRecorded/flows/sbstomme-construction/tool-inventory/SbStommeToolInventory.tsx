@@ -1,5 +1,7 @@
 "use client";
 
+import { useSbSection } from "../SbWorkspaceData";
+
 import {
 	ArrowDown,
 	ArrowDownToLine,
@@ -1670,7 +1672,9 @@ export function SbStommeToolInventory({
 }) {
 	const searchId = useId();
 	const endpoint = `/api/sites/${encodeURIComponent(siteId)}/sbstomme/tools`;
-	const [data, setData] = useState<InventoryData | null>(null);
+	const section = useSbSection("tools");
+	const [localData, setData] = useState<InventoryData | null>(null);
+	const data = section.managed ? section.data : localData;
 	const compact = !!data?.directInventory;
 	const [error, setError] = useState("");
 	const [notice, setNotice] = useState("");
@@ -1694,9 +1698,15 @@ export function SbStommeToolInventory({
 		action: BulkAction;
 		tools: InventoryTool[];
 	} | null>(null);
+	const {managed, reload: refreshTools} = section;
 	const reload = useCallback(
 		async (signal?: AbortSignal) => {
 			setError("");
+			if (managed) {
+				setSelectedIds(new Set());
+				refreshTools();
+				return;
+			}
 			try {
 				setData(await inventoryJson<InventoryData>(endpoint, { signal }));
 				setSelectedIds(new Set());
@@ -1704,13 +1714,14 @@ export function SbStommeToolInventory({
 				if (!signal?.aborted) setError(errorMessage(error));
 			}
 		},
-		[endpoint],
+		[endpoint, managed, refreshTools],
 	);
 	useEffect(() => {
+		if (managed) return;
 		const controller = new AbortController();
 		void reload(controller.signal);
 		return () => controller.abort();
-	}, [reload]);
+	}, [reload, managed]);
 	const activeTools = useMemo(
 		() => (data?.tools ?? []).filter((tool) => !tool.writtenOffAt),
 		[data],
@@ -1950,12 +1961,12 @@ export function SbStommeToolInventory({
 					onApproved={() => void reload()}
 				/>
 			)}
-			{error && (
+			{(error || section.failed) && (
 				<div
 					role="alert"
 					className="flex items-center justify-between gap-3 rounded-lg border border-destructive/40 p-3 text-sm text-destructive"
 				>
-					{error}
+					{error || "Neizdevās ielādēt instrumentus."}
 					<Button variant="outline" size="sm" onClick={() => void reload()}>
 						Mēģināt vēlreiz
 					</Button>

@@ -5,6 +5,8 @@ import type { WorkspaceStore } from "./workspace-store";
 
 export const WorkspaceNavigationContext = createContext<{
 	store: WorkspaceStore;
+	prepareSb?: (siteId: string, verify?: boolean) => Promise<void> | undefined;
+	denySb?: (siteId: string) => void;
 	sbStommeProjectIds?: readonly string[];
 	navigate: (
 		href: string,
