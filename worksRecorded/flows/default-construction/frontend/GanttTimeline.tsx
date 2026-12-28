@@ -35,7 +35,6 @@ type Props = {
 	expanded: string[];
 	pins: string[];
 	crew: boolean;
-	jump: { id: number; dir: number };
 	busy: boolean;
 	active: boolean;
 	onPin: (id: string) => void;
@@ -66,7 +65,6 @@ export function GanttTimeline({
 	expanded,
 	pins,
 	crew,
-	jump,
 	busy,
 	active,
 	onPin,
@@ -263,7 +261,6 @@ export function GanttTimeline({
 			details={details}
 			links={Object.fromEntries(tasks.map((t) => [t.id, t.predecessors]))}
 			today={data.today}
-			jump={jump}
 			active={active}
 			busy={busy}
 			onOpen={onOpen}

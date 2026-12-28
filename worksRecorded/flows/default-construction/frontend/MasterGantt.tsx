@@ -2,10 +2,9 @@
 
 import {
 	ArrowUpRight,
+	CalendarRange,
 	Check,
 	ChevronDown,
-	ChevronLeft,
-	ChevronRight,
 	ChevronsDownUp,
 	ChevronsUpDown,
 	Filter,
@@ -17,7 +16,7 @@ import {
 	UsersRound,
 	X,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
 	actualStart,
 	assignment,
@@ -415,7 +414,7 @@ export function MasterGantt({
 		[people, choosePeople] = useState<string[]>([]),
 		[statuses, chooseStatuses] = useState<string[]>([]);
 
-	const [jump, move] = useState({ dir: 0, id: 0 });
+	const chartTitle = useId();
 	const [edited, edit] = useState<GanttTask | null>(null);
 	const [error, warn] = useState("");
 	const conflicts = collisions(data.tasks);
@@ -480,7 +479,6 @@ export function MasterGantt({
 	const totalProjects = new Set(filtered.map((t) => t.siteId)).size;
 	const overlapping = filtered.filter((t) => conflicts.has(t.id)).length;
 	const overdue = filtered.filter((t) => statusOf(t) === "overdue").length;
-	const nav = (dir: number) => move((prev) => ({ dir, id: prev.id + 1 }));
 	const clear = () => {
 		chooseProjects([]);
 		chooseWorks([]);
@@ -527,8 +525,17 @@ export function MasterGantt({
 						<RefreshCw />
 					</button>
 				</header>
-				<section className="gg-card">
+			</div>
+			<section
+				aria-labelledby={chartTitle}
+				className="min-w-0 rounded-xl border bg-background shadow-xs"
+			>
+				<div className="gg gg-toolbar">
 					<div className="gg-filters">
+						<h2 id={chartTitle}>
+							<CalendarRange />
+							Darbu grafiks · {filtered.length}
+						</h2>
 						<Filter />
 						<FilterMenu
 							title="Projekti"
@@ -582,6 +589,7 @@ export function MasterGantt({
 						<button
 							className="gg-control"
 							type="button"
+							disabled={!rows.length}
 							onClick={() => collapse(allExpanded ? rows.map((g) => g.id) : [])}
 						>
 							{allExpanded ? <ChevronsDownUp /> : <ChevronsUpDown />}
@@ -609,25 +617,6 @@ export function MasterGantt({
 								</button>
 							)}
 						</div>
-						<div className="gg-time">
-							<button
-								type="button"
-								aria-label="Atpakaļ"
-								onClick={() => nav(-1)}
-							>
-								<ChevronLeft />
-							</button>
-							<button type="button" onClick={() => nav(0)}>
-								Šodien
-							</button>
-							<button
-								type="button"
-								aria-label="Uz priekšu"
-								onClick={() => nav(1)}
-							>
-								<ChevronRight />
-							</button>
-						</div>
 					</div>
 					{error && (
 						<button type="button" className="gg-alert" onClick={() => warn("")}>
@@ -635,40 +624,40 @@ export function MasterGantt({
 							<X />
 						</button>
 					)}
-				</section>
-			</div>
-			{rows.length ? (
-				<GanttTimeline
-					{...{
-						rows,
-						names,
-						data,
-						conflicts,
-						expanded,
-						jump,
-						pins,
-						crew,
-						busy,
-						onSave,
-						onEditing,
-						active,
-					}}
-					onError={warn}
-					onOpen={choose}
-					onToggle={(id) => collapse(toggle(collapsed, id))}
-					onPin={(id) => {
-						const next = toggle(pins, id);
-						setPins(next);
-						try {
-							localStorage.setItem(pinKey, JSON.stringify(next));
-						} catch {}
-					}}
-				/>
-			) : (
-				<p className="gg gg-none text-center text-sm text-muted-foreground">
-					Atlasē nav uzdevumu. Mainiet filtrus vai izvēlieties visus projektus.
-				</p>
-			)}
+				</div>
+				{rows.length ? (
+					<GanttTimeline
+						{...{
+							rows,
+							names,
+							data,
+							conflicts,
+							expanded,
+							pins,
+							crew,
+							busy,
+							onSave,
+							onEditing,
+							active,
+						}}
+						onError={warn}
+						onOpen={choose}
+						onToggle={(id) => collapse(toggle(collapsed, id))}
+						onPin={(id) => {
+							const next = toggle(pins, id);
+							setPins(next);
+							try {
+								localStorage.setItem(pinKey, JSON.stringify(next));
+							} catch {}
+						}}
+					/>
+				) : (
+					<p className="gg gg-none text-center text-sm text-muted-foreground">
+						Atlasē nav uzdevumu. Mainiet filtrus vai izvēlieties visus
+						projektus.
+					</p>
+				)}
+			</section>
 			<div className="gg">
 				<footer className="gg-legend">
 					<span>
@@ -690,14 +679,14 @@ export function MasterGantt({
 						<i />
 						Šodiena
 					</span>
-					<span>
-						<HardHat />{" "}
-						{crew
-							? "Grupas pēc pēdējā sūtījuma, citādi kontaktpersona"
-							: expanded.length
-								? "Velciet joslu vai tās malu, lai mainītu plānu"
+					{(crew || !expanded.length) && (
+						<span className="gg-hint">
+							<HardHat />{" "}
+							{crew
+								? "Grupas pēc pēdējā sūtījuma, citādi kontaktpersona"
 								: "Atveriet projektu, lai skatītu uzdevumus"}
-					</span>
+						</span>
+					)}
 				</footer>
 				{active && edited && (
 					<TaskDialog

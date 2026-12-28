@@ -148,21 +148,83 @@
 .gg-time button {
 	padding: 4px 7px;
 }
-.gg-card {
-	margin-bottom: 12px;
+.gg.gg-scroll-actions {
+	width: auto;
+}
+.gg-scrollbar {
+	--track: color-mix(in srgb, var(--foreground) 12%, var(--background));
+	--thumb: color-mix(in srgb, var(--foreground) 53%, var(--background));
+	--thumb-width: min(100%, max(32px, var(--gg-thumb)));
+	flex: 1 1 100px;
+	min-width: 0;
+	height: 32px;
+	margin: 0 6px;
+	appearance: none;
+	background: transparent;
+	cursor: pointer;
+	touch-action: pan-y;
+}
+.gg-scrollbar:focus-visible {
+	outline: 2px solid var(--primary);
+	outline-offset: 1px;
+	border-radius: 6px;
+}
+.gg-scrollbar:not(:disabled):is(:hover, :focus-visible, :active) {
+	--thumb: var(--primary);
+}
+.gg-scrollbar:disabled {
+	opacity: 0.35;
+	cursor: default;
+}
+.gg-scrollbar::-webkit-slider-runnable-track {
+	height: 12px;
+	border-radius: 6px;
+	background: var(--track);
+}
+.gg-scrollbar::-webkit-slider-thumb {
+	appearance: none;
+	width: var(--thumb-width);
+	height: 12px;
+	border-radius: 6px;
+	background: var(--thumb);
+}
+.gg-scrollbar::-moz-range-track {
+	height: 12px;
+	border-radius: 6px;
+	background: var(--track);
+}
+.gg-scrollbar::-moz-range-thumb {
+	width: var(--thumb-width);
+	height: 12px;
+	border: none;
+	border-radius: 6px;
+	background: var(--thumb);
+}
+.gg-toolbar {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
 	flex-wrap: wrap;
-	border: 1px solid var(--edge);
-	border-radius: 12px;
-	background: var(--paper);
-	box-shadow: 0 1px 3px #211b1010;
+	gap: 8px 18px;
+	padding: 12px 16px;
+	border-bottom: 1px solid var(--edge);
+}
+.gg-filters h2 {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0 12px 0 0;
+	font-size: 16px;
+	font-weight: 600;
+	white-space: nowrap;
+}
+.gg-filters h2 svg {
+	color: var(--color-emerald-700, #047857);
 }
 .gg-filters {
-	padding: 14px 16px;
 	gap: 8px;
 	flex: 1 1 auto;
+	min-width: 0;
 }
 .gg-filters > svg {
 	color: var(--dim);
@@ -242,7 +304,6 @@
 	color: var(--accent);
 }
 .gg-tools {
-	padding: 10px 16px;
 	gap: 12px;
 }
 .gg-counts {
@@ -283,7 +344,7 @@
 	align-items: center;
 	gap: 6px;
 }
-.gg-legend span:last-child {
+.gg-legend .gg-hint {
 	margin-left: auto;
 }
 .gg-legend i {
@@ -415,23 +476,18 @@
 	color: var(--dim);
 }
 @media (max-width: 900px) {
-	.gg-tools,
-	.gg-filters {
+	.gg-toolbar {
 		gap: 6px;
 		padding: 10px;
 	}
-	.gg-counts {
-		order: 5;
-		width: 100%;
-		padding: 5px 3px;
-	}
-	.gg-time {
-		margin-left: auto;
+	.gg-tools,
+	.gg-filters {
+		gap: 6px;
 	}
 	.gg-head {
 		gap: 6px;
 	}
-	.gg-legend span:last-child {
+	.gg-legend .gg-hint {
 		display: none;
 	}
 	.gg-filters {
@@ -447,6 +503,15 @@
 	}
 }
 @media (max-width: 620px) {
+	.gg-scrollbar {
+		order: 3;
+		flex-basis: 100%;
+		margin: 0;
+	}
+	.gg-filters h2 {
+		width: 100%;
+		margin-bottom: 4px;
+	}
 	.gg-head > div:first-child {
 		width: 100%;
 	}

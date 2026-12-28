@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { getNavLinks } from "@/components/dashboard/NavLinks";
 import { createWorkspaceStore } from "@/components/projects/workspace-store";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
@@ -221,6 +221,95 @@ test("dragging uses calendar days, edge keyboard changes resize, and zoom does n
 		startDate: "2026-12-26",
 		endDate: "2026-12-27",
 	});
+});
+
+test("the chart card keeps the filters usable even when no tasks match", () => {
+	render(
+		<MasterGantt
+			active
+			data={data}
+			scope="filter-card"
+			onSave={jest.fn()}
+			onRefresh={jest.fn()}
+		/>,
+	);
+	const card = screen.getByRole("region", { name: "Darbu grafiks · 3" });
+	const chart = within(card);
+	expect(chart.getByLabelText("Grafika mērogs")).toBeVisible();
+	for (const name of ["Projekti", "Darbi", "Brigāde / persona", "Statuss"]) {
+		expect(chart.getByText(name)).toBeVisible();
+	}
+	expect(screen.queryByText(/Velciet joslu/)).toBeNull();
+	fireEvent.click(chart.getByText("Darbi"));
+	fireEvent.click(chart.getByRole("checkbox", { name: "Plēve" }));
+	expect(chart.getByText(/Atlasē nav uzdevumu/)).toBeVisible();
+	expect(chart.queryByRole("slider")).toBeNull();
+	fireEvent.click(
+		chart.getByText("Gatavs", { selector: "details[open] button" }),
+	);
+	fireEvent.click(
+		chart.getByText("Notīrīt", { selector: ".gg-filters > button" }),
+	);
+	expect(chart.getByText("Darbu grafiks · 3")).toBeVisible();
+	expect(chart.getByRole("slider")).toBeInTheDocument();
+});
+
+test("the timeline scrollbar follows panning, dates, scale and viewport width without changing tasks", () => {
+	let resize = () => {};
+	window.ResizeObserver = jest
+		.fn()
+		.mockImplementation((callback: () => void) => {
+			resize = callback;
+			return { observe: jest.fn(), disconnect: jest.fn() };
+		});
+	const save = jest.fn();
+	render(
+		<MasterGantt
+			active
+			data={data}
+			scope="scroll"
+			onSave={save}
+			onRefresh={jest.fn()}
+		/>,
+	);
+	const bar = screen.getByRole<HTMLInputElement>("slider", {
+		name: "Ritināt grafiku horizontāli",
+	});
+	const viewport = document.getElementById(
+		bar.getAttribute("aria-controls") ?? "",
+	);
+	if (!viewport?.firstElementChild?.firstElementChild)
+		throw new Error("Timeline not mounted");
+	let width = 448;
+	Object.defineProperty(viewport, "clientWidth", { get: () => width });
+	Object.defineProperty(
+		viewport.firstElementChild.firstElementChild,
+		"offsetWidth",
+		{ value: 288 },
+	);
+	act(() => resize());
+	expect(bar).toBeEnabled();
+	expect(bar.max).toBe("192");
+	expect(bar.valueAsNumber).toBe(viewport.scrollLeft);
+	fireEvent.change(bar, { target: { value: "96" } });
+	expect(viewport.scrollLeft).toBe(96);
+	expect(bar).toHaveAttribute("aria-valuetext", "27.12. – 31.12.");
+	fireEvent.keyDown(bar, { key: "ArrowRight" });
+	expect(viewport.scrollLeft).toBe(128);
+	viewport.scrollLeft = 32;
+	fireEvent.scroll(viewport);
+	expect(bar.valueAsNumber).toBe(32);
+	fireEvent.click(screen.getByRole("button", { name: "Uz priekšu" }));
+	expect(bar.valueAsNumber).toBe(144);
+	fireEvent.click(screen.getByRole("button", { name: "Šodien" }));
+	expect(bar.valueAsNumber).toBe(0);
+	fireEvent.click(screen.getByLabelText("Pietuvināt grafiku"));
+	expect(bar.max).toBe("324");
+	expect(bar.valueAsNumber).toBe(viewport.scrollLeft);
+	width = 1058;
+	act(() => resize());
+	expect(bar).toBeDisabled();
+	expect(save).not.toHaveBeenCalled();
 });
 
 test("section headings keep their totals and the chart preserves dependency links across collapses", () => {

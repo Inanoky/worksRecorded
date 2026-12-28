@@ -1,9 +1,18 @@
 "use client";
 
-import { CalendarRange, Link2, Minus, Plus } from "lucide-react";
 import {
+	CalendarRange,
+	ChevronLeft,
+	ChevronRight,
+	Link2,
+	Minus,
+	Plus,
+} from "lucide-react";
+import {
+	type CSSProperties,
 	type PointerEvent,
 	type ReactNode,
+	useCallback,
 	useId,
 	useLayoutEffect,
 	useRef,
@@ -46,7 +55,6 @@ type Props<T extends Task> = {
 	sections?: GanttSection<T>[];
 	details?: (task: T) => Details;
 	today?: string;
-	jump?: { id: number; dir: number };
 	busy?: boolean;
 	onEditing?: (value: boolean) => void;
 	onError?: (text: string) => void;
@@ -95,7 +103,6 @@ export function GanttChart<T extends Task>({
 	sections,
 	details,
 	today,
-	jump,
 	busy,
 	onEditing,
 	onError,
@@ -106,6 +113,8 @@ export function GanttChart<T extends Task>({
 
 	const [level, setLevel] = useState(dayZoom);
 	const viewport = useRef<HTMLDivElement>(null);
+	const scrollbar = useRef<HTMLInputElement>(null);
+	const viewportId = useId();
 	const labels = useRef<HTMLDivElement>(null);
 	const anchor = useRef<number | null>(null);
 	const [windowStart, setWindowStart] = useState(0);
@@ -121,6 +130,7 @@ export function GanttChart<T extends Task>({
 		resize();
 		const observer = new ResizeObserver(resize);
 		observer.observe(el);
+		if (labels.current) observer.observe(labels.current);
 		return () => observer.disconnect();
 	}, [active, grouped]);
 	const unit = zoomLevels[level];
@@ -148,8 +158,9 @@ export function GanttChart<T extends Task>({
 		now ?? -Infinity,
 	);
 	const firstDay = Number.isFinite(start) ? start - 2 : 0;
+	const scheduleEnd = Number.isFinite(end) ? end + 5 : firstDay + 7;
 	const lastDay = Math.max(
-		Number.isFinite(end) ? end + 5 : firstDay + 7,
+		scheduleEnd,
 		firstDay + Math.ceil(available / unit) - 1,
 	);
 	const month = new Date(firstDay * 86400000);
@@ -167,7 +178,41 @@ export function GanttChart<T extends Task>({
 			: Math.ceil((lastDay - from + 1) / step);
 	const boundary = (i: number) =>
 		step === 30 ? monthStart(i) : from + i * step;
-	const width = (boundary(count) - from) * unit;
+	const width =
+		grouped && (scheduleEnd - from + 1) * unit <= available
+			? available
+			: (boundary(count) - from) * unit;
+	const maximum = Math.max(0, width - available);
+	const syncScrollbar = useCallback(
+		(el: HTMLDivElement) => {
+			const bar = scrollbar.current;
+			if (!bar || available <= 0) return;
+			const left = Math.max(0, Math.min(maximum, el.scrollLeft));
+			const value = String(Math.round(left));
+			if (bar.value !== value) bar.value = value;
+			const first = iso(from + Math.floor(left / unit));
+			const last = iso(from + Math.ceil((left + available) / unit) - 1);
+			bar.setAttribute(
+				"aria-valuetext",
+				`${dateLabel(first)} – ${dateLabel(last)}`,
+			);
+		},
+		[available, from, maximum, unit],
+	);
+	function scrollToDateOffset(left: number) {
+		const el = viewport.current;
+		if (!el) return;
+		el.scrollLeft = Math.min(maximum, Math.max(0, left));
+		syncScrollbar(el);
+	}
+	function jump(direction: -1 | 0 | 1) {
+		if (!viewport.current || now === undefined) return;
+		scrollToDateOffset(
+			direction
+				? viewport.current.scrollLeft + direction * available * 0.7
+				: (now - from + 0.5) * unit - available / 2,
+		);
+	}
 	useLayoutEffect(() => {
 		if (anchor.current !== null && viewport.current) {
 			viewport.current.scrollLeft =
@@ -178,7 +223,6 @@ export function GanttChart<T extends Task>({
 	}, [available, from, unit, zoom]);
 
 	const viewed = useRef<number | null>(null);
-	const lastJump = useRef(jump?.id);
 	const latest = tasks.length
 		? Math.max(...tasks.map((t) => day(t.endDate)))
 		: now;
@@ -186,12 +230,7 @@ export function GanttChart<T extends Task>({
 		const el = viewport.current;
 		if (!active || !el || now === undefined || latest === undefined) return;
 		if (available <= 0) return;
-		if (jump && jump.id !== lastJump.current) {
-			lastJump.current = jump.id;
-			el.scrollLeft = jump.dir
-				? el.scrollLeft + jump.dir * available * 0.7
-				: (now - from + 0.5) * unit - available / 2;
-		} else if (
+		if (
 			viewed.current === null ||
 			viewed.current !== firstDay ||
 			(latest + 1 - from) * unit < el.scrollLeft
@@ -199,8 +238,19 @@ export function GanttChart<T extends Task>({
 			el.scrollLeft = Math.max(0, (latest - from + 3) * unit - available);
 		}
 		viewed.current = firstDay;
+		syncScrollbar(el);
 		setWindowStart(Math.floor(el.scrollLeft / zoom));
-	}, [active, available, firstDay, from, jump, latest, now, unit, zoom]);
+	}, [
+		active,
+		available,
+		firstDay,
+		from,
+		latest,
+		now,
+		unit,
+		zoom,
+		syncScrollbar,
+	]);
 	if (!tasks.length && !sections?.length)
 		return (
 			<p className="rounded-lg border p-8 text-sm">
@@ -332,18 +382,84 @@ export function GanttChart<T extends Task>({
 		};
 	}
 	return (
-		<div className="min-w-0 overflow-hidden rounded-xl border bg-background">
-			<div className="flex flex-wrap items-center justify-between gap-2 p-4">
-				<div>
-					<h2 className="flex items-center gap-2 text-base font-semibold">
-						<CalendarRange className="size-4 text-emerald-700" />
-						Darbu grafiks · {tasks.length}
-					</h2>
-					<p className="mt-1 text-xs text-muted-foreground">
-						Velciet joslu, lai pārvietotu darbu, vai tās malu, lai mainītu
-						ilgumu. Darba nosaukums atver termiņus un saites.
-					</p>
-				</div>
+		<div
+			className={cn(
+				"min-w-0",
+				!grouped && "overflow-hidden rounded-xl border bg-background",
+			)}
+		>
+			<div
+				className={cn(
+					"flex flex-wrap items-center justify-between gap-2",
+					grouped
+						? "sticky top-14 z-[12] bg-background px-3 py-2 lg:top-16"
+						: "p-4",
+				)}
+			>
+				{grouped ? (
+					<>
+						<div className="gg gg-scroll-actions">
+							<div className="gg-time">
+								<button
+									type="button"
+									aria-label="Atpakaļ"
+									onClick={() => jump(-1)}
+								>
+									<ChevronLeft />
+								</button>
+								<button type="button" onClick={() => jump(0)}>
+									Šodien
+								</button>
+								<button
+									type="button"
+									aria-label="Uz priekšu"
+									onClick={() => jump(1)}
+								>
+									<ChevronRight />
+								</button>
+							</div>
+						</div>
+						<input
+							ref={scrollbar}
+							className="gg-scrollbar"
+							type="range"
+							aria-label="Ritināt grafiku horizontāli"
+							aria-controls={viewportId}
+							min={0}
+							max={maximum}
+							disabled={!maximum || available <= 0}
+							defaultValue={0}
+							style={
+								{
+									"--gg-thumb": `${100 * Math.min(1, available / width)}%`,
+								} as CSSProperties
+							}
+							onChange={(event) =>
+								scrollToDateOffset(event.currentTarget.valueAsNumber)
+							}
+							onKeyDown={(event) => {
+								if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+									event.preventDefault();
+									scrollToDateOffset(
+										event.currentTarget.valueAsNumber +
+											(event.key === "ArrowLeft" ? -unit : unit),
+									);
+								}
+							}}
+						/>
+					</>
+				) : (
+					<div>
+						<h2 className="flex items-center gap-2 text-base font-semibold">
+							<CalendarRange className="size-4 text-emerald-700" />
+							Darbu grafiks · {tasks.length}
+						</h2>
+						<p className="mt-1 text-xs text-muted-foreground">
+							Velciet joslu, lai pārvietotu darbu, vai tās malu, lai mainītu
+							ilgumu. Darba nosaukums atver termiņus un saites.
+						</p>
+					</div>
+				)}
 				<div className="flex items-center gap-1">
 					<Button
 						type="button"
@@ -389,9 +505,14 @@ export function GanttChart<T extends Task>({
 				</div>
 			</div>
 			<div
-				className="relative max-h-[72dvh] overflow-auto border-t"
+				className={cn(
+					"relative max-h-[72dvh] overflow-auto border-t",
+					grouped && "rounded-b-xl",
+				)}
+				id={viewportId}
 				ref={viewport}
 				onScroll={(event) => {
+					syncScrollbar(event.currentTarget);
 					if (count <= 500) return;
 					const left = Math.floor(event.currentTarget.scrollLeft / zoom);
 					if (Math.abs(left - windowStart) > 40) setWindowStart(left);
@@ -462,7 +583,7 @@ export function GanttChart<T extends Task>({
 						})}
 					</div>
 					<div style={{ width }} className="relative flex-none">
-						<div className="sticky top-0 z-[5] flex h-12 border-b bg-muted text-center text-xs">
+						<div className="sticky top-0 z-[5] flex h-12 overflow-hidden border-b bg-muted text-center text-xs">
 							{columns.map(({ date, style, current }) => {
 								const d = new Date(`${date}T12:00:00Z`);
 								return (
