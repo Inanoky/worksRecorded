@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { redirect } from "next/navigation";
 import { MembersTable } from "@/components/settings/MembersTable";
 import { WorkersSettingsTable } from "@/components/settings/WorkersSettingsTable";
+import { SB_STOMME_ORGANIZATION_ID } from "@/flows/default-construction/sb-stomme-inline-plan/model";
 import { TGEM_ORGANIZATION_ID } from "@/lib/client-flows/constants";
 import { getFlowModuleUi } from "@/lib/flows/registry";
 import { resolveFlowModuleKeyForRuntime } from "@/lib/flows/resolve-flow-module-server";
@@ -35,7 +36,10 @@ jest.mock("@/server/actions/shared-actions", () => ({
 jest.mock("@/server/actions/settings-actions", () => ({
 	getUserData: async () => [],
 	getOrganizationWorkers: jest.fn(async () => ({ workers: [], projects: [] })),
-	getWhatsappReminderLogs: jest.fn(async () => ({ logs: [], nextCursor: null })),
+	getWhatsappReminderLogs: jest.fn(async () => ({
+		logs: [],
+		nextCursor: null,
+	})),
 }));
 jest.mock("@/server/actions/material-configuration-template-actions", () => ({
 	getOrganizationMaterialConfigurationTemplates: jest.fn(async () => []),
@@ -65,6 +69,9 @@ jest.mock(
 		TgemNotificationSettings: () => <div>TGEM approval notifications</div>,
 	}),
 );
+jest.mock("@/flows/sbstomme-construction/SbStommeOrganizationTeam", () => ({
+	SbStommeOrganizationTeam: () => <div>Organizācijas komanda</div>,
+}));
 jest.mock("@/components/settings/MembersTable", () => ({
 	MembersTable: jest.fn(() => <div>Members</div>),
 }));
@@ -195,6 +202,28 @@ it("preserves existing flow settings outside TGEM", async () => {
 	expect(screen.getByText("Workers")).toBeInTheDocument();
 	expect(jest.mocked(MembersTable).mock.calls[0][0]).toEqual(
 		expect.objectContaining({ titleVariant: "adminPanel", hideStatus: false }),
+	);
+});
+
+it("combines the two settings tables only for the SB STOMME organization", async () => {
+	jest
+		.mocked(getOrganizationIdByUserId)
+		.mockResolvedValue(SB_STOMME_ORGANIZATION_ID);
+	jest
+		.mocked(resolveFlowModuleKeyForRuntime)
+		.mockResolvedValueOnce("sbstomme-construction");
+	jest.mocked(getFlowModuleUi).mockReturnValueOnce({
+		hideWorkerProjectAssignment: true,
+		showWorkerWhatsappLanguage: true,
+	});
+	render(<OrganizationSettingsView data={await loadOrganizationSettings()} />);
+	expect(screen.getByText("Organizācijas komanda")).toBeVisible();
+	expect(screen.queryByText("Members")).toBeNull();
+	expect(screen.queryByText("Workers")).toBeNull();
+	expect(screen.getByText("Reminder logs")).toBeVisible();
+	expect(getOrganizationWorkers).toHaveBeenCalledWith(
+		SB_STOMME_ORGANIZATION_ID,
+		false,
 	);
 });
 

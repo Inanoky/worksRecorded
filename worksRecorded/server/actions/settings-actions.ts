@@ -8,6 +8,13 @@ import {
   enableDefaultConstructionQuantityProfile,
   hasDefaultConstructionQuantityProfile,
 } from "@/flows/default-construction/lib/quantity-plan-actual";
+import { SB_STOMME_ORGANIZATION_ID } from "@/flows/default-construction/sb-stomme-inline-plan/model";
+import type { Contact, Reminder, Target } from "@/flows/sbstomme-construction/organization-team";
+import {
+  requireTeamTarget,
+  storeContact,
+  storeReminder,
+} from "@/flows/sbstomme-construction/organization-team-store";
 import { hasSbStommeAssignment } from "@/flows/sbstomme-construction/scope";
 import {
   type WorkerLanguage,
@@ -35,6 +42,54 @@ const inviteEmailSchema = z
   .email("Invalid email")
   .transform((value) => value.toLowerCase());
 
+function queueInvitation(email: string) {
+  const link = `https://worksrecorded.com/api/auth/register?org_code=${ORG_CODE}&login_hint=${encodeURIComponent(
+    email,
+  )}`;
+
+  return resend.emails.send({
+    from: "WorksRecorded <noreply@updates.worksrecorded.com>",
+    to: email,
+    subject: "WorksRecorded – Invitation to join",
+    react: InvitationEmail({ invitationUrl: link }),
+    text: `You have been invited to join WorksRecorded. Create your account: ${link}`,
+  });
+}
+
+export async function saveSbTeamContact(contact: Contact, target?: Target, email?: string) {
+  if (!email) return storeContact(contact, target);
+  return storeContact(contact, target, {
+    email,
+    deliver: async (address) => !(await queueInvitation(address)).error,
+  });
+}
+
+export async function saveSbTeamReminder(target: Target, data: Reminder) {
+  return storeReminder(target, data);
+}
+
+export async function runSbTeamAction(target: Target, action: "send" | "remove") {
+  const viewer = await requireTeamTarget(target, action === "send");
+  if (action === "send")
+    return sendManualReminder({ targetType: target.kind, targetId: target.id });
+  if (action !== "remove" || (target.kind === "user" && target.id === viewer))
+    return { ok: false };
+  return target.kind === "worker"
+    ? deleteOrganizationWorker(target.id)
+    : deleteOrganizationUser(target.id);
+}
+
+export async function getSbTeamProjects(userId: string) {
+  const viewer = await requireTeamTarget({ kind: "user", id: userId });
+  const { listSbStommeManagerProjects } = await import("@/flows/sbstomme-construction/access");
+  const projects = (id: string) =>
+    listSbStommeManagerProjects(prisma, SB_STOMME_ORGANIZATION_ID, id);
+  const available = await projects(viewer);
+  const assigned = viewer === userId ? available : await projects(userId);
+  const ids = new Set(assigned.map(({ id }) => id));
+  return available.map(({ id, name }) => ({ id, name, assigned: ids.has(id) }));
+}
+
 /**
  * Sends an org-scoped Kinde signup link to the given email.
  * Adds debug logs for troubleshooting.
@@ -59,24 +114,7 @@ export async function inviteUserByEmail(formData: FormData) {
       return { ok: false, message: "User with this email already exists" };
     }
 
-    const link = `https://worksrecorded.com/api/auth/register?org_code=${ORG_CODE}&login_hint=${encodeURIComponent(
-      email,
-    )}`;
-
-    console.log("[inviteUserByEmail] prepared link:", link);
-    console.log("[inviteUserByEmail] from domain:", "noreply@updates.worksrecorded.com");
-    console.log("[inviteUserByEmail] has RESEND_API_KEY:", hasKey);
-
-    // TIP: Resend requires a verified sending domain (DNS DKIM set up).
-    // If domain isn't verified, you'll typically get 403 or a descriptive error.
-
-    const result = await resend.emails.send({
-      from: "WorksRecorded <noreply@updates.worksrecorded.com>",
-      to: email,
-      subject: "WorksRecorded – Invitation to join",
-      react: InvitationEmail({ invitationUrl: link }),
-      text: `You have been invited to join WorksRecorded. Create your account: ${link}`,
-    });
+    const result = await queueInvitation(email);
 
     // Resend returns `{ id?: string, error?: any }`
     console.log("[inviteUserByEmail] resend.emails.send() result:", result);
@@ -154,6 +192,11 @@ export async function getUserData(orgId) {
 }
 
 export async function editUserData(id, data) {
+  if (data.phone !== undefined) {
+    const target = await prisma.user.findUnique({ where: { id }, select: { organizationId: true } });
+    if (target?.organizationId === SB_STOMME_ORGANIZATION_ID)
+      throw new Error("Izmantojiet organizācijas komandas iestatījumus.");
+  }
   await prisma.user.update({
     where: { id },
     data,
@@ -349,6 +392,8 @@ export async function updateWorkerOrganizationSettings(
   const organizationId = await workerSettingsOrganization();
   const language = workerLanguageSchema.optional().safeParse(data.whatsappLanguage);
   if (!organizationId || !language.success) return { ok: false };
+  if (organizationId === SB_STOMME_ORGANIZATION_ID && data.phone !== undefined)
+    return { ok: false, message: "Izmantojiet organizācijas komandas iestatījumus." };
   const projectFields = await workerProjectFields(organizationId, data.siteId);
   if (!projectFields) return { ok: false };
 
@@ -388,6 +433,8 @@ export async function createOrganizationWorker(data: {
     !language.success
   )
     return { ok: false };
+  if (organizationId === SB_STOMME_ORGANIZATION_ID && data.phone !== undefined)
+    return { ok: false, message: "Izmantojiet organizācijas komandas iestatījumus." };
   const projectFields = await workerProjectFields(organizationId, data.siteId);
   if (!projectFields) return { ok: false };
 

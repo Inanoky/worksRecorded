@@ -1,5 +1,6 @@
 import { getKindeServerSession } from "@kinde-oss/kinde-auth-nextjs/server";
 import { NextResponse } from "next/server";
+import { SB_STOMME_ORGANIZATION_ID } from "@/flows/default-construction/sb-stomme-inline-plan/model";
 import { ensureTgemAccessDefaults } from "@/lib/tgem-invoice-approval/access";
 import { prisma } from "@/lib/utils/db";
 
@@ -25,8 +26,11 @@ export async function GET() {
 
     const pending = await prisma.user.findFirst({
       where: {
-        email: user.email ?? "",
         status: "pending",
+        OR: [
+          { email: user.email ?? "" },
+          { organizationId: SB_STOMME_ORGANIZATION_ID, email: { equals: user.email ?? "", mode: "insensitive" } },
+        ],
       },
       select: { id: true, organizationId: true },
     });
@@ -47,7 +51,7 @@ export async function GET() {
         }
 
         console.log("🗑️ Deleting pending user record:", pending.id);
-        await tx.user.delete({ where: { id: pending.id } });
+        const invitation = await tx.user.delete({ where: { id: pending.id } });
 
         console.log("🧱 Creating active user from pending record...");
         const created = await tx.user.create({
@@ -57,6 +61,15 @@ export async function GET() {
             firstName: user.given_name ?? "",
             lastName: user.family_name ?? "",
             organizationId: orgId,
+            ...(orgId === SB_STOMME_ORGANIZATION_ID ? {
+              firstName: invitation.firstName || user.given_name || "",
+              lastName: invitation.lastName || user.family_name || "",
+              phone: invitation.phone,
+              role: invitation.role,
+              remindersEnabled: invitation.remindersEnabled,
+              reminderTime: invitation.reminderTime,
+              reminderText: invitation.reminderText,
+            } : {}),
             profileImage:
               user.picture ?? `https://avatar.vercel.sh/rauchg${user.given_name}`,
             status: "active",
