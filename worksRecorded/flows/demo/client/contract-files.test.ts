@@ -1,8 +1,34 @@
 /** @jest-environment node */
 import "fake-indexeddb/auto";
 import { contractFiles, documentLibrary, revisions } from "./contract-files";
+import { drawingVersions, windowRevisions } from "./drawing-versions";
 import { money, total } from "./offer";
 import { salesArchive, salesUploads } from "./sales-archive";
+
+test("drawing revisions are append-only and saved independently of other sheets and the document library", async () => {
+	const id = "AR-05";
+	const file = {
+		date: "2026-11-09",
+		name: "Rasējums.pdf",
+		blob: new Blob(["%PDF-1.6"]),
+	};
+	await expect(
+		drawingVersions(id, {
+			expected: 0,
+			revision: { ...file, blob: new Blob(["invalid"]) },
+		}),
+	).rejects.toThrow("PDF");
+	await drawingVersions(id, { expected: 0, revision: file });
+	await expect(
+		drawingVersions(id, { expected: 0, revision: file }),
+	).rejects.toThrow("citā cilnē");
+	await drawingVersions(id, { expected: 1, revision: windowRevisions[0] });
+	const saved = await drawingVersions(id);
+	expect(saved).toHaveLength(2);
+	expect(saved[1]).toEqual(windowRevisions[0]);
+	expect("blob" in saved[0] && (await saved[0].blob.text())).toBe("%PDF-1.6");
+	expect(await drawingVersions("AR-01")).toEqual([]);
+});
 
 test("the folder persists the documents, keeps duplicates separate and seeds samples only once", async () => {
 	const initial = await contractFiles();

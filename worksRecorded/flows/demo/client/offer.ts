@@ -1,4 +1,5 @@
 import { DEMO_PROJECT_NAME } from "../constants";
+import { windowPositions, windowTotal } from "../windows";
 import fixture from "./fixture.json";
 
 export const offerNumber = "OZ-2026-01";
@@ -11,6 +12,9 @@ export function money(cents: number) {
 	return currency.format(cents / 100);
 }
 
+export const baseScope =
+	"Grīdu izbūve, iekšdarbi un inženiertīklu izbūve 1. un 2. stāvā.";
+
 export const proposal = {
 	customer: "SIA Ozolu mājokļi",
 	contact: "Laura Bērziņa",
@@ -20,21 +24,20 @@ export const proposal = {
 	start: "2026-11-03",
 	deadline: "2026-11-30",
 	warrantyMonths: "24",
-	scope: "Grīdu izbūve, iekšdarbi un inženiertīklu izbūve 1. un 2. stāvā.",
+	scope:
+		"20 PVC logu izgatavošana un montāža 1. un 2. stāvā. Ailu uzmērīšana, trīskāršs stiklojums, piegāde, šuvju blīvēšana, iekšējās un ārējās palodzes, furnitūras regulēšana.",
 	terms:
 		"Norēķini par pieņemtajiem darbiem 14 dienu laikā pēc rēķina saņemšanas.",
 };
 
-const lines = fixture.snapshot.forma2.data.clientCosts.positions
-	.filter((item) => item.kind === "work")
-	.map((item) => ({
-		code: item.code,
-		category: item.categoryName,
-		name: item.name,
-		quantity: item.plannedQuantity,
-		unit: item.unit,
-		cents: Math.round(item.plannedTotalCost * 100),
-	}));
+const lines = windowPositions.map(({ group, position: item }) => ({
+	code: item.code,
+	category: group,
+	name: item.name,
+	quantity: item.plannedQuantity,
+	unit: item.unit,
+	cents: Math.round(item.plannedTotalCost * 100),
+}));
 
 export const offerGroups = [...new Set(lines.map((item) => item.category))].map(
 	(category) => {
@@ -46,9 +49,10 @@ export const offerGroups = [...new Set(lines.map((item) => item.category))].map(
 		};
 	},
 );
-export const total = offerGroups.reduce(
-	(sum, group) => sum + group.subtotal,
-	0,
+export const total = fixture.snapshot.forma2.data.clientCosts.positions.reduce(
+	(sum, item) =>
+		item.kind === "work" ? sum + Math.round(item.plannedTotalCost * 100) : sum,
+	windowTotal,
 );
 
 export function downloadFile(name: string, file: Blob) {
@@ -72,7 +76,7 @@ export function downloadOffer() {
 			item.unit,
 			(item.cents / 100).toFixed(2).replace(".", ","),
 		]),
-		["", "", "Kopā", "", "", (total / 100).toFixed(2).replace(".", ",")],
+		["", "", "Kopā", "", "", (windowTotal / 100).toFixed(2).replace(".", ",")],
 	];
 	const csv = rows
 		.map((row) =>

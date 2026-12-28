@@ -8,12 +8,49 @@ import { completedValue, OzoluOverview } from "./OzoluOverview";
 import { OzoluTeam } from "./OzoluTeam";
 import { money, proposal, total } from "./offer";
 import { assignManager, removeMember, saveSales, warrantyEnd } from "./project";
+import { tasksOf } from "./schedule";
 
 const data = { ...fixture, approvals: initialApprovals() };
 afterEach(() => localStorage.clear());
 function fill(label: string, value: string) {
 	fireEvent.change(screen.getByLabelText(label), { target: { value } });
 }
+
+test("the overview previews scheduled work, expands to every active task and opens the full Gantt", () => {
+	const { rerender } = render(<OzoluOverview data={data} />);
+	const preview = within(
+		screen.getByRole("figure", { name: "Ganta diagramma" }),
+	);
+	const tasks = tasksOf(data);
+	expect(preview.getAllByRole("listitem")).toHaveLength(5);
+	fireEvent.click(preview.getByRole("button", { name: /Rādīt visus darbus/ }));
+	expect(preview.getAllByRole("listitem")).toHaveLength(tasks.length);
+	expect(preview.queryByLabelText(/^Pārvietot/)).toBeNull();
+	const project = {
+		...data,
+		snapshot: {
+			...data.snapshot,
+			drawings: [
+				{
+					planning: {
+						plans: [
+							{ ...tasks[0], startDate: "2026-12-30", endDate: "2026-12-31" },
+							{ ...tasks[1], archivedAt: "2026-12-29" },
+						],
+					},
+				},
+			],
+		},
+	};
+	rerender(<OzoluOverview data={project} />);
+	expect(preview.getAllByRole("listitem")).toHaveLength(1);
+	expect(preview.getByText("30.12.2026. – 31.12.2026.")).toBeInTheDocument();
+	expect(preview.getByText("30.12")).toBeVisible();
+	expect(preview.getByText("31.12")).toBeVisible();
+	fireEvent.click(screen.getByRole("button", { name: "Plānošana" }));
+	expect(window.location.hash).toBe("#visual?tab=gantt");
+	window.history.replaceState(null, "", "/demo");
+});
 
 test("the project manager can be selected only after review and is shared by sales, team and overview", () => {
 	const team = render(<OzoluTeam active />);
@@ -123,7 +160,7 @@ test("overview values work at contract rates with a per-line cap and separates c
 	for (const sum of [total, 951133, 810000, 588000, 222000, 141133]) {
 		expect(text).toContain(money(sum).replace(/\s/g, ""));
 	}
-	expect(screen.getByText("Līguma izpilde · 88%")).toBeVisible();
+	expect(screen.getByText("Līguma izpilde · 43%")).toBeVisible();
 });
 test("gallery shows all photos, filters across the entire diary and navigates the selected set", () => {
 	render(<OzoluGallery data={data} active />);

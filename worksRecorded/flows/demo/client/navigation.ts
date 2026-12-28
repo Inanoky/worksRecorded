@@ -84,6 +84,19 @@ export function useDiaryActs() {
 export function openDiaryTab(acts: boolean) {
 	writeRoute("diary", acts ? "?tab=acts" : "");
 }
+export function openPlanningTab(gantt: boolean) {
+	writeRoute("visual", gantt ? "?tab=gantt" : "?tab=drawings");
+}
+export function usePlanningTab() {
+	return useSyncExternalStore(
+		subscribeNavigation,
+		() =>
+			currentView() === "visual"
+				? new URLSearchParams(window.location.hash.split("?")[1]).get("tab")
+				: null,
+		() => null,
+	);
+}
 export function useInvoiceId() {
 	return useSyncExternalStore(
 		subscribeNavigation,

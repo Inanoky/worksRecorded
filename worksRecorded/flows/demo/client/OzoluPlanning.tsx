@@ -1,5 +1,5 @@
 import { ChartGantt, Layers } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -15,6 +15,7 @@ import { GanttChart } from "@/flows/default-construction/planner/GanttChart";
 import VisualView from "@/flows/default-construction/visual/VisualView";
 import { invalidateVisualPlanningClientCache } from "@/flows/default-construction/visual/visual-client-cache";
 import { DEMO_SITE_ID } from "../constants";
+import { openPlanningTab, usePlanningTab } from "./navigation";
 import {
 	day,
 	iso,
@@ -214,7 +215,12 @@ export function OzoluPlanning({
 	data: LocalData;
 	active: boolean;
 }) {
-	const [chart, setChart] = useState(false);
+	const tab = usePlanningTab();
+	const [lastTab, setLastTab] = useState("drawings");
+	const chart = (tab ?? lastTab) === "gantt";
+	useEffect(() => {
+		if (tab) setLastTab(tab);
+	}, [tab]);
 
 	return (
 		<div className="min-w-0 space-y-3">
@@ -225,9 +231,7 @@ export function OzoluPlanning({
 						size="sm"
 						variant={!chart ? "outline" : "ghost"}
 						aria-pressed={!chart}
-						onClick={() => {
-							setChart(false);
-						}}
+						onClick={() => chart && openPlanningTab(false)}
 					>
 						<Layers />
 						Rasējumi
@@ -236,7 +240,7 @@ export function OzoluPlanning({
 						size="sm"
 						variant={chart ? "outline" : "ghost"}
 						aria-pressed={chart}
-						onClick={() => setChart(true)}
+						onClick={() => !chart && openPlanningTab(true)}
 					>
 						<ChartGantt />
 						Ganta diagramma

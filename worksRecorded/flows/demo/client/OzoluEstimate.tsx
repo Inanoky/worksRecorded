@@ -15,9 +15,10 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { windowTotal } from "../windows";
 import { navigate } from "./navigation";
 import { OfferConversation } from "./OfferConversation";
-import { downloadOffer, money, offerGroups, offerNumber, total } from "./offer";
+import { downloadOffer, money, offerGroups, offerNumber } from "./offer";
 import {
 	dateLabel,
 	needsReview,
@@ -206,17 +207,18 @@ export function OzoluEstimate({ active = true }: { active?: boolean } = {}) {
 							<div>
 								<h2 className="font-semibold">Piedāvājums {offerNumber}</h2>
 								<p className="mt-1 text-sm text-muted-foreground">
+									Logu izgatavošana un montāža · Budžeta 5. sadaļa ·
 									Apstiprināts 28.10.2026.
 								</p>
 							</div>
 							<strong className="text-2xl font-semibold tabular-nums">
-								{money(total)}
+								{money(windowTotal)}
 							</strong>
 						</div>
 						{offerGroups.map(({ category, items, subtotal }, index) => (
 							<details
 								key={category}
-								open={index === 0}
+								open={index < 2}
 								className="group border-b last:border-b-0"
 							>
 								<summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-4 text-sm font-medium hover:bg-muted/40">
@@ -276,10 +278,20 @@ export function OzoluEstimate({ active = true }: { active?: boolean } = {}) {
 						</div>
 						<ol className="grid gap-3 text-sm">
 							{[
-								["09.10.2026.", "Saņemts cenu pieprasījums"],
-								["16.10.2026.", "Nosūtīts piedāvājums"],
-								["28.10.2026.", "Pasūtītājs apstiprināja tāmi"],
-								["02.11.2026.", "Parakstīts būvdarbu līgums"],
+								["09.10.2026.", "Saņemts cenu pieprasījums 20 PVC logiem"],
+								[
+									"16.10.2026.",
+									"Nosūtīts piedāvājums logu izgatavošanai un montāžai",
+								],
+								[
+									"23.10.2026.",
+									"Precizēts L-02 vēršanās virziens un ārējās palodzes dziļums",
+								],
+								[
+									"28.10.2026.",
+									"Apstiprināts piedāvājums un rasējuma AR-05 2. versija",
+								],
+								["02.11.2026.", "Parakstīts līgums par darbu izpildi"],
 							].map(([date, event]) => (
 								<li className="flex items-baseline gap-3" key={date}>
 									<span className="text-muted-foreground tabular-nums">

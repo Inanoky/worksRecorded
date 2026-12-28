@@ -9,8 +9,9 @@ import {
 	DialogFooter,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import { windowTotal } from "../windows";
 import { navigate } from "./navigation";
-import { money, total } from "./offer";
+import { money } from "./offer";
 import {
 	assignManager,
 	dateLabel,
@@ -31,7 +32,7 @@ export function SalesHandover({ onClose }: { onClose: () => void }) {
 		[reviewed.customer, reviewed.contact, reviewed.email]
 			.filter(Boolean)
 			.join(" · "),
-		`${money(total)} · ${reviewed.scope}`,
+		`${money(windowTotal)} · ${reviewed.scope}`,
 		"Dokumenti un to versijas",
 		`${dateLabel(reviewed.start)} – ${dateLabel(reviewed.deadline)} · Garantija līdz ${dateLabel(warrantyEnd(reviewed))}`,
 		reviewed.terms,

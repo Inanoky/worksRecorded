@@ -13,7 +13,13 @@ import { Card } from "@/components/ui/card";
 import type { Forma2ResultRow } from "@/flows/default-construction/lib/forma2-analytics";
 import { DEMO_PROJECT_NAME } from "../constants";
 import { accounts, sumOf } from "./accounting";
-import { navigate, openAccounting, type ViewName } from "./navigation";
+import {
+	navigate,
+	openAccounting,
+	openPlanningTab,
+	type ViewName,
+} from "./navigation";
+import { OzoluGanttPreview } from "./OzoluGanttPreview";
 import { money, offerNumber, total } from "./offer";
 import {
 	dateLabel,
@@ -201,7 +207,14 @@ export function OzoluOverview({ data }: { data: LocalData }) {
 								<CalendarDays className="size-4 text-emerald-700" />
 								Darbi un termiņi
 							</h2>
-							<Jump view="visual">Plānošana</Jump>
+							<Button
+								variant="ghost"
+								size="sm"
+								className="text-emerald-700 dark:text-emerald-300"
+								onClick={() => openPlanningTab(true)}
+							>
+								Plānošana <ArrowRight />
+							</Button>
 						</div>
 						<p className="break-words text-sm">{sales.scope}</p>
 						<dl className="grid grid-cols-2 gap-4">
@@ -210,6 +223,7 @@ export function OzoluOverview({ data }: { data: LocalData }) {
 								{dateLabel(sales.deadline)}
 							</Detail>
 						</dl>
+						<OzoluGanttPreview data={data} />
 						<div className="flex flex-wrap items-center justify-between gap-1 border-t pt-3 text-sm">
 							<span className="flex items-center gap-2">
 								<ShieldCheck className="size-4 text-emerald-700" />

@@ -2,7 +2,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { DEMO_SITE_ID } from "../constants";
 import { approvalPeople } from "./approvals";
 import fixture from "./fixture.json";
-import { proposal } from "./offer";
+import { baseScope, proposal } from "./offer";
 
 export type Member = { id: string; name: string; role: string; email: string };
 type OfferComment = {
@@ -17,13 +17,13 @@ const firstComments: OfferComment[] = [
 		id: "scope",
 		author: "Jānis Ozols",
 		created: "2026-10-12T08:20:00.000Z",
-		text: "Vai piedāvājumā iekļaujam arī grīdu aizsardzību abos stāvos?",
+		text: "Vai logiem L-01 un L-02 rēķinām gan iekšējās, gan ārējās palodzes?",
 	},
 	{
 		id: "scope-answer",
 		author: "Ilze Krūmiņa",
 		created: "2026-10-12T09:05:00.000Z",
-		text: "Jā, pasūtītājs to apstiprināja. Pievienoju aizsargsegumus darbu sarakstam.",
+		text: "Jā, abiem tipiem. Iekšpusē paredzētas PVC palodzes, ārpusē skārda palodzes. Katram veidam kopā 27,6 m.",
 		replyTo: "scope",
 	},
 ];
@@ -71,9 +71,18 @@ function parse(raw: string | null): ProjectDetails {
 		for (const k of Object.keys(proposal) as (keyof typeof proposal)[]) {
 			if (typeof sales[k] === "string") merged[k] = sales[k];
 		}
+		if (merged.scope === baseScope) merged.scope = proposal.scope;
+		const handover = value.handover;
+		if (handover?.sales?.scope === baseScope)
+			handover.sales.scope = proposal.scope;
 		return {
 			sales: merged,
-			comments: Array.isArray(value.comments) ? value.comments : firstComments,
+			comments: Array.isArray(value.comments)
+				? value.comments.map(
+						(comment: OfferComment) =>
+							firstComments.find((entry) => entry.id === comment.id) ?? comment,
+					)
+				: firstComments,
 			team: Array.isArray(value.team) ? value.team : workers,
 			handover: value.handover
 				? { ...value.handover, sales: { ...proposal, ...value.handover.sales } }

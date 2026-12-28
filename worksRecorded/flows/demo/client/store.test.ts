@@ -23,6 +23,43 @@ beforeEach(async () => {
 	invoke = (await import("./actions")).invokeLocalAction;
 });
 
+it("adds window work to the original budget just once and preserves imported budgets", async () => {
+	const { total } = await import("./offer");
+	const { windowTotal } = await import("../windows");
+	const current = () => store.getData().snapshot.forma2.data;
+	const windows = () =>
+		current().resultRows.filter(
+			(r: { categoryCode: string }) => r.categoryCode === "5",
+		);
+	const amount = (rows: { plannedTotalCost: number }[]) =>
+		rows.reduce((s, r) => s + Math.round(r.plannedTotalCost * 100), 0);
+	expect(current().document.positionCount).toBe(25);
+	expect(amount(current().resultRows)).toBe(total);
+	expect(amount(windows())).toBe(windowTotal);
+	expect(windows()).toHaveLength(9);
+	expect(windows()[0]).toMatchObject({
+		code: "5.1",
+		categoryName: "Logu montāža",
+		actualTotalCost: 0,
+	});
+	store.saveLocal((draft) => {
+		draft.snapshot.forma2.data.clientCosts.positions[0].name = "Saglabāts";
+	});
+	store.restoreData();
+	expect(windows()).toHaveLength(9);
+	expect(current().resultRows[0].name).toBe("Saglabāts");
+	store.saveLocal((draft) => {
+		const b = draft.snapshot.forma2.data;
+		b.document.id = "custom";
+		b.clientCosts.positions = b.clientCosts.positions.slice(0, 1);
+	});
+	jest.resetModules();
+	store = await import("./store");
+	store.restoreData();
+	expect(current().document.id).toBe("custom");
+	expect(windows()).toHaveLength(0);
+});
+
 it("shares the fictional records between both original diary configurations", () => {
 	const bis = store.getDiarySnapshot(true);
 	const diary = store.getDiarySnapshot(false);

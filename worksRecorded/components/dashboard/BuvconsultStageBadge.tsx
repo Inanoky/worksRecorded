@@ -1,5 +1,6 @@
 import { Calculator, HardHat, ShieldCheck } from "lucide-react";
 import { DEMO_ORGANIZATION_ID, DEMO_SITE_ID } from "@/flows/demo/constants";
+import { windowTotal } from "@/flows/demo/windows";
 
 const buvconsultId = "b43abb39-2ab6-4df4-8b1e-6a010b7dec70";
 const stages = [
@@ -34,7 +35,9 @@ export function buvconsultProjectStage(
 	const hash = seed >>> 0;
 	return {
 		...stages[hash % stages.length],
-		amountCents: ozolu ? 1_081_201 : (50_000 + (hash % 39501) * 50) * 100,
+		amountCents: ozolu
+			? 1_081_201 + windowTotal
+			: (50_000 + (hash % 39501) * 50) * 100,
 	};
 }
 

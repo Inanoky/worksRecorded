@@ -1,12 +1,244 @@
-import { Download, ExternalLink, FileText, Layers } from "lucide-react";
-import { useState } from "react";
+import {
+	Download,
+	ExternalLink,
+	FileText,
+	History,
+	Layers,
+	RotateCcw,
+	Upload,
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DefaultConstructionForma2PdfPreview } from "@/flows/default-construction/frontend/DefaultConstructionForma2PdfPreview";
+import {
+	type DrawingVersion,
+	drawingVersions,
+	windowRevisions,
+} from "./drawing-versions";
 import { navigate } from "./navigation";
+import { dateLabel } from "./project";
+import { projectDay } from "./sales-archive";
 import type { LocalData } from "./store";
 
-type Sheet = { id: string; name: string; location?: string };
+type Sheet = { id: string; name: string; location?: string; createdAt: string };
+const windows = {
+	id: "ozolu-ar-05",
+	name: "AR-05 · Logu specifikācija.pdf",
+	location: "1. un 2. stāvs",
+	createdAt: windowRevisions[0].date,
+};
+
+function VersionedDrawing({
+	sheet,
+	original,
+	active,
+}: {
+	sheet: Sheet;
+	original?: string;
+	active: boolean;
+}) {
+	const upload = useRef<HTMLInputElement>(null);
+	const [saved, setSaved] = useState<DrawingVersion[] | null>(null);
+	const [selected, select] = useState<number | null>(null);
+	const [saving, setSaving] = useState(false);
+	const [error, setError] = useState("");
+	const [objectUrl, setObjectUrl] = useState<{ blob: Blob; url: string }>();
+	const originals: DrawingVersion[] =
+		sheet.id === windows.id
+			? windowRevisions
+			: original &&
+					/^(?:\/demo\/[\w.-]+\.pdf$|data:application\/pdf;base64,|blob:)/i.test(
+						original,
+					)
+				? [{ name: sheet.name, date: sheet.createdAt, url: original }]
+				: [];
+	const versions = [...originals, ...(saved ?? [])].map((revision, i) => ({
+		...revision,
+		number: i + 1,
+	}));
+	const index = selected ?? versions.length - 1;
+	const version = versions[index];
+	const blob = version && "blob" in version ? version.blob : null;
+	const pdf =
+		version && "url" in version
+			? version.url
+			: objectUrl?.blob === blob
+				? objectUrl?.url
+				: null;
+	const current = index === versions.length - 1;
+
+	useEffect(() => {
+		let live = true;
+		drawingVersions(sheet.id)
+			.then((values) => {
+				if (live) setSaved(values);
+			})
+			.catch(() => {
+				if (live)
+					setError(
+						"Neizdevās ielādēt saglabātās versijas. Pieejami tikai sākotnējie rasējumi.",
+					);
+			});
+		return () => {
+			live = false;
+		};
+	}, [sheet.id]);
+	useEffect(() => {
+		if (!blob) {
+			setObjectUrl(undefined);
+			return;
+		}
+		const url = URL.createObjectURL(blob);
+		setObjectUrl({ blob, url });
+		return () => URL.revokeObjectURL(url);
+	}, [blob]);
+
+	async function add(revision: DrawingVersion) {
+		if (!saved || saving) return;
+		setSaving(true);
+		setError("");
+		try {
+			const next = await drawingVersions(sheet.id, {
+				expected: saved.length,
+				revision,
+			});
+			setSaved(next);
+			select(null);
+		} catch (e) {
+			setError(
+				e instanceof Error && !(e instanceof DOMException)
+					? e.message
+					: "Neizdevās saglabāt rasējuma versiju šajā pārlūkā.",
+			);
+		} finally {
+			setSaving(false);
+		}
+	}
+	return (
+		<div className="min-w-0">
+			<div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 text-sm">
+				<span className="truncate font-medium">{sheet.name}</span>
+				<div className="flex flex-wrap items-center gap-2">
+					{pdf && version && (
+						<>
+							{pdf.startsWith("/demo/") && (
+								<Button variant="ghost" size="icon" asChild>
+									<a
+										href={pdf}
+										target="_blank"
+										rel="noopener noreferrer"
+										aria-label="Atvērt rasējumu jaunā cilnē"
+										title="Atvērt rasējumu jaunā cilnē"
+									>
+										<ExternalLink />
+									</a>
+								</Button>
+							)}
+							<Button variant="outline" size="sm" asChild>
+								<a href={pdf} download={version.name}>
+									<Download /> Lejupielādēt
+								</a>
+							</Button>
+						</>
+					)}
+					<input
+						ref={upload}
+						type="file"
+						accept=".pdf,application/pdf"
+						aria-label="Izvēlēties rasējuma PDF"
+						className="hidden"
+						onChange={(e) => {
+							const file = e.target.files?.[0];
+							e.target.value = "";
+							if (file)
+								void add({
+									name: file.name,
+									date: projectDay(),
+									blob: file.slice(0, file.size, "application/pdf"),
+								});
+						}}
+					/>
+					<Button
+						size="sm"
+						disabled={!saved || saving}
+						onClick={() => upload.current?.click()}
+					>
+						<Upload />
+						{saving ? "Saglabā…" : "Jauna versija"}
+					</Button>
+				</div>
+			</div>
+			{version && (
+				<div className="flex flex-wrap items-center gap-3 border-b bg-muted/30 px-4 py-2 text-sm">
+					<label className="flex items-center gap-2">
+						<History className="size-4 text-muted-foreground" />
+						<select
+							aria-label="Rasējuma versija"
+							className="h-8 rounded-md border bg-background px-2 text-sm"
+							disabled={saving}
+							value={index}
+							onChange={(e) => select(Number(e.target.value))}
+						>
+							{versions
+								.map((v) => (
+									<option key={v.number} value={v.number - 1}>
+										V{v.number} · {dateLabel(v.date)}
+										{v.number === versions.length ? " · Aktuālā" : ""}
+									</option>
+								))
+								.reverse()}
+						</select>
+					</label>
+					<span className="min-w-36 flex-1 text-xs text-muted-foreground break-words">
+						{version.description ?? version.name}
+					</span>
+					{!current && (
+						<Button
+							variant="outline"
+							size="sm"
+							disabled={!saved || saving}
+							onClick={() =>
+								void add({
+									...("url" in version
+										? { url: version.url }
+										: { blob: version.blob }),
+									name: version.name,
+									date: projectDay(),
+									description: `Atjaunota V${index + 1} · ${version.name}`,
+								})
+							}
+						>
+							<RotateCcw /> Atjaunot kā jaunu versiju
+						</Button>
+					)}
+				</div>
+			)}
+			{error && (
+				<p className="p-3 text-sm text-destructive" role="alert">
+					{error}
+				</p>
+			)}
+			{version ? (
+				<div className="relative min-h-96 h-[calc(100dvh-18rem)] bg-muted/40">
+					{active && pdf && (
+						<DefaultConstructionForma2PdfPreview
+							key={index}
+							url={pdf}
+							title={version.name}
+							documentLabel={`Rasējuma priekšskatījums · ${sheet.name} · V${index + 1}`}
+							isLatvian
+						/>
+					)}
+				</div>
+			) : (
+				<p className="p-10 text-center text-sm text-muted-foreground">
+					Rasējuma fails nav pieejams.
+				</p>
+			)}
+		</div>
+	);
+}
 
 export function OzoluDrawings({
 	data,
@@ -17,7 +249,7 @@ export function OzoluDrawings({
 }) {
 	const [selected, select] = useState("");
 	const [query, search] = useState("");
-	const drawings: Sheet[] = data.snapshot.index.drawings;
+	const drawings: Sheet[] = [windows, ...data.snapshot.index.drawings];
 	const matches = drawings.filter((d) =>
 		[d.name, d.location]
 			.join(" ")
@@ -27,11 +259,6 @@ export function OzoluDrawings({
 	const current = matches.find((d) => d.id === selected) ?? matches[0];
 	const url: string | undefined =
 		current && data.documents.find((d) => d.id === current.id)?.url;
-	const pdf =
-		url &&
-		/^(?:\/demo\/[\w.-]+\.pdf$|data:application\/pdf;base64,|blob:)/i.test(url)
-			? url
-			: null;
 	return (
 		<div className="space-y-5">
 			<header className="flex items-center justify-between gap-3 flex-wrap">
@@ -72,52 +299,18 @@ export function OzoluDrawings({
 						))}
 					</div>
 				</aside>
-				<div className="min-w-0">
-					{current && pdf ? (
-						<>
-							<div className="flex items-center justify-between gap-3 border-b px-4 py-2 text-sm">
-								<span className="truncate font-medium">{current.name}</span>
-								<div className="flex items-center gap-1">
-									{pdf.startsWith("/demo/") && (
-										<Button variant="ghost" size="icon" asChild>
-											<a
-												href={pdf}
-												target="_blank"
-												rel="noopener noreferrer"
-												aria-label="Atvērt rasējumu jaunā cilnē"
-												title="Atvērt rasējumu jaunā cilnē"
-											>
-												<ExternalLink />
-											</a>
-										</Button>
-									)}
-									<Button variant="outline" size="sm" asChild>
-										<a href={pdf} download={current.name}>
-											<Download /> Lejupielādēt
-										</a>
-									</Button>
-								</div>
-							</div>
-							<div className="relative min-h-96 h-[calc(100dvh-14rem)] bg-muted/40">
-								{active && (
-									<DefaultConstructionForma2PdfPreview
-										key={current.id}
-										url={pdf}
-										title={current.name}
-										documentLabel={`Rasējuma priekšskatījums · ${current.name}`}
-										isLatvian
-									/>
-								)}
-							</div>
-						</>
-					) : (
-						<p className="p-10 text-center text-sm text-muted-foreground">
-							{current
-								? "Rasējuma fails nav pieejams."
-								: "Rasējumi nav atrasti."}
-						</p>
-					)}
-				</div>
+				{current ? (
+					<VersionedDrawing
+						key={current.id}
+						sheet={current}
+						original={url}
+						active={active}
+					/>
+				) : (
+					<p className="p-10 text-center text-sm text-muted-foreground">
+						Rasējumi nav atrasti.
+					</p>
+				)}
 			</div>
 		</div>
 	);

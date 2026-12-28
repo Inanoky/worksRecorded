@@ -15,6 +15,7 @@ import {
 	DEMO_PROJECT_NAME,
 	DEMO_SITE_ID,
 } from "../constants";
+import { windowPositions } from "../windows";
 import {
 	type AccountingCommand,
 	applyAccounting,
@@ -78,7 +79,30 @@ let restored = false;
 const diaries = new Map<string, any>();
 function hydrate(value: LocalData) {
 	value.approvals ??= initialApprovals();
-	value.snapshot.forma2.data.siteName = DEMO_PROJECT_NAME;
+	const budget = value.snapshot.forma2.data;
+	budget.siteName = DEMO_PROJECT_NAME;
+	if (
+		budget.document?.id === fixture.snapshot.forma2.data.document.id &&
+		!budget.clientCosts.positions.some(
+			(p: LocalRecord) => p.categoryCode === "5",
+		)
+	) {
+		const positions = windowPositions.map(({ position }) => ({ ...position }));
+		budget.clientCosts.positions.push(...positions);
+		budget.document.fileName = "Ozolu dzīvojamā nama tāme.xlsx";
+		budget.document.sheetName = "Būvdarbi";
+		budget.document.positionCount = budget.clientCosts.positions.length;
+		budget.resultRows = buildForma2AnalyticsView({
+			...budget.clientCosts,
+			includeSuggestions: false,
+		}).resultRows;
+		for (const { name, unit } of positions) {
+			value.snapshot.config.Works.DropDownOptions[name] = name;
+			for (const { planning } of value.snapshot.drawings) {
+				planning.workOptions.push({ work: name, unit });
+			}
+		}
+	}
 	for (const source of value.snapshot.forma2.data.clientCosts.sources) {
 		if (source.invoiceUrl === "/demo/ozolu-parauga-rekins.pdf")
 			source.invoiceUrl = warehouseInvoice.fileUrl;

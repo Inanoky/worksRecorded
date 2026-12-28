@@ -1,4 +1,5 @@
 import { DEMO_SITE_ID } from "../constants";
+import { windowRevisions } from "./drawing-versions";
 import { offerNumber, proposal } from "./offer";
 
 export type SalesAttachment =
@@ -16,26 +17,23 @@ export const correspondence: SalesItem[] = [
 		id: "acceptance",
 		date: "2026-10-28",
 		message: {
-			subject: `Apstiprināts piedāvājums ${offerNumber}`,
+			subject: `Apstiprināts logu piedāvājums ${offerNumber} un rasējums AR-05`,
 			from: proposal.email,
 			to: office,
-			body: "Labdien! Apstiprinām precizēto piedāvājumu. Lūdzu, sagatavojiet līgumu par darbiem abos stāvos.",
+			body: "Labdien! Apstiprinām piedāvājumu 20 logiem un pievienoto AR-05 otro versiju. L-02 logiem eņģes paredzētas labajā pusē, ārējo palodžu dziļums ir 200 mm. Lūdzu, ieplānojiet ražošanu un montāžu abos stāvos.",
 		},
-		files: [],
+		files: [windowRevisions[1]],
 	},
 	{
 		id: "inquiry",
 		date: "2026-10-09",
 		message: {
-			subject: "Cenu pieprasījums · Ozolu dzīvojamais nams",
+			subject: "Cenu pieprasījums · 20 PVC logi ar montāžu",
 			from: proposal.email,
 			to: office,
-			body: "Labdien! Lūdzu, līdz 16. oktobrim atsūtiet piedāvājumu grīdu izbūvei, iekšdarbiem un inženiertīklu izbūvei 1. un 2. stāvā. Pielikumā nosūtu abu stāvu plānus.",
+			body: "Labdien! Lūdzu, līdz 16. oktobrim sagatavojiet piedāvājumu 12 divvērtņu un 8 vienvērtnes PVC logiem ar trīskāršu stiklojumu. Iekļaujiet ailu uzmērīšanu, ražošanu, piegādi, montāžu, šuvju blīvēšanu un abu veidu palodzes. Pielikumā nosūtu sākotnējo logu specifikāciju.",
 		},
-		files: [
-			{ name: "AR-01 · 1. stāva plāns.pdf", url: "/demo/ozolu-ar-01.pdf" },
-			{ name: "AR-02 · 2. stāva plāns.pdf", url: "/demo/ozolu-ar-02.pdf" },
-		],
+		files: [windowRevisions[0]],
 	},
 ];
 

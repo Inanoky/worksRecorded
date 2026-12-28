@@ -5,6 +5,7 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
+import { windowPositions, windowTotal } from "../windows";
 import { documentLibrary } from "./contract-files";
 import fixture from "./fixture.json";
 import { currentView, useRouter } from "./navigation";
@@ -14,15 +15,26 @@ import { offerGroups, proposal, total } from "./offer";
 
 jest.mock("./contract-files", () => ({ documentLibrary: jest.fn() }));
 
-test("the offer includes the original budget work once and links to the existing budget and new contracts routes", () => {
+test("the quote lists only budget section 5 and the project total still includes the existing work", () => {
 	const items = fixture.snapshot.forma2.data.clientCosts.positions.filter(
 		(p) => p.kind === "work",
 	);
-	expect(offerGroups.flatMap((g) => g.items)).toHaveLength(items.length);
+	const windows = offerGroups.flatMap((g) => g.items);
+	expect(windows.map((row) => row.code)).toEqual(
+		windowPositions.map(({ position }) => position.code),
+	);
+	expect(windows.reduce((sum, item) => sum + item.cents, 0)).toBe(windowTotal);
+	expect(windowTotal).toBe(1_115_120);
 	expect(total).toBe(
-		items.reduce((sum, p) => sum + Math.round(p.plannedTotalCost * 100), 0),
+		items.reduce(
+			(sum, p) => sum + Math.round(p.plannedTotalCost * 100),
+			windowTotal,
+		),
 	);
 	render(<OzoluEstimate />);
+	expect(screen.getByText(/L-01 · Divvērtņu/)).toBeVisible();
+	expect(screen.getByText(/L-02 · Vienvērtnes/)).toBeVisible();
+	expect(screen.queryByText("Grīdu izbūve")).toBeNull();
 	fireEvent.click(screen.getByText("Atvērt budžetu"));
 	expect(currentView()).toBe("forma2");
 	fireEvent.click(screen.getByText("Dokumenti"));

@@ -1,5 +1,5 @@
 import { DEMO_PROJECT_NAME, DEMO_SITE_ID } from "../constants";
-import { money, offerNumber, proposal, total } from "./offer";
+import { baseScope, money, offerNumber, proposal, total } from "./offer";
 
 export type ContractAsset = { name: string; date: number; blob: Blob };
 export type ContractVersion = ContractAsset & {
@@ -76,6 +76,7 @@ function examples(): ContractFile[] {
 						DEMO_PROJECT_NAME,
 						"02.11.2026.",
 						`Pasūtītājs — ${proposal.customer}`,
+						baseScope,
 						proposal.scope,
 						`Līguma summa — ${money(total)}`,
 						proposal.terms,
@@ -106,9 +107,9 @@ function examples(): ContractFile[] {
 
 function openDatabase() {
 	return new Promise<IDBDatabase>((resolve, reject) => {
-		const request = indexedDB.open(database, 2);
+		const request = indexedDB.open(database, 3);
 		request.onupgradeneeded = (event) => {
-			if (event.oldVersion === 1) {
+			if (event.oldVersion > 0) {
 				const documents = request.transaction?.objectStore(storeName);
 				if (!documents) return;
 				for (const original of examples()) {
@@ -121,7 +122,7 @@ function openDatabase() {
 							!doc.history?.length &&
 							!doc.signed?.length
 						)
-							documents.put(original);
+							documents.put({ ...original, folderId: doc.folderId });
 					};
 				}
 				return;

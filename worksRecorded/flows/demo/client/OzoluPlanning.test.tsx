@@ -72,7 +72,11 @@ test("drag a drawing task, extend its end, link the next task and restore the li
 			const data = useSyncExternalStore(store.subscribe, store.getData);
 			return <OzoluPlanning data={data} active />;
 		}
+		window.history.replaceState(null, "", "/demo#visual?tab=gantt");
 		render(<Chart />);
+		expect(screen.getByLabelText("Grafika mērogs")).toBeVisible();
+		fireEvent.click(screen.getByText("Rasējumi"));
+		expect(screen.queryByLabelText("Grafika mērogs")).toBeNull();
 		fireEvent.click(screen.getByText("Ganta diagramma"));
 		const tasks = () => tasksOf(store.getData());
 		act(() => {
@@ -138,6 +142,7 @@ test("drag a drawing task, extend its end, link the next task and restore the li
 		expect(screen.queryByRole("dialog")).toBeNull();
 		expect(store.getData().planLinks?.[second.id]).toEqual([]);
 	} finally {
+		window.history.replaceState(null, "", "/demo");
 		globalThis.structuredClone = previous;
 		window.ResizeObserver = observer;
 		Object.defineProperty(window, "PointerEvent", {
