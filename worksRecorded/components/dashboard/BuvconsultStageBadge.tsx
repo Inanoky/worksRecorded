@@ -4,7 +4,7 @@ import { DEMO_ORGANIZATION_ID, DEMO_SITE_ID } from "@/flows/demo/constants";
 const buvconsultId = "b43abb39-2ab6-4df4-8b1e-6a010b7dec70";
 const stages = [
 	{
-		label: "Tāme",
+		label: "Pārdošana",
 		Icon: Calculator,
 		color: "bg-amber-50 text-amber-900 ring-amber-200",
 	},

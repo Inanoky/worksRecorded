@@ -27,7 +27,9 @@ test("each project has one stable Latvian badge independent of list order", () =
 		{ length: 50 },
 		(_, i) => buvconsultProjectStage(org, { ...site, id: String(i) })?.label,
 	);
-	expect(new Set(badges)).toEqual(new Set(["Tāme", "Būvniecība", "Garantija"]));
+	expect(new Set(badges)).toEqual(
+		new Set(["Pārdošana", "Būvniecība", "Garantija"]),
+	);
 	const stage = buvconsultProjectStage(org, { ...site, id: "7" });
 	if (!stage) throw Error("missing stage");
 	const { container } = render(<BuvconsultStageBadge stage={stage} />);
