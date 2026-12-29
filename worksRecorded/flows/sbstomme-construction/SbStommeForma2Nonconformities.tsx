@@ -229,9 +229,6 @@ function NonconformityEditor({
         <form className="contents" onSubmit={save}>
           <DialogHeader>
             <DialogTitle>{buttonLabel}</DialogTitle>
-            <DialogDescription>
-              {t.nonconformityFormDescription}
-            </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2 sm:col-span-2">

@@ -23,7 +23,7 @@ import {
 } from "./register-query";
 import { SbStommeLoading } from "./SbStommeLoading";
 import { useSbStommeProjectCache } from "./SbStommeProjectCache";
-import { SbStommeReportsLoading } from "./SbStommeReports";
+import { SbStommeReports, SbStommeReportsLoading } from "./SbStommeReports";
 import { SbClientContext } from "./SbWorkspaceData";
 import { createSbClient } from "./workspace-client";
 import { firstPage, type Section } from "./workspace-sync";
@@ -32,10 +32,6 @@ const modules = {
 	dashboard: () => import("@/components/sitediary/SiteDiaryList"),
 	siteDiary: () =>
 		import("./SbStommeDiary").then((m) => ({ default: m.SbStommeDiary })),
-	reports: () =>
-		import("./SbStommeReportsWorkspace").then((m) => ({
-			default: m.SbStommeReportsWorkspace,
-		})),
 	tools: () =>
 		import("./tool-inventory/SbStommeToolInventory").then((m) => ({
 			default: m.SbStommeToolInventory,
@@ -52,7 +48,6 @@ const modules = {
 const Main = lazy(modules.dashboard);
 const Review = lazy(modules.siteDiary);
 const Budget = lazy(modules.analytics);
-const Reports = lazy(modules.reports);
 const Tools = lazy(modules.tools);
 const Settings = lazy(modules.settings);
 const Owner = lazy(modules.owner);
@@ -92,7 +87,13 @@ function view(d: WorkspaceDescriptor, route: string) {
 		case "analytics":
 			return <Budget {...props} />;
 		case "reports":
-			return <Reports {...props} />;
+			return (
+				<SbStommeReports
+					key={`${d.siteId}:${d.sbStommeRole ?? "read"}`}
+					siteId={d.siteId}
+					projectName={d.name}
+				/>
+			);
 		case "tools":
 			return <Tools siteId={d.siteId} projectName={d.name} />;
 		case "settings":
@@ -217,7 +218,6 @@ export function SbWorkspace({
 		const queue: [keyof typeof modules, Section][] = [
 			["dashboard", "journal"],
 			["analytics", "forma2"],
-			["reports", "people"],
 			["settings", "settings"],
 			["tools", "tools"],
 		];

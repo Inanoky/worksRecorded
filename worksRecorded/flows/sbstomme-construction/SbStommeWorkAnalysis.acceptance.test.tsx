@@ -216,7 +216,7 @@ it("searches all project works and locations in Dienas, including older work out
 		).toBeVisible(),
 	);
 	await user.click(
-		filters.getByRole("combobox", { name: "Filtrēt pēc stāva/lokācijas" }),
+		filters.getByRole("combobox", { name: "Darba lokācija" }),
 	);
 	expect(within(screen.getByRole("dialog")).queryByRole("button", { name: "First floor" })).not.toBeInTheDocument();
 	await user.type(screen.getByPlaceholderText("Meklēt lokāciju…"), "pagraba");
@@ -248,10 +248,10 @@ it("searches all project works and locations in Dienas, including older work out
 		),
 	);
 	expect(
-		filters.getByRole("button", { name: "Noņemt filtru Stāvs / lokācija" }),
+		filters.getByRole("button", { name: "Noņemt filtru Darba lokācija" }),
 	).toBeVisible();
 	await user.click(
-		filters.getByRole("button", { name: "Noņemt filtru Stāvs / lokācija" }),
+		filters.getByRole("button", { name: "Noņemt filtru Darba lokācija" }),
 	);
 	await user.click(
 		filters.getByRole("combobox", { name: "Filtrēt pēc darbiem" }),
@@ -333,7 +333,7 @@ it("combines multiple works, locations and people in Dienas while keeping identi
 	await waitFor(() => expect(within(screen.getByRole("table")).getByText("Montāža")).toBeVisible());
 	expect(within(screen.getByRole("table")).queryByText("Betonēšana")).not.toBeInTheDocument();
 	expect(filters.getByRole("button", { name: "Noņemt filtru Darbinieks" })).toBeVisible();
-	await user.click(filters.getByRole("combobox", { name: "Filtrēt pēc stāva/lokācijas" }));
+	await user.click(filters.getByRole("combobox", { name: "Darba lokācija" }));
 	const locations = within(screen.getByRole("dialog"));
 	await user.click(locations.getByRole("button", { name: "2. stāvs" }));
 	await user.click(locations.getByRole("button", { name: "1. stāvs" }));

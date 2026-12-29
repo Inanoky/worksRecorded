@@ -25,7 +25,7 @@ import { RetainedLimeniProjectSettings } from "@/flows/default-construction/fron
 import { VisualProjectView } from "@/flows/default-construction/visual/VisualProjectView";
 import { SbStommeLoading } from "@/flows/sbstomme-construction/SbStommeLoading";
 import { SbStommeProjectCacheProvider } from "@/flows/sbstomme-construction/SbStommeProjectCache";
-import { SbStommeReportsLoading } from "@/flows/sbstomme-construction/SbStommeReports";
+import { SbStommeReports } from "@/flows/sbstomme-construction/SbStommeReports";
 import { SbWorkspace } from "@/flows/sbstomme-construction/SbWorkspace";
 import { useSbPreparation } from "@/flows/sbstomme-construction/useSbPreparation";
 import { FLOW_MODULE_KEYS } from "@/lib/flows/types";
@@ -57,12 +57,6 @@ const SbStommeForma2 = lazy(() =>
 		({ SbStommeForma2 }) => ({ default: SbStommeForma2 }),
 	),
 );
-const SbStommeReportsWorkspace = lazy(() =>
-	import("@/flows/sbstomme-construction/SbStommeReportsWorkspace").then(
-		({ SbStommeReportsWorkspace }) => ({ default: SbStommeReportsWorkspace }),
-	),
-);
-
 function useHref() {
 	const path = usePathname();
 	const query = useSearchParams().toString();
@@ -384,11 +378,11 @@ function Workspace({
 							);
 						})}
 						{active && pathname === reportsHref && (
-							<Suspense
-								fallback={<SbStommeReportsLoading projectName={name} />}
-							>
-								<SbStommeReportsWorkspace {...props} />
-							</Suspense>
+							<SbStommeReports
+								key={`${siteId}:${entry.descriptor.sbStommeRole ?? "read"}`}
+								siteId={siteId}
+								projectName={name}
+							/>
 						)}
 						{active && (isForma2 || isReview) ? (
 							<Suspense

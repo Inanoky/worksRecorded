@@ -385,15 +385,10 @@ export function SbStommeClientWeeklyReport({
 		>
 			<header className="flex flex-wrap items-end justify-between gap-4 border-b pb-5">
 				<div>
-					<p className="text-sm text-muted-foreground">
-						{data?.projectName ?? projectName}
-					</p>
+
 					<h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">
 						Atskaites
 					</h1>
-					<p className="mt-1 text-sm text-muted-foreground">
-						Nedēļas atskaite klientam · viena A4 lapa
-					</p>
 				</div>
 				<div className="flex flex-wrap items-center gap-2">
 					{data?.canSave && (
@@ -540,14 +535,6 @@ export function SbStommeClientWeeklyReport({
 									angļu valodā.
 								</p>
 							)}
-							<p className="text-xs text-muted-foreground">
-								{changed
-									? "Nesaglabātas izmaiņas."
-									: draft.revision > 0
-										? "Saglabāts nedēļas melnraksts."
-										: "Jauns nedēļas melnraksts."}{" "}
-								Labojumi neietekmē projekta iekšējos ierakstus.
-							</p>
 							{!valid && (
 								<p className="text-sm text-destructive">
 									Pārbaudiet tekstu. Klienta saturā nedrīkst būt stundas vai

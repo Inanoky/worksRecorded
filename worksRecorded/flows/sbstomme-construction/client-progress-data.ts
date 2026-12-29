@@ -3,10 +3,6 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import {
-	readSbPlan,
-	sbPlannedQuantity,
-} from "@/flows/default-construction/sb-stomme-inline-plan/model";
-import {
 	DEFAULT_CONSTRUCTION_FORMA2_ANALYTICS_KEY,
 	normalizeDefaultConstructionForma2State,
 } from "@/flows/default-construction/lib/forma2-analytics";
@@ -19,6 +15,10 @@ import {
 	normalizePlanText,
 	planMatchKey,
 } from "@/flows/default-construction/planner/model";
+import {
+	readSbPlan,
+	sbPlannedQuantity,
+} from "@/flows/default-construction/sb-stomme-inline-plan/model";
 import type {
 	ClientProgressRange,
 	ClientProgressReport,
@@ -74,6 +74,7 @@ type ProgressSite = {
 	siteDiaryRecordsMap: unknown;
 };
 type ActualWork = {
+	id: string;
 	work: string;
 	location: string;
 	unit: string;
@@ -223,6 +224,7 @@ export function buildClientProgressReport({
 			let line = work.get(key);
 			if (!line) {
 				line = {
+					id: record.id,
 					work: safeText(reportedWork, names),
 					location: safeText(location, names),
 					unit,
@@ -336,6 +338,7 @@ export function buildClientProgressReport({
 						? null
 						: 0;
 			rows.push({
+				id: `work:${line.id}`,
 				plannedWork: plan
 					? displayWork(
 							safeText(plan.work, names),
@@ -356,6 +359,7 @@ export function buildClientProgressReport({
 		const planOnly: ClientProgressRow[] = [];
 		for (const plan of planned.values()) {
 			planOnly.push({
+				id: `plan:${plan.id}`,
 				plannedWork: displayWork(
 					safeText(plan.work, names),
 					safeText(plan.location, names),
@@ -375,6 +379,7 @@ export function buildClientProgressReport({
 		for (const issue of issues.filter((item) => item.date === date)) {
 			const notes = safeText(issue.description, names);
 			rows.push({
+				id: `issue:${issue.label}`,
 				plannedWork: "",
 				actualWork: issue.label,
 				unit: "",

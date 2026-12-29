@@ -64,12 +64,9 @@ jest.mock("@/flows/default-construction/planner/ConstructionPlanner", () => ({
   PlannerControls: () => null,
 }));
 jest.mock(
-  "@/flows/default-construction/frontend/useDefaultConstructionSiteDiarySummary",
+  "@/flows/default-construction/backend/site-diary-summary-actions",
   () => ({
-    useDefaultConstructionSiteDiarySummary: () => ({
-      panel: null,
-      clearSummary: jest.fn(),
-    }),
+    getDefaultConstructionScopeSummary: jest.fn().mockResolvedValue(null),
   }),
 );
 jest.mock("@/flows/default-construction/frontend/DiaryPhotoActions", () => ({

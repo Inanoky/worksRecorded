@@ -316,6 +316,153 @@ describe("Forma 2 diary quantity loaders", () => {
 		});
 	});
 
+	it("prices SB Stomme diary work by its selected Forma 2 position in results and cost details", async () => {
+		const selected: Forma2Position = {
+			...position,
+			id: "columns",
+			code: "2.2",
+			categoryName: "HUS K / PREFAB",
+			name: "Kolonnu pabetonēšana, atveidņošana",
+			unit: "gab",
+			plannedQuantity: 22,
+			laborNormHoursPerUnit: 4 / 3,
+			hourlyRate: 16,
+			plannedWorkCost: 469.33,
+			plannedTotalCost: 469.33,
+		};
+		const sameName: Forma2Position = {
+			...selected,
+			id: "other-columns",
+			code: "2.3",
+			hourlyRate: 25,
+		};
+		const positions = [selected, sameName];
+		const { config, manifest } = syncDefaultConstructionForma2WorkOptions({
+			config: {},
+			documentId: "document",
+			positions,
+		});
+		const [firstOption, secondOption] = manifest.entries;
+		config.otherSettings.defaultConstructionProductivity = {
+			version: 4,
+			works: [
+				{
+					work: firstOption.work,
+					unit: "gab",
+					hourlyCost: 16,
+					costCalculationMode: "hourly",
+				},
+				{ work: secondOption.work, unit: "gab", costCalculationMode: "hourly" },
+			],
+		};
+		jest.mocked(prisma.analytics.findUnique).mockResolvedValue({
+			currentWeekProgress: {
+				defaultConstructionForma2: {
+					version: 1,
+					document: { id: "document", positions },
+					allocations: [
+						{
+							sourceId: "other",
+							sourceType: "work",
+							positionId: sameName.id,
+							method: "manual",
+							confidence: null,
+							assignedAt: "2026-12-13",
+							overrideJournalPosition: true,
+						},
+					],
+				},
+			},
+		} as never);
+		jest.mocked(prisma.sitediaryrecords.findMany).mockResolvedValue([
+			{
+				id: "whatsapp",
+				Works: selected.name,
+				Date: new Date("2026-12-10"),
+				Units: "gab",
+				Amounts: 4.5,
+				TimeInvolved: 6,
+				WorkersInvolved: 1,
+				evalMetadata: {
+					sbStommeWorkForm: { documentId: "document", positionId: selected.id },
+				},
+			},
+			{
+				id: "web",
+				Works: selected.name,
+				Date: new Date("2026-12-11"),
+				Units: "gab",
+				Amounts: 4,
+				TimeInvolved: 4,
+				WorkersInvolved: 2,
+				evalMetadata: {
+					sbStommeManagement: {
+						ownWork: false,
+						weather: null,
+						position: { documentId: "document", positionId: selected.id },
+					},
+				},
+			},
+			{
+				id: "other",
+				Works: sameName.name,
+				Date: new Date("2026-12-12"),
+				Units: "gab",
+				Amounts: 1,
+				TimeInvolved: 2,
+				WorkersInvolved: 1,
+				evalMetadata: {
+					sbStommeWorkForm: { documentId: "document", positionId: selected.id },
+				},
+			},
+		] as never);
+		const result = await readAuthorizedForma2Results(
+			"site",
+			{
+				siteName: "MyOrg",
+				siteDiaryRecordsMap: config,
+				sbStommeOrganizationId: "org",
+			},
+			{ measure: async (_phase, task) => task() },
+		);
+		expect(result.resultRows).toMatchObject([
+			{
+				id: selected.id,
+				plannedWorkCost: 469.33,
+				actualQuantity: 8.5,
+				actualWorkCost: 224,
+				assignedRecords: 2,
+			},
+			{ id: sameName.id, actualWorkCost: 50, assignedRecords: 1 },
+		]);
+
+		jest
+			.mocked(resolveFlowModuleKeyForRuntime)
+			.mockResolvedValueOnce("sbstomme-construction");
+		jest.mocked(approvedActor).mockResolvedValueOnce({
+			actor: { role: "foreman", siteId: "site", userId: "user" },
+			organizationId: "org",
+		});
+		jest.mocked(prisma.site.findUnique).mockResolvedValueOnce({
+			name: "MyOrg",
+			siteDiaryRecordsMap: config,
+		} as never);
+		const details = await getDefaultConstructionForma2PositionCostDetails({
+			siteId: "site",
+			positionId: selected.id,
+			costType: "work",
+		});
+		expect(details).toMatchObject({
+			calculatedTotal: 224,
+			assignedRecords: 2,
+			pricedRecords: 2,
+			records: [
+				{ id: "web", hours: 8, hourlyRate: 16, actualCost: 128 },
+				{ id: "whatsapp", hours: 6, hourlyRate: 16, actualCost: 96 },
+			],
+		});
+	});
+
 	it("keeps the approved SB Stomme diary scope when rereading Forma 2 from the project page", async () => {
 		jest.mocked(prisma.analytics.findUnique).mockResolvedValueOnce({
 			currentWeekProgress: {

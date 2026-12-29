@@ -6,8 +6,12 @@ import {
 	type DefaultConstructionForma2State,
 	type Forma2ActualSource,
 	normalizeDefaultConstructionForma2State,
+	resolveForma2PositionId,
 } from "@/flows/default-construction/lib/forma2-analytics";
-import { getForma2DiaryQuantity } from "@/flows/default-construction/lib/forma2-quantities";
+import {
+	getForma2DiaryQuantity,
+	normalizeForma2QuantityUnit,
+} from "@/flows/default-construction/lib/forma2-quantities";
 import {
 	getDefaultConstructionForma2WorkSyncManifest,
 	normalizeForma2WorkOptionKey,
@@ -23,6 +27,8 @@ import {
 	readDefaultConstructionRecordedCost,
 	readDefaultConstructionRecordedHours,
 } from "@/flows/default-construction/lib/site-diary-productivity-settings";
+import { calculateDefaultConstructionManHours } from "@/flows/default-construction/lib/site-diary-summary";
+import { createSbStommeDiaryCostSettingLookup } from "@/flows/sbstomme-construction/diary-cost-settings";
 import {
 	diaryMetadata,
 	diaryRecordScope,
@@ -51,8 +57,6 @@ import {
 	readForma2DrawingQuantities,
 	usesForma2DrawingQuantities,
 } from "../lib/forma2-drawing-quantities";
-import { normalizeForma2QuantityUnit } from "../lib/forma2-quantities";
-
 import {
 	calculateForma2Results,
 	type Forma2DiaryDetails,
@@ -377,6 +381,7 @@ export async function loadDefaultConstructionForma2Data(
 						originalUserComment: options.includeDiaryDetails === true,
 						Photos: options.includeDiaryDetails === true,
 						TimeInvolved: true,
+						WorkersInvolved: Boolean(sbStommeOrganizationId),
 						evalMetadata: true,
 						workerId: Boolean(sbStommeOrganizationId),
 						...(sbStommeDiaryWork
@@ -433,15 +438,27 @@ export async function loadDefaultConstructionForma2Data(
 				>[0]);
 	const productivity = getDefaultConstructionProductivitySettings(config);
 	const { positionByWorkKey } = getCurrentForma2WorkSelections(config, state);
-	const additionalPositionIds = new Set(
-		(state.document?.positions ?? [])
-			.filter((position) => position.additionalWork)
-			.map(({ id }) => id),
+	const positionsById = new Map(
+		state.document?.positions.map((position) => [position.id, position]),
 	);
 	const additionalWorkKeyByPosition = new Map(
 		[...positionByWorkKey]
-			.filter(([, positionId]) => additionalPositionIds.has(positionId))
+			.filter(([, positionId]) => positionsById.get(positionId)?.additionalWork)
 			.map(([workKey, positionId]) => [positionId, workKey]),
+	);
+	const sbStommeCostSettingFor = sbStommeOrganizationId
+		? createSbStommeDiaryCostSettingLookup(
+				productivity.works,
+				positionByWorkKey,
+				state.document?.id,
+			)
+		: null;
+	const workAllocations = new Map(
+		sbStommeCostSettingFor
+			? state.allocations
+					.filter(({ sourceType }) => sourceType === "work")
+					.map((allocation) => [allocation.sourceId, allocation])
+			: [],
 	);
 	const settingsByWork = new Map(
 		productivity.works.map((setting) => [
@@ -474,15 +491,28 @@ export async function loadDefaultConstructionForma2Data(
 			const additionalWorkKey = selectedPositionId
 				? additionalWorkKeyByPosition.get(selectedPositionId)
 				: undefined;
-			const setting =
-				(additionalWorkKey
-					? settingsByWork.get(additionalWorkKey)
-					: undefined) ?? settingsByWork.get(work.toLocaleLowerCase("lv"));
+			const costPositionId = sbStommeCostSettingFor
+				? resolveForma2PositionId(
+						{ type: "work", selectedPositionId },
+						workAllocations.get(row.id),
+						positionsById,
+					)
+				: null;
+			const setting = sbStommeCostSettingFor
+				? sbStommeCostSettingFor(
+						work,
+						costPositionId ? positionsById.get(costPositionId) : undefined,
+					)
+				: ((additionalWorkKey
+						? settingsByWork.get(additionalWorkKey)
+						: undefined) ?? settingsByWork.get(work.toLocaleLowerCase("lv")));
 			const recordedHours = readDefaultConstructionRecordedHours(config, row);
 			const hours =
-				recordedHours === undefined
-					? nullableNumber(row.TimeInvolved)
-					: recordedHours;
+				recordedHours !== undefined
+					? recordedHours
+					: sbStommeCostSettingFor
+						? calculateDefaultConstructionManHours(row)
+						: nullableNumber(row.TimeInvolved);
 			const unit = text(row.Units, 40);
 			const quantityShare = quantityShares?.get(row.id);
 			const drawingQuantity =
@@ -498,7 +528,7 @@ export async function loadDefaultConstructionForma2Data(
 					: getForma2DiaryQuantity(row, config);
 			const cost = calculateDefaultConstructionWorkCost({
 				setting,
-				unit,
+				unit: sbStommeCostSettingFor ? normalizeForma2QuantityUnit(unit) : unit,
 				amount: quantity,
 				hours,
 				recordedCost: readDefaultConstructionRecordedCost(config, row),

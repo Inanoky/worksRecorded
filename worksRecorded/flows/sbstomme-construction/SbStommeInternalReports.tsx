@@ -1,8 +1,9 @@
 "use client";
 
 import { Download, Loader2 } from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
 	type InternalReportPeriod,
@@ -15,12 +16,11 @@ import {
 
 type Props = {
 	siteId: string;
-	projectName: string;
 	initialMonth: string;
 	people?: ReportPerson[];
 	peopleFailed?: boolean;
 	onRetryPeople?: () => void;
-	loadingShell?: boolean;
+	filteredExport?: ReactNode;
 };
 
 const periodChoices = [
@@ -30,12 +30,11 @@ const periodChoices = [
 
 export function SbStommeInternalReports({
 	siteId,
-	projectName,
 	initialMonth,
 	people,
 	peopleFailed = false,
 	onRetryPeople,
-	loadingShell = false,
+	filteredExport,
 }: Props) {
 	const fieldId = useId();
 	const initialRange = reportDateRange({ type: "month", month: initialMonth });
@@ -74,14 +73,7 @@ export function SbStommeInternalReports({
 
 	async function exportWorkbook(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
-		if (
-			!people ||
-			loadingShell ||
-			!selection.success ||
-			missingPeople ||
-			working
-		)
-			return;
+		if (!people || !selection.success || missingPeople || working) return;
 		setWorking(true);
 		setError("");
 		setDownloaded(false);
@@ -126,60 +118,15 @@ export function SbStommeInternalReports({
 	}
 
 	return (
-		<main
-			className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8"
-			data-performance-ready={people ? "sbstomme-reports" : undefined}
-		>
+		<div className="flex min-h-0 flex-col">
 			<form
-				className="space-y-5"
+				className="flex min-h-0 flex-col"
 				onSubmit={exportWorkbook}
 				aria-busy={working || (!people && !peopleFailed)}
 			>
-				<header className="flex flex-wrap items-end justify-between gap-4 border-b pb-5">
-					<div>
-						{projectName && (
-							<p className="text-sm text-muted-foreground">{projectName}</p>
-						)}
-						<h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">
-							Atskaites
-						</h1>
-						<p className="mt-1 text-sm text-muted-foreground">
-							Iekšējās Excel atskaites
-						</p>
-					</div>
-					<div className="flex items-center gap-3">
-						<span className="text-sm tabular-nums text-muted-foreground">
-							Izvēlēti {sheets.length} atskaišu veidi
-						</span>
-						<Button
-							type="submit"
-							disabled={
-								loadingShell ||
-								!people ||
-								working ||
-								!selection.success ||
-								missingPeople
-							}
-						>
-							{working ? (
-								<Loader2
-									className="size-4 motion-safe:animate-spin"
-									aria-hidden="true"
-								/>
-							) : (
-								<Download aria-hidden="true" />
-							)}
-							{working ? "Gatavo Excel…" : "Eksportēt Excel"}
-						</Button>
-					</div>
-				</header>
-
-				<div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
+				<div className="grid min-h-0 items-start gap-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
 					<div className="space-y-5">
-						<fieldset
-							disabled={loadingShell}
-							className="space-y-4 rounded-lg border bg-card p-4 sm:p-5"
-						>
+						<fieldset className="space-y-4 rounded-lg border bg-card p-4 sm:p-5">
 							<legend className="px-1 text-sm font-semibold">Periods</legend>
 							<div className="flex flex-wrap gap-x-4 gap-y-2">
 								{periodChoices.map((choice) => (
@@ -253,10 +200,7 @@ export function SbStommeInternalReports({
 							)}
 						</fieldset>
 
-						<fieldset
-							disabled={loadingShell}
-							className="space-y-3 rounded-lg border bg-card p-4 sm:p-5"
-						>
+						<fieldset className="space-y-3 rounded-lg border bg-card p-4 sm:p-5">
 							<legend className="px-1 text-sm font-semibold">Darbinieki</legend>
 							{!people ? (
 								peopleFailed ? (
@@ -362,16 +306,10 @@ export function SbStommeInternalReports({
 									Projektā vēl nav darbinieku.
 								</p>
 							)}
-							<p className="text-xs text-muted-foreground">
-								Projekta kopsavilkumā vienmēr iekļauti visi projekta darbinieki.
-							</p>
 						</fieldset>
 					</div>
 
-					<fieldset
-						disabled={loadingShell}
-						className="space-y-3 rounded-lg border bg-card p-4 sm:p-5"
-					>
+					<fieldset className="space-y-3 rounded-lg border bg-card p-4 sm:p-5">
 						<legend className="px-1 text-sm font-semibold">Excel lapas</legend>
 						{internalReportSheets.map((sheet) => (
 							<label
@@ -396,12 +334,7 @@ export function SbStommeInternalReports({
 									<span className="block text-sm font-medium">
 										{sheet.name}
 									</span>
-									<span
-										id={`${fieldId}-${sheet.id}`}
-										className="block text-xs leading-relaxed text-muted-foreground"
-									>
-										{sheet.description}
-									</span>
+
 								</span>
 							</label>
 						))}
@@ -410,34 +343,39 @@ export function SbStommeInternalReports({
 								Izvēlieties vismaz vienu atskaiti.
 							</p>
 						)}
-						<p className="pt-1 text-xs text-muted-foreground">
-							Tabelē un efektivitātē summē apstiprinātās stundas. Stundas, kas
-							gaida apstiprinājumu, un stundas bez normas parādās atsevišķi.
-						</p>
-						{(sheets.includes("project") || sheets.includes("workers")) && (
-							<p className="text-xs text-muted-foreground">
-								Normstundas = apstiprinātais apjoms × Forma 2 laika norma.
-								Trūkstošu normu attiecīgajam darbam var norādīt sadaļā
-								Lokācijas/Darbi. Pozitīva starpība ir ietaupījums, negatīva –
-								pārtēriņš.
-							</p>
-						)}
 					</fieldset>
 				</div>
 				{error && (
 					<p
 						role="alert"
-						className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+						className="mx-4 mb-3 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive sm:mx-6"
 					>
 						{error}
 					</p>
 				)}
 				{downloaded && (
-					<output className="text-sm font-medium">
+					<output className="mx-4 mb-3 text-sm font-medium sm:mx-6">
 						Excel atskaite sagatavota.
 					</output>
 				)}
+				<DialogFooter className="shrink-0 flex-col gap-2 border-t px-4 py-3 sm:justify-between sm:px-6">
+					{filteredExport}
+					<Button
+						type="submit"
+						disabled={!people || working || !selection.success || missingPeople}
+					>
+						{working ? (
+							<Loader2
+								aria-hidden="true"
+								className="motion-safe:animate-spin"
+							/>
+						) : (
+							<Download aria-hidden="true" />
+						)}
+						{working ? "Gatavo Excel…" : "Eksportēt Excel"}
+					</Button>
+				</DialogFooter>
 			</form>
-		</main>
+		</div>
 	);
 }

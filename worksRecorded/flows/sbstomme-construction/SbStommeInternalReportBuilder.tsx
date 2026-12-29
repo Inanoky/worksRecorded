@@ -1,41 +1,46 @@
 "use client";
 
-import { useCallback } from "react";
-import { useSbSection } from "./SbWorkspaceData";
+import { formatInTimeZone } from "date-fns-tz";
+import { type ReactNode, useCallback, useState } from "react";
 import { getSbStommeReportPeople } from "@/server/actions/sbstomme-reports";
 import type { ManagerRole } from "./permissions";
+import { SbStommeInternalReports } from "./SbStommeInternalReports";
 import {
 	useSbStommeProjectCache,
 	useSbStommeProjectData,
 } from "./SbStommeProjectCache";
-import { SbStommeReports } from "./SbStommeReports";
+import { useSbSection } from "./SbWorkspaceData";
 
-type Props = { siteId: string; projectName: string; role?: ManagerRole };
-
-export function SbStommeReportsWorkspace(props: Props) {
-	return (
-		<ReportsPage key={`${props.siteId}:${props.role ?? "read"}`} {...props} />
+export function SbStommeInternalReportBuilder({
+	siteId,
+	managerRole,
+	filteredExport,
+}: {
+	siteId: string;
+	managerRole?: ManagerRole;
+	filteredExport?: ReactNode;
+}) {
+	const [month] = useState(() =>
+		formatInTimeZone(new Date(), "Europe/Riga", "yyyy-MM"),
 	);
-}
-
-function ReportsPage({ siteId, projectName, role }: Props) {
 	const { reportPeople } = useSbStommeProjectCache();
 	const load = useCallback(() => getSbStommeReportPeople(siteId), [siteId]);
 	const section = useSbSection("people");
 	const fallback = useSbStommeProjectData(reportPeople, {
 		enabled: !section.managed,
 		siteId,
-		role,
+		role: managerRole,
 		load,
 	});
 	const { data, failed, reload } = section.managed ? section : fallback;
 	return (
-		<SbStommeReports
+		<SbStommeInternalReports
 			siteId={siteId}
-			projectName={projectName}
+			initialMonth={month}
 			people={data}
 			peopleFailed={failed}
 			onRetryPeople={reload}
+			filteredExport={filteredExport}
 		/>
 	);
 }

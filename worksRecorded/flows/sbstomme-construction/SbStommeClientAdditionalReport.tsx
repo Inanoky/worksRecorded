@@ -321,15 +321,9 @@ export function SbStommeClientAdditionalReport({
 		>
 			<header className="flex flex-wrap items-end justify-between gap-4 border-b pb-5">
 				<div>
-					<p className="text-sm text-muted-foreground">
-						{data?.projectName ?? projectName}
-					</p>
 					<h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">
 						Papildu darbi klientam
 					</h1>
-					<p className="mt-1 text-sm text-muted-foreground">
-						Forma 2 pozīcijas un apstiprinātā izpilde izvēlētajā periodā.
-					</p>
 				</div>
 				<div className="flex flex-wrap gap-2">
 					<Button
@@ -570,14 +564,6 @@ export function SbStommeClientAdditionalReport({
 								{language === "sv" ? "Tulkot zviedriski" : "Tulkot angliski"}
 							</Button>
 						</div>
-						<p className="text-xs text-muted-foreground">
-							Labojumi tiek izmantoti šajā klienta atskaitē.
-						</p>
-						{works.length > 0 && translatedLanguage !== language && (
-							<p className="w-full text-xs text-muted-foreground">
-								Pirms eksporta teksts tiks sagatavots izvēlētajā valodā.
-							</p>
-						)}
 						{data.pendingCount > 0 && (
 							<p className="w-full text-sm text-muted-foreground">
 								Gaida apstiprinājumu {data.pendingCount} papildu darbu ieraksti.

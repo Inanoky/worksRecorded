@@ -658,7 +658,7 @@ export function SiteDiaryOptionsManager({
                 id={inspectionHintId}
                 className="max-w-lg text-sm text-muted-foreground"
               >
-                {inspectionCopy.hint} {inspectionCopy.limits}
+               {inspectionCopy.limits}
               </p>
             </div>
           )}

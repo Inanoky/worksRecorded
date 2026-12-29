@@ -239,13 +239,6 @@ export function DefaultConstructionForma2ContractEditor({
 									: t.additionalWorkTitle
 								: t.editContractTitle}
 						</DialogTitle>
-						<DialogDescription>
-							{additional
-								? canSetPlan
-									? t.additionalWorkDescription
-									: t.additionalWorkBasicDescription
-								: `${row?.code ? `${row.code} ` : ""}${row?.name}. ${t.editContractDescription}`}
-						</DialogDescription>
 					</DialogHeader>
 					<div className="grid gap-4 sm:grid-cols-2">
 						{additional && (

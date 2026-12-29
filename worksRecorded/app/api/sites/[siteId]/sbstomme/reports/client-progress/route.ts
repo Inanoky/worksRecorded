@@ -1,5 +1,6 @@
 import { readClientProgressReport } from "@/flows/sbstomme-construction/client-progress-data";
 import {
+	type ClientProgressPreview,
 	clientProgressRange,
 	clientProgressSelection,
 } from "@/flows/sbstomme-construction/client-progress-report";
@@ -36,6 +37,24 @@ export async function GET(
 			(tx, { site, userId }) =>
 				readClientProgressReport(tx, site, userId, range),
 		);
+		if (query.get("format") === "preview") {
+			const preview: ClientProgressPreview = {
+				range: report.range,
+				days: report.days.map(({ date, employed, rows }) => ({
+					date,
+					employed,
+					rows: rows.map((row) => ({
+						id: row.id,
+						work: row.actualWork || row.plannedWork,
+						unit: row.unit,
+						plannedQuantity: row.plannedQuantity,
+						actualQuantity: row.actualQuantity,
+						hours: row.hours,
+					})),
+				})),
+			};
+			return Response.json(preview, { headers: clientReportHeaders });
+		}
 		const bytes = await buildClientProgressWorkbook(report);
 		const project =
 			reportProjectFilenameSegment(report.project.name) || "project";

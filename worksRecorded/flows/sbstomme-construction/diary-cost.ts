@@ -9,14 +9,13 @@ import {
 	getForma2DiaryQuantity,
 	normalizeForma2QuantityUnit,
 } from "@/flows/default-construction/lib/forma2-quantities";
-import { normalizeForma2WorkOptionKey } from "@/flows/default-construction/lib/forma2-work-options-manifest";
 import {
 	calculateDefaultConstructionWorkCost,
-	type DefaultConstructionWorkProductivitySetting,
 	getDefaultConstructionProductivitySettings,
 	readDefaultConstructionRecordedCost,
 } from "@/flows/default-construction/lib/site-diary-productivity-settings";
 import { calculateDefaultConstructionManHours } from "@/flows/default-construction/lib/site-diary-summary";
+import { createSbStommeDiaryCostSettingLookup } from "./diary-cost-settings";
 import { diaryMetadata, diaryRecordScope } from "./diary-record";
 import { diaryDateOnlyRange } from "./diary-register-read";
 import {
@@ -24,7 +23,6 @@ import {
 	type WorkerQuantityRecord,
 	workerWorkMeasurement,
 } from "./shared-work";
-import type { SbStommeWorkPlan } from "./work-plan";
 
 type DiaryCostEntry = {
 	record: WorkerQuantityRecord & {
@@ -33,7 +31,6 @@ type DiaryCostEntry = {
 		WorkersInvolved: number | null;
 	};
 	position?: Forma2Position;
-	plan?: SbStommeWorkPlan;
 };
 
 export async function readSbStommeDiaryCosts(
@@ -47,49 +44,19 @@ export async function readSbStommeDiaryCosts(
 		rawConfig && typeof rawConfig === "object" && !Array.isArray(rawConfig)
 			? (rawConfig as Record<string, unknown>)
 			: {};
-	const settingsByWork = new Map(
-		getDefaultConstructionProductivitySettings(config).works.map((setting) => [
-			normalizeForma2WorkOptionKey(setting.work),
-			setting,
-		]),
-	);
 	const { positionByWorkKey } = getCurrentForma2WorkSelections(config, state);
-	const settingsByPosition = new Map<
-		string,
-		DefaultConstructionWorkProductivitySetting
-	>();
-	for (const [work, positionId] of positionByWorkKey) {
-		const setting = settingsByWork.get(work);
-		if (!setting) continue;
-		const source = setting.source;
-		if (source?.type === "forma2") {
-			if (
-				source.documentId === state.document?.id &&
-				source.positionId === positionId
-			)
-				settingsByPosition.set(positionId, setting);
-		} else if (!settingsByPosition.has(positionId)) {
-			settingsByPosition.set(positionId, setting);
-		}
-	}
+	const costSettingFor = createSbStommeDiaryCostSettingLookup(
+		getDefaultConstructionProductivitySettings(config).works,
+		positionByWorkKey,
+		state.document?.id,
+	);
 
-	const costs = entries.map(({ record, position, plan }) => {
-		const saved = position
-			? settingsByPosition.get(position.id)
-			: settingsByWork.get(normalizeForma2WorkOptionKey(record.Works));
-		const setting = {
-			work: saved?.work ?? record.Works ?? "",
-			unit: normalizeForma2QuantityUnit(saved?.unit || position?.unit || ""),
-			laborNormHoursPerUnit:
-				saved?.laborNormHoursPerUnit ?? plan?.laborNormHoursPerUnit ?? null,
-			hourlyCost: saved?.hourlyCost ?? plan?.hourlyCost ?? null,
-			costCalculationMode: saved?.costCalculationMode,
-		};
+	const costs = entries.map(({ record, position }) => {
 		const { form, management } = diaryMetadata(record);
 		const recordedCost = readDefaultConstructionRecordedCost(config, record);
 		const { actualCost, mode, unitRate } = calculateDefaultConstructionWorkCost(
 			{
-				setting,
+				setting: costSettingFor(record.Works, position),
 				unit: normalizeForma2QuantityUnit(record.Units ?? ""),
 				amount:
 					form || management

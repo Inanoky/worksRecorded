@@ -2,15 +2,20 @@
 
 import {
 	CalendarDays,
-	ChartNoAxesCombined,
 	ChevronDown,
 	Images,
 	List,
 	Search,
 	SlidersHorizontal,
-	Table2,
 } from "lucide-react";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+	type ReactNode,
+	type RefObject,
+	useEffect,
+	useId,
+	useRef,
+	useState,
+} from "react";
 import {
 	type DiaryActiveFilter,
 	DiaryActiveFilters,
@@ -24,12 +29,21 @@ import { Input } from "@/components/ui/input";
 import { getSiteDiaryListMessages } from "@/lib/dashboard-i18n";
 import { cn } from "@/lib/utils/utils";
 
-type View = DiaryView | "entries" | "analysis";
-
-function DiaryActions({ lv, children }: { lv: boolean; children: ReactNode }) {
+function DiaryActions({
+	lv,
+	triggerRef,
+	primaryActions,
+	secondaryActions,
+}: {
+	lv: boolean;
+	triggerRef?: RefObject<HTMLButtonElement | null>;
+	primaryActions: ReactNode;
+	secondaryActions: ReactNode;
+}) {
 	const [open, setOpen] = useState(false);
 	const container = useRef<HTMLDivElement>(null);
-	const trigger = useRef<HTMLButtonElement>(null);
+	const localTrigger = useRef<HTMLButtonElement>(null);
+	const trigger = triggerRef ?? localTrigger;
 	const panel = useRef<HTMLFieldSetElement>(null);
 	const id = useId();
 	useEffect(() => {
@@ -62,7 +76,7 @@ function DiaryActions({ lv, children }: { lv: boolean; children: ReactNode }) {
 			document.removeEventListener("focusin", dismiss);
 			document.removeEventListener("keydown", onEscape);
 		};
-	}, [open]);
+	}, [open, trigger]);
 	return (
 		<div ref={container} className="sm:relative">
 			<Button
@@ -82,9 +96,20 @@ function DiaryActions({ lv, children }: { lv: boolean; children: ReactNode }) {
 				id={id}
 				aria-label={lv ? "Žurnāla darbības" : "Diary actions"}
 				hidden={!open}
-				className="absolute right-0 top-full z-40 mt-1 max-h-[60dvh] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-lg border bg-popover p-1.5 text-popover-foreground shadow-lg [&_button:not([role])]:h-auto [&_button:not([role])]:min-h-9 [&_button:not([role])]:w-full [&_button:not([role])]:justify-start [&_button:not([role])]:whitespace-normal [&_button:not([role])]:border-0 [&_button:not([role])]:bg-transparent [&_button:not([role])]:px-3 [&_button:not([role])]:text-left [&_button:not([role])]:font-normal [&_button:not([role])]:shadow-none [&_button:not([role])]:hover:bg-accent [&_label]:flex [&_label]:items-center [&_label]:gap-2 [&_label]:px-3 [&_label]:py-2 [&_label]:text-sm"
+				className="absolute right-0 top-full z-40 mt-1 max-h-[60dvh] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-lg border bg-popover p-1.5 text-popover-foreground shadow-lg [&_button:not([role])]:h-auto [&_button:not([role])]:min-h-9 [&_button:not([role])]:w-full [&_button:not([role])]:justify-start [&_button:not([role])]:gap-2 [&_button:not([role])]:whitespace-normal [&_button:not([role])]:border-0 [&_button:not([role])]:bg-transparent [&_button:not([role])]:px-3 [&_button:not([role])]:text-left [&_button:not([role])]:shadow-none [&_button:not([role])]:hover:bg-accent [&_button>svg]:mr-0"
 			>
-				{children}
+				<fieldset
+					aria-label={lv ? "Galvenās darbības" : "Main actions"}
+					className="grid gap-0.5"
+				>
+					{primaryActions}
+				</fieldset>
+				<fieldset
+					aria-label={lv ? "Papildu darbības" : "Additional actions"}
+					className="mt-1 grid gap-0.5 border-t pt-1 [&_button]:font-normal [&_button]:text-muted-foreground [&_button:hover]:text-foreground"
+				>
+					{secondaryActions}
+				</fieldset>
 			</fieldset>
 		</div>
 	);
@@ -101,11 +126,13 @@ export function SbStommeDiaryToolbar({
 	clear,
 	recordCount,
 	create,
-	children,
+	actionsTriggerRef,
+	primaryActions,
+	secondaryActions,
 }: {
 	language: "lv" | "en";
-	view: View;
-	onViewChange: (view: View) => void;
+	view: DiaryView;
+	onViewChange: (view: DiaryView) => void;
 	search: DiaryToolbarProps["search"];
 	open: boolean;
 	toggle: () => void;
@@ -113,14 +140,14 @@ export function SbStommeDiaryToolbar({
 	clear: () => void;
 	recordCount?: number;
 	create?: ReactNode;
-	children: ReactNode;
+	actionsTriggerRef?: RefObject<HTMLButtonElement | null>;
+	primaryActions: ReactNode;
+	secondaryActions: ReactNode;
 }) {
 	const lv = language === "lv";
 	const t = getSiteDiaryListMessages(language);
 	const views = {
 		list: { label: lv ? "Dienas" : "Days", Icon: List },
-		entries: { label: lv ? "Ieraksti" : "Records", Icon: Table2 },
-		analysis: { label: lv ? "Analīze" : "Analysis", Icon: ChartNoAxesCombined },
 		calendar: { label: t.tabCalendar, Icon: CalendarDays },
 		gallery: { label: t.tabGallery, Icon: Images },
 	};
@@ -141,7 +168,7 @@ export function SbStommeDiaryToolbar({
 						className="h-full cursor-pointer appearance-none rounded-md bg-transparent pr-7 pl-8 focus-visible:ring-2 focus-visible:ring-ring"
 						aria-label={lv ? "Žurnāla skats" : "Diary view"}
 						value={view}
-						onChange={(event) => onViewChange(event.target.value as View)}
+						onChange={(event) => onViewChange(event.target.value as DiaryView)}
 					>
 						{Object.entries(views).map(([key, { label }]) => (
 							<option key={key} value={key} className="bg-background">
@@ -189,7 +216,12 @@ export function SbStommeDiaryToolbar({
 							</Button>
 						</>
 					)}
-					<DiaryActions lv={lv}>{children}</DiaryActions>
+					<DiaryActions
+						lv={lv}
+						triggerRef={actionsTriggerRef}
+						primaryActions={primaryActions}
+						secondaryActions={secondaryActions}
+					/>
 					{list && create}
 				</div>
 			</div>

@@ -14,7 +14,7 @@ describe("DefaultConstructionForma2TableScroll", () => {
 		});
 	});
 
-	it("keeps the floating scrollbar synchronized with an overflowing table", async () => {
+	it("places the floating scrollbar below the table and keeps scrolling synchronized", async () => {
 		const { container } = render(
 			<DefaultConstructionForma2TableScroll label="Scroll table">
 				<table>
@@ -30,7 +30,7 @@ describe("DefaultConstructionForma2TableScroll", () => {
 		const scrollbar = container.querySelector<HTMLElement>(
 			'[data-slot="forma2-floating-scrollbar"]',
 		);
-		expect(scrollbar).not.toBeNull();
+		expect(content.nextElementSibling).toBe(scrollbar);
 		Object.defineProperty(content, "scrollWidth", {
 			configurable: true,
 			value: 1200,

@@ -10,9 +10,7 @@ import {
 import { projectIdFromHref } from "@/components/projects/workspace-store";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { inspectionWeek } from "./inspection-fields";
-import type { ReportPerson } from "./internal-report-query";
 import { SbStommeClientProgressReport } from "./SbStommeClientProgressReport";
-import { SbStommeInternalReports } from "./SbStommeInternalReports";
 
 const SbStommeClientWeeklyReport = lazy(() =>
 	import("./SbStommeClientWeeklyReport").then(
@@ -29,27 +27,40 @@ const SbStommeClientAdditionalReport = lazy(() =>
 	),
 );
 
+function ClientWeeklyReportLoading({ projectName }: { projectName: string }) {
+	return (
+		<main className="w-full space-y-5 px-4 py-6 sm:px-6 sm:py-8">
+			<header className="border-b pb-5">
+				<p className="text-sm text-muted-foreground">{projectName}</p>
+				<h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">
+					Atskaites
+				</h1>
+			</header>
+			<output className="sr-only" aria-label="Ielādē klienta atskaiti…">
+				Ielādē klienta atskaiti…
+			</output>
+			<div aria-hidden="true" className="space-y-4 motion-safe:animate-pulse">
+				<div className="h-9 w-48 rounded bg-muted" />
+				<div className="h-64 rounded-lg border bg-card" />
+			</div>
+		</main>
+	);
+}
+
 export function SbStommeReports({
 	siteId,
 	projectName,
 	initialMonth,
 	initialWeek,
-	people,
-	peopleFailed,
-	onRetryPeople,
 	loadingShell = false,
 }: {
 	siteId: string;
 	projectName: string;
 	initialMonth?: string;
 	initialWeek?: string;
-	people?: ReportPerson[];
-	peopleFailed?: boolean;
-	onRetryPeople?: () => void;
 	loadingShell?: boolean;
 }) {
-	const [active, setActive] = useState("internal");
-	const [clientOpened, setClientOpened] = useState(false);
+	const [active, setActive] = useState("client");
 	const [progressOpened, setProgressOpened] = useState(false);
 	const [additionalOpened, setAdditionalOpened] = useState(false);
 	const [month] = useState(
@@ -66,7 +77,6 @@ export function SbStommeReports({
 			value={active}
 			onValueChange={(value) => {
 				setActive(value);
-				if (value === "client") setClientOpened(true);
 				if (value === "progress") setProgressOpened(true);
 				if (value === "additional") setAdditionalOpened(true);
 			}}
@@ -77,9 +87,6 @@ export function SbStommeReports({
 					aria-label="Atskaišu sadaļas"
 					className="h-auto max-w-full flex-wrap justify-start gap-0.5"
 				>
-					<TabsTrigger value="internal" disabled={loadingShell}>
-						Iekšējās Excel
-					</TabsTrigger>
 					<TabsTrigger value="client" disabled={loadingShell}>
 						Klienta PDF
 					</TabsTrigger>
@@ -92,52 +99,16 @@ export function SbStommeReports({
 				</TabsList>
 			</div>
 			<TabsContent
-				value="internal"
-				forceMount
-				hidden={active !== "internal"}
-				className="data-[state=inactive]:hidden"
-			>
-				<SbStommeInternalReports
-					siteId={siteId}
-					projectName={projectName}
-					initialMonth={month}
-					people={people}
-					peopleFailed={peopleFailed}
-					onRetryPeople={onRetryPeople}
-					loadingShell={loadingShell}
-				/>
-			</TabsContent>
-			<TabsContent
 				value="client"
 				forceMount
 				hidden={active !== "client"}
 				className="data-[state=inactive]:hidden"
 			>
-				{clientOpened && (
+				{loadingShell ? (
+					<ClientWeeklyReportLoading projectName={projectName} />
+				) : (
 					<Suspense
-						fallback={
-							<main className="w-full space-y-5 px-4 py-6 sm:px-6 sm:py-8">
-								<header className="border-b pb-5">
-									<p className="text-sm text-muted-foreground">{projectName}</p>
-									<h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">
-										Atskaites
-									</h1>
-								</header>
-								<output
-									className="sr-only"
-									aria-label="Ielādē klienta atskaiti…"
-								>
-									Ielādē klienta atskaiti…
-								</output>
-								<div
-									aria-hidden="true"
-									className="space-y-4 motion-safe:animate-pulse"
-								>
-									<div className="h-9 w-48 rounded bg-muted" />
-									<div className="h-64 rounded-lg border bg-card" />
-								</div>
-							</main>
-						}
+						fallback={<ClientWeeklyReportLoading projectName={projectName} />}
 					>
 						<SbStommeClientWeeklyReport
 							siteId={siteId}
@@ -154,10 +125,7 @@ export function SbStommeReports({
 				className="data-[state=inactive]:hidden"
 			>
 				{progressOpened && (
-					<SbStommeClientProgressReport
-						siteId={siteId}
-						projectName={projectName}
-					/>
+					<SbStommeClientProgressReport key={siteId} siteId={siteId} />
 				)}
 			</TabsContent>
 			<TabsContent

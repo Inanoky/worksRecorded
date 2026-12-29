@@ -50,6 +50,9 @@ jest.mock("next/image", () => ({
 	__esModule: true,
 	default: ({ alt }: { alt: string }) => <span>{alt}</span>,
 }));
+jest.mock("./SbStommeClientWeeklyReport", () => ({
+	SbStommeClientWeeklyReport: () => null,
+}));
 
 function json(value: unknown) {
 	return { ok: true, json: async () => value };
@@ -61,7 +64,6 @@ function openReports() {
 			projectName="Barkaby"
 			initialMonth="2026-12"
 			initialWeek={period.from}
-			people={[]}
 		/>,
 	);
 	expect(mockFetch).not.toHaveBeenCalled();
@@ -126,7 +128,7 @@ it("edits a client-only draft, excludes rows and photos, and uses the same trans
 	expect(within(photos).getAllByRole("button", { pressed: true })).toHaveLength(
 		10,
 	);
-	fireEvent.mouseDown(screen.getByRole("tab", { name: "Iekšējās Excel" }));
+	fireEvent.mouseDown(screen.getByRole("tab", { name: "Izpilde Excel" }));
 	fireEvent.mouseDown(
 		screen.getByRole("tab", { name: "Papildu darbi klientam" }),
 	);

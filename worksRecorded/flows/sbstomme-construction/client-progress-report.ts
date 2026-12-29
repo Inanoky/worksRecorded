@@ -23,13 +23,17 @@ export function clientProgressRange({ mode, date }: ProgressSelection) {
 export function clientProgressHref(
 	siteId: string,
 	selection: ProgressSelection,
+	format?: "preview",
 ) {
-	return `/api/sites/${encodeURIComponent(siteId)}/sbstomme/reports/client-progress?${new URLSearchParams(selection)}`;
+	const query = new URLSearchParams(selection);
+	if (format) query.set("format", format);
+	return `/api/sites/${encodeURIComponent(siteId)}/sbstomme/reports/client-progress?${query}`;
 }
 
 export type ClientProgressRange = ReturnType<typeof clientProgressRange>;
 
 export type ClientProgressRow = {
+	id: string;
 	plannedWork: string;
 	actualWork: string;
 	unit: string;
@@ -54,5 +58,17 @@ export type ClientProgressReport = {
 		weather: string;
 		employed: number | null;
 		rows: ClientProgressRow[];
+	}[];
+};
+
+export type ClientProgressPreview = {
+	range: ClientProgressRange;
+	days: {
+		date: string;
+		employed: number | null;
+		rows: (Pick<
+			ClientProgressRow,
+			"id" | "unit" | "plannedQuantity" | "actualQuantity" | "hours"
+		> & { work: string })[];
 	}[];
 };

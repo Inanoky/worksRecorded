@@ -12,7 +12,9 @@
 /.codex
 /docs/*.md
 !/docs/limeni-new-project-rulebook.md
+!/docs/runtime.md
 !/docs/tgem-invoice-recursive-splitting-plan.md
+!/docs/ui-standards.md
 
 # testing
 /coverage

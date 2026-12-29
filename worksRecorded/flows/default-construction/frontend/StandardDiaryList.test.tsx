@@ -48,6 +48,9 @@ it("filters and clears a cached standard construction diary without fetching a p
     />,
   );
   await screen.findAllByText("Standard cached work");
+  expect(
+    screen.getByRole("button", { name: "Rādīt projekta kopsavilkumu" }),
+  ).toBeVisible();
   const table = within(screen.getByRole("table"));
   expect(
     table.queryByRole("columnheader", { name: "Laika norma" }),

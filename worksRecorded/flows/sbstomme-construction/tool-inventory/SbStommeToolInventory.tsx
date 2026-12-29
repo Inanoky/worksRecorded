@@ -936,11 +936,6 @@ function ToolEditor({
 					<DialogTitle>
 						{tool ? tool.name : "Pievienot instrumentu"}
 					</DialogTitle>
-					<DialogDescription>
-						{tool
-							? "Instrumenta dati, atrašanās vieta un pārvietošanas vēsture."
-							: "Ievadiet instrumenta datus un atrašanās vietu."}
-					</DialogDescription>
 				</DialogHeader>
 				<form className="space-y-4" onSubmit={save}>
 					{direct && !writtenOff && (

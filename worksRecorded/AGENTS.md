@@ -12,6 +12,11 @@ diary behavior, WhatsApp site-manager / WhatsApp worker agents, and invoice
 approval flows. Main user language is **Latvian**; keep AI answers in Latvian
 unless a case explicitly allows English.
 
+Each organization is a separate customer and data scope. Organizations can
+share a flow. Resolve the flow from authorized runtime context. Use the
+organization ID to identify the tenant even in code with historical customer
+names.
+
 ## Stack
 
 - **Next.js 16** (App Router, `app/`), **React 19**, **TypeScript** (strict).
@@ -78,6 +83,12 @@ flows/                    Flow modules (see flows/README.md)
 
 ## Conventions
 
+- For dashboard UI changes, follow the [UI standards](docs/ui-standards.md).
+  The site diary is the reference for tables, filters, and interface copy.
+- For site diary pages, tables, or filters, start with the
+  [site diary page map](docs/maps/site-diary/CONTEXT.md).
+- For changes to data fetching, caching, or server execution, read the
+  [runtime and caching standards](docs/runtime.md) before choosing an approach.
 - Before creating or importing a Līmeni project, read
   `docs/limeni-new-project-rulebook.md` and follow its project, estimate,
   drawing, section and verification workflow.

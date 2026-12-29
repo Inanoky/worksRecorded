@@ -32,11 +32,17 @@ const tx = {
 	user: { findUnique: jest.fn() },
 };
 
-function send(mode: string, value: string, siteId = site.id) {
-	return GET(
-		new Request(`https://test.example/reports?mode=${mode}&date=${value}`),
-		{ params: Promise.resolve({ siteId }) },
-	);
+function send(
+	mode: string,
+	value: string,
+	siteId = site.id,
+	format?: "preview",
+) {
+	const query = new URLSearchParams({ mode, date: value });
+	if (format) query.set("format", format);
+	return GET(new Request(`https://test.example/reports?${query}`), {
+		params: Promise.resolve({ siteId }),
+	});
 }
 
 beforeEach(() => {
@@ -145,13 +151,64 @@ it.each([
 	},
 );
 
-it("rejects bad periods and foreign projects before reading report data", async () => {
-	expect((await send("week", "2026-02-31")).status).toBe(400);
-	expect(requireSbStommeDiaryAccess).not.toHaveBeenCalled();
-	jest
-		.mocked(requireSbStommeDiaryAccess)
-		.mockRejectedValueOnce(new Error("Nav piekļuves projektam."));
-	expect((await send("day", "2026-01-05", "foreign-project")).status).toBe(403);
-	expect(tx.sitediaryrecords.findMany).not.toHaveBeenCalled();
-	expect(tx.constructionPlan.findMany).not.toHaveBeenCalled();
+it("returns the same project's week as preview rows when a date inside the week is selected", async () => {
+	const result = await send("week", "2026-01-07", site.id, "preview");
+	expect(result.status).toBe(200);
+	expect(result.headers.get("Content-Type")).toContain("application/json");
+	expect(result.headers.get("Cache-Control")).toBe("private, no-store");
+	expect(result.headers.has("Content-Disposition")).toBe(false);
+	expect(await result.json()).toEqual({
+		range: {
+			mode: "week",
+			from: "2026-01-05",
+			through: "2026-01-11",
+			week: 2,
+			isoWeek: "2026-W02",
+		},
+		days: [
+			{
+				date: "2026-01-05",
+				employed: 1,
+				rows: [
+					{
+						id: "work:approved",
+						work: "Walls / Plan 15 (gab)",
+						unit: "gab",
+						plannedQuantity: 3,
+						actualQuantity: 2,
+						hours: 1.5,
+					},
+				],
+			},
+		],
+	});
+	expect(tx.sitediaryrecords.findMany).toHaveBeenCalledTimes(1);
+	expect(tx.sitediaryrecords.findMany).toHaveBeenCalledWith(
+		expect.objectContaining({
+			where: expect.objectContaining({
+				siteId: site.id,
+				Date: { gte: date, lt: new Date("2026-01-12") },
+				OR: [{ organizationId: "myorg" }, { organizationId: null }],
+				sbStommeApprovedAt: { not: null },
+			}),
+		}),
+	);
 });
+
+it.each([undefined, "preview"] as const)(
+	"rejects bad periods and foreign projects before reading report data (%s)",
+	async (format) => {
+		expect((await send("week", "2026-02-31", site.id, format)).status).toBe(
+			400,
+		);
+		expect(requireSbStommeDiaryAccess).not.toHaveBeenCalled();
+		jest
+			.mocked(requireSbStommeDiaryAccess)
+			.mockRejectedValueOnce(new Error("Nav piekļuves projektam."));
+		expect(
+			(await send("day", "2026-01-05", "foreign-project", format)).status,
+		).toBe(403);
+		expect(tx.sitediaryrecords.findMany).not.toHaveBeenCalled();
+		expect(tx.constructionPlan.findMany).not.toHaveBeenCalled();
+	},
+);

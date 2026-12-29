@@ -335,6 +335,7 @@ function SummaryPanel({
 
 export function useDefaultConstructionSiteDiarySummary(args: {
 	enabled: boolean;
+	showProjectSummary?: boolean;
 	siteId: string | null | undefined;
 	organizationLanguage?: string | null;
 	refreshKey?: unknown;
@@ -359,6 +360,8 @@ export function useDefaultConstructionSiteDiarySummary(args: {
 		React.useState<DefaultConstructionScopeSummary | null>(null);
 	const [projectLoading, setProjectLoading] = React.useState(false);
 	const [projectError, setProjectError] = React.useState<string | null>(null);
+	const projectSummaryEnabled =
+		args.enabled && args.showProjectSummary !== false;
 	const language = String(args.organizationLanguage ?? "")
 		.toLowerCase()
 		.startsWith("lv")
@@ -375,7 +378,7 @@ export function useDefaultConstructionSiteDiarySummary(args: {
 	);
 
 	React.useEffect(() => {
-		if (!args.enabled || !request.siteId) {
+		if (!projectSummaryEnabled || !request.siteId) {
 			setProjectSummary(null);
 			setProjectLoading(false);
 			setProjectError(null);
@@ -415,7 +418,13 @@ export function useDefaultConstructionSiteDiarySummary(args: {
 		return () => {
 			cancelled = true;
 		};
-	}, [args.enabled, request, language, projectSummaryVisible, args.clientData]);
+	}, [
+		projectSummaryEnabled,
+		request,
+		language,
+		projectSummaryVisible,
+		args.clientData,
+	]);
 
 	React.useEffect(() => {
 		if (!selection) return;
@@ -514,26 +523,27 @@ export function useDefaultConstructionSiteDiarySummary(args: {
 		clearSummary,
 		panel: args.enabled ? (
 			<>
-				{projectSummaryVisible ? (
-					<SummaryPanel
-						selection={{ scope: "project", value: "project" }}
-						summary={projectSummary}
-						loading={projectLoading}
-						error={projectError}
-						organizationLanguage={args.organizationLanguage}
-						onClose={() => setProjectSummaryVisible(false)}
-					/>
-				) : (
-					<Button
-						type="button"
-						variant="outline"
-						className="mb-4"
-						onClick={() => setProjectSummaryVisible(true)}
-					>
-						<BarChart3 className="mr-2 h-4 w-4" />
-						{MESSAGES[language].showProject}
-					</Button>
-				)}
+				{projectSummaryEnabled &&
+					(projectSummaryVisible ? (
+						<SummaryPanel
+							selection={{ scope: "project", value: "project" }}
+							summary={projectSummary}
+							loading={projectLoading}
+							error={projectError}
+							organizationLanguage={args.organizationLanguage}
+							onClose={() => setProjectSummaryVisible(false)}
+						/>
+					) : (
+						<Button
+							type="button"
+							variant="outline"
+							className="mb-4"
+							onClick={() => setProjectSummaryVisible(true)}
+						>
+							<BarChart3 className="mr-2 h-4 w-4" />
+							{MESSAGES[language].showProject}
+						</Button>
+					))}
 				{selection ? (
 					<SummaryPanel
 						selection={selection}

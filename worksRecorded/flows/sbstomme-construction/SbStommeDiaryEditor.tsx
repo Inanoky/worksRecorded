@@ -520,11 +520,11 @@ export function SbStommeDiaryEditor({
                   htmlFor={`${fieldId}-location`}
                   className="grid gap-1.5 text-sm"
                 >
-                  Darba vieta
+                  Darba lokācija
                   <SearchableFilterSelect
                     id={`${fieldId}-location`}
                     modal
-                    ariaLabel="Darba vieta"
+                    ariaLabel="Darba lokācija"
                     placeholder="Izvēlieties lokāciju"
                     searchPlaceholder="Meklēt lokāciju…"
                     emptyLabel={editor ? undefined : "Ielādē lokācijas…"}

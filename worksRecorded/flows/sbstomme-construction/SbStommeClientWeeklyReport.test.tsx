@@ -69,12 +69,12 @@ it("keeps the existing Excel builder and opens a separate client draft with edit
 			projectName="Barkaby"
 			initialMonth="2026-12"
 			initialWeek={week.start}
-			people={[]}
 		/>,
 	);
-	expect(screen.getByRole("button", { name: "Eksportēt Excel" })).toBeVisible();
-	expect(mockFetch).not.toHaveBeenCalled();
-	fireEvent.mouseDown(screen.getByRole("tab", { name: "Klienta PDF" }));
+	expect(screen.getByRole("tab", { name: "Klienta PDF" })).toHaveAttribute(
+		"data-state",
+		"active",
+	);
 	expect(
 		await screen.findByDisplayValue("Installed 3 columns"),
 	).toBeInTheDocument();
@@ -103,7 +103,7 @@ it("keeps the existing Excel builder and opens a separate client draft with edit
 	fireEvent.change(screen.getByLabelText("Neatbilstības"), {
 		target: { value: "Åtgärda sprucken yta" },
 	});
-	fireEvent.mouseDown(screen.getByRole("tab", { name: "Iekšējās Excel" }));
+	fireEvent.mouseDown(screen.getByRole("tab", { name: "Izpilde Excel" }));
 	fireEvent.mouseDown(screen.getByRole("tab", { name: "Klienta PDF" }));
 	expect(screen.getByLabelText("Neatbilstības")).toHaveValue(
 		"Åtgärda sprucken yta",
@@ -181,7 +181,6 @@ it("prepares a fresh mixed-language diary source and lets the manager correct an
 			projectName="Barkaby"
 			initialMonth="2026-12"
 			initialWeek={week.start}
-			people={[]}
 		/>,
 	);
 	fireEvent.mouseDown(screen.getByRole("tab", { name: "Klienta PDF" }));

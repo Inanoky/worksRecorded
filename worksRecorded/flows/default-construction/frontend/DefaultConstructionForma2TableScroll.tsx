@@ -42,22 +42,6 @@ export function DefaultConstructionForma2TableScroll({
 
 	return (
 		<div className={cn("relative", className)}>
-			<div
-				ref={scrollbarRef}
-				data-slot="forma2-floating-scrollbar"
-				aria-hidden="true"
-				className={cn(
-					"sticky top-[calc(100dvh-1rem)] z-30 h-4 overflow-x-scroll overscroll-x-contain border-y bg-background",
-					!hasOverflow && "hidden",
-				)}
-				onScroll={(event) => {
-					if (contentRef.current) {
-						contentRef.current.scrollLeft = event.currentTarget.scrollLeft;
-					}
-				}}
-			>
-				<div className="h-px" style={{ width: scrollWidth }} />
-			</div>
 			<section
 				ref={contentRef}
 				data-slot="table-container"
@@ -72,6 +56,22 @@ export function DefaultConstructionForma2TableScroll({
 			>
 				{children}
 			</section>
+			<div
+				ref={scrollbarRef}
+				data-slot="forma2-floating-scrollbar"
+				aria-hidden="true"
+				className={cn(
+					"sticky bottom-0 z-30 h-4 overflow-x-scroll overscroll-x-contain border-y bg-background",
+					!hasOverflow && "hidden",
+				)}
+				onScroll={(event) => {
+					if (contentRef.current) {
+						contentRef.current.scrollLeft = event.currentTarget.scrollLeft;
+					}
+				}}
+			>
+				<div className="h-px" style={{ width: scrollWidth }} />
+			</div>
 		</div>
 	);
 }

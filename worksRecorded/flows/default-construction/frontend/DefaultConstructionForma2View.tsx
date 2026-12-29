@@ -867,7 +867,6 @@ export function DefaultConstructionForma2View({
 			<div className="space-y-6">
 				<div>
 					<h1 className="text-2xl font-semibold tracking-tight">{pageTitle ?? t.title}</h1>
-					<p className="mt-1 text-sm text-muted-foreground">{t.description}</p>
 				</div>
 
 				{data.isDemo ? (
@@ -898,14 +897,6 @@ export function DefaultConstructionForma2View({
 									: "Total labour cost"}
 								: {formatCurrency(totals.actualWorkCost, locale)}
 							</p>
-							<CardDescription>
-								{t.resultsDescription}{" "}
-								{data.quantitySource === "drawing"
-									? locale.startsWith("lv")
-										? "Faktiskie daudzumi aprēķināti no pašreizējām rasējuma zonām, ievērojot lapas mērogu."
-										: "Factual quantities are measured from the current drawing zones at the page scale."
-									: t.quantitySource}
-							</CardDescription>
 						</div>
 						<div className="flex flex-wrap items-center gap-2">
 							{data.actCoverage && !readOnly ? (

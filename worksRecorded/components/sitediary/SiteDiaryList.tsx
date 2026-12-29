@@ -8,6 +8,7 @@ import { useWorkspaceVisible, useWorkspaceProtection, useWorkspaceManaged } from
 import { LIMENI_ORGANIZATION_ID } from "@/flows/default-construction/lib/diary-photos";
 import type { LimeniProjectSnapshot } from "@/flows/default-construction/visual/project-snapshot-store";
 import { DiaryFilterCard } from "./DiaryFilterCard";
+import { SbStommeDiaryExcelAction } from "@/flows/sbstomme-construction/SbStommeDiaryExcelAction";
 import { SbStommeDiaryActions, sbStommeReviewWidths } from "@/flows/sbstomme-construction/SbStommeDiaryStatusBadge";
 import { SbStommeDiaryToolbar } from "@/flows/sbstomme-construction/SbStommeDiaryToolbar";
 import { SbStommeNavigationScope } from "@/flows/sbstomme-construction/SbStommeNavigationScope";
@@ -834,6 +835,7 @@ export default function SiteDiaryCalendar({
   const Toolbar = journalLayout?.Toolbar;
   const sidebarProjects = React.useContext(SbStommeNavigationScope);
   const sbToolbar = sbStommeReview && !!siteId && sidebarProjects.includes(siteId);
+  const sbDiaryActionsTrigger = React.useRef<HTMLButtonElement>(null);
   const compactToolbar = !!Toolbar || sbToolbar;
   const DayActions = journalLayout?.DayActions;
   const [filtersOpen, setFiltersOpen] = React.useState(false);
@@ -1725,6 +1727,7 @@ export default function SiteDiaryCalendar({
   const defaultConstructionSummary = useDefaultConstructionSiteDiarySummary({
     clientData:clientSummaryData,
     enabled: !isZtcSite && ancillaryDiaryEnabled,
+    showProjectSummary: !sbStommeReview,
     siteId,
     organizationLanguage,
     refreshKey: rows,
@@ -3174,11 +3177,10 @@ export default function SiteDiaryCalendar({
     defaultConstructionSummary.clearSummary();
   };
   const dailyWorkLabel = language === "lv" ? "Darbs" : "Work";
-  const dailyLocationLabel = language === "lv" ? "Stāvs / lokācija" : "Floor / location";
+  const dailyLocationLabel = language === "lv" ? "Darba lokācija" : "Work location";
   const dailyWorkerLabel = language === "lv" ? "Darbinieks" : "Worker";
   const dailyKeywordLabel = language === "lv" ? "Atslēgvārds" : "Keyword";
-  const dailyFilterField = sbStommeReview ? "grid min-w-0 max-w-full flex-1 basis-[calc(50%_-_0.25rem)] gap-1 sm:flex-none sm:basis-auto" : "contents";
-  const dailyFilterLabelClass = "text-xs font-medium text-muted-foreground";
+  const dailyFilterField = sbStommeReview ? "min-w-0 max-w-full flex-1 basis-[calc(50%_-_0.25rem)] sm:flex-none sm:basis-auto" : "contents";
   const activeDailyFilters: DiaryActiveFilter[] = [];
   if (sbStommeReview) {
     if (dateFrom) {
@@ -4459,23 +4461,38 @@ export default function SiteDiaryCalendar({
         onClick={() =>
           window.open("https://wa.me/37127445304", "_blank")
         }
-        className={Toolbar
+        aria-label={sbToolbar ? t.recordViaWhatsAppShort : undefined}
+        className={sbToolbar
+          ? "inline-flex items-center gap-2 rounded-md text-sm"
+          : Toolbar
           ? "inline-flex h-9 items-center justify-center gap-2 rounded-md bg-emerald-700 px-3 text-sm font-medium text-white hover:bg-emerald-800"
           : "inline-flex items-center justify-center gap-2 rounded-md border border-green-100 bg-white px-3 py-1.5 text-sm font-medium text-green-600 shadow-sm transition hover:bg-green-50 hover:text-green-700"}
         data-tour="calendar"
       >
-        <WhatsAppIcon />
-        <span className="hidden sm:inline">
-          {Toolbar ? "Reģistrēt WhatsApp" : t.recordViaWhatsApp}
-        </span>
-        <span className="sm:hidden">
-          {t.recordViaWhatsAppShort}
-        </span>
+        <WhatsAppIcon size={sbToolbar ? 16 : undefined} />
+        {sbToolbar ? "WhatsApp" : (
+          <>
+            <span className="hidden sm:inline">
+              {Toolbar ? "Reģistrēt WhatsApp" : t.recordViaWhatsApp}
+            </span>
+            <span className="sm:hidden">{t.recordViaWhatsAppShort}</span>
+          </>
+        )}
       </button>
     ) : null
   );
-  const excelAction = (
-    !workAnalysisActive && <Button
+  const excelAction = !workAnalysisActive && (sbStommeReview && siteId ? (
+    <SbStommeDiaryExcelAction
+      key={`${siteId}:${sbStommeRole ?? "read"}`}
+      siteId={siteId}
+      managerRole={sbStommeRole}
+      language={language}
+      onExportFiltered={exportToExcel}
+      exportingFiltered={Boolean(excelExportLoading)}
+      onRestoreFocus={sbToolbar ? () => sbDiaryActionsTrigger.current?.focus({ preventScroll: true }) : undefined}
+    />
+  ) : (
+    <Button
       variant="outline"
       onClick={exportToExcel}
       disabled={Boolean(excelExportLoading)}
@@ -4485,7 +4502,7 @@ export default function SiteDiaryCalendar({
       ) : null}
       {t.exportToExcel}
     </Button>
-  );
+  ));
   const refreshDiaryOptions = () => {
     setOptionsRevision((revision) => revision + 1);
     if (sbStommeReview && siteId) {
@@ -4494,10 +4511,21 @@ export default function SiteDiaryCalendar({
     }
     void onFimaSync?.();
   };
+  const diaryOptions = !isZtcSite && siteId ? (
+    <SiteDiaryOptionsManager
+      siteId={siteId}
+      organizationLanguage={organizationLanguage}
+      sbStommePlanning={sbStommeReview}
+      onSaved={refreshDiaryOptions}
+    />
+  ) : null;
+  const diaryFeedback = !isZtcSite && siteId ? (
+    <DiaryFeedbackBrain key={siteId} siteId={siteId} organizationLanguage={organizationLanguage} />
+  ) : null;
   const diaryTools = (
     !isZtcSite && siteId ? (
       <>
-        <DiaryFeedbackBrain key={siteId} siteId={siteId} organizationLanguage={organizationLanguage} />
+        {diaryFeedback}
         <PlannerControls
           planner={planner}
           includeWeeklyExport={!Toolbar}
@@ -4505,12 +4533,7 @@ export default function SiteDiaryCalendar({
           onCatalogChanged={refreshDiaryOptions}
           onShow={() => setViewMode("list")}
         />
-        <SiteDiaryOptionsManager
-          siteId={siteId}
-          organizationLanguage={organizationLanguage}
-          sbStommePlanning={sbStommeReview}
-          onSaved={refreshDiaryOptions}
-        />
+        {diaryOptions}
       </>
     ) : null
   );
@@ -4576,11 +4599,8 @@ export default function SiteDiaryCalendar({
             <>
               <SbStommeDiaryToolbar
                 language={language}
-                view={viewMode}
-                onViewChange={(view) => {
-                  if (view === "entries" || view === "analysis") setWorkAnalysisView(view);
-                  setViewMode(view);
-                }}
+                view={viewMode === "calendar" || viewMode === "gallery" ? viewMode : "list"}
+                onViewChange={setViewMode}
                 search={{ inputRef: keywordInputRef, value: keywordFilter, onChange: handleKeywordInputChange }}
                 open={filtersOpen}
                 toggle={() => setFiltersOpen((open) => !open)}
@@ -4588,17 +4608,18 @@ export default function SiteDiaryCalendar({
                 clear={clearFilters}
                 recordCount={hasLoadedRowsOnce && !loading ? serverListTotalCount : undefined}
                 create={createDiaryEntry}
-              >
-                <div className="grid gap-0.5">
+                actionsTriggerRef={sbDiaryActionsTrigger}
+                primaryActions={<>
                   {refreshActions}
                   {excelAction}
+                  {diaryOptions}
+                </>}
+                secondaryActions={<>
                   {registerButton}
-                </div>
-                <div className="mt-1 grid gap-0.5 border-t pt-1">
-                  {diaryTools}
+                  {diaryFeedback}
                   {beginHours.enabled && siteId ? <BeginHoursImport key={siteId} siteId={siteId} onSaved={beginHours.reload} /> : null}
-                </div>
-              </SbStommeDiaryToolbar>
+                </>}
+              />
               {beginHours.error ? <span role="alert" className="text-sm text-destructive">{beginHours.error}</span> : null}
               {syncStatus}
             </>
@@ -4867,7 +4888,6 @@ export default function SiteDiaryCalendar({
                   <div className={cn("flex flex-1 flex-wrap gap-2", sbStommeReview && "items-end", sbToolbar && "min-w-0 basis-full")}>
                     {/* Date from */}
                     <div className={cn(dailyFilterField, sbStommeReview && "max-[374px]:basis-full sm:w-44")}>
-                      {sbStommeReview && <span className={dailyFilterLabelClass}>{t.fromDate}</span>}
                       <Popover>
                         <PopoverTrigger asChild>
                           <Button
@@ -4887,7 +4907,7 @@ export default function SiteDiaryCalendar({
                                   month: "short",
                                   day: "numeric",
                                 })
-                              : sbStommeReview ? (language === "lv" ? "Jebkurš" : "Any date") : t.fromDate}
+                              : t.fromDate}
                           </Button>
                         </PopoverTrigger>
                         <PopoverContent className="w-auto p-0" align="start">
@@ -4904,7 +4924,6 @@ export default function SiteDiaryCalendar({
 
                     {/* Date to */}
                     <div className={cn(dailyFilterField, sbStommeReview && "max-[374px]:basis-full sm:w-44")}>
-                      {sbStommeReview && <span className={dailyFilterLabelClass}>{t.toDate}</span>}
                       <Popover>
                         <PopoverTrigger asChild>
                           <Button
@@ -4924,7 +4943,7 @@ export default function SiteDiaryCalendar({
                                   month: "short",
                                   day: "numeric",
                                 })
-                              : sbStommeReview ? (language === "lv" ? "Jebkurš" : "Any date") : t.toDate}
+                              : t.toDate}
                           </Button>
                         </PopoverTrigger>
                         <PopoverContent className="w-auto p-0" align="start">
@@ -5027,7 +5046,6 @@ export default function SiteDiaryCalendar({
                         {/* Works filter */}
                         {sbStommeReview ? (
                           <div className={cn(dailyFilterField, "sm:w-[240px]")}>
-                            <span className={dailyFilterLabelClass}>{dailyWorkLabel}</span>
                             <SearchableFilterSelect
                               multiple
                               value={workFilters}
@@ -5126,15 +5144,14 @@ export default function SiteDiaryCalendar({
                         {/* Floor filter (Location) */}
                         {sbStommeReview ? (
                           <div className={cn(dailyFilterField, "sm:w-[190px]")}>
-                            <span className={dailyFilterLabelClass}>{dailyLocationLabel}</span>
                             <SearchableFilterSelect
                               multiple
                               value={floorFilters}
                               onValueChange={(values) => { setFloorFilters(values); setListPage(1); }}
                               options={floorOptions.map((value) => ({ value, label: value }))}
-                              allLabel={t.allFloorsLocations}
+                              allLabel={language === "lv" ? "Visas darba lokācijas" : "All work locations"}
                               placeholder={dailyLocationLabel}
-                              ariaLabel={t.filterByFloorLocation}
+                              ariaLabel={dailyLocationLabel}
                               searchPlaceholder={language === "lv" ? "Meklēt lokāciju…" : "Search location…"}
                               emptyLabel={language === "lv" ? "Nav atrasts" : "No matches"}
                               highlightSelection
@@ -5161,7 +5178,6 @@ export default function SiteDiaryCalendar({
                           </SelectContent>
                         </Select>}
                         {sbStommeReview && <div className={cn(dailyFilterField, "sm:w-[200px]")}>
-                          <span className={dailyFilterLabelClass}>{dailyWorkerLabel}</span>
                           <SearchableFilterSelect
                             multiple
                             value={sbStommeWorkerKeys}
@@ -5183,8 +5199,7 @@ export default function SiteDiaryCalendar({
                     )}
 
                     {!compactToolbar && (
-                    <div className={sbStommeReview ? "grid w-64 min-w-0 max-w-full flex-none gap-1" : "contents"}>
-                      {sbStommeReview && <span className={dailyFilterLabelClass}>{dailyKeywordLabel}</span>}
+                    <div className={sbStommeReview ? "w-64 min-w-0 max-w-full flex-none" : "contents"}>
                       <div className={cn("relative w-full", !sbStommeReview && "sm:w-[240px]")}>
                         <Search className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                         <Input

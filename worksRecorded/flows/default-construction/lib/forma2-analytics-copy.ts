@@ -192,7 +192,7 @@ const COPY = {
 		clear: "Dzēst importu",
 		overview: "Kopsavilkums",
 		mapping: "Ierakstu piesaiste",
-		results: "Formas 2 rezultāts",
+		results: "Forma 2",
 		additionalWorks: "Papildu darbi",
 		addAdditionalWork: "Pievienot darbu",
 		editAdditionalWork: "Labot papildu darbu",

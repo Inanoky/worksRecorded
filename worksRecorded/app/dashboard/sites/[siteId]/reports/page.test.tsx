@@ -1,15 +1,5 @@
-import {
-	act,
-	fireEvent,
-	render,
-	screen,
-	waitFor,
-} from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { getWorkspaceAccess } from "@/components/projects/workspace-access";
-import { readReportPeople } from "@/flows/sbstomme-construction/internal-report-data";
-import type { ReportPerson } from "@/flows/sbstomme-construction/internal-report-query";
-import { SbStommeProjectCacheProvider } from "@/flows/sbstomme-construction/SbStommeProjectCache";
-import { prisma } from "@/lib/utils/db";
 import ReportsLoading from "./loading";
 import ProjectReportsPage, * as reportsPage from "./page";
 
@@ -22,47 +12,106 @@ jest.mock("next/navigation", () => ({
 jest.mock("@/components/projects/workspace-access", () => ({
 	getWorkspaceAccess: jest.fn(),
 }));
-jest.mock("@/flows/sbstomme-construction/internal-report-data", () => ({
-	readReportPeople: jest.fn(),
+jest.mock("@/flows/sbstomme-construction/SbStommeClientWeeklyReport", () => ({
+	SbStommeClientWeeklyReport: () => <h1>Klienta nedēļas atskaite</h1>,
 }));
-jest.mock("@/lib/utils/db", () => ({ prisma: {} }));
 
-const descriptor = {
+const params = Promise.resolve({ siteId: "project" });
+const manager = {
 	siteId: "project",
 	organizationId: "org",
 	userId: "manager",
 	name: "Projekts",
 	flowModuleKey: "sbstomme-construction" as const,
-};
-const params = Promise.resolve({ siteId: "project" });
-const manager = {
-	...descriptor,
 	sbStommeRole: "project_manager" as const,
 	fimaActs: false,
 	fimaForma2: false,
 	visualPreload: false,
 	constructionWorkspace: false,
 };
-const people = [
-	{ key: "worker:one", name: "Anna Testa", kind: "worker" as const },
-];
+const fetchMock = jest.fn();
+const originalFetch = globalThis.fetch;
+const preview = {
+	range: {
+		mode: "week",
+		from: "2026-01-05",
+		through: "2026-01-11",
+		week: 2,
+		isoWeek: "2026-W02",
+	},
+	days: [
+		{
+			date: "2026-01-05",
+			employed: 1,
+			rows: [
+				{
+					id: "work:wall-installation",
+					work: "Sienu montāža",
+					unit: "gab",
+					plannedQuantity: 3,
+					actualQuantity: 2,
+					hours: 1.5,
+				},
+			],
+		},
+	],
+};
 
 beforeEach(() => {
 	jest.resetAllMocks();
 	jest.mocked(getWorkspaceAccess).mockResolvedValue(manager);
-	jest.mocked(readReportPeople).mockResolvedValue(people);
+	globalThis.fetch = fetchMock;
 });
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+	globalThis.fetch = originalFetch;
+});
 
-it("offers both customer Excel periods using the selected date and active project", async () => {
+async function openExcelReport() {
 	render(await ProjectReportsPage({ params }));
 	fireEvent.mouseDown(screen.getByRole("tab", { name: "Izpilde Excel" }), {
 		button: 0,
 		ctrlKey: false,
 	});
-	const date = await screen.findByLabelText("Atskaites datums");
+	return screen.findByLabelText("Atskaites datums");
+}
+
+function jsonResponse(data: unknown, ok = true) {
+	return { ok, json: async () => data };
+}
+
+it("shows only the three client report tabs and opens the client PDF first", async () => {
+	render(await ProjectReportsPage({ params }));
+	expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+		"Klienta PDF",
+		"Izpilde Excel",
+		"Papildu darbi klientam",
+	]);
+	expect(
+		screen.getByRole("tab", { name: "Klienta PDF", selected: true }),
+	).toBeVisible();
+	expect(
+		await screen.findByRole("heading", { name: "Klienta nedēļas atskaite" }),
+	).toBeVisible();
+});
+
+it("loads the selected report period before offering the matching Excel downloads", async () => {
+	const date = await openExcelReport();
 	fireEvent.change(date, { target: { value: "2026-01-05" } });
+	expect(fetchMock).not.toHaveBeenCalled();
+	expect(screen.getByRole("button", { name: "Dienas Excel" })).toBeDisabled();
+	expect(screen.getByRole("button", { name: "Nedēļas Excel" })).toBeDisabled();
+	fetchMock.mockResolvedValueOnce(jsonResponse(preview));
+	fireEvent.click(screen.getByRole("button", { name: "Ielādēt datus" }));
+	expect(await screen.findByText("Sienu montāža")).toBeVisible();
+	const table = screen.getByRole("table", { name: "Izpildes priekšskatījums" });
+	expect(within(table).getByText("2 gab")).toBeVisible();
+	expect(within(table).getByText("1,5")).toBeVisible();
+	expect(fetchMock).toHaveBeenCalledTimes(1);
+	expect(fetchMock).toHaveBeenCalledWith(
+		"/api/sites/project/sbstomme/reports/client-progress?mode=week&date=2026-01-05&format=preview",
+		expect.objectContaining({ cache: "no-store", signal: expect.anything() }),
+	);
 	expect(screen.getByRole("link", { name: "Dienas Excel" })).toHaveAttribute(
 		"href",
 		"/api/sites/project/sbstomme/reports/client-progress?mode=day&date=2026-01-05",
@@ -72,182 +121,93 @@ it("offers both customer Excel periods using the selected date and active projec
 		"/api/sites/project/sbstomme/reports/client-progress?mode=week&date=2026-01-05",
 	);
 	fireEvent.change(date, { target: { value: "" } });
+	expect(screen.getByRole("button", { name: "Ielādēt datus" })).toBeDisabled();
 	expect(screen.getByRole("button", { name: "Dienas Excel" })).toBeDisabled();
+	expect(screen.queryByText("Sienu montāža")).not.toBeInTheDocument();
 });
 
-it.each(["foreman", "project_manager"] as const)(
-	"shows the report builder to an authorized %s and loads only this project's participants",
-	async (role) => {
-		jest.mocked(getWorkspaceAccess).mockResolvedValue({
-			...descriptor,
-			sbStommeRole: role,
-			fimaActs: false,
-			fimaForma2: false,
-			visualPreload: false,
-			constructionWorkspace: false,
-		});
-		render(await ProjectReportsPage({ params }));
-		expect(
-			screen.getByRole("heading", { name: "Atskaites" }),
-		).toBeInTheDocument();
-		expect(
-			await screen.findByRole("checkbox", { name: "Anna Testa" }),
-		).toBeChecked();
-		expect(readReportPeople).toHaveBeenCalledWith(prisma, "project", "org");
-	},
-);
+it("shows an empty week, then offers only the week download when another day has data", async () => {
+	const date = await openExcelReport();
+	fireEvent.change(date, { target: { value: "2026-01-19" } });
+	fetchMock.mockResolvedValueOnce(
+		jsonResponse({
+			range: {
+				...preview.range,
+				from: "2026-01-19",
+				through: "2026-01-25",
+				week: 4,
+				isoWeek: "2026-W04",
+			},
+			days: [],
+		}),
+	);
+	fireEvent.click(screen.getByRole("button", { name: "Ielādēt datus" }));
+	expect(
+		await screen.findByText("Šajā nedēļā nav atskaites datu."),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Nedēļas Excel" })).toBeDisabled();
 
-it("keeps the inherited dashboard tab title and shows the report shell during route loading", () => {
+	fireEvent.change(date, { target: { value: "2026-01-06" } });
+	fetchMock.mockResolvedValueOnce(jsonResponse(preview));
+	fireEvent.click(screen.getByRole("button", { name: "Ielādēt datus" }));
+	expect(
+		await screen.findByText("Izvēlētajā dienā nav atskaites datu."),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Dienas Excel" })).toBeDisabled();
+	expect(screen.getByRole("link", { name: "Nedēļas Excel" })).toHaveAttribute(
+		"href",
+		"/api/sites/project/sbstomme/reports/client-progress?mode=week&date=2026-01-06",
+	);
+});
+
+it("discards a late response from the previous period and allows retrying a failed read", async () => {
+	const date = await openExcelReport();
+	let completeFirst!: (result: ReturnType<typeof jsonResponse>) => void;
+	fetchMock.mockReturnValueOnce(
+		new Promise((resolve) => {
+			completeFirst = resolve;
+		}),
+	);
+	fireEvent.change(date, { target: { value: "2026-01-19" } });
+	fireEvent.click(screen.getByRole("button", { name: "Ielādēt datus" }));
+	expect(screen.getByRole("button", { name: "Ielādēt datus" })).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
+	const signal: AbortSignal = fetchMock.mock.calls[0][1].signal;
+	fireEvent.change(date, { target: { value: "2026-01-05" } });
+	expect(signal.aborted).toBe(true);
+	fetchMock.mockRejectedValueOnce(new Error("network"));
+	fireEvent.click(screen.getByRole("button", { name: "Ielādēt datus" }));
+	expect(await screen.findByRole("alert")).toHaveTextContent(
+		"Neizdevās ielādēt izpildes datus.",
+	);
+	expect(screen.getByRole("button", { name: "Nedēļas Excel" })).toBeDisabled();
+	fetchMock.mockResolvedValueOnce(jsonResponse(preview));
+	fireEvent.click(screen.getByRole("button", { name: "Ielādēt datus" }));
+	expect(await screen.findByText("Sienu montāža")).toBeVisible();
+	await act(async () => completeFirst(jsonResponse({ days: [] })));
+	expect(screen.getByText("Sienu montāža")).toBeVisible();
+	expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("keeps the inherited dashboard title and renders the client report loading shell", () => {
 	expect(reportsPage).not.toHaveProperty("metadata");
 	expect(reportsPage).not.toHaveProperty("generateMetadata");
 	render(<ReportsLoading />);
 	expect(screen.getByRole("heading", { name: "Atskaites" })).toBeVisible();
-	expect(screen.getByRole("tab", { name: "Iekšējās Excel" })).toBeVisible();
-	expect(screen.getByLabelText("Pārskata mēnesis")).toBeVisible();
 	expect(
-		screen.getByRole("status", { name: "Ielādē darbiniekus…" }),
-	).toBeVisible();
-});
-
-it("renders the authorized report form before loading the project participants", async () => {
-	const pending = Promise.withResolvers<ReportPerson[]>();
-	jest.mocked(readReportPeople).mockReturnValueOnce(pending.promise);
-	const page = ProjectReportsPage({ params });
-	await act(async () => {});
-	expect(readReportPeople).not.toHaveBeenCalled();
-	render(await page);
-	expect(screen.getByRole("heading", { name: "Atskaites" })).toBeVisible();
-	expect(screen.getByRole("tab", { name: "Klienta PDF" })).toBeVisible();
-	expect(screen.getByLabelText("Pārskata mēnesis")).toBeVisible();
-	expect(
-		screen.getByRole("status", { name: "Ielādē darbiniekus…" }),
-	).toBeVisible();
-	expect(
-		screen.getByRole("button", { name: "Eksportēt Excel" }),
+		screen.getByRole("tab", { name: "Klienta PDF", selected: true }),
 	).toBeDisabled();
-	await act(async () => pending.resolve(people));
 	expect(
-		await screen.findByRole("checkbox", { name: "Anna Testa" }),
-	).toBeChecked();
-	expect(screen.getByRole("button", { name: "Eksportēt Excel" })).toBeEnabled();
-});
-
-it("uses cached participants on reopen and refreshes stale data in the background", async () => {
-	const at = Date.now();
-	jest.spyOn(Date, "now").mockReturnValue(at);
-	const page = await ProjectReportsPage({ params });
-	const { rerender } = render(
-		<SbStommeProjectCacheProvider>{page}</SbStommeProjectCacheProvider>,
-	);
-	expect(
-		await screen.findByRole("checkbox", { name: "Anna Testa" }),
-	).toBeChecked();
-	rerender(<SbStommeProjectCacheProvider>{null}</SbStommeProjectCacheProvider>);
-	rerender(<SbStommeProjectCacheProvider>{page}</SbStommeProjectCacheProvider>);
-	expect(screen.getByRole("checkbox", { name: "Anna Testa" })).toBeChecked();
-	await act(async () => {});
-	expect(readReportPeople).toHaveBeenCalledTimes(1);
-	rerender(<SbStommeProjectCacheProvider>{null}</SbStommeProjectCacheProvider>);
-	jest.mocked(Date.now).mockReturnValue(at + 31_000);
-	const refreshed = Promise.withResolvers<ReportPerson[]>();
-	jest.mocked(readReportPeople).mockReturnValueOnce(refreshed.promise);
-	rerender(<SbStommeProjectCacheProvider>{page}</SbStommeProjectCacheProvider>);
-	expect(screen.getByRole("checkbox", { name: "Anna Testa" })).toBeChecked();
-	await waitFor(() => expect(readReportPeople).toHaveBeenCalledTimes(2));
-	await act(async () =>
-		refreshed.resolve([
-			...people,
-			{ key: "worker:two", name: "Jānis Testa", kind: "worker" },
-		]),
-	);
-	expect(
-		await screen.findByRole("checkbox", { name: "Jānis Testa" }),
-	).toBeChecked();
-});
-
-it("keeps cached participants scoped to their project when switching workspaces", async () => {
-	jest.mocked(getWorkspaceAccess).mockImplementation(async (siteId) => ({
-		...manager,
-		siteId,
-		name: siteId,
-	}));
-	jest
-		.mocked(readReportPeople)
-		.mockImplementation(async (_db, siteId) =>
-			siteId === "project"
-				? people
-				: [{ key: "worker:two", name: "Jānis Testa", kind: "worker" }],
-		);
-	const first = await ProjectReportsPage({ params });
-	const second = await ProjectReportsPage({
-		params: Promise.resolve({ siteId: "another" }),
-	});
-	const { rerender } = render(
-		<SbStommeProjectCacheProvider>{first}</SbStommeProjectCacheProvider>,
-	);
-	expect(
-		await screen.findByRole("checkbox", { name: "Anna Testa" }),
-	).toBeChecked();
-	rerender(
-		<SbStommeProjectCacheProvider>{second}</SbStommeProjectCacheProvider>,
-	);
-	expect(
-		screen.queryByRole("checkbox", { name: "Anna Testa" }),
-	).not.toBeInTheDocument();
-	expect(
-		await screen.findByRole("checkbox", { name: "Jānis Testa" }),
-	).toBeChecked();
-	rerender(
-		<SbStommeProjectCacheProvider>{first}</SbStommeProjectCacheProvider>,
-	);
-	expect(screen.getByRole("checkbox", { name: "Anna Testa" })).toBeChecked();
-	expect(
-		screen.queryByRole("checkbox", { name: "Jānis Testa" }),
-	).not.toBeInTheDocument();
-	expect(readReportPeople).toHaveBeenCalledTimes(2);
-	expect(readReportPeople).toHaveBeenLastCalledWith(prisma, "another", "org");
-});
-
-it("rechecks the project authorization before asynchronously loading participants", async () => {
-	const page = await ProjectReportsPage({ params });
-	jest
-		.mocked(getWorkspaceAccess)
-		.mockResolvedValue({ ...manager, flowModuleKey: "default-construction" });
-	render(page);
-	expect(await screen.findByRole("alert")).toHaveTextContent(
-		"Neizdevās ielādēt darbiniekus.",
-	);
-	expect(readReportPeople).not.toHaveBeenCalled();
-	expect(
-		screen.getByRole("button", { name: "Eksportēt Excel" }),
-	).toBeDisabled();
-});
-
-it("handles an unavailable participant list with a retry while keeping the form visible", async () => {
-	jest.mocked(readReportPeople).mockRejectedValueOnce(new Error("unavailable"));
-	render(await ProjectReportsPage({ params }));
-	expect(await screen.findByRole("alert")).toHaveTextContent(
-		"Neizdevās ielādēt darbiniekus.",
-	);
-	expect(screen.getByLabelText("Pārskata mēnesis")).toBeVisible();
-	expect(
-		screen.getByRole("button", { name: "Eksportēt Excel" }),
-	).toBeDisabled();
-	fireEvent.click(screen.getByRole("button", { name: "Mēģināt vēlreiz" }));
-	expect(
-		await screen.findByRole("checkbox", { name: "Anna Testa" }),
-	).toBeChecked();
+		screen.getByRole("status", { name: "Ielādē klienta atskaiti…" }),
+	).toBeInTheDocument();
 });
 
 it("keeps this route unavailable for other construction flows", async () => {
 	jest.mocked(getWorkspaceAccess).mockResolvedValue({
-		...descriptor,
+		...manager,
 		flowModuleKey: "default-construction",
-		fimaActs: false,
-		fimaForma2: false,
-		visualPreload: false,
-		constructionWorkspace: false,
 	});
 	await expect(ProjectReportsPage({ params })).rejects.toThrow("not found");
-	expect(readReportPeople).not.toHaveBeenCalled();
 });

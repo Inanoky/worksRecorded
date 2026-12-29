@@ -19,11 +19,12 @@ const data = {
 	],
 	config: {},
 };
-function Summary() {
+function Summary({ showProjectSummary }: { showProjectSummary?: boolean }) {
 	const [location, setLocation] = useState("__ALL__"),
 		[work, setWork] = useState("__ALL__");
 	const summary = useDefaultConstructionSiteDiarySummary({
 		enabled: true,
+		showProjectSummary,
 		siteId: "site",
 		organizationLanguage: "en",
 		locationFilter: location,
@@ -60,7 +61,10 @@ it("opens cached project and location summaries without a server request", async
 });
 
 it("clears the selected work filter when its summary is closed and preserves other filters", async () => {
-	render(<Summary />);
+	render(<Summary showProjectSummary={false} />);
+	expect(
+		screen.queryByRole("button", { name: "Show project summary" }),
+	).not.toBeInTheDocument();
 	fireEvent.click(screen.getByRole("button", { name: "Work summary" }));
 	expect(await screen.findByText("Work: Floor")).toBeInTheDocument();
 	expect(screen.getByLabelText("Work filter")).toHaveTextContent("Floor");
