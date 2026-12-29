@@ -28,7 +28,7 @@ describe("DefaultConstructionForma2TableScroll", () => {
 		);
 		const content = screen.getByRole("region", { name: "Scroll table" });
 		const scrollbar = container.querySelector<HTMLElement>(
-			'[data-slot="forma2-floating-scrollbar"]',
+			'[data-slot="table-scrollbar"]',
 		);
 		expect(content.nextElementSibling).toBe(scrollbar);
 		Object.defineProperty(content, "scrollWidth", {

@@ -104,7 +104,7 @@ it("shows the organization list and filters by current project, owner and serial
 	expect(screen.getByRole("button", { name: "Urbis" })).toBeVisible();
 });
 
-it("uses in-field filters and puts history last for active and written-off SB STOMME tools", async () => {
+it("keeps in-field filters and places actions after history for active and written-off tools", async () => {
 	const archived = {
 		...baseTool,
 		name: "Arhīvs",
@@ -120,6 +120,11 @@ it("uses in-field filters and puts history last for active and written-off SB ST
 	);
 	render(<SbStommeToolInventory siteId="project-a" projectName="Objekts A" />);
 	const table = await screen.findByRole("table");
+	const scrollArea = screen.getByRole("region", {
+		name: "Instrumentu tabulas horizontālā ritināšana",
+	});
+	expect(scrollArea).toContainElement(table);
+	expect(scrollArea.nextElementSibling).toHaveClass("sticky", "bottom-0");
 	expect(screen.getByRole("heading", { name: "Instrumenti" })).toBeVisible();
 	expect(
 		screen.queryByRole("checkbox", { name: "Jāpārbauda dati" }),
@@ -152,22 +157,56 @@ it("uses in-field filters and puts history last for active and written-off SB ST
 	expect(within(table).queryByRole("button", { name: "Urbis" })).toBeNull();
 	fireEvent.click(screen.getByRole("button", { name: "Notīrīt filtrus" }));
 	expect(location).toHaveDisplayValue("Atrašanās vieta");
-	function expectHistoryLast() {
+	function expectActionsLast() {
 		const [head, ...rows] = within(table).getAllByRole("row");
-		expect(head.lastElementChild).toHaveTextContent("Vēsture");
+		expect(head.lastElementChild).toHaveAccessibleName("Darbības");
+		expect(head.lastElementChild?.previousElementSibling).toHaveAccessibleName(
+			"Vēsture",
+		);
 		for (const row of rows) {
 			expect(row.lastElementChild).toContainElement(
+				within(row).getByRole("button", { name: /^Instrumenta darbības —/ }),
+			);
+			expect(row.lastElementChild?.previousElementSibling).toContainElement(
 				within(row).getByRole("button", { name: /^Vēsture —/ }),
 			);
 			expect(row.children).toHaveLength(head.children.length);
 		}
 	}
-	expectHistoryLast();
+	expectActionsLast();
 	fireEvent.click(screen.getByRole("button", { name: "Norakstītie (1)" }));
 	expect(within(table).getByText("Arhīvs")).toBeVisible();
 	expect(screen.queryByText("Jāpārbauda dati")).toBeNull();
 	expect(screen.queryByText(/Rāda .* instrumentiem/)).toBeNull();
-	expectHistoryLast();
+	expectActionsLast();
+});
+
+it("opens the selected instrument from its row menu and restores focus on close", async () => {
+	mockFetch
+		.mockResolvedValueOnce(
+			json({ directInventory: true, projects, tools: [baseTool, otherTool] }),
+		)
+		.mockResolvedValueOnce(json({ movements: [], assignments: [] }));
+	render(<SbStommeToolInventory siteId="project-a" projectName="Objekts A" />);
+	const trigger = await screen.findByRole("button", {
+		name: "Instrumenta darbības — Lādētājs",
+	});
+	expect(screen.queryByRole("button", { name: "Atvērt" })).toBeNull();
+	trigger.focus();
+	fireEvent.keyDown(trigger, { key: "Enter" });
+	fireEvent.click(screen.getByRole("menuitem", { name: "Atvērt" }));
+	const dialog = await screen.findByRole("dialog", { name: "Lādētājs" });
+	expect(within(dialog).getByLabelText("Instrumenta nosaukums")).toHaveValue(
+		"Lādētājs",
+	);
+	await waitFor(() =>
+		expect(mockFetch).toHaveBeenLastCalledWith(
+			`${endpoint}?toolId=${otherTool.id}`,
+			expect.anything(),
+		),
+	);
+	fireEvent.keyDown(dialog, { key: "Escape" });
+	await waitFor(() => expect(trigger).toHaveFocus());
 });
 
 it("identifies pending registrations in the manager queue", async () => {
@@ -901,8 +940,14 @@ it("requires a write-off reason, moves the tool to the archive and displays hist
 		}),
 	).toBeNull();
 	mockFetch.mockResolvedValueOnce(json(history));
-	fireEvent.click(screen.getByRole("button", { name: "Urbis" }));
-	dialog = screen.getByRole("dialog");
+	fireEvent.keyDown(
+		screen.getByRole("button", {
+			name: "Instrumenta darbības — Urbis — 00123",
+		}),
+		{ key: "Enter" },
+	);
+	fireEvent.click(screen.getByRole("menuitem", { name: "Apskatīt" }));
+	dialog = await screen.findByRole("dialog", { name: "Urbis" });
 	expect(within(dialog).getByText("Norakstīts instruments")).toBeVisible();
 	expect(within(dialog).getByText("Bojāts")).toBeVisible();
 	expect(within(dialog).queryByRole("button", { name: "Saglabāt" })).toBeNull();

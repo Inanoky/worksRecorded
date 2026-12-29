@@ -1,13 +1,12 @@
 "use client";
 
-import { useSbSection } from "../SbWorkspaceData";
-
 import {
 	ArrowDown,
 	ArrowDownToLine,
 	ArrowLeftRight,
 	ArrowUp,
 	ArrowUpDown,
+	Ellipsis,
 	FileSpreadsheet,
 	History,
 	Plus,
@@ -21,6 +20,7 @@ import {
 	useEffect,
 	useId,
 	useMemo,
+	useRef,
 	useState,
 } from "react";
 import { Button } from "@/components/ui/button";
@@ -32,7 +32,15 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { StickyTableScroll } from "@/components/ui/sticky-table-scroll";
+import { useSbSection } from "../SbWorkspaceData";
 import { InventoryPersonPicker } from "./InventoryPersonPicker";
 import {
 	columnLabels,
@@ -212,6 +220,54 @@ function LocationOptions({
 	);
 }
 
+function InventoryRowActions({
+	tool,
+	archived,
+	onOpen,
+}: {
+	tool: InventoryTool;
+	archived: boolean;
+	onOpen: (trigger: HTMLButtonElement | null) => void;
+}) {
+	const trigger = useRef<HTMLButtonElement>(null);
+	const openRequested = useRef(false);
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger asChild>
+				<Button
+					ref={trigger}
+					type="button"
+					size="icon"
+					variant="ghost"
+					className="size-8"
+					aria-label={["Instrumenta darbības", tool.name, tool.serialNumber]
+						.filter(Boolean)
+						.join(" — ")}
+				>
+					<Ellipsis className="size-4" aria-hidden="true" />
+				</Button>
+			</DropdownMenuTrigger>
+			<DropdownMenuContent
+				align="end"
+				onCloseAutoFocus={(event) => {
+					if (!openRequested.current) return;
+					event.preventDefault();
+					openRequested.current = false;
+					onOpen(trigger.current);
+				}}
+			>
+				<DropdownMenuItem
+					onSelect={() => {
+						openRequested.current = true;
+					}}
+				>
+					{archived ? "Apskatīt" : "Atvērt"}
+				</DropdownMenuItem>
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}
+
 function InventoryTable({
 	endpoint,
 	direct,
@@ -237,7 +293,7 @@ function InventoryTable({
 	projects: ToolProject[];
 	people: ToolPerson[];
 	archived: boolean;
-	onEdit: (tool: InventoryTool) => void;
+	onEdit: (tool: InventoryTool, trigger?: HTMLButtonElement | null) => void;
 	counts: Map<string, number>;
 	selectedIds: Set<string>;
 	onSelect: (id: string, checked: boolean) => void;
@@ -250,7 +306,10 @@ function InventoryTable({
 	if (archived) columns.push("writtenOffAt");
 	const selectedCount = tools.filter((tool) => selectedIds.has(tool.id)).length;
 	return (
-		<div className="overflow-x-auto rounded-lg border bg-card">
+		<StickyTableScroll
+			className="overflow-clip rounded-lg border bg-card"
+			label="Instrumentu tabulas horizontālā ritināšana"
+		>
 			<table className="w-full text-left text-sm">
 				<thead className="border-b bg-muted/50 text-xs font-medium text-muted-foreground">
 					<tr>
@@ -288,12 +347,12 @@ function InventoryTable({
 								</th>
 							),
 						)}
-						<th scope="col" className="px-3 py-3">
-							<span className="sr-only">Darbības</span>
-						</th>
 						{direct && (
 							<SortHeader column="history" sort={sort} onSort={onSort} />
 						)}
+						<th scope="col" className="px-3 py-3 text-center font-medium">
+							Darbības
+						</th>
 					</tr>
 				</thead>
 				<tbody className="divide-y">
@@ -409,16 +468,6 @@ function InventoryTable({
 										<p className="mt-1 text-xs">{tool.writeOffReason}</p>
 									</td>
 								)}
-								<td className={cellClass}>
-									<Button
-										type="button"
-										variant="outline"
-										size="sm"
-										onClick={() => onEdit(tool)}
-									>
-										{archived ? "Apskatīt" : "Atvērt"}
-									</Button>
-								</td>
 								{direct && (
 									<td className="px-3 py-2 align-middle">
 										<Button
@@ -436,6 +485,13 @@ function InventoryTable({
 										</Button>
 									</td>
 								)}
+								<td className="px-3 py-2 text-center align-middle">
+									<InventoryRowActions
+										tool={tool}
+										archived={archived}
+										onOpen={(trigger) => onEdit(tool, trigger)}
+									/>
+								</td>
 							</tr>
 						);
 					})}
@@ -450,7 +506,7 @@ function InventoryTable({
 					</p>
 				</div>
 			)}
-		</div>
+		</StickyTableScroll>
 	);
 }
 
@@ -843,6 +899,7 @@ function ToolEditor({
 	projects,
 	people,
 	endpoint,
+	returnFocusTo,
 	onClose,
 	onSaved,
 	onWriteOff,
@@ -852,6 +909,7 @@ function ToolEditor({
 	projects: ToolProject[];
 	people: ToolPerson[];
 	endpoint: string;
+	returnFocusTo?: HTMLButtonElement | null;
 	onClose: () => void;
 	onSaved: () => void;
 	onWriteOff: (tool: InventoryTool) => void;
@@ -931,7 +989,14 @@ function ToolEditor({
 				if (!open && !busy) onClose();
 			}}
 		>
-			<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+			<DialogContent
+				className="max-h-[90vh] overflow-y-auto sm:max-w-2xl"
+				onCloseAutoFocus={(event) => {
+					if (!returnFocusTo?.isConnected) return;
+					event.preventDefault();
+					returnFocusTo.focus();
+				}}
+			>
 				<DialogHeader>
 					<DialogTitle>
 						{tool ? tool.name : "Pievienot instrumentu"}
@@ -1684,16 +1749,17 @@ export function SbStommeToolInventory({
 	const onlyIncomplete = !compact && incompleteFilter;
 	const [importOpen, setImportOpen] = useState(false);
 	const [transferRequestsOpen, setTransferRequestsOpen] = useState(false);
-	const [editor, setEditor] = useState<{ tool: InventoryTool | null } | null>(
-		null,
-	);
+	const [editor, setEditor] = useState<{
+		tool: InventoryTool | null;
+		returnFocusTo?: HTMLButtonElement | null;
+	} | null>(null);
 	const [exporting, setExporting] = useState(false);
 	const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 	const [bulkAction, setBulkAction] = useState<{
 		action: BulkAction;
 		tools: InventoryTool[];
 	} | null>(null);
-	const {managed, reload: refreshTools} = section;
+	const { managed, reload: refreshTools } = section;
 	const reload = useCallback(
 		async (signal?: AbortSignal) => {
 			setError("");
@@ -2275,7 +2341,9 @@ export function SbStommeToolInventory({
 								projects={data.projects}
 								people={data.people ?? []}
 								archived={archived}
-								onEdit={(tool) => setEditor({ tool })}
+								onEdit={(tool, returnFocusTo) =>
+									setEditor({ tool, returnFocusTo })
+								}
 								counts={counts}
 								selectedIds={selectedIds}
 								onSelect={selectTool}
@@ -2325,6 +2393,7 @@ export function SbStommeToolInventory({
 							projects={data.projects}
 							people={data.people ?? []}
 							endpoint={endpoint}
+							returnFocusTo={editor.returnFocusTo}
 							onWriteOff={(tool) => {
 								setEditor(null);
 								setBulkAction({ action: "writeoff", tools: [tool] });

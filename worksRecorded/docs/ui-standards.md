@@ -20,9 +20,9 @@ Būvdarbu žurnāls                                      [Pievienot ierakstu]
 [Meklēt darbus]  [Projekts]  [Periods]  [Statuss]  [Filtri]
 [Periods · 21.–27. dec. ×]  [Statuss · Apstiprināts ×]  [Notīrīt filtrus]
 
-Datums ↓       Paveiktais darbs             Darbinieki     Statuss
-23.12.2026     Veidņu montāža                        3     Apstiprināts  [⋯]
-22.12.2026     Stiegrojuma pārbaude                  —     Gaida pārbaudi [⋯]
+Datums ↓       Paveiktais darbs             Darbinieki     Statuss          Darbības
+23.12.2026     Veidņu montāža                        3     Apstiprināts       [⋯]
+22.12.2026     Stiegrojuma pārbaude                  —     Gaida pārbaudi     [⋯]
 
 1–2 no 2 ierakstiem
 ```
@@ -44,7 +44,7 @@ keeps its historical `FimaPaginatedDiary` name.
 | Layout | Page title and main action first, then filters, active filters, table, and pagination. Keep page-level actions such as export in the toolbar and row actions in the row. Use existing theme tokens for spacing, text, borders, and statuses. |
 | Columns | Put the record identifier or the text the user scans for near the left. Right-align numbers and put units in the column label or values. Use the same locale and date formats across the list and details. A missing worker count is `—`. Use `0` only when explicitly recorded. Render statuses as text even when they have a color. |
 | Sorting | Start diary entries newest first with a stable tie-breaker. Give sortable headings a keyboard-operable control and expose the active sort with `aria-sort`. For a paginated dataset, sort the authorized result set before selecting a page. |
-| Actions and focus | Give the row's main link or button an explicit target and accessible name. Keep a consistent trailing position for secondary actions. Use real buttons and links, include visible focus, and return focus to the originating control when a panel closes. |
+| Actions and focus | Put all row actions in a three-dot (`⋯`) menu in the last column. Give the column a visible heading, `Darbības` in Latvian, and give each menu button an accessible name that identifies its row. Record links, links to related data, and selection controls belong in their own cells. Use real buttons and links, include visible focus, and return focus to the originating control when a panel closes. |
 | Small screens | Keep the main action and record identity easy to reach. For comparison tables that need horizontal space, scroll inside the table area. Keep row actions reachable without horizontal page scroll. Use the record panel for long text and secondary detail. |
 | Related views | When detail and summary views cover the same records, share the applied filters and let users open a summary row's matching records. |
 | Pagination and totals | Display the visible row range and total when the API provides it. Preserve filters and sort between pages. Label page subtotals explicitly and calculate full filtered totals across the authorized result set. |
