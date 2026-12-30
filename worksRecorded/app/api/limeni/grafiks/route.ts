@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { getKindeServerSession } from "@kinde-oss/kinde-auth-nextjs/server";
 import { revalidatePath } from "next/cache";
+import { scheduleCalendarRefresh } from "@/flows/default-construction/backend/limeni-calendar/schedule";
 import {
 	ganttScope,
 	saveGantt,
@@ -41,6 +42,7 @@ export async function POST(request: Request) {
 	try {
 		const input = await request.json();
 		await saveGantt(user.id, input);
+		await scheduleCalendarRefresh({ siteId: input.siteId });
 		revalidatePath(`/dashboard/sites/${input.siteId}/izpildshemas`);
 		return new Response(null, { status: 204, headers });
 	} catch {

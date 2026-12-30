@@ -24,6 +24,7 @@ model Organization {
       bisMaterialConfigurationTemplates Json?
       createdAt DateTime @default(now())
       users User[]
+      limeniCalendars LimeniCalendarConnection[]
       sites Site[]
       invoices Invoices[]
       invoiceItems InvoiceItems[]
@@ -97,6 +98,7 @@ model User {
   ztcPhotos         ZtcPhoto[]
   BISmaterialRecords BISmaterialRecords[] //on site can have many BIS material records. 
   bisToken          BisToken?
+  limeniCalendar    LimeniCalendarConnection?
   whatsappIdentities WhatsAppIdentity[]
   tgemInvoiceCasesSubmitted TgemInvoiceCase[] @relation("TgemInvoiceSubmittedBy")
   tgemInvoiceUploadDrafts TgemInvoiceUploadDraft[]
@@ -120,6 +122,23 @@ model User {
 
 
 
+
+model LimeniCalendarConnection {
+  userId         String       @id
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  refreshToken   String?
+  calendarId     String?
+  syncedAt       DateTime?
+  eventCount     Int          @default(0)
+  lastError      String?
+  leaseId        String?
+  leaseUntil     DateTime?
+  updatedAt      DateTime     @updatedAt
+
+  @@index([organizationId, syncedAt])
+}
 
 model Site {
   id           String   @id @default(uuid())

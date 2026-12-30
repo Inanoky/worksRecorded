@@ -35,6 +35,7 @@ import {
 	visualPlanDisplayPercent,
 	visualPlanStatusLabels,
 } from "../visual/planning-model";
+import { GanttCalendar } from "./GanttCalendar";
 import { GanttTimeline } from "./GanttTimeline";
 import "./master-gantt.css";
 
@@ -496,6 +497,13 @@ export function MasterGantt({
 							Projekti ar darbiem {totalProjects} {busy && " · Saglabā…"}
 						</p>
 					</div>
+					{!preview && (
+						<GanttCalendar
+							active={active}
+							count={data.tasks.length}
+							disabled={busy}
+						/>
+					)}
 					<div className="gg-tabs">
 						<button
 							type="button"

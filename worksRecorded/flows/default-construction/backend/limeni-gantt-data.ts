@@ -23,12 +23,11 @@ import {
 const dateOnly = (date: Date) => date.toISOString().slice(0, 10);
 const resourceKey = (id: string) =>
 	createHash("sha256").update(id).digest("hex").slice(0, 24);
-export async function readGantt(
+async function readSchedule(
 	db: Prisma.TransactionClient = prisma,
 	siteId?: string,
-): Promise<GanttData> {
+) {
 	const organizationId = LIMENI_ORGANIZATION_ID;
-	const today = plannerToday();
 	const [sites, plans, contacts] = await Promise.all([
 		db.site.findMany({
 			where: { organizationId, id: siteId },
@@ -75,6 +74,66 @@ export async function readGantt(
 		siteId ? [] : organizationPlanningContacts(organizationId),
 	]);
 	const people = new Map(contacts.map((c) => [c.id, c.name]));
+	const schedule = plans.flatMap((p) => {
+		if (!p.startDate) return [];
+		const meta = (p.visualAreas ?? {}) as Record<string, unknown>;
+		const ref =
+			typeof meta.organizationContact === "string"
+				? meta.organizationContact
+				: null;
+		const local =
+			p.visualPlanningContact?.siteId === p.siteId
+				? p.visualPlanningContact
+				: null;
+		const contact = (ref ? people.get(ref) : local?.name) ?? null;
+		const send = p.whatsAppTaskSends[0];
+		const crew =
+			send && ["wasender", "whapi"].includes(send.provider)
+				? send.recipientLabel?.trim() || null
+				: null;
+		const key = crew
+			? `group:${send.recipient}`
+			: contact
+				? ref || local?.id
+				: null;
+		const fields = {
+			id: p.id,
+			siteId: p.siteId,
+			work: p.work,
+			location: p.location,
+			version: p.version,
+			startDate: dateOnly(p.startDate),
+			endDate: dateOnly(p.date),
+			quantity: p.quantity,
+			unit: p.unit,
+			archivedAt: null,
+			drawingId: p.visualDrawingId,
+			contact,
+			crew,
+			resourceId: key ? resourceKey(key) : null,
+		};
+		return [{ p, fields, meta }];
+	});
+	return { sites, plans, schedule };
+}
+
+export async function readCalendarSchedule() {
+	const { sites, schedule } = await readSchedule();
+	const names = new Map(sites.map((s) => [s.id, s.name]));
+	return schedule.map(({ fields }) => {
+		const project = names.get(fields.siteId);
+		if (!project) throw Error("Projektu saraksts ir mainījies.");
+		return { ...fields, project };
+	});
+}
+
+export async function readGantt(
+	db: Prisma.TransactionClient = prisma,
+	siteId?: string,
+): Promise<GanttData> {
+	const organizationId = LIMENI_ORGANIZATION_ID;
+	const today = plannerToday();
+	const { sites, plans, schedule } = await readSchedule(db, siteId);
 	const ids = [...new Set(plans.map((t) => t.siteId))];
 	const projects = ids.length
 		? await db.site.findMany({
@@ -132,23 +191,9 @@ export async function readGantt(
 	);
 	const active = new Map(plans.map((p) => [p.id, p.siteId]));
 	const tasks: GanttTask[] = [];
-	for (const p of plans) {
+	for (const { p, fields, meta } of schedule) {
 		const project = byProject.get(p.siteId);
-		if (!project || !p.startDate) continue;
-		const fields = {
-			id: p.id,
-			siteId: p.siteId,
-			work: p.work,
-			location: p.location,
-			version: p.version,
-			startDate: dateOnly(p.startDate),
-			endDate: dateOnly(p.date),
-			quantity: p.quantity,
-			unit: p.unit,
-			archivedAt: null,
-			drawingId: p.visualDrawingId,
-		};
-		const meta = (p.visualAreas ?? {}) as Record<string, unknown>;
+		if (!project) continue;
 		const predecessors = Array.isArray(meta.predecessorIds)
 			? meta.predecessorIds.filter(
 					(id): id is string =>
@@ -168,25 +213,6 @@ export async function readGantt(
 			manual,
 		);
 		progress.actualIds = [];
-		const ref =
-			typeof meta.organizationContact === "string"
-				? meta.organizationContact
-				: null;
-		const local =
-			p.visualPlanningContact?.siteId === p.siteId
-				? p.visualPlanningContact
-				: null;
-		const contact = (ref ? people.get(ref) : local?.name) ?? null;
-		const send = p.whatsAppTaskSends[0];
-		const crew =
-			send && ["wasender", "whapi"].includes(send.provider)
-				? send.recipientLabel?.trim() || null
-				: null;
-		const key = crew
-			? `group:${send.recipient}`
-			: contact
-				? ref || local?.id
-				: null;
 		const category =
 			project.styles[
 				resolveVisualWorkLayer(p.work, project.settings, project.positions)
@@ -195,9 +221,6 @@ export async function readGantt(
 			...fields,
 			predecessors,
 			category,
-			contact,
-			crew,
-			resourceId: key ? resourceKey(key) : null,
 			progress,
 		});
 	}

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createPerfTrace } from "@/lib/observability/perf";
 import { requireUser } from "@/lib/utils/requireUser";
+import { scheduleCalendarRefresh } from "../backend/limeni-calendar/schedule";
 import { persistVisualDrawingScale } from "./drawing-scale-store";
 import { persistVisualLayers } from "./layer-store";
 import {
@@ -12,8 +13,8 @@ import {
 } from "./planning-contacts";
 import {
 	listPlanProgress,
-	persistPlanProgress,
 	PlanProgressChangedError,
+	persistPlanProgress,
 } from "./planning-progress-store";
 import { revokeVisualPlanningShare } from "./planning-share-store";
 import {
@@ -277,8 +278,12 @@ export async function restoreVisualPlanningContactItem(input: unknown) {
 	}
 }
 
-function revalidateVisualPlanning(siteId: unknown) {
+async function revalidateVisualPlanning(
+	siteId: unknown,
+	scheduleChanged = false,
+) {
 	if (typeof siteId !== "string") return;
+	if (scheduleChanged) await scheduleCalendarRefresh({ siteId });
 	revalidatePath(`/dashboard/sites/${siteId}/izpildshemas`);
 	revalidatePath(`/dashboard/sites/${siteId}/siteDiary`);
 	revalidatePath(`/dashboard/sites/${siteId}/dashboard`);
@@ -309,7 +314,10 @@ export async function saveVisualPlanningItem(input: unknown) {
 	const user = await requireUser();
 	try {
 		const { plan, linkedPlans } = await persistVisualPlan(user.id, input);
-		revalidateVisualPlanning((input as { siteId?: unknown })?.siteId);
+		await revalidateVisualPlanning(
+			(input as { siteId?: unknown })?.siteId,
+			true,
+		);
 		return {
 			ok: true as const,
 			plan,
@@ -336,7 +344,7 @@ export async function saveVisualPlanProgress(input: unknown) {
 	try {
 		const user = await requireUser();
 		const result = await persistPlanProgress(user.id, input);
-		revalidateVisualPlanning((input as { siteId?: unknown })?.siteId);
+		await revalidateVisualPlanning((input as { siteId?: unknown })?.siteId);
 		return { ok: true as const, ...result };
 	} catch (error) {
 		const code = (error as { code?: string } | null)?.code;
@@ -358,7 +366,10 @@ export async function archiveVisualPlanningItem(input: unknown) {
 	const user = await requireUser();
 	try {
 		const plan = await archiveVisualPlan(user.id, input);
-		revalidateVisualPlanning((input as { siteId?: unknown })?.siteId);
+		await revalidateVisualPlanning(
+			(input as { siteId?: unknown })?.siteId,
+			true,
+		);
 		return { ok: true as const, plan };
 	} catch (error) {
 		return planningFailure(error);
@@ -369,7 +380,10 @@ export async function restoreVisualPlanningItem(input: unknown) {
 	const user = await requireUser();
 	try {
 		const plan = await restoreVisualPlan(user.id, input);
-		revalidateVisualPlanning((input as { siteId?: unknown })?.siteId);
+		await revalidateVisualPlanning(
+			(input as { siteId?: unknown })?.siteId,
+			true,
+		);
 		return { ok: true as const, plan };
 	} catch (error) {
 		return planningFailure(error);
