@@ -110,6 +110,36 @@ it("authorizes a verified inspector and denies invalid tokens, revoked access an
 	expect(await handleQaRequest("wrong", "12345")).toBe(false);
 	expect(await handleQaRequest("sender", "someone-else")).toBe(false);
 });
+it("sends the draft and authenticated project link together only to the assigned inspector", async () => {
+	const oldFetch = global.fetch;
+	const oldAccess = process.env.META_ACCESS_TOKEN;
+	const send = jest.fn().mockResolvedValue({
+		ok: true,
+		json: async () => ({ messages: [{ id: "mock-message" }] }),
+	});
+	try {
+		global.fetch = send;
+		process.env.META_ACCESS_TOKEN = "test";
+		mockUpdate.mockResolvedValueOnce({ count: 1 });
+		expect(await handleQaRequest("sender", "12345")).toBe(true);
+		expect(send).toHaveBeenCalledTimes(1);
+		const { to, interactive } = JSON.parse(send.mock.calls[0][1].body);
+		expect(to).toBe("12345");
+		expect(interactive.body.text).toContain(
+			"https://www.worksrecorded.com/deprom-qa/site",
+		);
+		expect(interactive.body.text).not.toContain("depqa.");
+		expect(interactive.action.parameters).toMatchObject({
+			mode: "draft",
+			flow_id: "123",
+			flow_action: "data_exchange",
+		});
+	} finally {
+		global.fetch = oldFetch;
+		if (oldAccess === undefined) delete process.env.META_ACCESS_TOKEN;
+		else process.env.META_ACCESS_TOKEN = oldAccess;
+	}
+});
 it("conditionally updates only the version the inspector reviewed", async () => {
 	const p = await project("site");
 	if (!p) throw Error();

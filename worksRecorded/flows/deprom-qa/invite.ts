@@ -24,9 +24,13 @@ export async function sendInvitation(p: Project) {
 					type: "flow",
 					header: { type: "text", text: "DEPROM · Factory QA" },
 					body: {
-						text:
-							p.name +
-							"\nChoose a panel, check the current stage and add photos. Training only. Send DEPROM QA for another inspection.",
+						text: [
+							p.name,
+							"Choose a panel, check the current stage and add photos. Training only.",
+							"View panel status and photos\nhttps://www.worksrecorded.com/deprom-qa/" +
+								encodeURIComponent(p.siteId),
+							"Send DEPROM QA for another inspection.",
+						].join("\n\n"),
 					},
 					action: {
 						name: "flow",
