@@ -1,6 +1,7 @@
 import { defaultConstructionFlowModule } from "@/flows/default-construction/module";
 import { defaultProductionFlowModule } from "@/flows/default-production/module";
 import { demoFlowModule } from "@/flows/demo/module";
+import { depromQaModule } from "@/flows/deprom-qa/module";
 import { fimaFlowModule } from "@/flows/fima/module";
 import { sbStommeConstructionFlowModule } from "@/flows/sbstomme-construction/module";
 import { sprinklerAttendanceFlowModule } from "@/flows/sprinkler-attendance/module";
@@ -21,6 +22,7 @@ export const FLOW_MODULES: readonly FlowModuleDefinition[] = [
   sprinklerAttendanceFlowModule,
   fimaFlowModule,
   sbStommeConstructionFlowModule,
+  depromQaModule,
 ];
 
 export function getFlowModules() {

@@ -121,7 +121,16 @@ function DefaultConstructionDiary(props: FlowSiteDiaryProps) {
 	return <DefaultConstructionSiteDiaryFlow {...props} batchEditing />;
 }
 
+const DepromPanelBoard = dynamic<FlowSiteDiaryProps>(
+	() => import("@/flows/deprom-qa/frontend").then((m) => m.PanelBoard),
+	{ loading: flowLoading },
+);
+
 export const FLOW_FRONTEND_MODULES: Record<string, FlowFrontendModule> = {
+	[FLOW_MODULE_KEYS.DEPROM_QA]: {
+		Dashboard: ({siteId}) => <DepromPanelBoard siteId={siteId} />,
+		SiteDiary: DepromPanelBoard,
+	},
 	[FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION]: {
 		Dashboard: ({ siteId }) => <SbStommeDiary siteId={siteId} />,
 		SiteDiary: ({ siteId }) => (

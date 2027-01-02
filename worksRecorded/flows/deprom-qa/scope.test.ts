@@ -1,0 +1,124 @@
+import { resolveFlowModuleKeyForRuntime } from "@/lib/flows/resolve-flow-module-server";
+import { handleQaRequest } from "./invite";
+import { sampleBoard } from "./model";
+import {
+	authenticatedProject,
+	digest,
+	project,
+	readBoard,
+	updateState,
+} from "./store";
+
+const mockFirst = jest.fn();
+const mockIdentity = jest.fn();
+const mockUpdate = jest.fn();
+const mockRow = jest.fn();
+const mockAssign = jest.fn();
+jest.mock("@/lib/production-flow/config-server", () => ({
+	loadProductionFlowResolutionData: async () => ({
+		assignment: { enabled: true, flowModuleKey: "deprom-qa" },
+	}),
+}));
+jest.mock("@/lib/utils/db", () => ({
+	prisma: {
+		sitediarysettings: {
+			findFirst: (...a: unknown[]) => mockFirst(...a),
+			findUnique: () => mockRow(),
+			updateMany: (...a: unknown[]) => mockUpdate(...a),
+			findMany: async () => [{ siteId: "site" }],
+		},
+		flowAssignment: { findUnique: () => mockAssign() },
+		whatsAppIdentity: { findFirst: () => mockIdentity() },
+		user: {
+			findFirst: async ({ where }: { where: { id: string } }) =>
+				where.id === "qa" ? { id: "qa", phone: "12345" } : null,
+		},
+	},
+}));
+const saved = process.env.META_PHONE_NUMBER_ID;
+const token = "depqa." + "a".repeat(36) + "." + "b".repeat(43);
+beforeEach(() => {
+	jest.clearAllMocks();
+	process.env.META_PHONE_NUMBER_ID = "sender";
+	const sample = sampleBoard("Test");
+	mockAssign.mockResolvedValue({ enabled: true, flowModuleKey: "deprom-qa" });
+	mockRow.mockResolvedValue({
+		id: "row",
+		organizationId: "org",
+		Site: { name: "Test", organizationId: "org" },
+		targets: {
+			kind: "deprom-qa",
+			identityId: "identity",
+			version: 42,
+			flowId: "123",
+			images: Array(6).fill(""),
+			reports: sample.reports,
+			panels: sample.panels,
+			tickets: [{ digest: digest(token), expires: Date.now() + 60000 }],
+		},
+	});
+	mockIdentity.mockResolvedValue({
+		id: "identity",
+		userId: "qa",
+		waId: "12345",
+		phone: "+12345",
+	});
+});
+afterAll(() => {
+	if (saved === undefined) delete process.env.META_PHONE_NUMBER_ID;
+	else process.env.META_PHONE_NUMBER_ID = saved;
+});
+it("keeps all other sites on construction and requires both scopes", async () => {
+	expect(await resolveFlowModuleKeyForRuntime({ organizationId: "org" })).toBe(
+		"default-construction",
+	);
+	mockFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "site" });
+	expect(
+		await resolveFlowModuleKeyForRuntime({
+			siteId: "other",
+			organizationId: "org",
+		}),
+	).toBe("default-construction");
+	expect(
+		await resolveFlowModuleKeyForRuntime({
+			siteId: "site",
+			organizationId: "org",
+		}),
+	).toBe("deprom-qa");
+	expect(mockFirst).toHaveBeenLastCalledWith(
+		expect.objectContaining({
+			where: {
+				organizationId: "org",
+				siteId: "site",
+				targets: { path: ["kind"], equals: "deprom-qa" },
+			},
+		}),
+	);
+});
+it("authorizes a verified inspector and denies invalid tokens, revoked access and unrelated accounts", async () => {
+	expect(await readBoard("site", "other")).toBeNull();
+	expect((await readBoard("site", "qa"))?.panels).toHaveLength(5);
+	expect(await authenticatedProject(token)).toBeTruthy();
+	expect(await authenticatedProject(token.slice(0, -1) + "c")).toBeNull();
+	mockIdentity.mockResolvedValueOnce(null);
+	expect(await authenticatedProject(token)).toBeNull();
+	mockAssign.mockResolvedValueOnce({
+		enabled: false,
+		flowModuleKey: "deprom-qa",
+	});
+	expect(await authenticatedProject(token)).toBeNull();
+	expect(await handleQaRequest("wrong", "12345")).toBe(false);
+	expect(await handleQaRequest("sender", "someone-else")).toBe(false);
+});
+it("conditionally updates only the version the inspector reviewed", async () => {
+	const p = await project("site");
+	if (!p) throw Error();
+	mockUpdate.mockResolvedValue({ count: 0 });
+	expect(await updateState(p, p.state)).toBe(false);
+	expect(mockUpdate.mock.calls[0][0].where).toEqual({
+		id: "row",
+		siteId: "site",
+		organizationId: "org",
+		targets: { path: ["version"], equals: 42 },
+	});
+});

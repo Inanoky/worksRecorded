@@ -1526,12 +1526,13 @@ export async function POST(req: Request): Promise<Response> {
 						SB_STOMME_DEVIATION_TOKEN_PREFIX,
 						INSPECTION_TOKEN_PREFIX,
 						DARBINIEKS_TOKEN_PREFIX,
+						"depqa.",
 					].some(
 						(prefix) => message.interactive.nfm_reply.response_json.includes(prefix),
 					),
 			)
 		) {
-			console.log("Meta SB Stomme Flow response received", {
+			console.log("Meta Flow response received", {
 				messageCount: messages.length,
 			});
 		} else {
@@ -1646,6 +1647,15 @@ export async function POST(req: Request): Promise<Response> {
 					message?.interactive?.type === "nfm_reply" &&
 					isDarbinieksReply(message.interactive.nfm_reply?.response_json)
 				) continue;
+				if (signedWorkerMenuRequest && message.type === "text" &&
+					typeof message.text?.body === "string" &&
+					message.text.body.trim().toUpperCase() === "DEPROM QA") {
+					const { handleQaRequest } = await import("@/flows/deprom-qa/invite");
+					if (await handleQaRequest(business_phone_number_id, message.from)) continue;
+				}
+				if (signedWorkerMenuRequest && message?.interactive?.type === "nfm_reply" &&
+					typeof message.interactive.nfm_reply?.response_json === "string" &&
+					message.interactive.nfm_reply.response_json.includes('"depqa.')) continue;
 				const workerAction = signedWorkerMenuRequest
 					? readWorkerMenuAction(message)
 					: null;

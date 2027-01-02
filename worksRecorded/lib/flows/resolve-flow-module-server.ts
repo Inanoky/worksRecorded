@@ -24,6 +24,19 @@ export async function resolveFlowModuleKeyForRuntime(
     return FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION;
   if (args.organizationId === TGEM_ORGANIZATION_ID)
     return FLOW_MODULE_KEYS.TGEM_INVOICE_APPROVAL;
+  if (assignment?.enabled && assignment.flowModuleKey === FLOW_MODULE_KEYS.DEPROM_QA) {
+    if (!args.siteId || !args.organizationId) return FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION;
+    const { prisma } = await import("@/lib/utils/db");
+    const qa = await prisma.sitediarysettings.findFirst({
+      where: {
+        siteId: args.siteId,
+        organizationId: args.organizationId,
+        targets: { path: ["kind"], equals: FLOW_MODULE_KEYS.DEPROM_QA },
+      },
+      select: { id: true },
+    });
+    return qa ? FLOW_MODULE_KEYS.DEPROM_QA : FLOW_MODULE_KEYS.DEFAULT_CONSTRUCTION;
+  }
   if (
     assignment?.enabled &&
     assignment.flowModuleKey !== FLOW_MODULE_KEYS.SBSTOMME_CONSTRUCTION
