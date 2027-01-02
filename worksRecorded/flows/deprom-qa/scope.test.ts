@@ -110,7 +110,7 @@ it("authorizes a verified inspector and denies invalid tokens, revoked access an
 	expect(await handleQaRequest("wrong", "12345")).toBe(false);
 	expect(await handleQaRequest("sender", "someone-else")).toBe(false);
 });
-it("sends the draft and authenticated project link together only to the assigned inspector", async () => {
+it("sends the published form and authenticated project link together only to the assigned inspector", async () => {
 	const oldFetch = global.fetch;
 	const oldAccess = process.env.META_ACCESS_TOKEN;
 	const send = jest.fn().mockResolvedValue({
@@ -130,7 +130,7 @@ it("sends the draft and authenticated project link together only to the assigned
 		);
 		expect(interactive.body.text).not.toContain("depqa.");
 		expect(interactive.action.parameters).toMatchObject({
-			mode: "draft",
+			mode: "published",
 			flow_id: "123",
 			flow_action: "data_exchange",
 		});

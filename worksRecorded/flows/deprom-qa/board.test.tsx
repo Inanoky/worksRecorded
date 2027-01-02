@@ -42,3 +42,33 @@ it("shows the recorded issue, filters, and refreshes the selected panel after re
 		global.fetch = before;
 	}
 });
+it("pairs individual measurements with their evidence on the dashboard", () => {
+	const board = sampleBoard("Test");
+	const url = "https://example.test/diagonals.jpg";
+	board.reports.push({
+		...board.reports[0],
+		id: "record",
+		panel: "L08-P034",
+		sample: false,
+		mm: undefined,
+		at: "2027-01-02T10:00:00Z",
+		photos: [url],
+		points: [0, 1, 2, 3].map((i) => ({
+			note: i === 1 ? "Measured on the left" : "",
+			deviations: i === 1 ? { mm: 3, diagonal: -8 } : {},
+			photos: i === 1 ? [url] : [],
+		})),
+	});
+	render(<PanelBoard siteId="example" initial={board} />);
+	fireEvent.click(screen.getByRole("button", { name: "L08-P034" }));
+	expect(screen.getByText("Length +3 mm · S1 − S2 -8 mm")).toBeInTheDocument();
+	expect(screen.getByText("Measured on the left")).toBeInTheDocument();
+	expect(screen.getAllByRole("img")).toHaveLength(1);
+	expect(
+		screen.getByRole("img", { name: /Dimensions and diagonals/ }),
+	).toHaveAttribute("src", url);
+	expect(screen.getByRole("link", { name: /View tolerances/ })).toHaveAttribute(
+		"href",
+		"/deprom-qa/example/tolerances",
+	);
+});

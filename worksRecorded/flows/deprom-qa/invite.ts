@@ -26,7 +26,7 @@ export async function sendInvitation(p: Project) {
 					body: {
 						text: [
 							p.name,
-							"Choose a panel, check the current stage and add photos. Training only.",
+							"Choose a panel and inspection. Record each check, deviation and photo.",
 							"View panel status and photos\nhttps://www.worksrecorded.com/deprom-qa/" +
 								encodeURIComponent(p.siteId),
 							"Send DEPROM QA for another inspection.",
@@ -36,7 +36,7 @@ export async function sendInvitation(p: Project) {
 						name: "flow",
 						parameters: {
 							flow_message_version: "3",
-							mode: "draft",
+							mode: "published",
 							flow_token,
 							flow_id: p.state.flowId,
 							flow_cta: "Start inspection",

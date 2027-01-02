@@ -14,26 +14,93 @@ import {
 	workFormPhotoSchema,
 } from "@/flows/sbstomme-construction/work-form-photos";
 import { hasValidMetaSignature } from "@/lib/utils/whatsapp-helpers/meta/flow-crypto";
-import { failed, progress, type Report, stages, validateCheck } from "./model";
+import { pointPages } from "./definition";
+import {
+	type Axis,
+	answerSchema,
+	axesFor,
+	type Check,
+	failed,
+	formatDeviations,
+	progress,
+	type Report,
+	stages,
+} from "./model";
 import { authenticatedProject, updateState } from "./store";
 
 const stop = (
 	summary = "This invitation is unavailable. Send DEPROM QA in chat to start again.",
 ) => ({ screen: "STOP", data: { summary } });
-const done = (summary: string) => ({ screen: "DONE", data: { summary } });
+const invalid = (error_msg: string) => ({
+	status: 427,
+	body: JSON.stringify({ error_msg }),
+});
+const photoCount = (n: number) => (n === 1 ? "1 photo" : n + " photos");
 function receipt(report: Report) {
-	return done(
-		[
-			report.panel + " · " + stages[report.stage].title,
-			failed(report)
-				? "HOLD · Correct the defect and reinspect this stage."
-				: "Stage passed · See the panel record for current status.",
-			report.photos.length + " photos saved · " + report.inspector,
-			"Demo only. No shipment release.",
-			"Send DEPROM QA for another inspection.",
-		].join("\n\n"),
-	);
+	return {
+		screen: "DONE",
+		data: {
+			summary: [
+				report.panel + " · " + stages[report.stage].title,
+				failed(report)
+					? "Hold · Correct the defect and inspect this stage again."
+					: "Inspection passed.",
+				photoCount(report.photos.length) + " saved · " + report.inspector,
+				"Send DEPROM QA for another inspection.",
+			].join("\n\n"),
+		},
+	};
 }
+const pointSchema = z.object({
+	answer: answerSchema,
+	note: z.string().trim().max(240),
+	photos: z.array(workFormPhotoSchema).max(2),
+});
+type PointResult = z.infer<typeof pointSchema> & {
+	deviations: Partial<Record<Axis, number>>;
+};
+const decimal = z
+	.string()
+	.trim()
+	.regex(/^[+-]?\d{1,5}([.,]\d{1,2})?$/)
+	.transform((s) => Number(s.replace(",", ".")));
+function readPoint(
+	check: Check,
+	i: number,
+	data: Record<string, unknown>,
+): PointResult | string {
+	const parsed = pointSchema.safeParse({
+		answer: data["answer" + i],
+		note: data["note" + i] ?? "",
+		photos: data["photos" + i] ?? [],
+	});
+	if (!parsed.success)
+		return "Choose Pass or Fail and attach up to two photos.";
+	const { answer, note, photos } = parsed.data;
+	const deviations: Partial<Record<Axis, number>> = {};
+	for (const axis of axesFor(check)) {
+		const value = data[axis + i];
+		if (value == null || value === "") continue;
+		const n = decimal.safeParse(value);
+		if (!n.success) return "Enter the deviation in mm, for example +3 or -2.5.";
+		deviations[axis] = n.data;
+	}
+	if (answer === "fail" && !note)
+		return "Describe the defect and its location.";
+	if (
+		(answer === "fail" || Object.values(deviations).some((v) => v !== 0)) &&
+		!photos.length
+	)
+		return "Add a photo of the defect or deviation on this page.";
+	return { answer, note, photos, deviations };
+}
+const descriptions = [
+	"Mould, dimensions, openings and brick layout",
+	"Reinforcement, cover, cast-ins and lifting anchors",
+	"Insulation, joints, spacing and embedment",
+	"Position, fixings, seals and drainage",
+	"Geometry, finish, repairs and identification",
+];
 export async function exchange(payload: FlowPayload): Promise<FlowResult> {
 	if (payload.action === "ping") return { data: { status: "active" } };
 	if (payload.data?.error) return { data: { acknowledged: true } };
@@ -48,121 +115,107 @@ export async function exchange(payload: FlowPayload): Promise<FlowResult> {
 			screen: "PANELS",
 			data: {
 				project: p.name,
-				panels: panels.map((panel) => {
-					const { status, next, completed, total } = progress(panel, reports);
-					return {
-						id: panel.id,
-						title: panel.id + " · " + status,
-						description:
-							completed +
-							"/" +
-							total +
-							" · " +
-							(next?.title ?? "Factory checks complete"),
-					};
-				}),
+				panels: panels.map(({ id }) => ({ id, title: id })),
 			},
 		};
 	const data = payload.data ?? {};
 	const panel = panels.find((x) => x.id === data.panel);
 	if (!panel || payload.action !== "data_exchange") return stop();
-	const { next, steps, history, status } = progress(panel, reports);
-	const heading = panel.id + " · " + status;
-	const context = {
+	const { steps, history } = progress(panel, reports);
+	const applicable = steps.filter((s) => s.state !== "skip");
+	const base = {
 		panel: panel.id,
-		stage: String(next?.index ?? -1),
-		version: String(history.length),
 		revision: panel.revision,
+		version: String(history.length),
 	};
-	const stepText = steps
-		.map(
-			(s) =>
-				s.index +
-				1 +
-				". " +
-				s.title +
-				" · " +
-				{ pending: "Pending", pass: "Pass", hold: "HOLD", skip: "N/A" }[
-					s.state
-				],
-		)
-		.join("\n");
 	if (payload.screen === "PANELS")
 		return {
-			screen: "PANEL",
+			screen: "CHECKS",
+			data: {
+				title: panel.id + " · Choose a check",
+				choices: applicable.map(({ index, title }) => ({
+					id: "stage" + index,
+					"main-content": { title, description: descriptions[index] },
+					"on-click-action": {
+						name: "data_exchange",
+						payload: { ...base, stage: String(index) },
+					},
+				})),
+			},
+		};
+	const stage = applicable.find((s) => String(s.index) === data.stage);
+	if (!stage || data.revision !== panel.revision) return stop();
+	const context = { ...base, stage: String(stage.index) };
+	if (
+		payload.screen === "REVIEW" &&
+		data.confirm === true &&
+		typeof data.confirmation === "string"
+	) {
+		const saved = history.find(
+			(r) =>
+				r.id === data.confirmation &&
+				r.stage === stage.index &&
+				r.userId === p.inspector.id,
+		);
+		if (saved) return receipt(saved);
+	}
+	if (data.version !== context.version)
+		return stop("The panel was updated. Send DEPROM QA to refresh.");
+	const page = (i: number, hasPhoto: boolean) => {
+		const point = stage.checks[i];
+		return {
+			screen: pointPages[i],
 			data: {
 				...context,
-				heading,
-				image: images[0],
-				overview:
-					p.name +
-					"\n" +
+				title: stage.title + " · " + (i + 1) + "/4",
+				caption:
+					panel.id +
+					" · " +
 					panel.drawing +
 					" · Rev " +
 					panel.revision +
-					"\nSandwich wall · Level 08 · Demo reference",
-				steps: stepText,
-				next: next
-					? status === "Hold"
-						? "Reinspect stage"
-						: "Inspect next stage"
-					: "View result",
+					"\nIllustration only. Verify against the current drawing.",
+				heading: point.title,
+				instruction: point.instruction,
+				image: images[stage.index + 1],
+				measured: !!point.measure,
+				geometry: !!point.geometry,
+				measure:
+					point.measure && point.measure.length <= 13
+						? point.measure + " Δ (mm)"
+						: "Deviation (mm)",
+				reference:
+					"https://www.worksrecorded.com/deprom-qa/" +
+					encodeURIComponent(p.siteId) +
+					"/tolerances?stage=" +
+					stage.index +
+					"&point=" +
+					i,
+				photoHint:
+					i === 3 && !hasPhoto
+						? "Add at least one photo to finish this inspection."
+						: "Photograph any deviation or defect. Include at least one photo per inspection.",
 			},
 		};
-	if (payload.screen === "REVIEW" && typeof data.confirmation === "string") {
-		const saved = reports.find((r) => r.id === data.confirmation);
-		if (saved) return receipt(saved);
+	};
+	if (payload.screen === "CHECKS") return page(0, false);
+	const isReview = payload.screen === "REVIEW";
+	const index = isReview
+		? pointPages.length - 1
+		: pointPages.indexOf(payload.screen ?? "");
+	if (index < 0) return stop();
+	const points: PointResult[] = [];
+	for (let i = 0; i <= index; i++) {
+		const point = readPoint(stage.checks[i], i, data);
+		if (typeof point === "string")
+			return invalid("Point " + (i + 1) + ". " + point);
+		points.push(point);
 	}
-	if (!next)
-		return done(
-			heading +
-				"\n" +
-				stepText +
-				"\nDemo factory checks complete. No shipment release.",
-		);
-	if (
-		data.stage !== context.stage ||
-		data.revision !== context.revision ||
-		data.version !== context.version
-	)
-		return stop("The panel was updated. Send DEPROM QA to refresh.");
-	const retry = { error: "", retry: false };
-	if (payload.screen === "PANEL")
-		return {
-			screen: "CHECK",
-			data: {
-				...context,
-				...retry,
-				title: next.index + 1 + ". " + next.title,
-				image: images[next.index + 1],
-				instruction:
-					panel.id +
-					" · Rev " +
-					panel.revision +
-					"\n" +
-					next.description +
-					(next.state === "hold" ? "\nReinspect: " + next.latest?.note : ""),
-				measure: next.measure,
-				photo: next.photo,
-				...Object.fromEntries(next.checks.map((q, i) => ["q" + i, q])),
-			},
-		};
-	if (payload.screen !== "CHECK" && payload.screen !== "REVIEW") return stop();
-	const result = validateCheck(panel, reports, data);
-	const photos = z
-		.array(workFormPhotoSchema)
-		.min(1)
-		.max(4)
-		.safeParse(data.photos);
-	if (!result || !photos.success)
-		return {
-			status: 427,
-			body: JSON.stringify({
-				error_msg:
-					"Enter a positive measurement, answer each check, describe any defect and attach 1–4 photos.",
-			}),
-		};
-	const signed = JSON.stringify([token, context.version, result, photos.data]);
+	const photos = points.flatMap((x) => x.photos);
+	if (index < pointPages.length - 1) return page(index + 1, photos.length > 0);
+	if (!photos.length) return invalid("Add at least one inspection photo.");
+	const answers = points.map((point) => point.answer);
+	const signed = JSON.stringify([token, context, points]);
 	const confirmation = createHmac("sha256", secret)
 		.update(signed)
 		.digest("hex");
@@ -173,24 +226,25 @@ export async function exchange(payload: FlowPayload): Promise<FlowResult> {
 			confirmation,
 			error,
 			retry: !!error,
-			result: failed(result)
-				? "HOLD · Defect recorded on submit"
-				: "Pass · " + next.title,
+			result: stage.title + " · " + (failed({ answers }) ? "Hold" : "Pass"),
 			summary: [
 				panel.id + " · Rev " + panel.revision,
-				next.title,
-				...next.checks.map(
-					(q, i) => q + " · " + result.answers[i].toUpperCase(),
-				),
-				next.measure + " · " + result.mm,
-				result.note,
-				photos.data.length + " photos · " + p.inspector.firstName,
-			]
-				.filter(Boolean)
-				.join("\n"),
+				...points.map((point, i) => {
+					const check = stage.checks[i];
+					return [
+						check.title + " · " + point.answer.toUpperCase(),
+						formatDeviations(check, point.deviations),
+						point.note,
+						point.photos.length ? photoCount(point.photos.length) : "",
+					]
+						.filter(Boolean)
+						.join("\n");
+				}),
+				photoCount(photos.length) + " · " + p.inspector.firstName,
+			].join("\n\n"),
 		},
 	});
-	if (payload.screen === "CHECK") return review();
+	if (!isReview) return review();
 	if (
 		data.confirm !== true ||
 		typeof data.confirmation !== "string" ||
@@ -204,7 +258,7 @@ export async function exchange(payload: FlowPayload): Promise<FlowResult> {
 	const files: StoredWorkFormPhoto[] = [];
 	const signal = AbortSignal.timeout(8500);
 	const uploads = await Promise.allSettled(
-		photos.data.map(async (item) => {
+		photos.map(async (item) => {
 			const { bytes, ext, mimeType } = await downloadWorkFormPhoto(
 				item,
 				signal,
@@ -217,14 +271,26 @@ export async function exchange(payload: FlowPayload): Promise<FlowResult> {
 	);
 	for (const upload of uploads)
 		if (upload.status === "fulfilled") files.push(upload.value);
-	if (files.length !== photos.data.length) {
+	if (files.length !== photos.length) {
 		await deleteWorkFormPhotos(files);
 		return review(
 			"Photos could not be saved. Check your connection and retry.",
 		);
 	}
+	let offset = 0;
 	const report: Report = {
-		...result,
+		panel: panel.id,
+		stage: stage.index,
+		revision: panel.revision,
+		answers,
+		note: "",
+		points: points.map(({ deviations, note, photos }) => {
+			const urls = files
+				.slice(offset, offset + photos.length)
+				.map((x) => x.url);
+			offset += photos.length;
+			return { deviations, note, photos: urls };
+		}),
 		id: confirmation,
 		photos: files.map((f) => f.url),
 		at: new Date().toISOString(),

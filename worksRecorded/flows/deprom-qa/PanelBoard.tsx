@@ -17,7 +17,13 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
-import { type Board, failed, progress, stages } from "./model";
+import {
+	type Board,
+	failed,
+	formatDeviations,
+	progress,
+	stages,
+} from "./model";
 
 const tones: Record<string, string> = {
 	Passed: "bg-emerald-100 text-emerald-900",
@@ -35,6 +41,24 @@ function Status({ status }: { status: string }) {
 		>
 			{status}
 		</span>
+	);
+}
+function Evidence({ photos, label }: { photos: string[]; label: string }) {
+	if (!photos.length) return null;
+	return (
+		<div className="mt-3 flex flex-wrap items-center gap-2">
+			<Camera size={17} />
+			{photos.map((url, n) => (
+				<a key={url} href={url} target="_blank" rel="noopener noreferrer">
+					<img
+						src={url}
+						className="h-20 w-24 rounded-md object-cover"
+						loading="lazy"
+						alt={label + " · " + (n + 1)}
+					/>
+				</a>
+			))}
+		</div>
 	);
 }
 export function PanelBoard({
@@ -113,9 +137,14 @@ export function PanelBoard({
 						{board?.name ?? "Panel quality"}
 					</h1>
 					<p className="mt-1 text-sm text-muted-foreground">
-						Training project · Sample records are labelled · No shipment
-						authorisation
+						Sample records are labelled · No shipment authorisation
 					</p>
+					<a
+						className="text-sm font-medium text-emerald-800 underline underline-offset-4"
+						href={"/deprom-qa/" + encodeURIComponent(siteId) + "/tolerances"}
+					>
+						View tolerances
+					</a>
 				</div>
 				<Button
 					variant="outline"
@@ -280,7 +309,7 @@ export function PanelBoard({
 									</summary>
 									<div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
 										{stages[r.stage].checks.map((q, j) => (
-											<div key={q}>
+											<div key={q.title} className="rounded-lg bg-muted/40 p-3">
 												<span
 													className={
 														r.answers[j] === "pass"
@@ -290,43 +319,41 @@ export function PanelBoard({
 												>
 													{r.answers[j].toUpperCase()}
 												</span>{" "}
-												· {q}
+												· {q.title}
+												{r.points?.[j] && (
+													<>
+														<p className="mt-1 font-medium tabular-nums">
+															{formatDeviations(q, r.points[j].deviations)}
+														</p>
+														{r.points[j].note && (
+															<p className="mt-1 whitespace-pre-line break-words">
+																{r.points[j].note}
+															</p>
+														)}
+														<Evidence
+															photos={r.points[j].photos}
+															label={r.panel + " · " + q.title}
+														/>
+													</>
+												)}
 											</div>
 										))}
 									</div>
-									<p className="mt-2 text-sm">
-										{stages[r.stage].measure} · {r.mm}
-									</p>
+									{r.mm !== undefined && (
+										<p className="mt-2 text-sm">
+											{stages[r.stage].measure} · {r.mm}
+										</p>
+									)}
 									{r.note && (
 										<p className="mt-2 rounded-md bg-rose-50 p-3 text-sm text-rose-900">
 											{r.note}
 										</p>
 									)}
-									{!!r.photos.length && (
-										<div className="mt-3 flex flex-wrap items-center gap-2">
-											<Camera size={17} />
-											{r.photos.map((url, n) => (
-												<a
-													key={url}
-													href={url}
-													target="_blank"
-													rel="noopener noreferrer"
-												>
-													<img
-														src={url}
-														className="h-20 w-24 rounded-md object-cover"
-														loading="lazy"
-														alt={
-															r.panel +
-															" · " +
-															stages[r.stage].title +
-															" · " +
-															(n + 1)
-														}
-													/>
-												</a>
-											))}
-										</div>
+									{!r.points && (
+										<Evidence
+											photos={r.photos}
+											label={r.panel + " · " + stages[r.stage].title}
+										/>
 									)}
 								</details>
 							))}
