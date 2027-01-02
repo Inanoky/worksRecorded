@@ -29,7 +29,7 @@ import {
 import { authenticatedProject, updateState } from "./store";
 
 const stop = (
-	summary = "This invitation is unavailable. Send DEPROM QA in chat to start again.",
+	summary = "This invitation has expired. Send any text in the QA project to start again.",
 ) => ({ screen: "STOP", data: { summary } });
 const invalid = (error_msg: string) => ({
 	status: 427,
@@ -46,7 +46,7 @@ function receipt(report: Report) {
 					? "Hold · Correct the defect and inspect this stage again."
 					: "Inspection passed.",
 				photoCount(report.photos.length) + " saved · " + report.inspector,
-				"Send DEPROM QA for another inspection.",
+				"Send any text in the QA project for another inspection.",
 			].join("\n\n"),
 		},
 	};
@@ -94,13 +94,6 @@ function readPoint(
 		return "Add a photo of the defect or deviation on this page.";
 	return { answer, note, photos, deviations };
 }
-const descriptions = [
-	"Mould, dimensions, openings and brick layout",
-	"Reinforcement, cover, cast-ins and lifting anchors",
-	"Insulation, joints, spacing and embedment",
-	"Position, fixings, seals and drainage",
-	"Geometry, finish, repairs and identification",
-];
 export async function exchange(payload: FlowPayload): Promise<FlowResult> {
 	if (payload.action === "ping") return { data: { status: "active" } };
 	if (payload.data?.error) return { data: { acknowledged: true } };
@@ -132,14 +125,10 @@ export async function exchange(payload: FlowPayload): Promise<FlowResult> {
 		return {
 			screen: "CHECKS",
 			data: {
-				title: panel.id + " · Choose a check",
-				choices: applicable.map(({ index, title }) => ({
-					id: "stage" + index,
-					"main-content": { title, description: descriptions[index] },
-					"on-click-action": {
-						name: "data_exchange",
-						payload: { ...base, stage: String(index) },
-					},
+				...base,
+				options: applicable.map(({ index, title }) => ({
+					id: String(index),
+					title,
 				})),
 			},
 		};
@@ -160,7 +149,9 @@ export async function exchange(payload: FlowPayload): Promise<FlowResult> {
 		if (saved) return receipt(saved);
 	}
 	if (data.version !== context.version)
-		return stop("The panel was updated. Send DEPROM QA to refresh.");
+		return stop(
+			"The panel was updated. Send any text in the QA project to refresh.",
+		);
 	const page = (i: number, hasPhoto: boolean) => {
 		const point = stage.checks[i];
 		return {

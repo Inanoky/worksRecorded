@@ -1647,12 +1647,6 @@ export async function POST(req: Request): Promise<Response> {
 					message?.interactive?.type === "nfm_reply" &&
 					isDarbinieksReply(message.interactive.nfm_reply?.response_json)
 				) continue;
-				if (signedWorkerMenuRequest && message.type === "text" &&
-					typeof message.text?.body === "string" &&
-					message.text.body.trim().toUpperCase() === "DEPROM QA") {
-					const { handleQaRequest } = await import("@/flows/deprom-qa/invite");
-					if (await handleQaRequest(business_phone_number_id, message.from)) continue;
-				}
 				if (signedWorkerMenuRequest && message?.interactive?.type === "nfm_reply" &&
 					typeof message.interactive.nfm_reply?.response_json === "string" &&
 					message.interactive.nfm_reply.response_json.includes('"depqa.')) continue;
@@ -1699,6 +1693,15 @@ export async function POST(req: Request): Promise<Response> {
 						await resolveMetaWhatsAppIdentity(webhookIdentity);
 					const user = resolvedIdentity.identityKey;
 					const replyRecipient = resolvedIdentity.replyTarget;
+					if (signedWorkerMenuRequest && text && !resolvedIdentity.worker) {
+						if (resolvedIdentity.user?.lastSelectedSiteIdforWhatsapp) {
+							const { handleSelectedQaText } = await import("@/flows/deprom-qa/invite");
+							if (await handleSelectedQaText(business_phone_number_id, resolvedIdentity, text)) continue;
+						} else if (text === "deprom qa") {
+							const { handleQaRequest } = await import("@/flows/deprom-qa/invite");
+							if (await handleQaRequest(business_phone_number_id, message.from)) continue;
+						}
+					}
 
 					// START BOOKING
 					if (text === "book" && user && replyRecipient) {

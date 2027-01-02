@@ -21,9 +21,20 @@ export const digest = (token: string) =>
 	createHash("sha256").update(token).digest("hex");
 export const prefix = "depqa.";
 
-export async function project(siteId: string) {
+export async function project(
+	siteId: string,
+	scope?: { organizationId: string; identityId: string },
+) {
 	const row = await prisma.sitediarysettings.findUnique({
-		where: { siteId },
+		where: {
+			siteId,
+			...(scope
+				? {
+						organizationId: scope.organizationId,
+						targets: { path: ["identityId"], equals: scope.identityId },
+					}
+				: {}),
+		},
 		select: {
 			id: true,
 			organizationId: true,

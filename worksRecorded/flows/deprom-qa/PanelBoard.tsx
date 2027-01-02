@@ -360,8 +360,8 @@ export function PanelBoard({
 						</article>
 					)}
 					<p className="text-xs text-muted-foreground">
-						Refreshes every 20 seconds while visible. Send DEPROM QA in WhatsApp
-						to open a new inspection.
+						Refreshes every 20 seconds while visible. With this project selected
+						in WhatsApp, send any text to start an inspection.
 					</p>
 				</>
 			)}

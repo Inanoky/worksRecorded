@@ -309,6 +309,37 @@ describe("Meta webhook audio replay", () => {
     expect(mocks.handleSiteManagerRoute).not.toHaveBeenCalled();
   });
 
+  it.each(["qa", "other", "unsigned"] as const)("routes signed text to the selected DEPROM project before booking or chat (%s)", async (mode) => {
+    const secret = "test-qa-secret";
+    process.env.META_APP_SECRET = secret;
+    process.env.META_PHONE_NUMBER_ID = "business-phone-test-001";
+    const mocks = installRouteMocks();
+    const handleSelectedQaText = jest.fn().mockResolvedValue(mode === "qa");
+    jest.doMock("@/flows/deprom-qa/invite", () => ({ handleSelectedQaText }));
+    try {
+      const { POST } = await import("@/app/api/webhook/meta/webhook/route");
+      const fixture = JSON.parse(JSON.stringify(siteManagerAudioFixture));
+      const texts = mode === "qa" ? ["Hi", "1", "book", "L08-P034"] : ["Hi"];
+      fixture.entry[0].changes[0].value.messages = texts.map((body, index) => ({
+        id: "wamid.deprom.text." + index, from: "37120000001", type: "text", text: { body },
+      }));
+      const raw = Buffer.from(JSON.stringify(fixture));
+      const digest = createHmac("sha256", mode === "unsigned" ? "wrong" : secret).update(raw).digest("hex");
+      const request = {
+        headers: new Headers({ "x-hub-signature-256": "sha256=" + digest }),
+        arrayBuffer: async () => raw,
+      } as unknown as Request;
+      expect((await POST(request)).status).toBe(200);
+      expect((await POST(request)).status).toBe(200);
+      expect(handleSelectedQaText).toHaveBeenCalledTimes(mode === "unsigned" ? 0 : texts.length);
+      expect(mocks.handleSiteManagerRoute).toHaveBeenCalledTimes(mode === "qa" ? 0 : 1);
+      expect(mocks.sendMetaGraphMessage).not.toHaveBeenCalled();
+      expect(mocks.handleWorkerRoute).not.toHaveBeenCalled();
+    } finally {
+      jest.dontMock("@/flows/deprom-qa/invite");
+    }
+  });
+
   it.each(["worker", "foreman", "unassigned", "removed"] as const)("isolates SB Stomme %s audio from diary agents and suppresses duplicate deliveries", async (pilot) => {
     const mocks = installRouteMocks({ pilot });
     const { POST } = await import("@/app/api/webhook/meta/webhook/route");

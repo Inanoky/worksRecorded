@@ -1,5 +1,5 @@
 import { resolveFlowModuleKeyForRuntime } from "@/lib/flows/resolve-flow-module-server";
-import { handleQaRequest } from "./invite";
+import { handleQaRequest, handleSelectedQaText } from "./invite";
 import { sampleBoard } from "./model";
 import {
 	authenticatedProject,
@@ -23,7 +23,7 @@ jest.mock("@/lib/utils/db", () => ({
 	prisma: {
 		sitediarysettings: {
 			findFirst: (...a: unknown[]) => mockFirst(...a),
-			findUnique: () => mockRow(),
+			findUnique: (...args: unknown[]) => mockRow(...args),
 			updateMany: (...a: unknown[]) => mockUpdate(...a),
 			findMany: async () => [{ siteId: "site" }],
 		},
@@ -151,4 +151,94 @@ it("conditionally updates only the version the inspector reviewed", async () => 
 		organizationId: "org",
 		targets: { path: ["version"], equals: 42 },
 	});
+});
+const selected = {
+	identity: { id: "identity" },
+	user: {
+		id: "qa",
+		organizationId: "org",
+		lastSelectedSiteIdforWhatsapp: "site",
+	},
+	worker: null,
+	webhookIdentity: {
+		phone: "12345",
+		waId: "12345",
+		bsuid: null,
+		parentBsuid: null,
+		username: null,
+		businessPhoneNumberId: "sender",
+		wabaId: null,
+	},
+	identityKey: "12345",
+	replyTarget: "12345",
+	fromForHandlers: "whatsapp:+12345",
+};
+it("offers the assigned inspection for free text, digits and booking words without looking up other sites", async () => {
+	const oldFetch = global.fetch;
+	const oldAccess = process.env.META_ACCESS_TOKEN;
+	const send = jest.fn().mockResolvedValue({
+		ok: true,
+		json: async () => ({ messages: [{ id: "mock-message" }] }),
+	});
+	try {
+		global.fetch = send;
+		process.env.META_ACCESS_TOKEN = "test";
+		mockUpdate.mockResolvedValue({ count: 1 });
+		const texts = ["Hi", "1", "book", " DEPROM QA ", "Šodien pārbaude", "?"];
+		for (const text of texts) {
+			expect(await handleSelectedQaText("sender", selected, text)).toBe(true);
+		}
+		expect(send).toHaveBeenCalledTimes(texts.length);
+		expect(mockRow).toHaveBeenCalledWith(
+			expect.objectContaining({
+				where: {
+					siteId: "site",
+					organizationId: "org",
+					targets: { path: ["identityId"], equals: "identity" },
+				},
+			}),
+		);
+		for (const call of send.mock.calls) {
+			const body = JSON.parse(call[1].body);
+			expect(body).toMatchObject({
+				to: "12345",
+				interactive: {
+					type: "flow",
+					action: { parameters: { flow_id: "123", mode: "published" } },
+				},
+			});
+		}
+	} finally {
+		global.fetch = oldFetch;
+		if (oldAccess === undefined) delete process.env.META_ACCESS_TOKEN;
+		else process.env.META_ACCESS_TOKEN = oldAccess;
+	}
+});
+it("keeps project switching, unrelated identities, disabled flows and unselected sites out of the selected QA route", async () => {
+	for (const value of ["", "   ", "Change", " Project ", "PROJEKTS"]) {
+		expect(await handleSelectedQaText("sender", selected, value)).toBe(false);
+	}
+	expect(await handleSelectedQaText("other", selected, "Hi")).toBe(false);
+	for (const patch of [
+		{ user: null },
+		{ identity: null },
+		{ worker: { id: "worker" } },
+		{ user: { ...selected.user, lastSelectedSiteIdforWhatsapp: null } },
+		{ user: { ...selected.user, organizationId: "elsewhere" } },
+		{ user: { ...selected.user, id: "somebody-else" } },
+		{ identity: { id: "unknown" } },
+		{ replyTarget: "other" },
+	]) {
+		expect(
+			await handleSelectedQaText("sender", { ...selected, ...patch }, "Hi"),
+		).toBe(false);
+	}
+	mockRow.mockResolvedValueOnce(null);
+	expect(await handleSelectedQaText("sender", selected, "Hi")).toBe(false);
+	mockAssign.mockResolvedValueOnce({
+		enabled: false,
+		flowModuleKey: "deprom-qa",
+	});
+	expect(await handleSelectedQaText("sender", selected, "Hi")).toBe(false);
+	expect(mockUpdate).not.toHaveBeenCalled();
 });

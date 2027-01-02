@@ -87,7 +87,7 @@ it("offers only eligible stages and preserves the earlier defect", () => {
 	expect(res.history[1].answers[2]).toBe("fail");
 });
 const response = z.object({ screen: z.string(), data: z.record(z.unknown()) });
-it("offers an ID-only dropdown, then a one-tap menu of applicable inspections", async () => {
+it("offers an ID-only dropdown, then a radio button list of applicable inspections", async () => {
 	expect(flowDefinition.screens.map((s) => s.id)).toEqual(
 		Object.keys(flowDefinition.routing_model),
 	);
@@ -102,30 +102,35 @@ it("offers an ID-only dropdown, then a one-tap menu of applicable inspections", 
 		sampleBoard("Test").panels.map(({ id }) => ({ id, title: id })),
 	);
 	expect(JSON.stringify(flowDefinition.screens[0])).toContain('"Dropdown"');
-	expect(JSON.stringify(flowDefinition.screens[1])).toContain(
-		'"NavigationList"',
-	);
+	const checks = JSON.stringify(flowDefinition.screens[1]);
+	expect(checks).toContain('"RadioButtonsGroup"');
+	expect(checks).toContain(`"stage":"\${form.inspection}"`);
+	expect(checks).not.toContain("NavigationList");
 	const menu = z.object({
 		screen: z.literal("CHECKS"),
-		data: z.object({
-			choices: z.array(
-				z.object({
-					"on-click-action": z.object({
-						name: z.literal("data_exchange"),
-						payload: z.record(z.string()),
-					}),
-				}),
-			),
-		}),
+		data: z
+			.object({
+				panel: z.string(),
+				revision: z.string(),
+				version: z.string(),
+				options: z.array(
+					z
+						.object({ id: z.string(), title: z.string().min(1).max(30) })
+						.strict(),
+				),
+			})
+			.strict(),
 	});
 	for (const panel of ["L08-P034", "L08-P035", "L08-P031"]) {
 		const { data } = menu.parse(await run("PANELS", { panel }));
-		expect(data.choices.length).toBe(panel === "L08-P035" ? 4 : 5);
-		for (const item of data.choices) {
-			const payload = item["on-click-action"].payload;
-			expect(await run("CHECKS", payload)).toMatchObject({
+		const { options, ...scope } = data;
+		expect(options.map((item) => item.id)).toEqual(
+			panel === "L08-P035" ? ["0", "1", "2", "4"] : ["0", "1", "2", "3", "4"],
+		);
+		for (const item of options) {
+			expect(await run("CHECKS", { ...scope, stage: item.id })).toMatchObject({
 				screen: "FIRST",
-				data: { panel, stage: payload.stage },
+				data: { panel, stage: item.id },
 			});
 		}
 	}

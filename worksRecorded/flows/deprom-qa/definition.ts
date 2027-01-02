@@ -172,61 +172,36 @@ export const flowDefinition = {
 		},
 		{
 			id: "CHECKS",
-			title: data("title"),
+			title: "Choose a check",
 			data: {
-				title: field("L08-P034 · Choose a check"),
-				choices: {
+				panel: scope.panel,
+				revision: scope.revision,
+				version: scope.version,
+				options: {
 					type: "array",
-					items: {
-						type: "object",
-						properties: {
-							id: string,
-							"main-content": {
-								type: "object",
-								properties: { title: string, description: string },
-							},
-							"on-click-action": {
-								type: "object",
-								properties: {
-									name: string,
-									payload: {
-										type: "object",
-										properties: {
-											panel: string,
-											stage: string,
-											revision: string,
-											version: string,
-										},
-									},
-								},
-							},
-						},
-					},
+					items: { type: "object", properties: { id: string, title: string } },
 					__example__: [
-						{
-							id: "stage0",
-							"main-content": {
-								title: "Mould & face",
-								description: "Mould, geometry, openings and brick layout",
-							},
-							"on-click-action": {
-								name: "data_exchange",
-								payload: {
-									panel: "L08-P034",
-									stage: "0",
-									revision: "C03",
-									version: "0",
-								},
-							},
-						},
+						{ id: "0", title: "Mould & face" },
+						{ id: "1", title: "Pre-pour" },
 					],
 				},
 			},
-			layout: layout({
-				type: "NavigationList",
-				name: "inspection",
-				"list-items": data("choices"),
-			}),
+			layout: wrap(
+				{ type: "TextHeading", text: data("panel") },
+				{
+					type: "RadioButtonsGroup",
+					name: "inspection",
+					label: "Inspection",
+					required: true,
+					"data-source": data("options"),
+				},
+				footer("Start inspection", {
+					panel: data("panel"),
+					revision: data("revision"),
+					version: data("version"),
+					stage: form("inspection"),
+				}),
+			),
 		},
 		...points,
 		{
